@@ -422,6 +422,7 @@ proof fn one_padding(a: Seq<u8>, b: Seq<u8>, prefix: Seq<u8>, fill: u8)
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl IidPrefixRange {
     /// The range of a file holding the `iid`s `a` and `b` and none outside them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

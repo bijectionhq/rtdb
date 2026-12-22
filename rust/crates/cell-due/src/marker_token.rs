@@ -15,7 +15,8 @@
 use vstd::prelude::*;
 
 /// What an erase follow-up's token names after its position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum EraseToken {
     /// `-a`: the review archive.
     Archive,
@@ -151,9 +152,14 @@ fn is_hex(byte: u8) -> bool {
 ))]
 fn hex_from(bytes: &[u8], start: usize, len: usize) -> bool {
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes.len() == bytes@.len());
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start + len <= bytes@.len(),
+            start + len <= usize::MAX,
             i <= len,
             forall|j: int| 0 <= j < i ==> hex_byte(#[trigger] bytes@[start + j]),
         decreases len - i,
@@ -184,9 +190,14 @@ fn hex_from(bytes: &[u8], start: usize, len: usize) -> bool {
 ))]
 fn zeros_from(bytes: &[u8], start: usize, len: usize) -> bool {
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes.len() == bytes@.len());
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start + len <= bytes@.len(),
+            start + len <= usize::MAX,
             i <= len,
             forall|j: int| 0 <= j < i ==> #[trigger] bytes@[start + j] == 48u8,
         decreases len - i,
@@ -203,7 +214,11 @@ fn zeros_from(bytes: &[u8], start: usize, len: usize) -> bool {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(bytes@.subrange(start as int, start + len) =~= zeros(len as nat));
+        let part = bytes@.subrange(start as int, start + len);
+        assert forall|j: int| 0 <= j < len implies #[trigger] part[j] == 48u8 by {
+            assert(part[j] == bytes@[start + j]);
+        }
+        assert(part =~= zeros(len as nat));
     }
     true
 }
@@ -215,10 +230,16 @@ fn zeros_from(bytes: &[u8], start: usize, len: usize) -> bool {
 ))]
 fn same_from(bytes: &[u8], first: usize, second: usize, len: usize) -> bool {
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes.len() == bytes@.len());
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             first + len <= bytes@.len(),
             second + len <= bytes@.len(),
+            first + len <= usize::MAX,
+            second + len <= usize::MAX,
             i <= len,
             forall|j: int| 0 <= j < i ==> #[trigger] bytes@[first + j] == bytes@[second + j],
         decreases len - i,
@@ -236,7 +257,12 @@ fn same_from(bytes: &[u8], first: usize, second: usize, len: usize) -> bool {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(bytes@.subrange(first as int, first + len) =~= bytes@.subrange(second as int, second + len));
+        let (one, other) = (bytes@.subrange(first as int, first + len), bytes@.subrange(second as int, second + len));
+        assert forall|j: int| 0 <= j < len implies #[trigger] one[j] == other[j] by {
+            assert(one[j] == bytes@[first + j]);
+            assert(other[j] == bytes@[second + j]);
+        }
+        assert(one =~= other);
     }
     true
 }

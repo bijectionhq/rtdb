@@ -12,8 +12,10 @@
 use vstd::prelude::*;
 
 /// The digits of every root bucket.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const ROOT_BITS: usize = 4;
 /// The most digits a bucket has; a bucket this deep never splits.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BUCKET_BITS: usize = 32;
 
 #[cfg(verus_keep_ghost)]

@@ -33,7 +33,7 @@
         {
           "file": "rust/crates/cell-due/src/marker_token.rs",
           "function": "erase_token",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -50,7 +50,7 @@
         {
           "file": "rust/crates/cell-due/src/marker_token.rs",
           "function": "erase_token",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -67,7 +67,7 @@
         {
           "file": "rust/crates/cell-due/src/marker_token.rs",
           "function": "scope_job_id",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -84,7 +84,7 @@
         {
           "file": "rust/crates/cell-due/src/marker_token.rs",
           "function": "token_dot",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

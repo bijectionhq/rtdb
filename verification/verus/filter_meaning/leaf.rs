@@ -41,10 +41,10 @@ pub uninterp spec fn prefixed(value: Value, prefix: Value) -> bool;
 pub uninterp spec fn placed(order: Seq<OrderKey>, key: Keyset, row: spec_fn(Column) -> Value) -> Ordering;
 
 #[verifier::external_body]
-pub fn read<V: Cell, R: Fn(&Column) -> V>(read: &R, column: &Column) -> (out: V)
-    ensures out.held() == shown::<V, R>(*read)(*column),
+pub fn read<V: Cell, R: Fn(&Column) -> V>(reader: &R, column: &Column) -> (out: V)
+    ensures out.held() == shown::<V, R>(*reader)(*column),
 {
-    read(column)
+    reader(column)
 }
 
 #[verifier::external_body]

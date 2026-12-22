@@ -142,6 +142,11 @@ pub open spec fn lists_id(values: Seq<Value>, id: Seq<u8>) -> bool {
     exists|i: int| 0 <= i < values.len() && is_id(#[trigger] values[i], id)
 }
 
+/// `id` is among `ids`.
+pub open spec fn lists(ids: Seq<&Vec<u8>>, id: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < ids.len() && (#[trigger] ids[i])@ == id
+}
+
 /// `term` tests `_id` for equality or membership among ids alone.
 pub open spec fn pins(term: Filter) -> bool {
     match term {
@@ -202,8 +207,7 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some == pins(*term),
-        out matches Some(ids) ==> forall|id: Seq<u8>| #[trigger] names(*term, id)
-            == exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id,
+        out matches Some(ids) ==> forall|id: Seq<u8>| #[trigger] names(*term, id) == lists(ids@, id),
 ))]
 pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
     let mut ids: Vec<&Vec<u8>> = Vec::new();
@@ -211,13 +215,19 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
         Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } => {
             ids.push(id);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(ids@[0]@ == id@); }
+            proof! {
+                assert(ids@[0]@ == id@);
+                assert forall|other: Seq<u8>| #[trigger] names(*term, other) == lists(ids@, other) by {
+                    if names(*term, other) { assert(ids@[0]@ == other); }
+                }
+            }
             Some(ids)
         }
         Filter::In { column: Column::Id, values } => {
             let mut at = 0usize;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
+                    *term == (Filter::In { column: Column::Id, values: *values }),
                     at <= values@.len(),
                     ids@.len() == at,
                     forall|i: int| 0 <= i < at ==> is_id(#[trigger] values@[i], ids@[i]@),
@@ -236,13 +246,12 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|id: Seq<u8>| #[trigger] names(*term, id)
-                    == exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id by {
+                assert forall|id: Seq<u8>| #[trigger] names(*term, id) == lists(ids@, id) by {
                     if names(*term, id) {
                         let i = choose|i: int| 0 <= i < values@.len() && is_id(#[trigger] values@[i], id);
                         assert(ids@[i]@ == id);
                     }
-                    if exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id {
+                    if lists(ids@, id) {
                         let i = choose|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id;
                         assert(is_id(values@[i], id));
                     }

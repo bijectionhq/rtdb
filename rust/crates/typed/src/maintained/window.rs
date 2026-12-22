@@ -35,7 +35,7 @@ verus! {
 
 impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     pub(super) closed spec fn seen(self) -> Seen<RankedKey<S, K>> {
-        Seen { kept: maps::kept(self.entries), count: maps::number(self.entries), cut: self.cutoff }
+        Seen { kept: maps::kept(self.entries), count: maps::number(self.entries) as int, cut: self.cutoff }
     }
 
     /// The window has room for an entry, and each key has the place of its one entry.
@@ -60,6 +60,7 @@ pub(super) open spec fn without<S, K>(source: spec_fn(RankedKey<S, K>) -> bool, 
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     /// A window of a source of which every entry ranks at or past `cutoff`, or which is empty without one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

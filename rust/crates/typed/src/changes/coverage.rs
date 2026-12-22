@@ -78,6 +78,7 @@ impl Coverage {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Interval {
     /// `read` ends the batches of the page. It lies below the end of the interval only where a restore holds the page back:
     /// an ascending page then ends there, and a descending one is refused, since its newest part would be missing unseen.

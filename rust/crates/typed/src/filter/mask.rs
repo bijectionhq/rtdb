@@ -182,6 +182,7 @@ fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Resu
                     if every {
                         if each_is(terms@, row, terms@.len(), want) { assert(each_is(terms@, row, at as nat, want)); }
                     } else {
+                        assert(acc.bits()[i]);
                         assert(one_is(terms@, row, at as nat, want));
                         let k = choose|k: int| 0 <= k < at && truth(#[trigger] terms@[k], row) == Some(want);
                         assert(truth(terms@[k], row) == Some(want));

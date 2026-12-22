@@ -199,6 +199,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/value/src/position/key.rs",
+          "function": "at_or_before",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/feed_delivery/laws.rs",
           "function": "a_batch_joins_the_line",
           "category": "assertion failed"

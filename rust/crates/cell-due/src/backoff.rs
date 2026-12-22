@@ -22,7 +22,8 @@ pub const MAX_DOUBLINGS: u32 = 16;
 pub const CAPPED_ATTEMPT: u8 = 10;
 
 /// What one attempt does to an item's count of consecutive failures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum FailureStep {
     /// The item is claimed, waits, or its act still runs: the count is kept.
     Kept,
