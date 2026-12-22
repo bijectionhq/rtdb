@@ -3051,7 +3051,10 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 split (`Repr.CowSplit`, link and Verus `cow_split`); row 5's floor (`Compose.TrimRelease`). Round 21 (unchecked): link gap 1
 arm by arm (`Compose.ProductionSteps.realizes`: keeper, seat by `seat_step`, cut by `cut_next`, writer gated by its seat,
 ledger, object, crash, restart; `productionRun` is the `Run` Bijection's `RTDBSubstrate.run` takes); a seat serves only
-on a running process (`serving_running`). The writer arm's session decisions stay row 1.
+on a running process (`serving_running`). The writer arm's session decisions stay row 1. B1 link gap 8, RTDB half (unchecked):
+`ReplicaSettlement::from_frozen_shipments` decides through `family_head/recovery/settlement.rs` `answer` (Verus
+`key_state`, ensures Bijection's `replicaAnswer`, 3 controls); `ReplicaJournal::bucket_settlement` states Bijection's
+`Reads` flag by flag as the contract of every implementation (none in production yet).
 
 **Still dischargeable by RTDB work** (rows below, in flagship order):
 1. Call sites bound by source patterns (`opening`, `bind_settled`, `install_committed`, `acknowledge`) and the

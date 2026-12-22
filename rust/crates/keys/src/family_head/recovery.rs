@@ -529,6 +529,28 @@ pub struct BucketSettlement {
     pub other_issued_material_settled: bool,
 }
 
+impl RegionalSettlement {
+    fn region(self) -> settlement::Regional {
+        match self {
+            Self::Pending => settlement::Regional::Pending,
+            Self::UnavailableSince(since) => settlement::Regional::UnavailableSince(since.0),
+            Self::TombstoneAndIssuedMaterialSettled => settlement::Regional::Settled,
+        }
+    }
+}
+
+impl BucketSettlement {
+    /// What the decision reads of this bucket: its primary and secondary region, in the order of `regional_keys`.
+    fn facts(&self) -> settlement::Facts {
+        settlement::Facts {
+            primary: self.regional[0].region(),
+            secondary: self.regional[1].region(),
+            escrow_expired: self.escrow_irreversibly_expired,
+            issued_settled: self.other_issued_material_settled,
+        }
+    }
+}
+
 /// The database, logical batch position and operation ordinal of one committed erasure.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ErasureAddress {
@@ -547,6 +569,14 @@ pub trait ReplicaJournal: Send + Sync {
 
     /// Read each exact regional generation, escrow and all recorded issued
     /// material for the named bucket from their durable authorities.
+    ///
+    /// The contract every implementation owes, flag by flag (Bijection
+    /// `Holds.Port.JointErasureRetirement.Reads`, which `replica_settled_admits` takes): `escrow_irreversibly_expired`
+    /// only once the bucket's tombstones are past their irreversible expiry at the time of the read;
+    /// `other_issued_material_settled` only once every key lease issued for the bucket has run out by then; both
+    /// regions `TombstoneAndIssuedMaterialSettled` only when the two regional key buckets, read by then, answer retired.
+    /// Each flag is read from the authority that makes it durable, never from a cache or an earlier answer. No
+    /// production implementation exists yet (only the tests' journal); the first one owes this contract.
     async fn bucket_settlement(&self, bucket: &Bucket) -> Result<BucketSettlement>;
 }
 
@@ -620,26 +650,26 @@ impl ReplicaSettlement {
         Ok(attempts)
     }
 
+    /// The decision is the verified [`settlement::answer`] (Bijection's `replicaAnswer`); for an unavailable answer this
+    /// gathers each unavailable region's earliest outage start.
     fn from_frozen_shipments(buckets: &[BucketSettlement]) -> Self {
-        let mut unavailable = BTreeMap::<String, Timestamp>::new();
-        for bucket in buckets {
-            if !bucket.escrow_irreversibly_expired || !bucket.other_issued_material_settled {
-                return Self::Pending;
-            }
-            for (region, outcome) in bucket.bucket.regional_keys.iter().zip(bucket.regional) {
-                match outcome {
-                    RegionalSettlement::Pending => return Self::Pending,
-                    RegionalSettlement::UnavailableSince(since) => {
-                        if since == Timestamp::MIN || since == Timestamp::MAX {
-                            return Self::Pending;
+        let facts: Vec<settlement::Facts> = buckets.iter().map(BucketSettlement::facts).collect();
+        match settlement::answer(&facts) {
+            settlement::Answer::Pending => Self::Pending,
+            settlement::Answer::Settled => Self::Settled,
+            settlement::Answer::Unavailable => {
+                let mut unavailable = BTreeMap::<String, Timestamp>::new();
+                for bucket in buckets {
+                    for (region, outcome) in bucket.bucket.regional_keys.iter().zip(bucket.regional) {
+                        if let RegionalSettlement::UnavailableSince(since) = outcome {
+                            unavailable.entry(region.region.clone())
+                                .and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
                         }
-                        unavailable.entry(region.region.clone()).and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
                     }
-                    RegionalSettlement::TombstoneAndIssuedMaterialSettled => {}
                 }
+                Self::UnavailableRegions(unavailable)
             }
         }
-        if unavailable.is_empty() { Self::Settled } else { Self::UnavailableRegions(unavailable) }
     }
 }
 
@@ -1170,6 +1200,8 @@ fn canonical<T: Serialize>(domain: &[u8], value: &T) -> Result<Vec<u8>> {
 
 fn invalid_bucket() -> Anomaly { fault("Invalid recovery bucket coordinates or policy") }
 fn fault(message: &'static str) -> Anomaly { Anomaly::from_code(KEY_HOME_FAULT, message) }
+
+mod settlement;
 
 #[cfg(test)]
 mod tests;

@@ -1,10 +1,11 @@
 {
-  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones. A frame draws each chunk's nonce once and never past its chunk bound.",
+  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones. A frame draws each chunk's nonce once and never past its chunk bound. The Replica settlement decision is Bijection's replicaAnswer: pending wins over any outage, and settled needs every bucket's escrow expired, issued material settled and both regions settled.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
   "caller_sources": [
     "rust/crates/keys/src/bucket.rs",
     "rust/crates/keys/src/memory.rs",
-    "rust/crates/seal/src/frames.rs"
+    "rust/crates/seal/src/frames.rs",
+    "rust/crates/keys/src/family_head/recovery.rs"
   ],
   "required_functions": {
     "proof::production::create": "rust/crates/keys/src/key_state.rs",
@@ -22,9 +23,63 @@
     "proof::chunk_nonce::ChunkNonces::draw": "rust/crates/seal/src/chunk_nonce.rs",
     "proof::distinct_ordinals_have_distinct_nonces": "verification/verus/key_state/proof.rs",
     "proof::a_frame_draws_no_nonce_twice": "verification/verus/key_state/proof.rs",
-    "proof::a_new_frame_draws_its_first_nonces": "verification/verus/key_state/proof.rs"
+    "proof::a_new_frame_draws_its_first_nonces": "verification/verus/key_state/proof.rs",
+    "proof::settlement::answer": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+    "proof::settlement::Regional::keeps_pending": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+    "proof::settlement::Regional::is_settled": "rust/crates/keys/src/family_head/recovery/settlement.rs"
   },
   "controls": {
+    "replica_settles_with_escrow_unexpired": {
+      "defect": "A bucket whose escrow has not irreversibly expired no longer keeps the answer pending, so a Replica purge is admitted over a recoverable escrow.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "find": "if !(bucket.escrow_expired && bucket.issued_settled) || bucket.primary.keeps_pending()",
+          "replace": "if !bucket.issued_settled || bucket.primary.keeps_pending()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "function": "answer",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "replica_extreme_outage_is_an_outage": {
+      "defect": "An outage dated at an extreme time reads as a real outage rather than pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "find": "Regional::UnavailableSince(since) => *since == i64::MIN || *since == i64::MAX,",
+          "replace": "Regional::UnavailableSince(since) => *since == i64::MIN,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "function": "keeps_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replica_outage_settles": {
+      "defect": "A region unavailable since a real time counts as settled, so the answer is Settled over a region that never reported its tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "find": "settled_so_far = settled_so_far && bucket.primary.is_settled() && bucket.secondary.is_settled();",
+          "replace": "settled_so_far = settled_so_far && bucket.primary.is_settled();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "function": "answer",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "repeat_a_chunk_nonce": {
       "mutate": [{
         "file": "rust/crates/seal/src/chunk_nonce.rs",
