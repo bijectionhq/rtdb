@@ -263,7 +263,7 @@ theorem Opened.keyed (basis : StreamBasis) (before : Repr.Flush.State Core.Time)
   simp [startWriter, segmentOpening, FrozenPredecessor.cutBoundary, Nat.not_succ_le_self, stamp]
 
 /-- Serving requires the actual post-open calls and a current grant.
-A prior reservation can displace the next physical claim. -/
+A prior reservation can displace the next physical record. -/
 theorem Opened.seated {E : Type} (basis : StreamBasis) (reserved : Nat)
     (current : Current) (db : Compose.DatabaseId) (id : Compose.SessionId)
     (ledger : RecoveredImage.Ledger) (send : WriterOpening.Reporter E)
@@ -288,21 +288,20 @@ theorem Opened.failed {E : Type} (basis : StreamBasis) (reserved version next : 
   rw [h.ready.tip]
   exact ServingAuthority.failedReport ledger send input err sampled failed
 
-/-- The writer may order a claim and application while the boundary is
-pending. Its next flush cannot emit Own at the following position.
+/-- The writer may order an application while the boundary is pending.
+Its next flush cannot emit Own at the following position.
 This is the writer guard, stronger than Schedule.verify on a bare cut. -/
-theorem Opened.pending (w : Schedule.W) (claimTime : Nat) (application : Schedule.Decision)
+theorem Opened.pending (w : Schedule.W) (application : Schedule.Decision)
     (atEnd : w.rs.lsn = rows.length) :
     let opened := Schedule.absorb w.rs .boundary
-    let claimed := Schedule.absorb opened (.tx (.at .claim claimTime))
-    let applied := Schedule.absorb claimed (.tx application)
+    let applied := Schedule.absorb opened (.tx application)
     opened.lsn = (after e rows s T n votes).wlen T ∧
-    applied.lsn = n+3 ∧ applied.cut = some ⟨n, w.rs.stamp, true⟩ ∧
+    applied.lsn = n+2 ∧ applied.cut = some ⟨n, w.rs.stamp, true⟩ ∧
     Schedule.W.onFlush Schedule.fixed { w with rs := applied } = { w with rs := applied } := by
-  intro opened claimed applied
+  intro opened applied
   have tip := atEnd.trans h.length
   rw [h.ready.tip]
-  simp [opened, claimed, applied, Schedule.absorb, Schedule.W.onFlush, tip]
+  simp [opened, applied, Schedule.absorb, Schedule.W.onFlush, tip]
 
 theorem Opened.atThirty (tip : n = 30) :
     let t := after e rows s T n votes

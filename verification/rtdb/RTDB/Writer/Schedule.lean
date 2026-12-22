@@ -535,7 +535,8 @@ inductive Table where
   | batches | receipts | deadlines | material | changes | places
   deriving DecidableEq, Repr
 
-/-- The decisions a writer orders that carry a decision time. -/
+/-- The decisions a writer orders that carry a decision time. `claim` is a worker's claim of a task. It is never the
+    writer's seat: taking the seat is `Event.claim`, a compare-and-swap of the head register that appends no record. -/
 inductive Timed where
   | authorization | sibling | terminal | claim | mark
   deriving DecidableEq, Repr

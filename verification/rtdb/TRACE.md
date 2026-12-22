@@ -1447,12 +1447,14 @@ See `FreshFlush.same_writer`, `own_sample`, `resume_file` and `interrupted_file`
 Both the ordinary claim and data reports and the fresh Own report use this law to retain their exact bytes.
 The admission projection `Schedule.verify` alone admits more than the writer, as witnessed by `Schedule.Control.replay_not_writer`.
 At head 30 a boundary occupies 31.
-With only a claim and a transaction at 32 and 33, the unpublished boundary still blocks Own at 34 (`NativeSegment.Opened.pending`).
-`SuccessorFlush.native` derives the same schedule at any opened predecessor end n with k decisions after the claim, not only 30 with one.
-Settlement publishes through n at n+k+5 and covers at n+k+6, Own occupies n+k+7, and its root is published at n+k+10 and covered at n+k+11.
-The Own frontier n+k+6 differs from the frozen newest decision n+k+2 (`SuccessorFlush.frontier`).
-`SuccessorCapacity` charges that schedule k+11 keeper slots, one stream version per slot, no head version and no slot for packet frames (`charged`, `batched`, `versioned`, `carried`).
-A cutoff at n+k+10 lands the Own publication but never its cover (`oneShort`), and the capacity-two rotation lands only boundary and claim (`shortRotation`).
+With only a transaction at 32, the unpublished boundary still blocks Own at 33 (`NativeSegment.Opened.pending`).
+`SuccessorFlush.native` derives the same schedule at any opened predecessor end n with k decisions after the boundary, a files in the boundary's group and b in Own's, not only 30 with one decision.
+A group can be empty, and taking the seat appends no record.
+Settlement publishes through n at n+k+a+2 and covers at n+k+a+3, Own occupies n+k+a+4, and its root is published at n+k+a+b+5 and covered at n+k+a+b+6.
+Without a decision the writer rests after the settlement and appends no Own (`SuccessorFlush.resting`).
+The Own frontier n+k+a+3 differs from the frozen newest decision n+k+1 (`SuccessorFlush.frontier`).
+`SuccessorCapacity` charges that schedule k+a+b+6 keeper slots, one stream version per slot, no head version and no slot for packet frames (`charged`, `batched`, `versioned`, `carried`).
+A cutoff one slot lower lands the Own publication but never its cover (`oneShort`), and the capacity-one rotation lands only the boundary (`shortRotation`).
 Successful publication requires its own records, and interrupted publication leaves work pending.
 A matching head or report count supplies no discharge.
 

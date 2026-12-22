@@ -7,7 +7,7 @@ set_option autoImplicit false
 The two table files of one settlement or Own landing, tied to the keeper rows that publish them.
 
 A landing group is what one flush appends before its root publication: the material table, then the
-receipts table (`SuccessorFlush.tables`, keeper rows `n` and `n+1`).
+receipts table (keeper rows `n` and `n+1`). `SuccessorFlush.landing` lands a group of any files.
 Each row's publication is derived, never supplied: typed content, its codec bytes, the file whose digest
 is the hash of exactly those bytes (`SecondImage.fileOf`), and the single-output publication over the
 flush window.

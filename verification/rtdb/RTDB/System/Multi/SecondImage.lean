@@ -364,17 +364,19 @@ theorem Customer.digest_eq (k : Customer hash enc c) :
   congrArg Writer.RootLife.RootId.digest k.rooted
 
 /-- The reached root is Own's root in the successor settlement opened at
-the predecessor end `n = w.rs.lsn` with `k = apps.length` decisions.
-Settlement accepts any digest. The customer image fixes it to the digest
-of the catalog over the three written files, and its cut to the settled
-head `n+k+6`, published at `n+k+10` and covered at `n+k+11`. -/
-theorem Customer.settled (k : Customer hash enc c) (w : Schedule.W) (time : Nat)
-    (apps : List Schedule.Decision) (prior : Nat) (good : Schedule.Good w.rs)
-    (head : k.through = w.rs.lsn + apps.length + 6) :
-    SuccessorFlush.Settlement w time apps prior k.root.digest ∧
-    k.root.through = w.rs.lsn + apps.length + 6 ∧
+the predecessor end `n = w.rs.lsn` with `k = apps.length` decisions and
+groups of `a` and `b` files. Settlement accepts any digest. The customer
+image fixes it to the digest of the catalog over the three written files,
+and its cut to the settled head `n+k+a+3`, published at `n+k+a+b+5` and
+covered at `n+k+a+b+6`. -/
+theorem Customer.settled (k : Customer hash enc c) (w : Schedule.W)
+    {apps : List Schedule.Decision} (a b : List Schedule.Table) (prior : Nat)
+    (good : Schedule.Good w.rs) (wrote : apps ≠ [])
+    (head : k.through = w.rs.lsn + apps.length + a.length + 3) :
+    SuccessorFlush.Settlement w apps a b prior k.root.digest ∧
+    k.root.through = w.rs.lsn + apps.length + a.length + 3 ∧
     k.root.digest = rootDigest hash enc k.catalog :=
-  ⟨SuccessorFlush.settle w time apps prior _ good,
+  ⟨SuccessorFlush.settle w a b prior _ good wrote,
     (congrArg Writer.RootLife.RootId.through k.rooted).trans head, k.digest_eq⟩
 
 /-- Root identity, table selection and persisted versions of the reached root. -/
