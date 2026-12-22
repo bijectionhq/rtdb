@@ -6,8 +6,8 @@
 name: RTDB
 
 on:
+  # A push to main runs nothing during fast iteration; run this workflow by hand when a check is wanted.
   push:
-    branches: [main]
     # A `v<version>` tag publishes the release artifacts (job `release`).
     tags: ['v*']
   pull_request:

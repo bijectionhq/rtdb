@@ -130,7 +130,7 @@ Every call into a non-workspace crate is an unresolved external edge until it is
 
 ## Gates
 
-CI (`.github/workflows/rtdb.yml`) holds two checks on every commit, and the `release` job needs both:
+CI (`.github/workflows/rtdb.yml`) holds two checks on every pull request and release tag, and the `release` job needs both:
 
 * the `gate` job runs `python3 -B verification/authz/test_call_graph.py`;
 * the `authz-exporter` job compiles `mir_graph.rs` against its pinned nightly with `rustc-dev`, exports the `release` profile with the release matrix features under `RUSTC_WORKSPACE_WRAPPER`, and runs `call_graph.py` on that export against `policy.json`.
