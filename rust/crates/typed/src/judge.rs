@@ -657,7 +657,7 @@ fn require_observed_arm<V: Predecessor>(
 }
 
 // Only a primary candidate can carry successful condition writes.
-// A sweep has already expanded its one operation into maintenance writes.
+// A sweep or a bound reclamation has already expanded its one operation into maintenance writes.
 enum Candidate {
     Primary(Vec<Write>),
     Alternative,
@@ -669,6 +669,9 @@ fn selected<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &Submit)
     require_guards(view, head, 0, &submit.guards, &written)?;
     if let Some(entries) = submit.sweep_entries() {
         return sweep_expired(view, entries).map(Candidate::Sweep);
+    }
+    if let Some(rows) = submit.bound_reclaim() {
+        return bounds::reclaim(view, rows).map(Candidate::Sweep);
     }
     let Some(alternative) = &submit.alternative else {
         return Ok(Candidate::Primary(Vec::new()));
@@ -1008,7 +1011,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::InstantSeries(edit) => &edit.table,
         Mutation::Delta(d) => &d.table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1142,7 +1145,7 @@ fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
         Mutation::Add(add) => tables.contains(&&add.table),
         Mutation::Erase(_) | Mutation::RequireUnique(_) => true,
         Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
-        | Mutation::SweepExpired(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
         | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => false,
     }
 }
@@ -1733,7 +1736,7 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
             Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
-            Mutation::SweepExpired(_) =>
+            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
@@ -2157,6 +2160,11 @@ impl SubmitJudge {
         {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        if let Some(mutation) = submit.names_bound_reclaim()
+            && (principal != SWEEP_PRINCIPAL || submit.bound_reclaim().is_none())
+        {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         if let Some(mutation) = submit.names_index_expiry()
             && (principal != SWEEP_PRINCIPAL || submit.index_stage_expiry().is_none())
         {
@@ -2240,6 +2248,7 @@ impl SubmitJudge {
             | Mutation::Erase(_)
             | Mutation::RowDeadline(_)
             | Mutation::SweepExpired(_)
+            | Mutation::ReclaimBounds(_)
             | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,

@@ -66,6 +66,12 @@ pub(in crate::transact) fn check_record(
     ) {
         return Err(invalid_record());
     }
+    if submit.names_bound_reclaim().is_some() && (
+        *principal != adapter::SWEEP_PRINCIPAL || submit.bound_reclaim().is_none()
+        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
+    ) {
+        return Err(invalid_record());
+    }
     if submit.names_index_expiry().is_some() && (
         *principal != adapter::SWEEP_PRINCIPAL
         || !submit.index_stage_expiry().is_some_and(|expiry| {
@@ -97,6 +103,7 @@ pub(in crate::transact) fn check_record(
             }
             let page = submit.sweep_entries();
             if let Some(entries) = page { check_sweep(entries, writes)?; }
+            if let Some(rows) = submit.bound_reclaim() { check_bound_reclaim(rows, writes)?; }
             let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
             frame.check_empty_order(submit)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
@@ -590,6 +597,15 @@ fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> R
     }
     if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. })) { return Err(invalid_record()); }
     Ok(())
+}
+
+/// A reclamation deletes only rows its page nominated, in the page's order. The page kept the others.
+fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -> Result<()> {
+    let mut nominated = rows.iter();
+    let exact = writes.iter().all(|write| matches!(write,
+        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
+            if units.is_empty() && nominated.any(|row| row.table == *table && row.key == *key)));
+    if exact { Ok(()) } else { Err(invalid_record()) }
 }
 
 fn check_bound_crossing(

@@ -39,7 +39,8 @@ pub(super) fn has_expiry_indexes(head: &HeadState, cut: rtdb_value::coord::Timed
     head.meta.tables(cut.basis).any(|(table, _)| index::expiry_table(table).is_some())
 }
 
-async fn expiry_keys(
+/// The keys of `table` in `[from, to)`, at most `wanted`, each with whether a version of it is visible at `cut`.
+pub(super) async fn expiry_keys(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, table: &TableRef,
     cut: rtdb_value::coord::TimedCut, from: &[u8], to: &[u8], wanted: usize,
 ) -> Result<Vec<(Vec<u8>, bool)>> {

@@ -152,7 +152,7 @@
 -- A lookup that fails before it finds or misses the receipt leaves it unknown too, for every keyed write.
 -- Once an erase is durable, a failure to publish or acknowledge it reports prior use unknown and never a refusal.
 -- The Submit session routes to the serving writer while preserving the requested epoch for that writer's fresh-order check.
--- Live row sweeps and staged-index expiry use a host-minted maintenance Permit bound to the exact database, writer epoch and nominated operation.
+-- Live row sweeps, the reclamation of ended bounds and staged-index expiry use a host-minted maintenance Permit bound to the exact database, writer epoch and nominated operation.
 -- The ordered owner consumes this Permit and checks the live seat before looking up its receipt and before appending.
 -- An ordinary writer command cannot obtain maintenance authority by supplying the reserved principal digest or by naming a maintenance mutation in either branch.
 -- Authenticated historical expiry replay retains its original principal digest and validates the original nomination.
@@ -1434,7 +1434,7 @@ invariant SpeculativeReadObservesDecided {
 -- A fresh decision runs the exact-retry dedupe, then request admission, then the structural lane check against the ordered predecessor, then the gate, then arm judgment, and an exact retry never reaches the gate.
 -- Every attempt gates again: a read-fence retry, a lost-key re-decision and a displaced reservation never reuse a verdict.
 -- All sources of one gated decision are decided against one grant-root observation, which never predates the Submit's own recorded admission.
--- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
+-- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, a bound reclamation, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
 -- A recorded source is Admitted, Revoked (by a terminal tombstone, or by a recorded policy revision whose effective policy no longer gives Write over its labels) or Lagging.
 -- A configured or development source is withdrawn only by Write coverage under the effective policy whose digest equals the cell's latest recorded revision.
 -- A Withhold (an unobserved or lagging authority, an observation behind the Submit's admission, or a busy custody read) is transient, records nothing and answers the grant roots unavailable.

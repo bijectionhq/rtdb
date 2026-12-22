@@ -33,6 +33,7 @@ mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod lineage_masks;
 pub mod erasure;
+mod bound_reclaim;
 pub mod expiry;
 pub use adapter_submit::EraseSite;
 pub(crate) mod fork;
@@ -335,6 +336,7 @@ pub struct WriterCore {
     flush_cut: FlushCut,
     residual_sweep: Option<flush::ResidualSweep>,
     row_expiry: expiry::OwnerExpiry,
+    bound_reclaim: bound_reclaim::BoundReclaim,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
@@ -427,6 +429,7 @@ impl WriterCore {
             flush_cut,
             residual_sweep: None,
             row_expiry: expiry::OwnerExpiry::default(),
+            bound_reclaim: bound_reclaim::BoundReclaim::default(),
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),

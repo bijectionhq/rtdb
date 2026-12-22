@@ -1884,6 +1884,7 @@ impl Writer {
                 _ => None,
             };
             let expiry_delay = database.row_expiry_delay();
+            let reclaim_delay = database.bound_reclaim_delay();
             let monotonic = database.monotonic();
             let writer_recovery_due = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
             let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
@@ -2021,6 +2022,19 @@ impl Writer {
                             Err(error) => {
                                 tracing::warn!(code = %error.code.name, "The row expiry sweep will retry");
                                 database.defer_row_expiry();
+                            }
+                        }
+                        status.publish(&database);
+                        continue;
+                    }
+                    // Last, so a page runs only while nothing else is ready.
+                    () = async { monotonic.sleep(reclaim_delay.expect("armed bound reclamation")).await }, if reclaim_delay.is_some() && !pressure => {
+                        match Box::pin(database.reclaim_bound_page()).await {
+                            Ok(true) if upload.is_none() => *upload = start_cut(&mut database).await,
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry");
+                                database.defer_bound_reclaim();
                             }
                         }
                         status.publish(&database);

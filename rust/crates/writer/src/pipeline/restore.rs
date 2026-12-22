@@ -136,6 +136,7 @@ impl super::WriterCore {
         if let Some(seat) = self.db_log.seat() {
             self.arm_recovered_reaction_conversions(&seat.log).await?;
         }
+        self.bound_reclaim.restart();
         self.open_automatic_expiry().await
     }
 

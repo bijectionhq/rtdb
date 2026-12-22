@@ -297,6 +297,8 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     if *principal != SWEEP_PRINCIPAL { return Ok(None); }
     Ok(if submit.names_sweep().is_some() {
         Some(OwnerOrder::ExpirySweep)
+    } else if submit.names_bound_reclaim().is_some() {
+        Some(OwnerOrder::BoundReclaim)
     } else if submit.names_index_expiry().is_some() {
         Some(OwnerOrder::IndexStageExpiry)
     } else {

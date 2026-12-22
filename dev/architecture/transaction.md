@@ -384,7 +384,11 @@ A family erase settles the erased slices through the same function, each over it
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
 Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
 A definition that ends a bound writes one `sys.bound_ends` row naming the generation, whatever the number of groups, and reads and deletes no ledger row.
-No process reclaims the rows of an ended generation yet.
+The writer reclaims an ended generation's rows in pages (`writer/src/pipeline/bound_reclaim.rs`, `Mutation::ReclaimBounds`, transaction.allium `ReclaimEndedBound`).
+A page reads at most 63 keys and runs only while nothing else is ready for the writer.
+The judge deletes a nominated row only while the end of its generation is stored, and the end row goes with the last page.
+The walk is in memory, so an opened writer reads `sys.bound_ends` once from the start.
+An embedded database keeps the rows of ended generations.
 A redefine that would begin a bound on an existing table is refused as incompatible, because the ledger has not counted the table's rows.
 In `typed::judge::bounds`, the passive arm plan opens each bounded address of a table without valid time once per table generation and retains its opening and current stored row at that instant.
 Only a covering put, covering delete or matching erase moves this point.

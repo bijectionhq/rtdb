@@ -1091,6 +1091,11 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
             }).collect(),
         }),
+        Mutation::ReclaimBounds(rows) => Kind::ReclaimBounds(proto::mutation::ReclaimBounds {
+            rows: rows.iter().map(|row| proto::mutation::reclaim_bounds::Row {
+                table: Some(table(&row.table)), key: Some(row.key.clone()),
+            }).collect(),
+        }),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::AddOwnerCounter(add) => Kind::AddOwnerCounter(rtdb_fold_persisted::history::encode_owner_counter_add(add)),
         Mutation::SettleOwnerCounter(settlement) => Kind::SettleOwnerCounter(
@@ -1190,6 +1195,9 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(
             rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
+        Kind::ReclaimBounds(page) => Mutation::ReclaimBounds(page.rows.into_iter().map(|row| {
+            Ok(rtdb_typed::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
+        }).collect::<Result<_>>()?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,

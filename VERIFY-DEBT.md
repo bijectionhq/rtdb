@@ -1937,3 +1937,14 @@ Written, not run (no cargo, no terraform under the owner rule):
   `System/Multi/SuccessionTokens.lean`, `SeatRecovery.prefix_iff` and the `kept_token` and `serving_token` link theorems were not elaborated.
   Owes the Lean build of `RTDB.System.Multi.SuccessionTokens` and `link/run.py --area writer_recovery`.
   No root file imports the module yet.
+
+  A passing test does not show that the resolver reads every visible slice of a bounded row, or the read rounds of a deep timeline.
+
+- feat(writer): reclaim ended bound generations in pages.
+  Nothing was compiled, tested or proved. `tx/proto/outcome.proto` gains `Mutation.ReclaimBounds`, whose Rust types `tx/build.rs` generates.
+  `tools/crate-graph/persisted-names.json` holds the new error code by hand. Its proto names, this commit's and those of `Lineage.Evolves.bounds`, need the persisted-names generator.
+  Run `cargo check --locked --workspace --all-targets`, `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`, `cargo test --locked -p rtdb-tx --lib transact::tests`
+  and `cargo test --locked -p rtdb-writer --lib pipeline::tests::adapter`.
+  Build `RTDB.Core.Timeline` with `lake build RTDB` and audit its axioms.
+  Run the `bound-judge`, `generation-floor` and `host-maintenance-authority` shell rules and their mutation tests.
+  A passing test does not show how long an ended generation waits on a busy writer, nor reclamation in an embedded database, which has none.

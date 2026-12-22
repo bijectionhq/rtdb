@@ -54,7 +54,7 @@ use crate::{
     model::{Defined, IndexKind, Row, TableDef, TableName, TotalBound},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
-        Branch, Capacity, DeleteValidTime, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
+        Branch, Capacity, DeleteValidTime, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
     },
 };
 
@@ -881,6 +881,19 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         }
     }
     Ok(ends)
+}
+
+/// The deletes of a reclamation page (SHARD-v2 R59): each nominated row that is stored and whose generation has ended. No judge reads
+/// or writes a row of an ended generation, so a page needs no order among the others, and a row left behind changes no decision.
+pub(super) fn reclaim<V: Predecessor>(view: &AtCommit<'_, V>, rows: &[LedgerRow]) -> Result<Vec<Write>, Refusal> {
+    let ends = bound::bound_ends_table().table;
+    let mut writes = Vec::new();
+    for LedgerRow { table, key } in rows {
+        let end = bound::end_key(table, key).ok_or(Refusal::EvidenceUnavailable)?;
+        if view.view.versions(&ends, &end)?.is_empty() || view.view.versions(table, key)?.is_empty() { continue; }
+        writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All, units: BTreeSet::new() });
+    }
+    Ok(writes)
 }
 
 /// One bound's net change of the batch, charged to the block at `Home`, where every row lies.

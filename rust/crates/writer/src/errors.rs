@@ -7,6 +7,7 @@ use rtdb_value::error::{
 
 pub const BIRTH_EVIDENCE_MISSING: Code =
     Code::new("rtdb/birth-evidence-missing", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const BOUND_RECLAIM: Code = Code::new("rtdb.writer/bound-reclaim", Kind::Fault(FaultKind::Internal));
 pub const CHANGE_BASIS_AHEAD: Code =
     Code::new("rtdb/change-basis-ahead", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_NOT_APPLIED: Code =

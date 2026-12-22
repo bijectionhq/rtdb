@@ -363,7 +363,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
 
     /// The nodes the moves changed: each with its content, or `None` where it is gone.
     pub fn moved(&self) -> impl Iterator<Item = (Place, Option<&Node>)> {
-        self.nodes.iter().filter(|(place, node)| self.stored.get(place).unwrap_or(&None) != *node).map(|(place, node)| (*place, node.as_ref()))
+        self.nodes.iter().filter(move |(place, node)| self.stored.get(*place).unwrap_or(&None) != *node).map(|(place, node)| (*place, node.as_ref()))
     }
 }
 

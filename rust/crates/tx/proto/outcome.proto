@@ -1343,6 +1343,13 @@ message Mutation {
     optional TypedTableDef def = 2;
     optional TypedStageLease lease = 3;
   }
+  message ReclaimBounds {
+    message Row {
+      optional TypedTable table = 1;
+      optional bytes key = 2;
+    }
+    repeated Row rows = 1;
+  }
   message ExpireIndexStage {
     optional TypedTable table = 1;
     optional string name = 2;
@@ -1416,6 +1423,7 @@ message Mutation {
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
     rtdb.fold.InstantSeriesEdit instant_series = 24;
+    ReclaimBounds reclaim_bounds = 25;
   }
   repeated BoundDebit bound_debits = 23;
 }

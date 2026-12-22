@@ -1,0 +1,136 @@
+//! Reclamation of ended bound generations (SHARD-v2 R59, transaction.allium `ReclaimEndedBound`). A definition that ends a bound
+//! records the end and deletes nothing. While nothing else is ready, the writer deletes that generation's ledger rows in pages, and
+//! its end row with the last of them. Nothing reads or writes a row of an ended generation, so the pages race with no decision.
+
+use std::{sync::Arc, time::Duration};
+
+use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact};
+use rtdb_typed::{bound::{self, BOUND_PLACE, GENERATION_PREFIX}, model::TableName, submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE}};
+use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
+
+use super::{Role, WriterCore, expiry::{CLOCK_RETRY_MICROS, expiry_keys}};
+
+/// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
+#[derive(Default)]
+pub(super) struct BoundReclaim {
+    /// An end row may exist. Only a walk of every key of `sys.bound_ends` that finds none clears it.
+    armed: bool,
+    retry_at: Option<i64>,
+    /// The key of `sys.bound_ends` the walk continues from.
+    ends: Vec<u8>,
+    walk: Option<Walk>,
+}
+
+/// The walk over one ended generation's rows.
+#[derive(Clone)]
+struct Walk {
+    end: Vec<u8>,
+    generation: [u8; GENERATION_PREFIX],
+    /// How many of [`ledgers`] hold no more of its rows.
+    table: usize,
+    /// The key of the current ledger to continue from, empty at its start.
+    from: Vec<u8>,
+}
+
+/// The tables a generation's rows lie in, each with the logical place of its rows. Every block lies at `Home`.
+fn ledgers() -> [(TableName, Vec<u8>); 3] {
+    [
+        (bound::bound_times_table().table, BOUND_PLACE.to_vec()),
+        (bound::bound_blocks_table().table, u64::from(HOME_OWNER).to_be_bytes().to_vec()),
+        (bound::bounds_table().table, BOUND_PLACE.to_vec()),
+    ]
+}
+
+/// Whether a decided transaction ends a bound.
+pub(super) fn ends_bound(tx: &ResolvedTransact) -> bool {
+    let ends = bound::bound_ends_table().table.table_ref();
+    tx.effects().iter().any(|effect| matches!(effect, Effect::Put { table, .. } if *table == ends))
+}
+
+impl BoundReclaim {
+    pub(super) fn arm(&mut self) { self.armed = true; }
+
+    pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
+}
+
+fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
+
+impl WriterCore {
+    pub(in crate::pipeline) fn bound_reclaim_delay(&self) -> Option<Duration> {
+        if !self.bound_reclaim.armed || !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
+            return None;
+        }
+        let wait = self.bound_reclaim.retry_at.map_or(0, |at| at.saturating_sub(self.options.wall.now().as_micros()).max(0));
+        Some(Duration::from_micros(wait as u64))
+    }
+
+    pub(in crate::pipeline) fn defer_bound_reclaim(&mut self) {
+        self.bound_reclaim.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
+    }
+
+    /// Reads one page of keys and deletes the ledger rows among them. Answers whether it appended. The walk advances only once the
+    /// page is decided, so a failed page is read again.
+    pub(in crate::pipeline) async fn reclaim_bound_page(&mut self) -> Result<bool> {
+        self.require_admitted(RequestKind::Write)?;
+        self.settled_prefix()?;
+        if !self.bound_reclaim.armed { return Ok(false); }
+        self.bound_reclaim.retry_at = None;
+        let Some(mut walk) = self.bound_reclaim.walk.clone() else {
+            self.next_ended_bound().await?;
+            return Ok(false);
+        };
+        let mut rows = Vec::new();
+        let mut read = 0;
+        let ledgers = ledgers();
+        // The end row takes the last place of the page.
+        while let Some((table, place)) = ledgers.get(walk.table) && read < SWEEP_PAGE_SIZE - 1 {
+            let (lo, hi) = bound::generation_range(place, &walk.generation);
+            let wanted = SWEEP_PAGE_SIZE - 1 - read;
+            let keys = self.ledger_keys(table, if walk.from.is_empty() { &lo } else { &walk.from }, &hi, wanted).await?;
+            read += keys.len();
+            match keys.last() {
+                Some((last, _)) if keys.len() == wanted => walk.from = after(last),
+                _ => { walk.table += 1; walk.from.clear(); }
+            }
+            rows.extend(keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| LedgerRow { table: table.clone(), key }));
+        }
+        let complete = walk.table == ledgers.len();
+        if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
+        let appended = if rows.is_empty() { false } else {
+            let basis = self.head().cut().basis.position();
+            match self.order_bound_reclaim(basis, rows).await?.adapter {
+                Some(Evidence::Applied { .. }) => true,
+                Some(Evidence::Validated { .. }) => false,
+                other => return Err(Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))),
+            }
+        };
+        self.bound_reclaim.walk = (!complete).then_some(walk);
+        Ok(appended)
+    }
+
+    /// Moves the walk to the next ended generation. A walk that began past the first key starts over before it can disarm.
+    async fn next_ended_bound(&mut self) -> Result<()> {
+        let from = self.bound_reclaim.ends.clone();
+        let keys = self.ledger_keys(&bound::bound_ends_table().table, &from, &[], SWEEP_PAGE_SIZE).await?;
+        if let Some((end, _)) = keys.iter().find(|(_, live)| *live) {
+            let generation = bound::ended_generation(end)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::BOUND_RECLAIM, "A bound's end names no generation"))?;
+            self.bound_reclaim.ends = after(end);
+            self.bound_reclaim.walk = Some(Walk { end: end.clone(), generation, table: 0, from: Vec::new() });
+            return Ok(());
+        }
+        match keys.last() {
+            Some((last, _)) if keys.len() == SWEEP_PAGE_SIZE => self.bound_reclaim.ends = after(last),
+            _ if from.is_empty() => self.bound_reclaim.armed = false,
+            _ => self.bound_reclaim.ends.clear(),
+        }
+        Ok(())
+    }
+
+    async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {
+        let (head, table) = (self.head(), table.table_ref());
+        if !head.snapshot().contains_table(&table) { return Ok(Vec::new()); }
+        let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+        expiry_keys(&resident, &self.buffers, &self.options.memory, &table, head.cut(), from, to, wanted).await
+    }
+}

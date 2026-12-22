@@ -434,6 +434,8 @@ pub enum Mutation {
     Reaction(reaction::ReactionMutation),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
+    /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
+    ReclaimBounds(Vec<LedgerRow>),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     /// Each ended slice depends on every one of `units`, judged as a delete's are.
     Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
@@ -653,6 +655,13 @@ pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
 
 /// Bounds the point reads and writes of a sweep batch. Each entry can write at most three row effects.
 pub const SWEEP_PAGE_SIZE: usize = 64;
+
+/// A bound ledger row the writer nominates for reclamation, by its table and storage key.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct LedgerRow {
+    pub table: TableName,
+    pub key: Vec<u8>,
+}
 
 /// An expiry-index entry nominated by the writer, identified by its table, storage key and absolute expiry.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -925,6 +934,11 @@ pub fn row_addresses<'a>(
                 }
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
+            // Each row is deleted only under the end of its generation.
+            Mutation::ReclaimBounds(nominated) => for LedgerRow { table, key } in nominated {
+                rows.insert((table.clone(), key.clone()));
+                rows.extend(crate::bound::end_key(table, key).map(|end| (crate::bound::bound_ends_table().table, end)));
+            },
             Mutation::Delta(d) => { rows.insert((d.table.clone(), row_key(&d.place, &d.id))); }
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
@@ -1167,6 +1181,10 @@ impl Submit {
                 }
                 Mutation::InstantSeries(edit) => { tables.insert(edit.table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
+                Mutation::ReclaimBounds(rows) => {
+                    tables.insert(crate::bound::bound_ends_table().table);
+                    tables.extend(rows.iter().map(|row| row.table.clone()));
+                }
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
@@ -1242,7 +1260,7 @@ impl Submit {
             Mutation::InstantSeries(_) => None,
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delta(_) | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -1292,6 +1310,43 @@ impl Submit {
                 let max = crate::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
             }))).then_some(entries)
+    }
+
+    /// A reclamation page selected at `basis`. Repeating the selection at that cut keeps its retry key.
+    pub fn reclaim_bounds(database_id: [u8; 32], basis: u64, mut rows: Vec<LedgerRow>) -> Self {
+        rows.sort();
+        rows.dedup();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.typed.v1/bound-reclaim\0");
+        digest.update(database_id);
+        digest.update(basis.to_be_bytes());
+        for row in &rows {
+            for part in [row.table.schema.as_bytes(), row.table.name.as_bytes(), row.key.as_slice()] {
+                digest.update((part.len() as u64).to_be_bytes());
+                digest.update(part);
+            }
+        }
+        Self {
+            fence_lineage: None,
+            database_id,
+            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            guards: Vec::new(),
+            ops: vec![Mutation::ReclaimBounds(rows)], alternative: None, within: None,
+        }
+    }
+
+    /// The rows of a nonempty, bounded, canonical reclamation page with no user operations or conditions.
+    pub fn bound_reclaim(&self) -> Option<&[LedgerRow]> {
+        let [Mutation::ReclaimBounds(rows)] = self.ops.as_slice() else { return None };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
+            && !rows.is_empty() && rows.len() <= SWEEP_PAGE_SIZE
+            && rows.windows(2).all(|pair| pair[0] < pair[1])
+            && rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some())).then_some(rows)
+    }
+
+    /// The ordinal of an operation of either branch that reclaims bound rows, which only the writer's page carries, alone.
+    pub fn names_bound_reclaim(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::ReclaimBounds(_)))
     }
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {

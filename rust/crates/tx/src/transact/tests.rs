@@ -2059,7 +2059,10 @@ impl BoundedSeats {
 
     fn table() -> rtdb_typed::model::TableName { rtdb_typed::model::TableName::new("app", "seats").unwrap() }
 
-    async fn new() -> Result<Self> {
+    async fn new() -> Result<Self> { Self::over(false).await }
+
+    /// Seats whose rows hold over valid time where `period` is set.
+    async fn over(period: bool) -> Result<Self> {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TotalBound};
         use rtdb_typed::submit::Mutation;
 
@@ -2081,7 +2084,7 @@ impl BoundedSeats {
                     bound: Some(TotalBound::new("amount".into(), 5, Vec::new())),
                 },
             }],
-            valid_mode: false.into(), expires: false, place_by: None,
+            valid_mode: period.into(), expires: false, place_by: None,
             domain: None,
         });
         let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
@@ -2109,6 +2112,15 @@ impl BoundedSeats {
                 columns: [("amount".into(), cell(amount)), ("note".into(), cell(Some(note)))].into(),
             },
         }
+    }
+
+    /// A put of `amount` that holds over `valid`, with the units it carries.
+    fn put_over(id: u8, amount: i64, valid: std::ops::Range<i64>, units: &[&[u8]]) -> rtdb_typed::submit::Mutation {
+        use rtdb_typed::submit::{Instant, Mutation};
+        let Mutation::Put { table, mut row } = Self::put(id, Some(amount), 0) else { unreachable!("a put") };
+        row.units = units.iter().map(|unit| unit.to_vec()).collect();
+        (row.valid_from, row.valid_to) = (Some(Instant::At(valid.start)), Some(Instant::At(valid.end)));
+        Mutation::Put { table, row }
     }
 
     fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionVisibility) -> GuardedWrite {
@@ -2182,6 +2194,43 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
     assert_eq!(seats.adopt_and_replay(&fill, 4).await?.outcome, Outcome::Then, "2 stay charged and 3 came back");
     let over = BoundedSeats::request(5, vec![BoundedSeats::put(4, Some(1), 0)], unrestricted());
     assert!(matches!(seats.adopt_and_replay(&over, 5).await?.outcome, Outcome::Refused { .. }), "exactly 3 came back");
+    Ok(())
+}
+
+/// A resolution refunds a `Period` bound for every slice of the rows it erases, whatever instant the slice holds at: one already
+/// past, and the parts of a future one that a later write left standing. It refunds the write between those parts nothing.
+#[tokio::test]
+async fn a_family_erase_resolution_refunds_a_period_bound_over_each_erased_slice_once() -> Result<()> {
+    use crate::decide::Dispatched;
+
+    let mut seats = BoundedSeats::over(true).await?;
+    let unit = b"unit/subject".to_vec();
+    let unrestricted = DecisionVisibility::unrestricted;
+    let put = |id, amount, valid| BoundedSeats::put_over(id, amount, valid, &[]);
+    let held = vec![
+        BoundedSeats::put_over(1, 3, 1..5, &[&unit]), BoundedSeats::put_over(1, 3, 1_000..2_000, &[&unit]), put(2, 2, 1..9_000),
+    ];
+    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(2, held, unrestricted()), 2).await?.outcome, Outcome::Then);
+    let cut = BoundedSeats::request(3, vec![put(1, 1, 1_200..1_400)], unrestricted());
+    assert_eq!(seats.adopt_and_replay(&cut, 3).await?.outcome, Outcome::Then);
+
+    let erase = rtdb_fold_core::erasure::FamilyErase {
+        issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(&unit).0].into(),
+    };
+    let Dispatched::Decided(append, staged) = seats.resolve(&erase, 4).await? else { panic!("a first resolution appends") };
+    let TransactionRecord::Tx(tx) = append.record();
+    seats.author.adopt_staged(tx, &staged, Arc::clone(append.meta()), append.cut())?;
+    seats.follower.apply_prefetched(&seats.buffers, 4, append.into_record()).await?.unwrap();
+    let Dispatched::Answered(retry) = seats.resolve(&erase, 5).await? else { panic!("a resolution decides once") };
+    assert!(retry.replayed && retry.basis.position() == 4);
+
+    // 2 stay charged everywhere, and 1 more over [1200, 1400).
+    let fill = vec![put(3, 3, 1..1_200), put(4, 2, 1_200..1_400), put(5, 3, 1_400..2_000)];
+    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(5, fill, unrestricted()), 5).await?.outcome, Outcome::Then);
+    for (key, at) in [(6, 1), (7, 1_199), (8, 1_200), (9, 1_399), (10, 1_400), (11, 1_999)] {
+        let over = BoundedSeats::request(key, vec![put(6, 1, at..at + 1)], unrestricted());
+        assert!(matches!(seats.adopt_and_replay(&over, u64::from(key)).await?.outcome, Outcome::Refused { .. }), "exactly what was erased came back at {at}");
+    }
     Ok(())
 }
 

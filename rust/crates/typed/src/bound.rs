@@ -19,7 +19,8 @@
 //! A bound lives exactly as long as the definition that declares it, and its **generation** is the log position of the define that
 //! began it ([`crate::model::Defined::bounds`]). The generation is part of the identity of every row above ([`LedgerKey`]), so a
 //! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
-//! `sys.bound_ends` naming the ended generation and deletes nothing. A block row exists exactly while its
+//! `sys.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
+//! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is.
 
 pub(crate) mod exposure;
@@ -193,6 +194,33 @@ pub fn ending<'d>(committed: &'d TableDef, next: Option<&TableDef>) -> impl Iter
     }).map(|(index, _)| index)
 }
 
+/// The keys at `place` of every ledger row of the generation `prefix` names, `[lo, hi)`. The longest identity is a timeline node's.
+pub fn generation_range(place: &[u8], prefix: &[u8; GENERATION_PREFIX]) -> (Vec<u8>, Vec<u8>) {
+    let above: Vec<u8> = prefix.iter().copied().chain([0xFF; 58 - GENERATION_PREFIX]).collect();
+    (row_key(place, prefix), row_key(place, &above))
+}
+
+/// The key of the end row of the generation the ledger row of `table` at `key` belongs to. An end row belongs to its own.
+/// `None` for a key no ledger row has.
+pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
+    let (place, id) = rtdb_value::place::split_key(key)?;
+    let (placed, length) = match table.name.as_str() {
+        _ if !is_bound_table(table) => return None,
+        PARENTS => (place == BOUND_PLACE, 48),
+        BLOCKS => (place.len() == 8, 48),
+        TIMES => (place == BOUND_PLACE, 57),
+        _ => (place == BOUND_PLACE, GENERATION_PREFIX),
+    };
+    (placed && id.len() == length).then(|| row_key(BOUND_PLACE, &id[..GENERATION_PREFIX]))
+}
+
+/// The generation an end row's key names.
+pub fn ended_generation(key: &[u8]) -> Option<[u8; GENERATION_PREFIX]> {
+    let (place, id) = rtdb_value::place::split_key(key)?;
+    if place != BOUND_PLACE { return None; }
+    id.try_into().ok()
+}
+
 /// The values of `bound`'s scope columns in `row`, in their declared order: the scope group `row` lies in, which names the bound in
 /// a capacity refusal ([`crate::submit::Capacity`]).
 pub fn scope_values(bound: &TotalBound, row: &Row) -> Vec<Value> {
@@ -230,7 +258,7 @@ impl BoundKey {
 }
 
 /// How many bytes of a bound's identity name its generation ([`generation_prefix`]).
-const GENERATION_PREFIX: usize = 32;
+pub const GENERATION_PREFIX: usize = 32;
 
 /// A bound's identity: its table's prefix, a digest of its index and generation, then a digest of its whole key.
 pub type BoundId = [u8; 48];

@@ -1016,6 +1016,56 @@ fn a_bound_declared_again_reads_nothing_an_earlier_declaration_left() {
 }
 
 #[test]
+fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_the_writer() {
+    use rtdb_typed::submit::LedgerRow;
+
+    let mut held = two_owners();
+    let current = key(10, "").bound.begun(9);
+    with_parent(&mut held, &current, &BoundRow::new(10));
+    let nominated = |table: TableName, key: Vec<u8>| LedgerRow { table, key };
+    let end = opening_end().remove(0);
+    let page = vec![
+        nominated(bound::bounds_table().table, key(10, "").parent_key()),
+        nominated(bound::bound_blocks_table().table, key(10, "").block_key(0)),
+        nominated(bound::bound_blocks_table().table, key(10, "").block_key(3)),
+        nominated(bound::bounds_table().table, current.parent_key()),
+        nominated(bound::bound_ends_table().table, end.key()),
+    ];
+    let submit = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), 5, page);
+    let decided = |view: &View| super::decide_with_principal(view, rtdb_typed::submit::SWEEP_PRINCIPAL, &submit);
+    assert!(matches!(decided(&held), Ok(Resolution::Validated { .. })), "no generation has ended");
+    held.rows.insert((bound::bound_ends_table().table, end.key()), vec![end.clone()]);
+    let BatchOutcome::Writes { writes, .. } = outcome_at(decided(&held)) else { panic!("a reclaimed page") };
+    assert_eq!(deleted(&writes), BTreeSet::from([
+        (bound::bounds_table().table, key(10, "").parent_key()), (bound::bound_blocks_table().table, key(10, "").block_key(0)),
+        (bound::bound_ends_table().table, end.key()),
+    ]), "an absent row and a live generation's stay as they are");
+    assert!(writes.iter().all(|write| matches!(write, Write::Delete { valid: DeleteValidTime::All, .. })));
+    assert!(matches!(decide(&held, &submit), Err(Refusal::InvalidMutation { mutation: 0 })), "only the writer reclaims");
+    let foreign = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), 5, vec![nominated(seats(), seat(b"a", 1).key())]);
+    assert!(matches!(super::decide_with_principal(&held, rtdb_typed::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
+}
+
+#[test]
+fn every_ledger_row_names_the_end_of_its_generation_and_lies_in_its_range() {
+    let group = key(10, "");
+    let end = opening_end().remove(0).key();
+    let generation = bound::ended_generation(&end).unwrap();
+    for (table, key, place) in [
+        (bound::bounds_table(), group.parent_key(), bound::BOUND_PLACE.to_vec()),
+        (bound::bound_blocks_table(), group.block_key(0), 0u64.to_be_bytes().to_vec()),
+        (bound::bound_times_table(), group.time_key(Place::ROOT), bound::BOUND_PLACE.to_vec()),
+    ] {
+        assert_eq!(bound::end_key(&table.table, &key).as_ref(), Some(&end));
+        let (lo, hi) = bound::generation_range(&place, &generation);
+        assert!(lo <= key && key < hi);
+        assert_eq!(bound::end_key(&table.table, &key[..key.len() - 1]), None);
+    }
+    assert_eq!(bound::end_key(&bound::bound_ends_table().table, &end), Some(end.clone()));
+    assert_eq!(bound::end_key(&seats(), &group.parent_key()), None);
+}
+
+#[test]
 fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
     let mut view = view(10, "", &[]);
     with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 4), (7, 6)].into() });

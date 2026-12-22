@@ -1,6 +1,6 @@
 use rtdb_typed::{
     model::IndexStageExpiry,
-    submit::{ExpiryEntry, SWEEP_PRINCIPAL, Submit},
+    submit::{ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogId},
@@ -61,10 +61,17 @@ impl WriterCore {
             |log| Submit::sweep(log, basis, entries));
         permit.execute(self).await
     }
+
+    /// Orders an exact page nominated by this writer's reclamation of ended bound generations.
+    pub(in crate::pipeline) async fn order_bound_reclaim(&mut self, basis: u64, rows: Vec<LedgerRow>) -> Result<Receipt> {
+        let permit = MaintenancePermit::mint(self.database_id(), self.authority()?.epoch.0,
+            |log| Submit::reclaim_bounds(log, basis, rows));
+        permit.execute(self).await
+    }
 }
 
 pub(super) fn require_public_submit(submit: &Submit) -> Result<()> {
-    if submit.names_sweep().is_some() || submit.names_index_expiry().is_some() {
+    if submit.names_sweep().is_some() || submit.names_index_expiry().is_some() || submit.names_bound_reclaim().is_some() {
         return Err(maintenance_required());
     }
     Ok(())
@@ -72,7 +79,7 @@ pub(super) fn require_public_submit(submit: &Submit) -> Result<()> {
 
 fn maintenance_required() -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-        "Expiry requires the host's maintenance authority")
+        "The operation requires the host's maintenance authority")
 }
 
 #[cfg(test)]

@@ -128,7 +128,7 @@ impl Part {
             return Err(PartError::MixedConditions);
         }
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::Fence(_))) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::ExpireIndexStage(_) | Mutation::Fence(_))) {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }

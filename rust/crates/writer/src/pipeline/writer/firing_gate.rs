@@ -15,6 +15,7 @@ use rtdb_value::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OwnerOrder {
     ExpirySweep,
+    BoundReclaim,
     IndexStageExpiry,
     FamilyEraseResolution,
 }

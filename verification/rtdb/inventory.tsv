@@ -2890,6 +2890,7 @@ rust/crates/value/src/index_key/bound.rs	ordered_selection	verus	keep	r-w4-query
 rust/crates/value/src/index_key/ordered.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads; injective, prefix-free and ordered index suffixes	design	active
 rust/crates/value/src/index_key/ordered.rs	change_posting	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 verification/rtdb/RTDB/Core/ChangePosting.lean	-	lean	keep	r-w11-adapter	RTDB.Core.ChangePosting typed publication, basis-local image reuse, first match, bounded two-reader observations and independent router write coverage across absorption [rtdb-typed, rtdb-value, rtdb-tx, rtdb-fold-persisted, rtdb-database]	design	active
+verification/rtdb/RTDB/Core/Timeline.lean	-	lean	keep	r-w1-core	RTDB.Core.Timeline (Fits, canonical, Root, root_canonical) [spec/transaction.allium; the stored tree of a bound's timeline depends only on its change points]	design	active
 verification/verus/change_posting/proof.rs	-	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 verification/verus/change_posting/proof.rs	change_posting	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 verification/verus/change_posting/area.json	-	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active

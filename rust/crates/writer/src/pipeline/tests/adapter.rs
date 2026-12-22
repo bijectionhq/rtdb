@@ -2831,6 +2831,64 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 }
 
 #[tokio::test]
+async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
+    use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
+
+    async fn ledger(writer: &WriterCore) -> Vec<usize> {
+        let mut held = Vec::new();
+        for def in bound::ledger_tables() {
+            held.push(stored_table_rows_at(writer, def.table.table_ref(), writer.head().cut()).await.len());
+        }
+        held
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound::new(String::new(), 1, vec!["value".into()])),
+    } });
+    let groups = adapter::SWEEP_PAGE_SIZE;
+    let mut ops = vec![adapter::Mutation::Define(definition)];
+    for group in 0..groups {
+        let value = format!("group {group}");
+        let adapter::Mutation::Put { table, mut row } = put_value(&(group as u16).to_be_bytes(), value.as_bytes()) else { unreachable!() };
+        let adapter::Term::Value(scope) = row.columns["value"].clone() else { unreachable!() };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: vec![scope] },
+            disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        ops.push(adapter::Mutation::Put { table, row });
+    }
+    cell.at(1_000);
+    let write = submission(&cell, &writer, 1, vec![], ops);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    while writer.bound_reclaim_delay().is_some() { writer.reclaim_bound_page().await.unwrap(); }
+    assert_eq!(ledger(&writer).await, [groups, groups, 0, 0], "a live bound keeps its rows");
+
+    cell.at(2_000);
+    let drop = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::DropTable { table: adapter_table(), permit: [7; 32] }]);
+    assert!(matches!(submit(&mut writer, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(ledger(&writer).await, [groups, groups, 0, 1]);
+    assert!(writer.bound_reclaim_delay().is_some(), "the commit that ends a bound arms its reclamation");
+    while !writer.reclaim_bound_page().await.unwrap() {}
+    assert_eq!(ledger(&writer).await.iter().sum::<usize>(), 2 * groups + 1 - (groups - 1), "one page deletes at most its keys");
+
+    writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let mut pages = 0;
+    while successor.bound_reclaim_delay().is_some() {
+        successor.reclaim_bound_page().await.unwrap();
+        pages += 1;
+        assert!(pages < 20, "the walk ends");
+    }
+    assert_eq!(ledger(&successor).await, [0, 0, 0, 0]);
+}
+
+#[tokio::test]
 async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
     use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
 

@@ -614,7 +614,7 @@ rule CommitTransaction {
 -- A bound lives exactly as long as the definition that declares it.
 -- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), records the end of that bound's generation in its own commit and deletes none of its rows.
 -- A bound's generation is the log position of the define that began it, the table's definition retains it, and the identity of every ledger row contains it.
--- The rows of an ended generation are read by no later judgement.
+-- The rows of an ended generation are read by no later judgement, and ReclaimEndedBound deletes them.
 -- A table the batch drops or defines anew spends against every bound unlent and reads no bound row of its earlier generation, so a drop and a fresh definition never inherit a bound.
 -- A redefine that moves only a bound's maximum rewrites no row: the next movement of the bound sets the maximum, lowering owes debt that folds pay first, and headroom lent under a higher maximum is unspendable at once.
 
@@ -1674,6 +1674,37 @@ rule SweepExpiredRows {
     ensures:
         sweep.removed_live_rows = 0
         sweep.records <= 192
+}
+
+entity BoundReclaim {
+    -- One page of the writer's reclamation of ended bound generations, submitted as ExpirySweep is.
+    from_writer: Boolean
+    alone: Boolean
+    -- The rows it deletes whose generation has no recorded end.
+    deleted_live_rows: Integer
+    applied: Boolean
+}
+
+rule ReclaimEndedBound {
+    -- While nothing else is ready, the writer walks sys.bound_ends and reads the ledger rows of each ended generation in pages of at most 64 keys, retired keys included.
+    -- A page deletes its rows over all valid time, and the end row with the last of them.
+    -- Each nominated row is deleted only if it is stored and the end of its generation is stored at the predecessor.
+    -- No judgement reads or writes a row of an ended generation, so the pages take no order with other decisions and a row left behind changes no answer.
+    -- The walk is not durable: an opened writer, a recovered one and a finished restore walk from the start.
+    -- A parked database reclaims nothing until it opens again.
+    -- A follower and a replay apply the recorded deletes.
+    when: BoundReclaimJudged(page)
+    requires: page.from_writer and page.alone
+    ensures:
+        page.deleted_live_rows = 0
+}
+
+rule RefuseBoundReclaimOutsideTheWriter {
+    -- A reclamation from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses the batch InvalidMutation naming it and records nothing.
+    when: BoundReclaimJudged(page)
+    requires: not page.from_writer or not page.alone
+    ensures:
+        page.applied = false
 }
 
 rule RefuseSweepOutsideTheWriter {
