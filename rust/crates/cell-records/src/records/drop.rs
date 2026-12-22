@@ -33,6 +33,11 @@ pub enum HoldDecision {
     Released { statement: [u8; 32] },
     /// The database belongs to no installation, so no hold can cover it.
     NoInstallation,
+    /// `branch` is the dropped database, and `database`, its parent, recorded the end of it before this order was sent. No
+    /// hold stood at `position` of the parent, and none was committed between `position` and that record. A hold placed after
+    /// the record does not cover the branch, so no hold can follow this order. RTDB checks both ids against its own records and
+    /// takes the rest from the owner.
+    BranchRetired { database: Db, branch: Db, position: u64 },
 }
 
 /// Why no legal hold keeps the dropped database.

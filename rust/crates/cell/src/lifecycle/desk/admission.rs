@@ -71,6 +71,21 @@ impl LifecycleDesk {
         }, budget).await
     }
 
+    /// Refuses a drop whose hold decision names the end of another branch, or an end that another database than the parent
+    /// recorded. A retry can come after the birth record was forgotten. Then only the branch is compared, and nothing is at
+    /// risk: the disposal compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
+    async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
+        use rtdb_cell_records::records::{DropHolds, HoldDecision};
+
+        let DropHolds::Ordered(HoldDecision::BranchRetired { database, branch, .. }) = holds else { return Ok(()) };
+        let born = self.records.named(&self.cell, db).await?.map(|named| named.value);
+        if *branch != db || born.is_some_and(|born| born.fork_source.is_none_or(|source| source.parent != *database)) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,
+                "The hold decision must name the dropped branch and the database it was forked from"));
+        }
+        Ok(())
+    }
+
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
     /// [`LifecycleOutcome`].
     pub async fn admit(
@@ -198,6 +213,7 @@ impl LifecycleDesk {
         }
 
         if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
+            self.refuse_foreign_branch_end(*db, &record.holds).await?;
             let mut selected = record.clone();
             selected.origin.retry = Some(rtdb_cell_records::records::RetryId::new(
                 caller.principal(), receipt_key.key.as_bytes(),

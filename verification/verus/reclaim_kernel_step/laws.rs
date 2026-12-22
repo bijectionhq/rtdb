@@ -12,6 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
+    HoldOrigin, LaterHolds, later_holds_step,
 };
 use vstd::prelude::*;
 
@@ -448,6 +449,26 @@ pub fn a_hold_after_the_order_keeps_an_unread_range(facts: DisposalFacts<i64, u6
 {
     let step = unread_step(&facts);
     assert(step is Keep);
+}
+
+// The decision of an order is final only with RTDB's own record of the database's origin.
+
+pub fn an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent(origin: HoldOrigin)
+    requires
+        origin.ended is None,
+        origin.parent is Some || origin.founder != Some(origin.database),
+{
+    let later = later_holds_step(&origin);
+    assert(later is Possible);
+}
+
+pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin)
+    requires
+        origin.ended is Some,
+        origin.ended->Some_0.branch != origin.database || origin.parent != Some(origin.ended->Some_0.original),
+{
+    let later = later_holds_step(&origin);
+    assert(later is Possible);
 }
 
 pub fn an_unknown_family_or_a_fork_under_way_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)

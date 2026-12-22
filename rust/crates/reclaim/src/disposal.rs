@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
-    kernel_step,
+    kernel_step::{self, EndedBranch, LaterHolds},
 };
 
 /// Why an ended database's disposal cannot advance yet.
@@ -32,23 +32,8 @@ pub enum AwaitReason {
 pub enum OrderedHolds {
     #[default]
     Unknown,
-    /// The order carried this decision, stored with the drop.
-    Clear { decision: String },
-}
-
-/// Whether a legal hold can have been acknowledged after the decision in [`OrderedHolds`] was read.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum LaterHolds {
-    /// It can, or nothing is known. This is the answer for every database that is not proven to be an original: a hold on the
-    /// installation is still acknowledged while the drop of one of its branches is under way, and the order does not show it.
-    /// A decision that the owner of the holds read later ends this wait. It enters here, as a variant that carries it.
-    #[default]
-    Possible,
-    /// The database is an original, and its order names the writer that was frozen before its holds were read. A hold is
-    /// committed by that writer, so none came later. The premise is about the owner of the holds, and nothing here checks it:
-    /// Bijection freezes the writer first, in `begin_rtdb_disposal`. RTDB's part is `drop_selected`, which refuses the drop if
-    /// another writer took over. Bijection's deletion fence does not carry this: it expires, and an abort lifts it.
-    ClosedBeforeOrder,
+    /// The order carried this decision, stored with the drop. `ended` is the branch whose recorded end it names.
+    Clear { decision: String, ended: Option<EndedBranch> },
 }
 
 /// What was observed of a drop whose generation range is not certified whole.
@@ -77,7 +62,7 @@ impl UnreadEvidence {
         kernel_step::UnreadFacts {
             recorded: self.recorded,
             no_hold: self.mark_closed && matches!(self.holds, OrderedHolds::Clear { .. }),
-            hold_current: matches!(self.later_holds, LaterHolds::ClosedBeforeOrder),
+            hold_current: !matches!(self.later_holds, LaterHolds::Possible),
             readers: self.readers,
             accounted: self.accounted,
         }
@@ -390,7 +375,7 @@ mod tests {
     fn an_order_without_a_hold_decision_keeps_an_uncovered_drop() {
         let mut store = store(CheckedEnding::dropped(DB, 7, None));
         store.0.unread = UnreadEvidence {
-            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into() },
+            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None },
             later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true,
             readers: kernel_step::FamilyReaders::Living, accounted: true,
         };
@@ -400,7 +385,7 @@ mod tests {
         assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
         store.0.unread.holds = OrderedHolds::Unknown;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into() };
+        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into(), ended: None };
         store.0.unread.later_holds = LaterHolds::Possible;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage), "a branch can be held after its order");
         store.0.unread.later_holds = LaterHolds::ClosedBeforeOrder;

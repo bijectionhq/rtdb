@@ -77,10 +77,22 @@ message HoldDecision {
   message Released { bytes statement_digest = 1; }
   // The database belongs to no installation, so no hold can cover it.
   message NoInstallation {}
+  // The Drop is for a branch, and the branch's parent recorded its end before this order was sent. No hold stood at
+  // `position` of the parent, and none was committed between `position` and that record. The owner never lets a hold that is
+  // placed after the record cover the branch. A Drop of a branch that carries `none_stands` instead says nothing about
+  // holds placed after it, so the branch waits until its whole history is certified.
+  message BranchRetired {
+    // The parent, which records the holds and the end of the branch.
+    bytes database_id = 1;
+    // The branch. It must be the database that the order drops.
+    bytes branch_id = 2;
+    uint64 position = 3;
+  }
   oneof decision {
     NoneStands none_stands = 1;
     Released released = 2;
     NoInstallation no_installation = 3;
+    BranchRetired branch_retired = 4;
   }
 }
 

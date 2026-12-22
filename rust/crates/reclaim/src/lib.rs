@@ -18,7 +18,7 @@ pub use cold_erasure::{
 };
 pub use disposal::{
     AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalObservation,
-    DisposalRead, DisposalVerdict, FinalRetirementPlan, LaterHolds, MarkCloseAdmission, OrderedHolds, OwedVerdict, RecordedEnding, UnreadAdmission,
+    DisposalRead, DisposalVerdict, FinalRetirementPlan, MarkCloseAdmission, OrderedHolds, OwedVerdict, RecordedEnding, UnreadAdmission,
     UnreadEvidence, disposal_verdict, owed_verdict, retention_hold_active,
 };
 pub use due::{DueEvidence, DueItem, due_items};
@@ -27,7 +27,7 @@ pub use evidence::{
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
 pub use history::{Refusal, check_history_floor};
-pub use kernel_step::{FamilyReaders, OwedFacts, RootDecision, root_deletion_key};
+pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step, root_deletion_key};
 pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,

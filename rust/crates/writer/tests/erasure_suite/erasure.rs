@@ -3451,7 +3451,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
-    let order = DropOrder { holds: OrderedHolds::Clear { decision: "none stands".into() }, ..DropOrder::unknown() };
+    let order = DropOrder { holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None }, ..DropOrder::unknown() };
     collector.dispose_ordered(&log, ended, order).await.unwrap();
     let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
     assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));

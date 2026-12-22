@@ -8,8 +8,8 @@ use rtdb_lineage::{lineage::{hold_fence::HoldFence, owed_erase::OwedErase, unrea
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
-    Coverage, DisposalVerdict, FamilyReaders, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding, UnreadEvidence, Witness,
-    disposal_verdict,
+    Coverage, DisposalVerdict, EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding,
+    UnreadEvidence, Witness, disposal_verdict, later_holds_step,
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
@@ -38,8 +38,8 @@ pub(in crate::passes) struct UnreadInquiry<'a> {
 pub enum UnreadWait {
     /// The drop's order says nothing, or nothing usable, about legal holds.
     HoldDecision,
-    /// The database is a branch, or nothing proves that it is not. A hold placed after its drop was ordered may cover it, and
-    /// no later decision about holds is at hand ([`LaterHolds::Possible`]).
+    /// A hold placed after the drop was ordered may cover the database ([`LaterHolds::Possible`]). It is a branch, or nothing
+    /// proves that it is not, and its order does not name its recorded end.
     BranchHold,
     /// This storage domain has no masking marks to close, or the database lost its own.
     MaskingMark,
@@ -67,8 +67,8 @@ impl std::fmt::Display for UnreadWait {
         match self {
             Self::HoldDecision => write!(f, "The drop's order carries no usable decision about legal holds, which counts as a hold. {certified}"),
             Self::BranchHold => write!(f, "The database is a branch, or its origin could not be read. A legal hold placed after its drop was ordered \
-                        may cover it, and the order does not show such a hold. It can finish once every generation is certified, or once \
-                        the owner of the holds decides again after the order."),
+                        may cover it, because the order does not name the recorded end of this branch in its parent (`branch_retired`). \
+                        A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
@@ -170,13 +170,15 @@ pub(in crate::passes) async fn unborn_fork(
     Ok(false)
 }
 
-/// Only a database that its birth record names as the founder of its family, and that no lineage link gives a parent, is an
-/// original. A missing or unreadable record proves nothing, so the database counts as a branch.
-async fn later_holds(store: &UnitStore, database: Uuid, manifest: &lineage::Lineage) -> LaterHolds {
-    match lineage_secrets::lineage_of(store, database).await {
-        Ok(founder) if founder == database && manifest.parent().is_none() => LaterHolds::ClosedBeforeOrder,
-        Ok(_) | Err(_) => LaterHolds::Possible,
-    }
+/// Judges the order against what RTDB itself recorded about the database's origin. `ended` is all that the order adds. A
+/// missing or unreadable birth record proves nothing.
+async fn later_holds(store: &UnitStore, database: Uuid, manifest: &lineage::Lineage, ended: Option<EndedBranch>) -> LaterHolds {
+    later_holds_step(&HoldOrigin {
+        database: database.as_u128(),
+        founder: lineage_secrets::lineage_of(store, database).await.ok().map(|founder| founder.as_u128()),
+        parent: manifest.parent().map(|parent| parent.as_u128()),
+        ended,
+    })
 }
 
 pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
@@ -218,8 +220,8 @@ impl Reader<'_, '_> {
             DisposalAdmission::Retired(RecordedEnding::Terminal { end }) | DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end }) =>
                 return Ok(match stored.filter(|record| record.end == *end) {
                     Some(record) => UnreadEvidence {
-                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds },
-                        later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true, readers: readers(&record.relatives), accounted: true,
+                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds, ended: None },
+                        later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
                     },
                     None => UnreadEvidence::unknown(),
                 }),
@@ -228,8 +230,8 @@ impl Reader<'_, '_> {
         let Some(inquiry) = self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped) else {
             return Ok(UnreadEvidence::unknown());
         };
-        let OrderedHolds::Clear { decision } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
-        let later_holds = later_holds(store, database, manifest).await;
+        let OrderedHolds::Clear { decision, ended } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
+        let later_holds = later_holds(store, database, manifest, *ended).await;
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::BranchHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
@@ -516,16 +518,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_proven_original_is_closed_to_later_holds() {
+    async fn only_a_proven_original_or_a_branch_with_a_recorded_end_is_free_of_later_holds() {
         let store = rtdb_unit_store::memory::units();
         let (parent, fork, unlinked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let judged = async |database| later_holds(&store, database, &lineage::lineage(&store, database).await.unwrap()).await;
+        let ordered = async |database, ended| later_holds(&store, database, &lineage::lineage(&store, database).await.unwrap(), ended).await;
+        let judged = async |database| ordered(database, None).await;
         assert_eq!(judged(parent).await, LaterHolds::Possible, "no birth record");
         lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
         assert_eq!(judged(parent).await, LaterHolds::ClosedBeforeOrder);
         lineage_secrets::write_birth(&store, fork, fork).await.unwrap();
         lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
         assert_eq!(judged(fork).await, LaterHolds::Possible, "a lineage link names a parent");
+        let ended = |branch: Uuid, original: Uuid| Some(EndedBranch { branch: branch.as_u128(), original: original.as_u128() });
+        assert_eq!(ordered(fork, ended(fork, parent)).await, LaterHolds::BranchEndedFirst);
+        assert_eq!(ordered(fork, ended(unlinked, parent)).await, LaterHolds::Possible, "the end of another branch");
+        assert_eq!(ordered(fork, ended(fork, unlinked)).await, LaterHolds::Possible, "its parent did not record the end");
+        assert_eq!(ordered(parent, ended(fork, parent)).await, LaterHolds::Possible, "the end of a branch says nothing about its original");
         lineage_secrets::write_birth(&store, unlinked, parent).await.unwrap();
         assert_eq!(judged(unlinked).await, LaterHolds::Possible, "another database founded its family");
     }

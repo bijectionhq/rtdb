@@ -5,8 +5,9 @@ import RTDB.Reclaim.Kernel
 Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked to `RTDB.Reclaim.Kernel`.
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
-`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code` and `owed_code` are the coded
-projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step` and `owed_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code` and
+`later_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step` and
+`later_holds_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -171,5 +172,32 @@ theorem link_unread_code (dropped staging : Bool) (u : RTDB.Reclaim.Kernel.Unrea
   obtain ⟨recorded, noHold, holdCurrent, readers, accounted⟩ := u
   cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases holdCurrent <;> cases readers <;> cases accounted <;>
     simp [unread_code, RTDB.Reclaim.Kernel.unreadStep, readersCode, unreadStepCode]
+
+private def laterCode : RTDB.Reclaim.Kernel.LaterHolds → Int
+  | .possible => 0
+  | .closedBeforeOrder => 1
+  | .branchEndedFirst => 2
+
+/-- `later_holds_step` is `laterHolds` on an order that names no end. -/
+theorem link_later_code_without_an_end (database : Nat) (founder parent : Option Nat) (branch original : Nat) :
+    later_code database founder parent false branch original =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none⟩) := by
+  cases parent with
+  | some source => simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
+  | none =>
+    cases founder with
+    | none => simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
+    | some first =>
+      by_cases same : first = database <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, same]
+
+/-- `later_holds_step` is `laterHolds` on an order that names the end of a branch. -/
+theorem link_later_code_with_an_end (database : Nat) (founder parent : Option Nat) (branch original : Nat) :
+    later_code database founder parent true branch original =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩⟩) := by
+  cases parent with
+  | none => cases founder <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
+  | some source =>
+    by_cases named : branch = database <;> by_cases recorded : original = source <;>
+      simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, named, recorded]
 
 end RTDB.Link.reclaim_kernel_step

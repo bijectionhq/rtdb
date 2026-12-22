@@ -198,7 +198,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "a database that is not proven to be an original waits for a later hold decision": "Ok\\(founder\\) if founder == database && manifest\\.parent\\(\\)\\.is_none\\(\\) => LaterHolds::ClosedBeforeOrder,\\s*Ok\\(_\\) \\| Err\\(_\\) => LaterHolds::Possible,[\\s\\S]*?let later_holds = later_holds\\(store, database, manifest\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::BranchHold\\)\\); \\}",
+        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: manifest\\.parent\\(\\)\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*\\}\\)[\\s\\S]*?let later_holds = later_holds\\(store, database, manifest, \\*ended\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::BranchHold\\)\\); \\}",
         "a last segment that opens keeps the database, with or without a reader": "\\(Asked::LastSegment, false\\)[\\s\\S]*?let wait = match accounting \\{\\s*Ok\\(Accounting::Whole\\(history\\)\\) if history\\.last_segment_opens\\(\\) => UnreadWait::LastSegment,"
       }
     },
@@ -215,7 +215,7 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Ordered\\(HoldDecision::NoInstallation\\) \\| DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(decision @ \\(HoldDecision::NoneStands \\{ \\.\\. \\} \\| HoldDecision::Released \\{ \\.\\. \\}\\)\\) =>"
+        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Ordered\\(HoldDecision::NoInstallation\\) \\| DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(decision @ \\(HoldDecision::NoneStands \\{ \\.\\. \\} \\| HoldDecision::Released \\{ \\.\\. \\}\\)\\) => clear\\(decision, None\\),\\s*DropHolds::Ordered\\(decision @ HoldDecision::BranchRetired \\{ database, branch, \\.\\. \\}\\) =>\\s*clear\\(decision, Some\\(EndedBranch \\{ branch: branch\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\)\\),"
       }
     },
     {
@@ -224,7 +224,7 @@
       ],
       "require": {
         "an unread range is clear of holds only over a closed masking mark": "no_hold: self\\.mark_closed && matches!\\(self\\.holds, OrderedHolds::Clear \\{ \\.\\. \\}\\),",
-        "only an original closed before its order needs no later hold decision": "hold_current: matches!\\(self\\.later_holds, LaterHolds::ClosedBeforeOrder\\),",
+        "a range that nothing certifies stays while a later hold is possible": "hold_current: !matches!\\(self\\.later_holds, LaterHolds::Possible\\),",
         "UnreadAdmission has a private field and one construction site": "pub struct UnreadAdmission\\(Uuid\\);[\\s\\S]*?kernel_step::Disposal::RecordUnread => DisposalVerdict::RecordUnread\\(UnreadAdmission\\(db\\)\\),"
       }
     },

@@ -1,7 +1,7 @@
 //! The pass D kernel's decisions over plain integers and booleans (Pass D §2, laws 1 to 8).
 //!
-//! Self-contained so that a proof area can mount it: it imports nothing, names no database identifier, object key,
-//! time or budget type, and walks no ordered-collection range. Opaque readers, successors and hold deadlines
+//! Self-contained so that a proof area can mount it: it imports nothing, names no object key, time or budget type, and
+//! walks no ordered-collection range. [`later_holds_step`] alone compares databases, by the number of their ids. Opaque readers, successors and hold deadlines
 //! are type parameters. Callers project evidence and translate verdicts:
 //! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
 //! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s checkpoint selection and root verdict,
@@ -292,6 +292,24 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
         EndingStep::UnsealedFork { end_position: ended_at, inherited_cut: cut } => ended_at == cut,
         EndingStep::Dropped => false,
         EndingStep::Lost(_) => false,
+    }
+}
+
+/// `laterHolds`: an order that ends a branch is judged only as that. It must name this database and the parent it was
+/// forked from. Every other order is final only for a founder without a parent.
+pub open spec fn later_holds_of(origin: HoldOrigin) -> LaterHolds {
+    match (origin.ended, origin.parent, origin.founder) {
+        (Some(ended), Some(parent), _) => if ended.branch == origin.database && ended.original == parent {
+            LaterHolds::BranchEndedFirst
+        } else {
+            LaterHolds::Possible
+        },
+        (None, None, Some(founder)) => if founder == origin.database {
+            LaterHolds::ClosedBeforeOrder
+        } else {
+            LaterHolds::Possible
+        },
+        _ => LaterHolds::Possible,
     }
 }
 
@@ -1015,13 +1033,76 @@ pub struct UnreadFacts {
     pub recorded: bool,
     /// The drop's order carried a decision that no legal hold applies, and the masking mark is closed.
     pub no_hold: bool,
-    /// No hold can have been acknowledged after that decision was read. The order alone shows this only for an original.
+    /// No hold acknowledged after that decision was read can cover the database ([`later_holds_step`]).
     pub hold_current: bool,
     pub readers: FamilyReaders,
     /// Each uncovered generation that was asked about was read whole and owes no erase, is proven unreadable for good, or was
     /// never this log's. With a living reader all of them are asked about. Without one only those of the last segment are, which
     /// this pass could have certified, and one that still opens is not accounted for.
     pub accounted: bool,
+}
+
+/// Whether a legal hold acknowledged after the decision that a drop's order carries can cover the dropped database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum LaterHolds {
+    /// It can, or nothing is known.
+    Possible,
+    /// The database is an original, and its order names the writer that was frozen before its holds were read. A hold is
+    /// committed by that writer, so none came later. The premise is about the owner of the holds, and nothing here checks it:
+    /// Bijection freezes the writer first, in `begin_rtdb_disposal`. RTDB's part is `drop_selected`, which refuses the drop if
+    /// another writer took over. Bijection's deletion fence does not carry this: it expires, and an abort lifts it.
+    ClosedBeforeOrder,
+    /// The database is a branch, and its original recorded the end of the branch before the drop was ordered. A hold placed
+    /// after that record does not cover the branch, and one placed before it stops the record. The premise is again about the
+    /// owner of the holds: Bijection states it as its law `BranchEnd.order`.
+    BranchEndedFirst,
+    /// The disposal was admitted under one of the two answers above, and is not judged again.
+    SettledAtAdmission,
+}
+
+/// The branch that a drop's order says had ended, and the database that recorded the end.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct EndedBranch {
+    pub branch: u128,
+    pub original: u128,
+}
+
+/// Where a dropped database comes from, by RTDB's own records, and the branch that its order says had ended.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct HoldOrigin {
+    pub database: u128,
+    /// The founder of its family that its birth record names. `None` if the record is missing or unreadable.
+    pub founder: Option<u128>,
+    /// The database that its lineage says it was forked from.
+    pub parent: Option<u128>,
+    pub ended: Option<EndedBranch>,
+}
+
+/// The one decision that the hold decision of a drop's order is still true. A missing answer means that it may not be.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == later_holds_of(*origin),
+))]
+pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
+    match (origin.ended, origin.parent, origin.founder) {
+        (Some(ended), Some(parent), _) => {
+            if ended.branch == origin.database && ended.original == parent {
+                LaterHolds::BranchEndedFirst
+            } else {
+                LaterHolds::Possible
+            }
+        }
+        (None, None, Some(founder)) => {
+            if founder == origin.database {
+                LaterHolds::ClosedBeforeOrder
+            } else {
+                LaterHolds::Possible
+            }
+        }
+        _ => LaterHolds::Possible,
+    }
 }
 
 /// What the uncovered range of an ended database allows.
@@ -1229,6 +1310,24 @@ mod tests {
 
     const EXCUSED: UnreadFacts =
         UnreadFacts { recorded: true, no_hold: true, hold_current: true, readers: FamilyReaders::Living, accounted: true };
+
+    #[test]
+    fn an_order_stays_true_only_for_an_original_or_for_the_branch_whose_end_it_names() {
+        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None };
+        assert_eq!(later_holds_step(&original), LaterHolds::ClosedBeforeOrder);
+        assert_eq!(later_holds_step(&HoldOrigin { founder: None, ..original }), LaterHolds::Possible, "no birth record");
+        assert_eq!(later_holds_step(&HoldOrigin { founder: Some(9), ..original }), LaterHolds::Possible, "another founder");
+        assert_eq!(later_holds_step(&HoldOrigin { ended: Some(EndedBranch { branch: 1, original: 1 }), ..original }), LaterHolds::Possible,
+            "an original has no parent that could record its end");
+
+        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None };
+        let ended = |branch, original| Some(EndedBranch { branch, original });
+        assert_eq!(later_holds_step(&branch), LaterHolds::Possible, "a hold can follow the order of a branch");
+        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), ..branch }), LaterHolds::BranchEndedFirst);
+        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(3, 1), ..branch }), LaterHolds::Possible, "the end of a sibling");
+        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 9), ..branch }), LaterHolds::Possible, "not recorded in its parent");
+        assert_eq!(later_holds_step(&HoldOrigin { parent: None, ended: ended(2, 1), ..branch }), LaterHolds::Possible, "no known parent");
+    }
 
     #[test]
     fn an_uncovered_drop_retires_only_once_every_condition_of_its_exemption_holds() {

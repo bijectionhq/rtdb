@@ -200,6 +200,34 @@ inductive FamilyReaders where
   | living
   deriving DecidableEq
 
+/-- `kernel_step::LaterHolds`: whether a hold acknowledged after the decision in a drop's order can cover the database.
+The value for a disposal that was already admitted is left out: `later_holds_step` never answers it. -/
+inductive LaterHolds where
+  | possible
+  | closedBeforeOrder
+  | branchEndedFirst
+  deriving DecidableEq
+
+/-- `kernel_step::EndedBranch`: the branch that the order says had ended, and the database that recorded the end. -/
+structure EndedBranch where
+  branch : Db
+  original : Db
+
+/-- `kernel_step::HoldOrigin`. -/
+structure HoldOrigin where
+  database : Db
+  founder : Option Db
+  parent : Option Db
+  ended : Option EndedBranch
+
+/-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. -/
+def laterHolds (o : HoldOrigin) : LaterHolds :=
+  match o.ended, o.parent, o.founder with
+  | some ended, some parent, _ =>
+    if ended.branch = o.database ∧ ended.original = parent then .branchEndedFirst else .possible
+  | none, none, some founder => if founder = o.database then .closedBeforeOrder else .possible
+  | _, _, _ => .possible
+
 /-- `kernel_step::UnreadFacts`: what was established about a range that nothing certifies. -/
 structure Unread where
   recorded : Bool

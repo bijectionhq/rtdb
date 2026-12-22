@@ -584,6 +584,7 @@ The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope an
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 Drop receives the admitted scope and records its writer epoch with the original caller label.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
+The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another branch or another parent than the birth record.
 `rtdb.admin.v1.Admin/DeleteInstallation` returns the installation name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.
 The slot index binds each rekeyed event to its original arming and the restore marker that rekeyed it.

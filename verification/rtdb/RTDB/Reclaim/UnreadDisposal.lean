@@ -15,7 +15,7 @@ segment, `Orders` covers the hold decision an order carries, and `Records` cover
 
 namespace RTDB.Reclaim.UnreadDisposal
 
-open Kernel (Evidence FamilyReaders Unread UnreadStep unreadStep unreadOf verdict Db)
+open Kernel (Evidence FamilyReaders HoldOrigin LaterHolds Unread UnreadStep laterHolds unreadStep unreadOf verdict Db)
 
 /-- An exemption is a drop's only, and needs every condition. -/
 theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
@@ -115,7 +115,9 @@ structure Owner where
 /-- `closed` says that the database takes no hold once its drop is ordered. It is a premise, and nothing here proves it.
 For an original the writer fence carries it: Bijection freezes the writer before it reads the holds, a hold commits
 through that writer, and RTDB refuses the drop if the writer epoch it names has moved. A branch has no such fence: a hold
-on the installation commits in the original, whose writer goes on during the drop. -/
+on the installation commits in the original, whose writer goes on during the drop. For a branch whose end the original
+recorded before the drop, read `order` as that record and `hold` as a hold that covers the branch. A hold placed after the
+record covers no ended branch. That is Bijection's law `BranchEnd.order`, a premise here too. -/
 def act (closed : Bool) (o : Owner) : Event → Owner
   | .hold id =>
     match closed, o.decision with
@@ -157,6 +159,44 @@ theorem an_originals_decision_stays_current {o : Owner} (now : Current o) (later
   induction later generalizing o with
   | nil => exact now
   | cons e rest ih => exact ih (act_current now e)
+
+/-- A decision is used only for an original, or for a branch whose order names exactly that branch and the parent it was
+forked from. -/
+theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : laterHolds o ≠ .possible) :
+    (o.ended = none ∧ o.parent = none ∧ o.founder = some o.database) ∨
+      ∃ original, o.ended = some ⟨o.database, original⟩ ∧ o.parent = some original := by
+  obtain ⟨database, founder, parent, ended⟩ := o
+  cases ended with
+  | none =>
+    cases parent with
+    | some _ => exact (settled rfl).elim
+    | none =>
+      cases founder with
+      | none => exact (settled rfl).elim
+      | some founder =>
+        by_cases same : founder = database
+        · subst same
+          exact .inl ⟨rfl, rfl, rfl⟩
+        · exact (settled (if_neg same)).elim
+  | some ended =>
+    obtain ⟨branch, original⟩ := ended
+    cases parent with
+    | none => exact (settled rfl).elim
+    | some parent =>
+      by_cases same : branch = database ∧ original = parent
+      · obtain ⟨rfl, rfl⟩ := same
+        exact .inr ⟨_, rfl, rfl⟩
+      · exact (settled (if_neg same)).elim
+
+/-- Branch 2 of original 1. The end of a sibling, an end that another database recorded, and an order that names no end
+leave a later hold possible. So does the end of a branch in the order of its original. -/
+theorem the_end_of_another_branch_says_nothing :
+    laterHolds ⟨2, some 1, some 1, some ⟨2, 1⟩⟩ = .branchEndedFirst ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨3, 1⟩⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, none⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, some ⟨2, 1⟩⟩ = .possible := by
+  decide
 
 /-- A hold placed on the branch after the order: the stored decision still says that none stands, and one does. -/
 theorem a_branch_is_held_after_its_order :

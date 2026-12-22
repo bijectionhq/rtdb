@@ -1,12 +1,12 @@
-// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step` and `owed_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep}` for `verification/rtdb/link`
+// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step` and `later_holds_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds}` for
+// `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
-    DisposalFacts, EndingStep, FamilyReaders, OwedFacts, OwedStep, Removal, UnreadFacts, UnreadStep, lost_step, owed_step,
-    removal_step, skips_coverage_step,
-    unread_step,
+    DisposalFacts, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
+    UnreadStep, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, unread_step,
 };
 use vstd::prelude::*;
 
@@ -75,6 +75,36 @@ pub fn owed_projects_to_the_link(
         OwedStep::Wait => 2int,
     };
     assert(observed == owed_code(readers as int, masked, published, opened_clear, impossible, recorded));
+}
+
+/// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first. `branch` and `original` count only
+/// if the order names an end.
+pub open spec fn later_code(
+    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, branch: nat, original: nat,
+) -> int {
+    match parent {
+        Some(source) => if ended && branch == database && original == source { 2 } else { 0 },
+        None => match founder {
+            Some(first) => if !ended && first == database { 1 } else { 0 },
+            None => 0,
+        },
+    }
+}
+
+pub fn later_holds_projects_to_the_link(
+    database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, branch: u128, original: u128,
+) {
+    let origin = HoldOrigin { database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None } };
+    let later = later_holds_step(&origin);
+    let ghost observed = match later {
+        LaterHolds::Possible => 0int,
+        LaterHolds::ClosedBeforeOrder => 1int,
+        LaterHolds::BranchEndedFirst => 2int,
+        LaterHolds::SettledAtAdmission => 3int,
+    };
+    let ghost first: Option<nat> = match founder { Some(id) => Some(id as nat), None => None };
+    let ghost source: Option<nat> = match parent { Some(id) => Some(id as nat), None => None };
+    assert(observed == later_code(database as nat, first, source, ended, branch as nat, original as nat));
 }
 
 pub fn unread_projects_to_the_link(

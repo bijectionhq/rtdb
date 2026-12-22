@@ -453,16 +453,20 @@ It needs all of these:
 - The stored drop order carries a decision about legal holds, which its owner read from a complete list.
   The End must have selected that exact record.
   RTDB cannot check that the list was complete, and it does not read the holds again.
-  Without a later decision, a hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
-- No hold can have been placed after that decision.
+  A hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
+- No hold placed after that decision can cover the database (`kernel_step::later_holds_step`).
   For an original the writer fence shows this.
   Bijection freezes the writer before it reads the holds, a hold commits through that writer, and `drop_selected` refuses the drop if the writer epoch it names has moved.
   That epoch is part of the receipt's fingerprint, so a retry cannot name another one.
   Bijection's deletion fence is not the reason: it expires, and an abort lifts it.
   This is a premise about the owner of the holds, which the proof assumes.
   An order that names no writer epoch, from an operator or for a hosted installation, leaves the whole premise to whoever sends it.
-  A branch is not, so a branch waits (`LaterHolds::Possible`), and so does every database that its birth record does not prove to be the founder of its family.
-  A later decision from the owner of the holds would end that wait, but none can be supplied yet.
+  A branch has no such fence, because a hold is placed on its original, whose writer goes on.
+  Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  The order must name this branch, and as original the parent in the branch's own lineage.
+  This is a premise too, which Bijection states as its law `BranchEnd.order`.
+  A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
+  A repeated order keeps the first decision, so only certified coverage ends that wait.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
   The section below says what has to happen first.
 - No fork is being staged, and the family's permanent register names every relative.

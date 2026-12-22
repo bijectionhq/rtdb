@@ -234,6 +234,35 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
 }
 
 #[tokio::test]
+async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
+    use rtdb_cell_records::records::{ForkSource, HoldDecision, NamedRecord};
+
+    let (api, dispatcher, records) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let id = |id| Db(Uuid::from_u128(id));
+    let (parent, branch) = (id(98), id(99));
+    records.create_named(&Cell::new("cell-1"), branch, &NamedRecord {
+        fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 1, time_micros: None } }),
+        ..NamedRecord::new("branch", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    let order = |database, named, retry: u8| Request::Drop(DecodedDrop {
+        holds: HoldDecision::BranchRetired { database, branch: named, position: 40 },
+        ..DecodedDrop::try_from(proto::DropRequest {
+            scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(branch.0.as_bytes()), writer_epoch: 2 }),
+            retry_key: Bytes::from(vec![retry; 16]),
+            caller_label: Bytes::from_static(b"retirement"),
+            holds: Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+        }).unwrap()
+    });
+    assert!(api.dispatch(&caller, None, None, order(parent, id(97), 1)).await.is_err(), "the end of a sibling");
+    assert!(api.dispatch(&caller, None, None, order(id(97), branch, 2)).await.is_err(), "an end that its parent did not record");
+    assert!(dispatcher.acts.lock().is_empty());
+    let done = api.dispatch(&caller, None, None, order(parent, branch, 3)).await.unwrap();
+    assert!(matches!(done, Done::Dropped(_)));
+    assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
 async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     let (api, _, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };

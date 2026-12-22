@@ -103,6 +103,9 @@
     "proof::link_projection::owed_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_hold_after_the_order_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::production::later_holds_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_end_settles_only_the_branch_and_the_parent_it_names": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unaccounted_range_is_kept_with_or_without_a_reader": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::nothing_unread_is_excused_before_its_incident_is_stored": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -1019,6 +1022,57 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "unread_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_sibling_settles_a_branch": {
+      "defect": "The recorded end of one branch is used for another branch of the same original.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            if ended.branch == origin.database && ended.original == parent {",
+          "replace": "            if ended.original == parent {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "later_holds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_settles_a_branch_of_another_parent": {
+      "defect": "The end is taken from a database that is not the parent, whose holds it says nothing about.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            if ended.branch == origin.database && ended.original == parent {",
+          "replace": "            if ended.branch == origin.database {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "later_holds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_of_another_family_counts_as_an_original": {
+      "defect": "A database that another one founded is taken for an original.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            if founder == origin.database {",
+          "replace": "            if founder == origin.database || true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "later_holds_step",
           "category": "postcondition not satisfied"
         }
       ]
