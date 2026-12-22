@@ -301,6 +301,18 @@ pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>
     suspended == Some(named) || (barred && named == current)
 }
 
+/// `dropFence`: a decision that read a list of holds carries the fence of the suspension that stands, and reaches it where the
+/// holds were read in the dropped database. Only over a head that nothing can suspend may it carry none.
+pub open spec fn drop_fence_of(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
+    match told {
+        Some(told) => fence == Some(told) && match read {
+            Some(read) => told <= read,
+            None => true,
+        },
+        None => barred,
+    }
+}
+
 /// `suspendWriter`: an epoch is frozen unless a resume retired it or no writer has had it yet.
 pub open spec fn suspend_writer_of(named: u64, current: u64, retired: u64) -> SuspendWriter {
     if named <= retired {
@@ -1147,6 +1159,26 @@ pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>, barred
     }
 }
 
+/// Whether the hold decision of a drop's order was taken over the suspension that stands. `told` is the fence that the decision
+/// carries, `fence` the one that the suspension keeps, also over erases. `read` is where the holds were read, if that was the
+/// dropped database: a position below the fence can miss a hold. A position of another database says nothing here.
+///
+/// The epoch alone lets a decision from an earlier suspension through, if its order names the new epoch. An issuer that reads
+/// the holds first and copies the fence afterwards still passes: only who may order a drop stops that one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == drop_fence_of(told, read, fence, barred),
+))]
+pub fn drop_fence_step(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
+    let Some(told) = told else {
+        return barred;
+    };
+    match (fence, read) {
+        (Some(fence), Some(read)) => fence == told && told <= read,
+        (Some(fence), None) => fence == told,
+        (None, _) => false,
+    }
+}
+
 /// What a suspension that names a writer epoch does.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -1392,6 +1424,19 @@ mod tests {
         assert!(drop_writer_step(4, 4, None, true), "nothing can suspend a quarantined head");
         assert!(drop_writer_step(4, 9, Some(4), true), "it was quarantined while suspended");
         assert!(!drop_writer_step(4, 5, None, true));
+    }
+
+    #[test]
+    fn a_hold_decision_belongs_to_the_suspension_that_stands() {
+        assert!(drop_fence_step(Some(40), None, Some(40), false), "the holds were read in the custody ledger");
+        assert!(!drop_fence_step(Some(30), None, Some(40), false), "it was resumed since, and a hold can lie between");
+        assert!(!drop_fence_step(None, None, Some(40), false), "the decision says nothing about a suspension");
+        assert!(!drop_fence_step(Some(40), None, None, false), "no suspension stands");
+        assert!(drop_fence_step(Some(40), Some(40), Some(40), false));
+        assert!(!drop_fence_step(Some(40), Some(39), Some(40), false), "the read can have missed the last commit");
+        assert!(drop_fence_step(None, None, None, true), "nothing can suspend a quarantined head");
+        assert!(drop_fence_step(Some(40), None, Some(40), true), "it was quarantined while suspended");
+        assert!(!drop_fence_step(Some(30), None, Some(40), true));
     }
 
     #[test]

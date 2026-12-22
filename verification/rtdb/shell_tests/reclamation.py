@@ -1520,7 +1520,9 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
         for law, original, replacement in (
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
-             "Some(scope.writer_epoch),\n                WriterAdmission::Serving", "None,\n                WriterAdmission::Serving"),
+             "(Some(scope.writer_epoch), fence.map(|cut| cut.position))", "(None, fence.map(|cut| cut.position))"),
+            ("a drop is refused by the verified step unless its hold decision carries the fence of the suspension",
+             "!drop_fence_step(told.fence, told.read, fence, barred)", "false"),
             ("a drop is refused by the verified step unless it names the writer that the suspension froze",
              "let barred = committed.standing.is_quarantined() || only_ends(&committed.head);", "let barred = true;"),
             ("an ordered drop without a writer epoch is refused before its receipt", "            record.require_writer()?;\n", ""),

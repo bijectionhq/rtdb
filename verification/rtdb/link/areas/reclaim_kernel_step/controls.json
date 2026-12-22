@@ -98,6 +98,20 @@
     "replace": "None => if named == current { 1 } else { 0 },"
   },
   {
+    "name": "a_decision_without_a_fence_projected_as_current",
+    "theorem": "link_fence_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "        None => if barred { 1 } else { 0 },",
+    "replace": "        None => 1,"
+  },
+  {
+    "name": "a_read_below_the_fence_projected_as_current",
+    "theorem": "link_fence_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "if told == fence && told <= read { 1 } else { 0 },",
+    "replace": "if told == fence { 1 } else { 0 },"
+  },
+  {
     "name": "a_retired_writer_projected_as_frozen",
     "theorem": "link_suspend_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",

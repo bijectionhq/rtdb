@@ -6,8 +6,8 @@ Pass D kernel step (`rust/crates/reclaim/src/kernel_step.rs`, b3217c23bf) linked
 
 `projects_known`, `compacts_through` and `hold_until` are the production contracts of `project_step`,
 `compact_through` and `retention_hold_step`. `removal_code`, `skips_code`, `lost_code`, `unread_code`, `owed_code`,
-`later_code`, `writer_code` and `suspend_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
-`owed_step`, `later_holds_step`, `drop_writer_step` and `suspend_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
+`later_code`, `writer_code`, `fence_code` and `suspend_code` are the coded projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`,
+`owed_step`, `later_holds_step`, `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` in `verification/verus/reclaim_kernel_step/link_projection.rs`.
 `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence` (the ending's database, the keeper
 witness, the lineage's parent), which the kernel step receives already judged as `held` and booleans; its Verus
 contract `disposal_of` restates `verdictWith` clause for clause.
@@ -209,6 +209,11 @@ theorem link_writer_code (named current : Nat) (suspended : Option Nat) (barred 
   | some epoch =>
     cases barred <;> by_cases same : named = current <;> by_cases frozen : epoch = named <;>
       simp_all [writer_code, RTDB.Reclaim.Kernel.dropWriter, eq_comm]
+
+/-- `drop_fence_step` is `dropFence`. -/
+theorem link_fence_code (told read fence : Option Nat) (barred : Bool) :
+    fence_code told read fence barred = if RTDB.Reclaim.Kernel.dropFence told read fence barred then 1 else 0 := by
+  cases told <;> cases fence <;> cases read <;> cases barred <;> simp [fence_code, RTDB.Reclaim.Kernel.dropFence]
 
 private def suspendCode : RTDB.Reclaim.Kernel.SuspendWriter → Int
   | .frozen => 0

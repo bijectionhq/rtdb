@@ -495,6 +495,10 @@ It needs all of these:
   Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
   Bijection does so when an installation retires, and an operator's `Drop` and `DeleteInstallation` need the same.
   `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
+  A decision that read a list of holds also carries the position of the suspension's fence (`HoldDecision`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
+  Without it a decision from an earlier suspension would pass if its order named the new epoch.
+  The holds of an installation are read in its custody ledger, whose positions say nothing about this fence, so RTDB compares the position of the read only when it was read in the dropped database.
+  An issuer that reads the holds first and copies the fence afterwards still passes, and only the right to order a drop stops it.
   A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
   The drop therefore compares its epoch with the one the suspension names.
   A database that is only parked is not frozen, because a wake can commit a hold, so a drop that names its head's epoch is refused.
@@ -502,7 +506,7 @@ It needs all of these:
   A drop parks a serving database before it compares, so an order that names a serving writer is refused.
   After a resume the frozen epoch is gone, and the holds have to be looked at again.
   A quarantined database has no writer to suspend, and its order names the epoch of its head. So does the order for a head that has no version left for a park.
-  The epoch does not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
+  The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.

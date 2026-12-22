@@ -235,6 +235,15 @@ def laterHolds (o : HoldOrigin) : LaterHolds :=
 def dropWriter (named current : Nat) (suspended : Option Nat) (barred : Bool) : Bool :=
   suspended == some named || (barred && named == current)
 
+/-- `drop_fence_step`: whether a hold decision was taken over the suspension that stands. `told` is the fence that the decision
+carries, `read` where the holds were read if that was the dropped database, and `fence` the one that the suspension keeps. -/
+def dropFence (told read fence : Option Nat) (barred : Bool) : Bool :=
+  match told, fence, read with
+  | none, _, _ => barred
+  | some _, none, _ => false
+  | some told, some fence, none => told == fence
+  | some told, some fence, some read => told == fence && decide (told ≤ read)
+
 /-- `kernel_step::SuspendWriter`. -/
 inductive SuspendWriter where
   | frozen

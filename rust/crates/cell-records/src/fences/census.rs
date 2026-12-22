@@ -94,6 +94,8 @@ pub struct FrozenMember {
     pub caller_label: Vec<u8>,
     /// The epoch that the suspension names, and that the Drop names.
     pub writer_epoch: u64,
+    /// The position of the suspension's fence. A decision that read a list of holds carries it.
+    pub fence: u64,
     pub frozen_at_millis: i64,
     /// The first order of the Drop bound this issuance time. Every retry replays the same lifecycle receipt key.
     pub drop_issued_at_millis: Option<i64>,
@@ -324,12 +326,12 @@ impl FenceCensus {
         }
     }
 
-    /// Records that the member is suspended at `writer_epoch`. A member found frozen at the same epoch stays as it is, with
-    /// the Drop that was ordered over it: that Drop may still end the member, and its receipt then says who did. A resume
-    /// retires the epoch and refuses that Drop for good. The next freeze has a later epoch, and its Drop is a new order with a
-    /// receipt of its own.
+    /// Records that the member is suspended at `writer_epoch`, with its fence at `fence`. A member found frozen at the same epoch
+    /// stays as it is, with the Drop that was ordered over it: that Drop may still end the member, and its receipt then says who
+    /// did. A resume retires the epoch and refuses that Drop for good. The next freeze has a later epoch, and its Drop is a new
+    /// order with a receipt of its own.
     pub async fn record_frozen(
-        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
+        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, fence: u64, now_millis: i64,
     ) -> Result<CensusMember> {
         loop {
             let (key, held) = self.frozen_member(rebuild, database).await?;
@@ -346,7 +348,7 @@ impl FenceCensus {
             }
             let member = CensusMember {
                 disposal: MemberDisposal::Frozen(FrozenMember {
-                    caller_label: caller_label.to_vec(), writer_epoch, frozen_at_millis: now_millis, drop_issued_at_millis: None,
+                    caller_label: caller_label.to_vec(), writer_epoch, fence, frozen_at_millis: now_millis, drop_issued_at_millis: None,
                 }),
                 ..held.value.clone()
             };
@@ -502,21 +504,21 @@ mod tests {
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 5).await.unwrap_err().kind,
             Kind::Busy(BusyKind::FenceCensusUnsettled), "a decision from before the freeze orders nothing");
 
-        let frozen = census.record_frozen(id.rebuild, database, b"label", 4, 6).await.unwrap();
-        assert_eq!(census.record_frozen(id.rebuild, database, b"label", 4, 7).await.unwrap(), frozen, "a retry keeps the first freeze");
+        let frozen = census.record_frozen(id.rebuild, database, b"label", 4, 40, 6).await.unwrap();
+        assert_eq!(census.record_frozen(id.rebuild, database, b"label", 4, 40, 7).await.unwrap(), frozen, "a retry keeps the first freeze");
         assert_eq!(census.page(id.rebuild, None, 10).await.unwrap().members, vec![frozen, member(3, routed())],
             "an operator reads which member waits, and the others go on");
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 3, 8).await.unwrap_err().kind, conflict);
         assert_eq!(census.order_drop(id.rebuild, database, b"other", 4, 8).await.unwrap_err().kind, conflict);
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 8).await.unwrap(), 8);
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 9).await.unwrap(), 8, "a retry replays the first issuance time");
-        let MemberDisposal::Frozen(again) = census.record_frozen(id.rebuild, database, b"label", 4, 10).await.unwrap().disposal
+        let MemberDisposal::Frozen(again) = census.record_frozen(id.rebuild, database, b"label", 4, 40, 10).await.unwrap().disposal
         else { panic!("the member waits for its Drop") };
         assert_eq!(again.drop_issued_at_millis, Some(8), "a call without the order keeps the Drop that may still end the member");
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 11).await.unwrap(), 8);
 
         // It was resumed, and frozen again at a newer epoch.
-        census.record_frozen(id.rebuild, database, b"label", 9, 20).await.unwrap();
+        census.record_frozen(id.rebuild, database, b"label", 9, 40, 20).await.unwrap();
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 4, 21).await.unwrap_err().kind, conflict,
             "the decision over the first freeze is stale");
         assert_eq!(census.order_drop(id.rebuild, database, b"label", 9, 22).await.unwrap(), 22);

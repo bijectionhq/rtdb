@@ -10,7 +10,7 @@ mod storage;
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation};
 pub use passes::collector::{Collector, DropOrder};
 pub use passes::owed_erase::{NoPublisher, OwedErases};
-pub use rtdb_reclaim::{EndedBranch, OrderedHolds, kernel_step::{SuspendWriter, drop_writer_step, suspend_writer_step}};
+pub use rtdb_reclaim::{EndedBranch, OrderedHolds, kernel_step::{SuspendWriter, drop_fence_step, drop_writer_step, suspend_writer_step}};
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, census_names::CensusEntry, frames::{FrameStanding, FramesHeld, Standing}, holders::RootHolder, images::{ImageStanding, ImagesHeld}};
 pub use settlement::ProgressCoverage;
 pub use storage::{DeadlineCopies, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};

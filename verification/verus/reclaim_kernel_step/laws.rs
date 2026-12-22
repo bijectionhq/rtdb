@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, LaterHolds, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
+    HoldOrigin, LaterHolds, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
 };
 use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
 use vstd::prelude::*;
@@ -528,6 +528,16 @@ pub fn a_drop_of_a_barred_head_names_its_own_epoch(named: u64, current: u64)
     let own = drop_writer_step(current, current, None, true);
     let other = drop_writer_step(named, current, None, true);
     assert(own && !other);
+}
+
+/// A decision that was taken over another suspension, or that says nothing about one, never drops a database that can be
+/// suspended. One that read the holds in the dropped database itself reaches the fence.
+pub fn a_decision_drops_only_under_the_suspension_it_was_taken_over(told: Option<u64>, read: Option<u64>, fence: Option<u64>) {
+    let accepted = drop_fence_step(told, read, fence, false);
+    if accepted {
+        assert(told is Some && told == fence);
+        assert(read is Some ==> fence->Some_0 <= read->Some_0);
+    }
 }
 
 /// A park and a wake move the head's epoch, and a suspension that names the older one still freezes the head. A resume retires

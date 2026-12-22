@@ -115,7 +115,7 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
     };
     let frozen = match &member.disposal {
         MemberDisposal::Frozen(frozen) => Some(proto::FrozenFenceMember {
-            writer_epoch: frozen.writer_epoch, frozen_at_millis: frozen.frozen_at_millis,
+            writer_epoch: frozen.writer_epoch, frozen_at_millis: frozen.frozen_at_millis, fence_position: frozen.fence,
         }),
         _ => None,
     };
@@ -184,12 +184,12 @@ mod tests {
         let unborn = CensusMember::pending(DatabaseId([4; 16]), MemberStanding::Unborn, ledgers);
         let waiting = CensusMember {
             disposal: MemberDisposal::Frozen(FrozenMember {
-                caller_label: b"label".to_vec(), writer_epoch: 7, frozen_at_millis: 5, drop_issued_at_millis: None,
+                caller_label: b"label".to_vec(), writer_epoch: 7, fence: 40, frozen_at_millis: 5, drop_issued_at_millis: None,
             }),
             ..unborn.clone()
         };
         let waiting = census_member(&waiting);
-        assert_eq!(waiting.frozen.as_ref().map(|frozen| (frozen.writer_epoch, frozen.frozen_at_millis)), Some((7, 5)));
+        assert_eq!(waiting.frozen.as_ref().map(|frozen| (frozen.writer_epoch, frozen.fence_position, frozen.frozen_at_millis)), Some((7, 40, 5)));
         assert!(waiting.disposal.is_none() && waiting.disposal_pending, "it waits for the hold decision");
         let page = CensusPage {
             identity: identity.clone(), state: CensusState::Frozen { members: 3, taken_at_millis: 11 },

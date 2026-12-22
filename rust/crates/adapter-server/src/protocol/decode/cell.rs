@@ -884,10 +884,12 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
     let decision = match wire.decision {
         Some(Decision::NoneStands(none)) => HoldDecision::NoneStands {
             database: Db(uuid::Uuid::from_bytes(decode_database_id(&none.database_id)?.0)), position: none.position,
+            fence: none.fence_position,
         },
         Some(Decision::Released(released)) => HoldDecision::Released {
             statement: released.statement_digest.as_slice().try_into()
                 .map_err(|_| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
+            fence: released.fence_position,
         },
         Some(Decision::NoInstallation(_)) => HoldDecision::NoInstallation,
         Some(Decision::BranchRetired(retired)) => HoldDecision::BranchRetired {
@@ -1364,7 +1366,7 @@ mod tests {
         };
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "an order without a hold decision drops nothing");
-        let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: 11 });
+        let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: 11, fence_position: Some(40) });
         let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: dropped, decision: Some(decision) });
         request.holds = decision(Vec::new(), none.clone());
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
@@ -1373,7 +1375,7 @@ mod tests {
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
         assert_eq!(decoded.holds, HoldStatement {
             dropped: Db(uuid::Uuid::from_bytes([3; 16])),
-            decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11 },
+            decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11, fence: Some(40) },
         });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
         assert_eq!(decoded.retry_key, request.retry_key);

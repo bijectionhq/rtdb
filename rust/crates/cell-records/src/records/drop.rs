@@ -29,10 +29,21 @@ pub struct DropRecord {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum HoldDecision {
     /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
-    /// its custody ledger, never the quarantined database. Both are kept as evidence, and RTDB judges neither.
-    NoneStands { database: Db, position: u64 },
-    /// The holds that still stood were released by the signed statement of this digest.
-    Released { statement: [u8; 32] },
+    /// its custody ledger, never the quarantined database. RTDB judges `position` only if `database` is the dropped one.
+    /// `fence` is the position of the suspension that stood when the holds were read, and `None` only for a database that
+    /// nothing can suspend ([`HoldStatement::fence_told`]).
+    NoneStands {
+        database: Db,
+        position: u64,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        fence: Option<u64>,
+    },
+    /// The holds that still stood were released by the signed statement of this digest. `fence` is as in `NoneStands`.
+    Released {
+        statement: [u8; 32],
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        fence: Option<u64>,
+    },
     /// The database belongs to no installation, so no hold can cover it.
     NoInstallation,
     /// `database`, the parent of the dropped branch, recorded the end of the branch before this order was sent. No hold stood at
@@ -50,7 +61,26 @@ pub struct HoldStatement {
     pub decision: HoldDecision,
 }
 
+/// What a decision that was read from a list of holds says about the moment of the read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FenceTold {
+    /// The fence of the suspension over which the holds were read.
+    pub fence: Option<u64>,
+    /// Where the holds were read, if that was the dropped database. No other position can be compared with its fence.
+    pub read: Option<u64>,
+}
+
 impl HoldStatement {
+    /// The fence that this decision was taken over. `None` for a decision that read no list of holds.
+    pub fn fence_told(&self) -> Option<FenceTold> {
+        match self.decision {
+            HoldDecision::NoneStands { database, position, fence } =>
+                Some(FenceTold { fence, read: (database == self.dropped).then_some(position) }),
+            HoldDecision::Released { fence, .. } => Some(FenceTold { fence, read: None }),
+            HoldDecision::NoInstallation | HoldDecision::BranchRetired { .. } => None,
+        }
+    }
+
     /// Refuses the statement for a drop of any other database than the one it names.
     pub fn require_dropped(&self, database: Db) -> Result<()> {
         if self.dropped == database { return Ok(()); }
@@ -72,6 +102,13 @@ pub enum DropHolds {
 }
 
 impl DropHolds {
+    pub fn fence_told(&self) -> Option<FenceTold> {
+        match self {
+            Self::Ordered(statement) => statement.fence_told(),
+            Self::Unbound => None,
+        }
+    }
+
     /// The holds of an order that drops `database`: `statement`, unless it names another database.
     pub fn ordered(statement: HoldStatement, database: Db) -> Result<Self> {
         statement.require_dropped(database)?;

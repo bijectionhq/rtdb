@@ -92,23 +92,22 @@ impl LifecycleDesk {
     }
 
     /// Suspends `identity`'s database before the owner of its legal holds looks at them, and answers the writer epoch that
-    /// the Drop must name. A database that another caller has suspended is frozen already, and its suspension's epoch is
-    /// answered: if that caller resumes it, the Drop is refused.
+    /// the Drop must name and the position of the fence that its hold decision must carry. A database that another caller has
+    /// suspended is frozen already, and its suspension is answered: if that caller resumes it, the Drop is refused.
     pub(crate) async fn freeze_for_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
         identity: rtdb_cell_records::standing::SuspensionId,
-    ) -> Result<u64> {
+    ) -> Result<(u64, u64)> {
         let db = Db(identity.database_id);
         let name = self.recorded_name(db).await?;
         let budget = &DispatchBudget::standard(&self.monotonic);
         match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { name, pool, db, identity }, budget).await {
-            Ok(LifecycleOutcome::Suspended { identity, .. }) => Ok(identity.writer_epoch),
+            Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.head_position)),
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the suspension")),
             // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
-            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))
-                && error.context.contains_key("fence-position") =>
-            {
-                error.context.get("writer-epoch").and_then(serde_json::Value::as_u64).ok_or(error)
+            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) => {
+                let told = |name| error.context.get(name).and_then(serde_json::Value::as_u64);
+                told("writer-epoch").zip(told("fence-position")).ok_or(error)
             }
             Err(error) => Err(error),
         }

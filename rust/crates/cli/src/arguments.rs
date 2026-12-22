@@ -52,8 +52,9 @@ route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
 drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
 holds. Then send drop with writer_epoch, the epoch in the suspension receipt, and holds, what the owner of the holds\n\
-decided. RTDB refuses a drop without an epoch, and one whose epoch has moved because the database was resumed: suspend it\n\
-and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
+decided. A none_stands or released decision carries fence, the position of the fence cut in the same receipt, or null for a\n\
+quarantined database. RTDB refuses a drop without an epoch, and one whose epoch or fence is another because the database was\n\
+resumed: suspend it and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
 first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
 restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
 database: {\"restored\":DB,\"basis\":\"no_installation\"} for a database of no installation, or the basis\n\

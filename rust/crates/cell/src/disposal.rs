@@ -358,7 +358,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
     let said = |decision| DropHolds::ordered(HoldStatement { dropped, decision }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
-    let ordered = drop(said(HoldDecision::Released { statement: [3; 32] }));
+    let ordered = drop(said(HoldDecision::Released { statement: [3; 32], fence: Some(40) }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
@@ -369,9 +369,9 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
     let outside = drop(said(HoldDecision::NoInstallation));
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
-    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9 }));
+    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence: Some(40) }));
     assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
-    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32] } }));
+    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32], fence: Some(40) } }));
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),

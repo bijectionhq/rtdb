@@ -117,6 +117,9 @@
     "proof::laws::an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_order_that_names_neither_a_writer_nor_an_end_is_never_final": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::drop_writer_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::production::drop_fence_step": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::laws::a_decision_drops_only_under_the_suspension_it_was_taken_over": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::link_projection::drop_fence_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::laws::a_drop_names_the_frozen_writer_until_it_moves": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_drop_of_a_barred_head_names_its_own_epoch": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::suspend_writer_step": "rust/crates/reclaim/src/kernel_step.rs",
@@ -1227,6 +1230,57 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "drop_writer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_outlives_its_suspension": {
+      "defect": "The database was resumed and suspended again, and the hold decision from the first suspension is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        (Some(fence), None) => fence == told,",
+          "replace": "        (Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "drop_fence_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_says_nothing_about_a_suspension": {
+      "defect": "A decision that carries no fence drops a database that is not barred.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    let Some(told) = told else {\n        return barred;\n    };",
+          "replace": "    let Some(told) = told else {\n        return true;\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "drop_fence_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_holds_were_read_below_the_fence": {
+      "defect": "The holds were read in the dropped database before its last commit, and the decision is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        (Some(fence), Some(read)) => fence == told && told <= read,",
+          "replace": "        (Some(fence), Some(_)) => fence == told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "drop_fence_step",
           "category": "postcondition not satisfied"
         }
       ]

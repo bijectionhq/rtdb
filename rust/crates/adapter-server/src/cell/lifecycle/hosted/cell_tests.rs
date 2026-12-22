@@ -260,7 +260,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     records.forget_named(&cell, db).await.unwrap();
     // A retry decides about its holds again, at a later position. The first decision stays.
     let later = rtdb_cell_records::records::HoldStatement {
-        dropped: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40 },
+        dropped: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40, fence: Some(9) },
     };
     let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);

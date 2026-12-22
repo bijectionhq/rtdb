@@ -1,13 +1,13 @@
 // Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`, `later_holds_step`,
-// `drop_writer_step` and `suspend_writer_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, dropWriter, suspendWriter}` for
+// `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, dropWriter, dropFence, suspendWriter}` for
 // `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
     DisposalFacts, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
-    SuspendWriter, UnreadStep, drop_writer_step, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, suspend_writer_step,
+    SuspendWriter, UnreadStep, drop_fence_step, drop_writer_step, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, suspend_writer_step,
     unread_step,
 };
 use vstd::prelude::*;
@@ -92,6 +92,30 @@ pub fn drop_writer_projects_to_the_link(named: u64, current: u64, suspended: Opt
     let ghost observed = if accepted { 1int } else { 0int };
     let ghost frozen: Option<nat> = match suspended { Some(epoch) => Some(epoch as nat), None => None };
     assert(observed == writer_code(named as nat, current as nat, frozen, barred));
+}
+
+/// `dropFence` coded: 1 if the decision was taken over the suspension that stands.
+pub open spec fn fence_code(told: Option<nat>, read: Option<nat>, fence: Option<nat>, barred: bool) -> int {
+    match told {
+        None => if barred { 1 } else { 0 },
+        Some(told) => match fence {
+            None => 0,
+            Some(fence) => match read {
+                None => if told == fence { 1 } else { 0 },
+                Some(read) => if told == fence && told <= read { 1 } else { 0 },
+            },
+        },
+    }
+}
+
+pub open spec fn as_nat(place: Option<u64>) -> Option<nat> {
+    match place { Some(place) => Some(place as nat), None => None }
+}
+
+pub fn drop_fence_projects_to_the_link(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) {
+    let accepted = drop_fence_step(told, read, fence, barred);
+    let ghost observed = if accepted { 1int } else { 0int };
+    assert(observed == fence_code(as_nat(told), as_nat(read), as_nat(fence), barred));
 }
 
 /// `suspendWriter` coded: 0 frozen, 1 newer, 2 retired.

@@ -728,8 +728,8 @@ fn a_drop_record_without_its_hold_decision_is_refused() {
 fn a_hold_decision_drops_only_the_database_it_names() {
     let (dropped, other) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
     // The ledger that the decision was read from names neither, and is not judged.
-    let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 };
-    for decision in [ledger, HoldDecision::Released { statement: [3; 32] }, HoldDecision::NoInstallation] {
+    let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence: Some(40) };
+    for decision in [ledger, HoldDecision::Released { statement: [3; 32], fence: Some(40) }, HoldDecision::NoInstallation] {
         let statement = HoldStatement { dropped, decision };
         assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
         for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
@@ -744,6 +744,20 @@ fn a_hold_decision_drops_only_the_database_it_names() {
     }
 }
 
+#[test]
+fn only_a_position_of_the_dropped_database_is_compared_with_its_fence() {
+    let (dropped, ledger) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
+    let told = |decision| HoldStatement { dropped, decision }.fence_told();
+    let none = |database| HoldDecision::NoneStands { database, position: 7, fence: Some(40) };
+    assert_eq!(told(none(ledger)), Some(FenceTold { fence: Some(40), read: None }), "the ledger counts its own positions");
+    assert_eq!(told(none(dropped)), Some(FenceTold { fence: Some(40), read: Some(7) }));
+    assert_eq!(told(HoldDecision::Released { statement: [3; 32], fence: None }), Some(FenceTold { fence: None, read: None }));
+    assert_eq!(told(HoldDecision::NoInstallation), None);
+    assert_eq!(told(HoldDecision::BranchRetired { database: ledger, position: 7 }), None);
+    let silent = r#"{"released":{"statement":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}}"#;
+    assert!(serde_json::from_str::<HoldDecision>(silent).is_err(), "a stored decision always says whether it was taken over a fence");
+}
+
 #[tokio::test]
 async fn the_first_recorded_drop_stands() {
     let records = ControlRecords::on(RegisterStore::in_memory());
@@ -754,7 +768,7 @@ async fn the_first_recorded_drop_stands() {
         unreadable_by_micros: 10,
         origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
         holds: DropHolds::ordered(HoldStatement {
-            dropped: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 },
+            dropped: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence: Some(40) },
         }, db1).unwrap(),
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);

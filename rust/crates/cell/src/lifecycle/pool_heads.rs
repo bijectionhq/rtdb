@@ -22,7 +22,7 @@ use logkeeper_contract::{
     RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_erasure::drop_writer_step;
+use rtdb_erasure::{drop_fence_step, drop_writer_step};
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
@@ -525,9 +525,9 @@ impl PoolHeads {
         let selected = DropScope::observed(version, &committed.standing);
         if let DropEvidence::Named { record, scope, .. } = &evidence {
             if *scope != selected { return Err(rtdb_cell_records::standing::quarantined(db)); }
-            let suspended = match committed.standing.writer_admission() {
-                WriterAdmission::Suspended { scope, .. } => Some(scope.writer_epoch),
-                WriterAdmission::Serving { .. } => None,
+            let (suspended, fence) = match committed.standing.writer_admission() {
+                WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.position)),
+                WriterAdmission::Serving { .. } => (None, None),
             };
             let barred = committed.standing.is_quarantined() || only_ends(&committed.head);
             if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
@@ -535,6 +535,13 @@ impl PoolHeads {
                     &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                     format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
                         its legal holds again and order the drop with the suspended epoch"),
+                ));
+            }
+            if record.holds.fence_told().is_some_and(|told| !drop_fence_step(told.fence, told.read, fence, barred)) {
+                return Err(rtdb_writer::errors::writer_epoch_stale(
+                    &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
+                    format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
+                        holds now, and carry the position of the suspension's fence in the decision"),
                 ));
             }
         }
@@ -1877,8 +1884,21 @@ mod tests {
         assert_eq!((&moved.context["pool"], &moved.context["cell"]), (&log.db.pool.name.as_str().into(), &log.db.cell.as_str().into()));
         let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch)).await.unwrap_err();
         assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the suspension froze another epoch than the head's");
-        heads.drop_selected(db, parked.version(), order(0)).await.unwrap();
-        assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), order(0));
+        // The decision was taken over an earlier suspension, or over none, and its order names the epoch that is frozen now.
+        let decided = |fence| {
+            use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+            let DropEvidence::Named { name, mut record, scope } = order(0) else { panic!("a named drop") };
+            record.holds = DropHolds::ordered(HoldStatement {
+                dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence },
+            }, db).unwrap();
+            DropEvidence::Named { name, record, scope }
+        };
+        for fence in [None, Some(1)] {
+            let stale = heads.drop_selected(db, parked.version(), decided(fence)).await.unwrap_err();
+            assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+        }
+        heads.drop_selected(db, parked.version(), decided(Some(0))).await.unwrap();
+        assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), decided(Some(0)));
     }
 
     /// Node 2 seals over node 1's silent writer, which had committed positions 1 and 2.

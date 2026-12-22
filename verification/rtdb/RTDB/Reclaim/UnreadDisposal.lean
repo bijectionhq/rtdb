@@ -376,7 +376,8 @@ theorem park_keeps_the_holds (o : Original) : (between o .park).standing = o.sta
 
 /-- How a frozen writer meets the premise of `ClosedBeforeOrder`. The original is suspended when the holds are read, and the
 order names the epoch that the suspension names. Then the drop is accepted only while no hold followed the read, whatever came
-between. That the writer was frozen before the read is the owner's word, and nothing in RTDB checks it. -/
+between. That the writer was frozen before the read is the owner's word. RTDB checks only that the decision carries the fence of
+the suspension (`an_accepted_decision_was_taken_over_the_suspension`). -/
 theorem no_hold_follows_a_frozen_writer_that_the_order_names (later : List Between) {o : Original} {named : Nat}
     (halted : o.service = .suspended named) (reached : named ≤ o.epoch)
     (arrived : arrives named (later.foldl between o) = true) : (later.foldl between o).standing = o.standing := by
@@ -456,6 +457,47 @@ and is accepted. So the epoch alone does not show that the decision is still tru
 theorem a_writer_frozen_after_the_read_has_taken_a_hold :
     let live := [Between.hold 7, .suspend 1].foldl between ⟨1, 0, .serving, []⟩
     arrives 1 live = true ∧ 7 ∈ live.standing := by
+  decide
+
+/-- An accepted decision carries the fence of the suspension that stands. If its owner read the holds in the dropped database,
+it read at that fence or later. -/
+theorem an_accepted_decision_was_taken_over_the_suspension {told read fence : Option Nat}
+    (accepted : Kernel.dropFence told read fence false = true) :
+    ∃ place, told = some place ∧ fence = some place ∧ ∀ seen, read = some seen → place ≤ seen := by
+  cases told with
+  | none => simp [Kernel.dropFence] at accepted
+  | some told =>
+    cases fence with
+    | none => simp [Kernel.dropFence] at accepted
+    | some fence =>
+      cases read with
+      | none =>
+        have same : told = fence := by simpa [Kernel.dropFence] using accepted
+        subst same
+        exact ⟨told, rfl, rfl, fun _ absent => nomatch absent⟩
+      | some place =>
+        have both : told = fence ∧ told ≤ place := by simpa [Kernel.dropFence] using accepted
+        obtain ⟨same, reached⟩ := both
+        subst same
+        exact ⟨told, rfl, rfl, fun _ found => Option.some.inj found ▸ reached⟩
+
+/-- `holds` are the commit positions of the holds in the dropped database. A frozen writer commits none above the fence, so an
+accepted decision that was read there saw each of them. -/
+theorem a_decision_read_in_the_dropped_database_saw_every_hold {told : Option Nat} {seen fence : Nat} (holds : List Nat)
+    (frozen : ∀ hold ∈ holds, hold ≤ fence) (accepted : Kernel.dropFence told (some seen) (some fence) false = true) :
+    ∀ hold ∈ holds, hold ≤ seen := by
+  obtain ⟨place, _, stands, reached⟩ := an_accepted_decision_was_taken_over_the_suspension accepted
+  have same : fence = place := Option.some.inj stands
+  subst same
+  exact fun hold there => Nat.le_trans (frozen hold there) (reached seen rfl)
+
+/-- **Control.** The holds are read over the suspension with its fence at 3. The database is resumed, commits a hold at 7 and is
+suspended again. The order names the new epoch and carries the old decision: it is refused. So is a decision that carries no
+fence, and one that was read in the dropped database at 3. The last clause is what stays open: an owner that read the holds in
+its ledger before the hold and copies the new fence passes. Only who may order a drop stops that one. -/
+theorem a_decision_from_an_earlier_suspension_is_refused :
+    Kernel.dropFence (some 3) none (some 7) false = false ∧ Kernel.dropFence none none (some 7) false = false ∧
+      Kernel.dropFence (some 7) (some 3) (some 7) false = false ∧ Kernel.dropFence (some 7) none (some 7) false = true := by
   decide
 
 /-- A decision is used only for an original whose order names a writer epoch, or for a branch whose order names exactly that branch and the parent it was

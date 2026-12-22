@@ -176,8 +176,8 @@ impl ControlPlane {
         } else {
             match settled {
                 UnbornSettlement::Born { writer_epoch } => {
-                    let frozen = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
-                    return census.record_frozen(rebuild, database, caller_label, frozen, now).await;
+                    let (frozen, fence) = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
+                    return census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await;
                 }
                 UnbornSettlement::Ended if ordered => {
                     return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
@@ -191,11 +191,11 @@ impl ControlPlane {
         }).await
     }
 
-    /// Suspends a born member at the writer epoch its head has now, and answers the frozen epoch. A wake that moves the head
-    /// meanwhile does not matter, because a suspension freezes the head as it finds it. A repeat finds the suspension.
+    /// Suspends a born member at the writer epoch its head has now, and answers the frozen epoch and the fence. A wake that moves
+    /// the head meanwhile does not matter, because a suspension freezes the head as it finds it. A repeat finds the suspension.
     async fn freeze_census_member(
         &self, rebuild: Uuid, database: DatabaseId, pool: Pool, writer_epoch: u64, now_millis: i64,
-    ) -> Result<u64> {
+    ) -> Result<(u64, u64)> {
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey {
