@@ -69,6 +69,10 @@ mod coord {
 mod position;
 #[path = "../../../rust/crates/tx/src/model/identity.rs"]
 mod identity;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/tx/src/model/slot_order.rs"]
+mod slot_order;
 #[path = "../../../rust/crates/tx/src/transaction_api/settlement.rs"]
 mod settlement;
 use identity::TxKey;

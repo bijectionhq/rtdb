@@ -878,6 +878,9 @@ The [event precedence key](../../rust/crates/value/src/time/event_order.rs) is s
 The caller supplies the coordinates, masking, order and cut. Checking the sort key does not establish the sort implementation or that every physical reader supplied all relevant rows.
 The [delivery proof](../verus/receipt_visibility/delivery.rs) follows a selected receipt through [retained decoding and projection](../../rust/crates/tx/src/transact/receipts/retained.rs) and the [production judge](../../rust/crates/typed/src/judge/judge_step.rs).
 The [slot comparison](../../rust/crates/value/src/retry_identity/slot.rs) is shared by staged publication, the physical row check and stored body validation.
+The [retry order](../../rust/crates/tx/src/model/slot_order.rs) uses the same slot equality and the [byte comparator](../../rust/crates/value/src/lex.rs) shared with primary queries.
+`TxKey::ordered_slots` establishes the Verus ordered-collection laws and exact equality on the pair of optional namespace and full ledger word.
+An absent namespace compares as an empty word, strictly before every 32-byte namespace including all zeroes.
 In [the writer proof](../verus/retained_watch_ack/proof.rs), `retained_probe` proves that after a successful binding every candidate slot matches the stored transaction exactly when it matches the caller.
 The caller's own slot distinguishes every difference in namespace or full retry word.
 The staged word, basis and request-only status come directly from the [native receipt](../../rust/crates/tx/src/model/receipt.rs).
@@ -1984,7 +1987,7 @@ Neither a missing session page nor read-only change delivery supplies a complete
 
 ## Held Count contributor pages
 
-The `contributor_page` harness mounts `rtdb-typed`'s `expiry.rs`, `primary_order.rs` and `count_contributors/cursor.rs`.
+The `contributor_page` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s `expiry.rs`, `primary_order.rs` and `count_contributors/cursor.rs`.
 `expiry_agrees` checks the production row call and typed filter constructor against an independent interpretation of the expiry column, null test, timestamp comparison and disjunction.
 The filter has the exact ordered terms `IsNull(Expires)` and `Expires > now`.
 `expiry_transition` proves that a live row becomes invisible exactly when its expiry is strictly after the opening and at or before the second instant.

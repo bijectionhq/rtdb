@@ -1546,3 +1546,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(verification): attribute standard trait postconditions to the unique local implementation.
   The runner's unit self-test for missing and ambiguous Verus spans remains unexecuted.
   Native comparison mutations exercised the positive attribution path.
+- refactor(tx): share the verified byte order between primary queries and retry slots.
+  The native regression retry_slots_follow_namespace_then_the_complete_ledger_word remains unexecuted.
+  The comparison contract supplies the order laws required by the standard library.
+  It leaves the collection implementation and the writer's queue maintenance separate.

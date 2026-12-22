@@ -45,6 +45,7 @@ pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 
 mod identity;
+mod slot_order;
 pub use identity::TxKey;
 pub(crate) use identity::matches_cut;
 

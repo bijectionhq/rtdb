@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+
 #[path = "../../../rust/crates/typed/src/expiry.rs"]
 mod expiry;
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
@@ -8,7 +13,7 @@ mod primary_order;
 mod cursor;
 
 use cursor::{Projection, advances, ordered};
-use primary_order::{Coordinate, before, first_difference, precedes_in, shared, smaller};
+use primary_order::{Coordinate, before, precedes_in};
 use vstd::prelude::*;
 
 // The typed constructors and row liveness come from production. The
@@ -113,7 +118,7 @@ proof fn future_slice(reverse: bool, key: Seq<u8>, starts: Seq<i64>, now: i64, i
     if i > 0 {
         future_slice(reverse, key, starts, now, i - 1);
         assert(precedes_in(reverse, (key, starts[i - 1]), (key, starts[i])));
-        first_difference((key, starts[i - 1]), (key, starts[i]), key.len() as int);
+        lex::order(key, key);
     }
 }
 
@@ -121,16 +126,9 @@ proof fn transitive(a: Coordinate, b: Coordinate, c: Coordinate)
     requires before(a, b), before(b, c),
     ensures before(a, c),
 {
-    let i = choose|i: int| #[trigger] shared(a.0, b.0, i) && smaller(a, b, i);
-    let j = choose|j: int| #[trigger] shared(b.0, c.0, j) && smaller(b, c, j);
-    let k = if i < j { i } else { j };
-    assert forall|n: int| 0 <= n < k implies a.0[n] == c.0[n] by {
-        assert(a.0[n] == b.0[n] && b.0[n] == c.0[n]);
+    if lex::before(a.0, b.0) && lex::before(b.0, c.0) {
+        lex::transitive(a.0, b.0, c.0);
     }
-    assert(shared(a.0, c.0, k));
-    if i < j { assert(b.0[i] == c.0[i]); }
-    if j < i { assert(a.0[j] == b.0[j]); }
-    assert(smaller(a, c, k));
 }
 
 // Induction from the page boundary (index -1) and from any earlier
@@ -153,7 +151,7 @@ proof fn strict_page<T>(prior: Option<Coordinate>, page: Seq<T>, project: Projec
         transitive(a, project(page[j - 1]), b);
     }
     assert(before(a, b));
-    let k = choose|k: int| #[trigger] shared(a.0, b.0, k) && smaller(a, b, k);
+    lex::order(a.0, b.0);
     assert(a != b);
 }
 

@@ -4,6 +4,8 @@
 
 use std::cmp::Ordering;
 
+use rtdb_value::lex;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -12,39 +14,12 @@ verus! {
 
 pub type Coordinate = (Seq<u8>, i64);
 
-pub open spec fn shared(a: Seq<u8>, b: Seq<u8>, stop: int) -> bool {
-    0 <= stop <= a.len() && stop <= b.len()
-        && forall|i: int| 0 <= i < stop ==> a[i] == b[i]
-}
-
-pub open spec fn smaller(a: Coordinate, b: Coordinate, i: int) -> bool {
-    if i == a.0.len() {
-        i < b.0.len() || (i == b.0.len() && a.1 < b.1)
-    } else {
-        i < b.0.len() && a.0[i] < b.0[i]
-    }
-}
-
 pub open spec fn before(a: Coordinate, b: Coordinate) -> bool {
-    exists|i: int| #[trigger] shared(a.0, b.0, i) && smaller(a, b, i)
+    lex::before(a.0, b.0) || (a.0 == b.0 && a.1 < b.1)
 }
 
 pub open spec fn precedes_in(reverse: bool, a: Coordinate, b: Coordinate) -> bool {
     before((if reverse { b.0 } else { a.0 }, a.1), (if reverse { a.0 } else { b.0 }, b.1))
-}
-
-pub(super) proof fn first_difference(a: Coordinate, b: Coordinate, i: int)
-    requires
-        shared(a.0, b.0, i),
-        i == a.0.len() || i == b.0.len() || a.0[i] != b.0[i],
-    ensures before(a, b) == smaller(a, b, i),
-{
-    if before(a, b) {
-        let j = choose|j: int| #[trigger] shared(a.0, b.0, j) && smaller(a, b, j);
-        if j < i { assert(a.0[j] == b.0[j]); }
-        if i < j { assert(a.0[i] == b.0[i]); }
-        assert(i == j);
-    }
 }
 
 }
@@ -56,29 +31,10 @@ pub(super) proof fn first_difference(a: Coordinate, b: Coordinate, i: int)
         (out == Ordering::Equal) == (left@ == right@ && from == at),
 ))]
 fn compare(left: &[u8], from: i64, right: &[u8], at: i64) -> Ordering {
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant shared(left@, right@, i as int),
-        decreases left@.len() - i,
-    ))]
-    while i < left.len() && i < right.len() {
-        if left[i] != right[i] {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                first_difference((left@, from), (right@, at), i as int);
-                first_difference((right@, at), (left@, from), i as int);
-            }
-            return left[i].cmp(&right[i]);
-        }
-        i += 1;
+    match lex::compare(left, right) {
+        Ordering::Equal => from.cmp(&at),
+        order => order,
     }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        first_difference((left@, from), (right@, at), i as int);
-        first_difference((right@, at), (left@, from), i as int);
-        if left@.len() == right@.len() { assert(left@ =~= right@); }
-    }
-    if left.len() == right.len() { from.cmp(&at) } else { left.len().cmp(&right.len()) }
 }
 
 /// Compare a candidate with a row or exclusive cursor. A key-only bound
@@ -99,11 +55,5 @@ pub fn primary_cmp(
 ) -> Ordering {
     let (bound, start) = cursor;
     let at = match start { Some(time) => time, None => from };
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if key@ == bound@ {
-            first_difference((key@, at), (key@, from), key@.len() as int);
-        }
-    }
     if reverse { compare(bound, from, key, at) } else { compare(key, from, bound, at) }
 }

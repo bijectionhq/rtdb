@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -21,7 +21,9 @@
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
+    "rust/crates/tx/src/model.rs",
+    "rust/crates/value/src/lib.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -111,7 +113,20 @@
     "proof::delay::quotient": "verification/verus/retained_watch_ack/delay.rs",
     "proof::delay::delayed": "verification/verus/retained_watch_ack/delay.rs",
     "proof::delay::capacity_iff": "verification/verus/retained_watch_ack/delay.rs",
-    "proof::delay::delay_bits": "verification/verus/retained_watch_ack/delay.rs"
+    "proof::delay::delay_bits": "verification/verus/retained_watch_ack/delay.rs",
+    "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::lex::first_difference": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare_at": "rust/crates/value/src/lex.rs",
+    "proof::lex::order": "rust/crates/value/src/lex.rs",
+    "proof::lex::transitive": "rust/crates/value/src/lex.rs",
+    "proof::slot_order::scope": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::slot_order::scope_injective": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::slot_order::trichotomy": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::slot_order::transitive": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::identity::TxKey::eq": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::identity::TxKey::partial_cmp": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::identity::TxKey::cmp": "rust/crates/tx/src/model/slot_order.rs",
+    "proof::identity::TxKey::ordered_slots": "rust/crates/tx/src/model/slot_order.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -2500,6 +2515,110 @@
         "file": "verification/verus/retained_watch_ack/apply.rs",
         "function": "installed",
         "category": "assertion failed"
+      }]
+    },
+    "ignore_byte_order": {
+      "defect": "Order by the second unequal key before the first.",
+      "mutate": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "find": "left[i].cmp(&right[i])",
+        "replace": "right[i].cmp(&left[i])"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "function": "compare",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "proper_prefix_last": {
+      "defect": "Sort a shorter prefix after its extensions.",
+      "mutate": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "find": "left.len().cmp(&right.len())",
+        "replace": "right.len().cmp(&left.len())"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "function": "compare",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_shared_prefix": {
+      "defect": "Use the first byte even when the words share a prefix.",
+      "mutate": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "find": "left[i].cmp(&right[i])",
+        "replace": "left[0].cmp(&right[0])"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/lex.rs",
+        "function": "compare",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "slot_eq_unscoped": {
+      "defect": "Ignore the caller's namespace during retry equality.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "find": "self.namespace, other.key.as_bytes(), other.namespace",
+        "replace": "None, other.key.as_bytes(), None"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "function": "eq",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "slot_partial_reverse": {
+      "defect": "Reverse the ordering only in a partial comparison.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "find": "Some(self.cmp(other))",
+        "replace": "Some(other.cmp(self))"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "function": "partial_cmp",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "slot_reverse_scope": {
+      "defect": "Reverse the namespace order.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "find": "lex::compare(scope(self), scope(other))",
+        "replace": "lex::compare(scope(other), scope(self))"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "function": "cmp",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "slot_zero_scope": {
+      "defect": "Identify an unnamed slot with an all-zero namespace.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "find": "None => &[],",
+        "replace": "None => &[0u8; 32],"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "function": "scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "slot_omit_word": {
+      "defect": "Treat distinct ledger words within a namespace as equal.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "find": "lex::compare(self.key.as_bytes(), other.key.as_bytes())",
+        "replace": "Ordering::Equal"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/slot_order.rs",
+        "function": "cmp",
+        "category": "postcondition not satisfied"
       }]
     }
   }
