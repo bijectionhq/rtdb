@@ -20,6 +20,10 @@ use std::time::Duration;
 use logkeeper_contract::{Lsn, effects::Tick};
 use rtdb_log::roll_bytes;
 
+mod relief_step;
+use relief_step::LoadFacts;
+pub(super) use relief_step::Relief;
+
 /// The pressure the writer last saw, kept in the seat across the writers it installs.
 #[derive(Default)]
 pub(super) struct LogPressure {
@@ -57,56 +61,24 @@ pub(super) struct LogLoad {
     pub(super) noted: bool,
 }
 
-/// One step of the relief path.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Relief {
-    /// Upload and publish the pending cut.
-    Publish,
-    /// Cut the live rows, so their root is published before the roll.
-    Cut,
-    Roll,
-    /// Drop the sealed segments a root covers.
-    Drop,
-    /// Append a Beacon to learn whether the keepers still lack space: only an append's answer says so.
-    Probe,
-    /// Measure the evidence kept below the history floor. It releases no log, so it comes after every step that does.
-    Measure,
-}
-
 impl LogLoad {
-    /// The segment alone holds its share of the quota. A segment of upkeep never comes due, however small the quota, or
-    /// each roll would call for the next.
-    fn due(&self) -> bool { self.work && self.quota.is_some_and(|quota| self.segment >= roll_bytes(quota)) }
-
-    fn pressed(&self) -> bool { self.noted || self.crowded }
-
-    /// Rolling early would release something. Below a sixteenth of the quota this database is not what fills it: an append
-    /// too large for the free part was refused, and stays refused. Full keepers are filled by many small logs, so there
-    /// any work counts.
-    fn worth_rolling(&self) -> bool {
-        self.work && (self.crowded || self.quota.is_none_or(|quota| self.segment >= (quota / 16).max(1)))
+    /// The facts of the relief decision. Below a sixteenth of the quota this database is not what fills it: an append too
+    /// large for the free part was refused, and stays refused.
+    fn facts(&self) -> LoadFacts {
+        LoadFacts {
+            work: self.work, sealed: self.sealed, cut: self.cut, live: self.live, flushed: self.flushed,
+            crowded: self.crowded, noted: self.noted,
+            full: self.quota.is_some_and(|quota| self.segment >= roll_bytes(quota)),
+            share: self.quota.is_none_or(|quota| self.segment >= (quota / 16).max(1)),
+            heavy: self.quota.is_some_and(|quota| self.retained >= roll_bytes(quota)),
+        }
     }
 
     /// The next step, or `None` when the log needs none.
-    /// Lean `RTDB.Writer.LogRelief.relief`.
-    pub(super) fn relief(&self) -> Option<Relief> {
-        let (pressed, due) = (self.pressed(), self.due());
-        let early = pressed && self.worth_rolling();
-        if self.cut {
-            // A roll would supersede this cut and discard its upload, and its root may be what the drop needs.
-            return (pressed || due || self.sealed).then_some(Relief::Publish);
-        }
-        if pressed && (due || early) && self.live && !self.flushed { return Some(Relief::Cut); }
-        if due { return Some(Relief::Roll); }
-        if self.sealed && (pressed || self.quota.is_some_and(|quota| self.retained >= roll_bytes(quota))) {
-            return Some(Relief::Drop);
-        }
-        if early { return Some(Relief::Roll); }
-        self.crowded.then_some(Relief::Probe)
-    }
+    pub(super) fn relief(&self) -> Option<Relief> { relief_step::relief(self.facts()) }
 
     /// Nothing is left that this writer could release.
-    fn exhausted(&self) -> bool { !self.cut && !self.sealed && !self.due() && !self.worth_rolling() }
+    fn exhausted(&self) -> bool { relief_step::exhausted(self.facts()) }
 }
 
 /// A step and the state of the log it would run in. An equal mark means the last run of the step changed nothing.

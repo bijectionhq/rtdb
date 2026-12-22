@@ -1,0 +1,69 @@
+{
+  "summary": "The next step that releases retained log (relief), equal to its contract next_step, which link area log_relief proves equal to Lean RTDB.Writer.LogRelief.relief. Under pressure a segment rolls only once its rows have a root, a pending cut is published before any other step, and a log with nothing left to release asks at most for a probe.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/log_pressure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "proof::laws::a_pressed_roll_leaves_no_row_only_in_the_log": "verification/verus/log_relief/laws.rs",
+    "proof::laws::a_pending_cut_is_published_first": "verification/verus/log_relief/laws.rs",
+    "proof::laws::an_exhausted_log_asks_only_for_space": "verification/verus/log_relief/laws.rs"
+  },
+  "controls": {
+    "a_roll_skips_the_early_cut": {
+      "defect": "A roll under pressure leaves rows that no root holds, so it frees nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "    if pressed && (due || early) && load.live && !load.flushed { return Some(Relief::Cut); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "relief",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "upkeep_comes_due": {
+      "defect": "A segment of upkeep rolls for its size, and each roll calls for the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "let due = load.work && load.full;",
+          "replace": "let due = load.full;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "relief",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retained_segment_is_nothing_to_release": {
+      "defect": "Noted pressure is forgotten while a sealed segment is still retained.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "!load.cut && !load.sealed && !(",
+          "replace": "!load.cut && !("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

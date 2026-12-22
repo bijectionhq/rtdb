@@ -4,7 +4,8 @@ import RTDB.Writer.LogHeadroom
 # Releasing retained log under pressure
 
 `LogLoad::relief` (rust/crates/writer/src/pipeline/log_pressure.rs) picks the next step from the applied prefix, and
-`Writer::run` runs it and asks again. `Load` keeps its byte comparisons as facts: `full` is
+`Writer::run` runs it and asks again. The link area `log_relief` binds `relief` here to the contract of
+`log_pressure/relief_step.rs`. `Load` keeps its byte comparisons as facts: `full` is
 `segment >= roll_bytes(quota)`, `share` is `segment >= max(quota / 16, 1)`, and `heavy` is
 `retained >= roll_bytes(quota)`.
 

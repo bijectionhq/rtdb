@@ -984,5 +984,19 @@
         "Standing"
       ]
     }
+  },
+  "log_relief": {
+    "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs": {
+      "pressed": null,
+      "due": null,
+      "worth": null,
+      "next_step": "RTDB.Writer.LogRelief.relief"
+    },
+    "types": {
+      "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs": [
+        "Relief",
+        "LoadFacts"
+      ]
+    }
   }
 }

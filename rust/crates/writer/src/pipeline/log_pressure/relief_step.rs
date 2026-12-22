@@ -1,0 +1,108 @@
+//! The next step that releases retained log, from ten facts of the log.
+//!
+//! `verification/verus/log_relief` mounts this file; the link area `log_relief` proves [`relief`]'s contract, `next_step`,
+//! equal to Lean `RTDB.Writer.LogRelief.relief`, whose laws say that the path ends and what it releases.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// One step of the relief path.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Relief {
+    /// Upload and publish the pending cut.
+    Publish,
+    /// Cut the live rows, so their root is published before the roll.
+    Cut,
+    Roll,
+    /// Drop the sealed segments a root covers.
+    Drop,
+    /// Append a Beacon to learn whether the keepers still lack space: only an append's answer says so.
+    Probe,
+    /// Measure the evidence kept below the history floor. It releases no log, so it comes after every step that does, and
+    /// [`relief`] never answers it.
+    Measure,
+}
+
+/// What the decision reads, with every byte comparison made.
+#[derive(Clone, Copy)]
+pub struct LoadFacts {
+    /// The active segment holds a record that is not upkeep.
+    pub work: bool,
+    /// A sealed segment is still retained below the active one.
+    pub sealed: bool,
+    /// A cut awaits its root.
+    pub cut: bool,
+    /// Some applied row is in no file.
+    pub live: bool,
+    /// The newest root covers the head at which pressure was noted.
+    pub flushed: bool,
+    /// Too few keepers have space left.
+    pub crowded: bool,
+    pub noted: bool,
+    /// The active segment holds the bytes at which it comes due.
+    pub full: bool,
+    /// The active segment holds enough of the quota for an early roll to help.
+    pub share: bool,
+    /// The whole log holds the bytes at which one segment comes due.
+    pub heavy: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn pressed(load: LoadFacts) -> bool { load.noted || load.crowded }
+
+/// The segment alone holds its share of the quota. A segment of upkeep never comes due, however small the quota, or each
+/// roll would call for the next.
+pub open spec fn due(load: LoadFacts) -> bool { load.work && load.full }
+
+/// Rolling early would release something. Full keepers are filled by many small logs, so there any work counts.
+pub open spec fn worth(load: LoadFacts) -> bool { load.work && (load.crowded || load.share) }
+
+pub open spec fn next_step(load: LoadFacts) -> Option<Relief> {
+    if load.cut {
+        if pressed(load) || due(load) || load.sealed { Some(Relief::Publish) } else { None }
+    } else if pressed(load) && (due(load) || worth(load)) && load.live && !load.flushed {
+        Some(Relief::Cut)
+    } else if due(load) {
+        Some(Relief::Roll)
+    } else if load.sealed && (pressed(load) || load.heavy) {
+        Some(Relief::Drop)
+    } else if pressed(load) && worth(load) {
+        Some(Relief::Roll)
+    } else if load.crowded {
+        Some(Relief::Probe)
+    } else {
+        None
+    }
+}
+
+} // verus!
+
+/// The next step, or `None` when the log needs none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == next_step(load)))]
+pub fn relief(load: LoadFacts) -> Option<Relief> {
+    let pressed = load.noted || load.crowded;
+    let due = load.work && load.full;
+    let early = pressed && load.work && (load.crowded || load.share);
+    if load.cut {
+        // A roll would supersede this cut and discard its upload, and its root may be what the drop needs.
+        return if pressed || due || load.sealed { Some(Relief::Publish) } else { None };
+    }
+    if pressed && (due || early) && load.live && !load.flushed { return Some(Relief::Cut); }
+    if due { return Some(Relief::Roll); }
+    if load.sealed && (pressed || load.heavy) { return Some(Relief::Drop); }
+    if early { return Some(Relief::Roll); }
+    if load.crowded { Some(Relief::Probe) } else { None }
+}
+
+/// Nothing is left that this writer could release.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!load.cut && !load.sealed && !due(load) && !worth(load)),
+))]
+pub fn exhausted(load: LoadFacts) -> bool {
+    !load.cut && !load.sealed && !(load.work && (load.full || load.crowded || load.share))
+}
