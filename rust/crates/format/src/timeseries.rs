@@ -34,6 +34,7 @@ use crate::zone_map::{
     label_mask, salted_unit_tag, unit_mask,
 };
 
+mod header_rule;
 mod retraction_cut;
 
 const MAGIC: &[u8; 8] = b"RTDBTS03";
@@ -1845,15 +1846,16 @@ impl TimeSeriesHeader {
         if (header.flags & !KNOWN_BLOCK_FLAGS) != 0 {
             return Err(invalid("Unknown TimeSeriesBlock flags"));
         }
-        if header.first > header.last || (header.row_count == 0 && (header.first, header.last) != (0, 0)) {
+        if !header_rule::bounds_hold(header.row_count, header.first, header.last) {
             return Err(invalid("TimeSeriesBlock header bounds are not its timestamps'"));
         }
         Ok(header)
     }
 
-    /// Whether the block may hold a row within inclusive `[t0, t1]`.
+    /// Whether the block may hold a row within inclusive `[t0, t1]` ([`header_rule::may_overlap`]: a skipped block
+    /// holds none).
     pub fn overlaps(&self, t0: i64, t1: i64) -> bool {
-        self.row_count > 0 && t0 <= t1 && self.first <= t1 && self.last >= t0
+        header_rule::may_overlap(self.row_count, self.first, self.last, t0, t1)
     }
 }
 

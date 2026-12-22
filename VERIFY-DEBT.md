@@ -4334,3 +4334,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Not covered: no test runs a takeover inside a pass or inside a receipt, and none runs `Collector::discharge_issuer`.
 - verify(format): `VersionedRetractions::decode` checks the order of its deltas through `retraction_cut::follows` (Verus `retraction_cut`): a delta is accepted only after an older one, so every decoded sequence is `ascending` (lemma `pushed_ascends`), the invariant `seen_at` and `slot_at` require. 1 new control.
   Owes Verus `retraction_cut` with its controls, the `rtdb-format` unit tests. Not compiled.
+- verify(format): a time series block header's bounds check and read pruning are one verified rule, `timeseries/header_rule.rs` (new Verus area `ts_header`): `bounds_hold` (first <= last, both zero for an empty block) is what `TimeSeriesHeader::peek` refuses by, and `may_overlap` is `TimeSeriesHeader::overlaps`, with the law that a skipped block holds no timestamp in the range. 2 controls; no Lean rule.
+  Owes Verus `ts_header` with its controls, the `rtdb-format` unit tests. Not compiled.
