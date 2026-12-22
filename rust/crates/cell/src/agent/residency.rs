@@ -593,7 +593,7 @@ impl NodeServing {
             let mut holdings = self.residency.holdings.lock();
             let attached = holdings.attach(db_id, &serving, ServingAttachment {
                 erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
-                standing_due: now + STANDING_READ_EVERY, jobs: JobPlan::Deferred { recovering: rolled },
+                standing_due: now + STANDING_READ_EVERY, standing_read: now, jobs: JobPlan::Deferred { recovering: rolled },
             }, now);
             if attached {
                 let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
@@ -923,11 +923,34 @@ impl NodeServing {
                 (tenancy.usage == Usage::Serving(0))
                     .then(|| tenancy.idle_since.map_or(now, |since| since + effective_idle))
             };
-            maintenance_due.into_iter().chain(park_due).min()
-                .is_some_and(|next| holdings.schedule(db_id, next))
+            // A seat that neither appends nor idles still finds out within a minute that its head left it.
+            let standing = tenancy.standing_due.max(tenancy.standing_read + STANDING_QUIET_EVERY).max(now + MIN_TICK);
+            let next = maintenance_due.into_iter().chain(park_due).fold(standing, Instant::min);
+            holdings.schedule(db_id, next)
         };
         if notify {
             self.residency.rescheduled.notify_one();
+        }
+    }
+
+    /// Releases every seat whose head no read has found here for [`SEAT_UNREAD_FOR`]: another node may have sealed over
+    /// it, and an erase that node applies never reaches the live rows held here. Such a writer can append nothing, so
+    /// the next wake loses nothing by opening afresh. This runs beside the visits, which wait for the keepers one
+    /// database at a time, and each release runs on its own, so none waits for another.
+    pub(super) fn release_unread(self: &Arc<Self>) {
+        let now = Instant::from_std(self.monotonic.now().into_std());
+        let Some(before) = now.checked_sub(SEAT_UNREAD_FOR) else { return };
+        let unread = self.residency.holdings.lock().unread_since(before);
+        for (db_id, seat) in unread {
+            let serving = Arc::clone(self);
+            tokio::spawn(async move {
+                let budget = DispatchBudget::standard(&serving.monotonic);
+                match serving.acts.release_seat(Db(db_id.uuid()), &seat, &budget).await {
+                    Ok(true) => tracing::warn!(%db_id, "Released a writer whose head could not be read for ten minutes"),
+                    Ok(false) => {}
+                    Err(error) => tracing::warn!(%db_id, code = %error.code.name, "A writer whose head cannot be read is not released yet"),
+                }
+            });
         }
     }
 
@@ -943,6 +966,7 @@ impl NodeServing {
             && Arc::ptr_eq(&seated.seat, expected)
         {
             attachment.standing_due = now + STANDING_READ_EVERY;
+            attachment.standing_read = now;
         }
         Ok(())
     }
@@ -1041,6 +1065,16 @@ impl NodeServing {
 /// written database.
 const STANDING_READ_EVERY: Duration = Duration::from_secs(5);
 
+/// How often a held seat that nothing else visits reads its head.
+const STANDING_QUIET_EVERY: Duration = Duration::from_secs(60);
+
+/// How long a writer keeps its database in memory with no read that finds its head still here. A followed replica keeps
+/// what it holds as long (`rtdb_database::replica`).
+const SEAT_UNREAD_FOR: Duration = Duration::from_secs(600);
+
+/// How often the node looks for such a writer.
+pub(super) const UNREAD_SEATS_EVERY: Duration = Duration::from_secs(5);
+
 /// High-water open-slot utilization above which `idle_park` tightens adaptively.
 const IDLE_PARK_HIGH_WATER: f64 = 0.75;
 
@@ -1107,7 +1141,7 @@ fn attach_for_test(
         opened: Opened { feed_key: Vec::new(), rolled: false },
     }));
     assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
-        erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at), standing_due: at,
+        erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at), standing_due: at, standing_read: at,
         jobs: JobPlan::Deferred { recovering: false },
     }, at));
 }
@@ -1182,7 +1216,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     let now = Instant::now();
     assert!(residency.holdings.lock().attach(db_id, &first, ServingAttachment {
         erase_only: None, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(now), standing_due: now,
-        jobs: JobPlan::Deferred { recovering: false },
+        standing_read: now, jobs: JobPlan::Deferred { recovering: false },
     }, now));
     assert!(!residency.has_unserved_seat(db), "attaching the serving region clears unserved state");
 

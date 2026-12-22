@@ -346,7 +346,7 @@ impl Seats {
         }
     }
 
-    /// Shuts down a writer of `tenancy`'s database. The equivocation it withdrew over, if nobody took it, moves to the
+    /// Ends a writer of `tenancy`'s database and drops what it held in memory. The equivocation it withdrew over, if nobody took it, moves to the
     /// tenancy first, where the next act under the turn records it: a closed writer reports nothing.
     pub(super) async fn close(&self, tenancy: &Tenancy, seat: &Seat) {
         let db = tenancy.db();
@@ -357,7 +357,7 @@ impl Seats {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A closing writer could not say whether it equivocated");
             }
         }
-        if let Err(error) = seat.shutdown().await {
+        if let Err(error) = seat.end().await {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
         }
     }

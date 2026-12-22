@@ -51,7 +51,7 @@
       "require": {
         "prepared reads acquire their opening after the ciphertext": "let sealed = read\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.store\\.range_lease\\(self\\.key, self\\.header\\.seal\\)\\.await\\?;\\s+unit::open_range\\(unit::Opening::Cached\\(&keyring, &lease\\)",
         "range reads acquire their opening after the ciphertext": "let sealed = source\\.read_range\\(key, header\\.physical\\(&frames\\)\\)\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.range_lease\\(key, header\\.seal\\)\\.await\\?;\\s+unit::open_range\\(unit::Opening::Cached\\(&keyring, &lease\\)",
-        "stream comparison reacquires per ciphertext window": "let sealed = source\\.read_range\\(key, header\\.physical\\(&chunks\\)\\)\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.range_lease\\(key, header\\.seal\\)\\.await\\?;\\s+let mut plaintext = header\\.open_chunks\\(unit::Opening::Cached\\(&keyring, &lease\\)",
+        "stream comparison reacquires per ciphertext window": "let sealed = source\\.read_range\\(key, header\\.physical\\(&chunks\\)\\)\\.await\\?;\\s+let \\(keyring, lease\\) = self\\.range_lease\\(key, header\\.seal\\)\\.await\\?;\\s+let plaintext = header\\.open_chunks\\(unit::Opening::Cached\\(&keyring, &lease\\)",
         "only the adopted seal returns from successful stream comparison": "(?s)async fn existing_stream\\(&self, sealer: Sealer.*?let key = sealer\\.name\\.key\\(\\);.*?if observed != expected.*?let seal = sealer\\.keys\\.adopt\\(key, header\\.seal\\)\\.await\\?;\\s*self\\.require_open_name\\(key\\)\\.await\\?;\\s*Ok\\(StoredUnit \\{.*?sealed: Some\\(SealedPages \\{ seal, pages: header\\.page_count\\(\\)"
       }
     },

@@ -135,6 +135,7 @@ enum Submission {
     #[cfg(test)]
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
+    End(Reply<()>),
     FenceForMove(Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
@@ -152,6 +153,7 @@ enum Submission {
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
 enum Control {
     Shutdown(Reply<()>),
+    End(Reply<()>),
     FenceForMove(Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
@@ -603,6 +605,8 @@ pub struct WriterHandle {
     prefetch_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
+    /// [`Self::end`] was asked: a request sent since reaches no writer.
+    ended: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone)]
@@ -979,6 +983,7 @@ impl WriterHandle {
             prefetch_memory,
             applied,
             restorable_floor,
+            ended: Default::default(),
         }
     }
 
@@ -1049,7 +1054,7 @@ impl WriterHandle {
             maintenance_authority::require_public_submit(submit)?;
         }
         let started = self.monotonic.now();
-        let slot = self.input.reserve().await.map_err(|_| pipeline_closed())?;
+        let slot = self.input.reserve().await.map_err(|_| self.unsent())?;
         let preparing = self.monotonic.now();
         let (reply, result) = oneshot::channel();
         let mut work = Box::new(Work {
@@ -1230,6 +1235,20 @@ impl WriterHandle {
         self.control(Control::Shutdown).await
     }
 
+    /// [`Self::shutdown`], then drops the database this handle writes: its live rows, the head it published and the
+    /// mirror of that head leave memory whoever still holds the handle. A writer that lost its seat applies no later
+    /// erase, so it keeps no rows either. A read that already captured a head keeps that head until the read ends
+    /// (`rtdb_query::HeldJudgement`). Every later request answers that no writer is here.
+    pub async fn end(&self) -> Result<()> {
+        self.ended.store(true, std::sync::atomic::Ordering::Release);
+        self.control(Control::End).await
+    }
+
+    /// The refusal of a request the actor never received.
+    fn unsent(&self) -> Anomaly {
+        if self.ended.load(std::sync::atomic::Ordering::Acquire) { no_writer() } else { pipeline_closed() }
+    }
+
     pub async fn fence_for_move(&self) -> Result<super::FencedForMove> {
         self.control(Control::FenceForMove).await
     }
@@ -1252,7 +1271,7 @@ impl WriterHandle {
 
     async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.control.send(control(reply)).await.map_err(|_| pipeline_closed())?;
+        self.control.send(control(reply)).await.map_err(|_| self.unsent())?;
         result.await.map_err(|_| pipeline_closed())?
     }
 
@@ -1300,7 +1319,7 @@ impl WriterHandle {
         let submission = submission(reply);
         let publishes = matches!(&submission, Submission::AfterCut(control)
             if matches!(control.as_ref(), ports::AfterCutControl::PublishParts { .. }));
-        self.input.send(submission).await.map_err(|_| pipeline_closed())?;
+        self.input.send(submission).await.map_err(|_| self.unsent())?;
         result.await.map_err(|_| {
             if publishes { interrupted(pipeline_closed()) } else { pipeline_closed() }
         })?
@@ -1688,7 +1707,7 @@ impl WriterRecoverySchedule {
 impl CutSubmissionKind {
     fn of(submission: &Submission) -> Self {
         match submission {
-            Submission::Shutdown(_) | Submission::FenceForMove(_) => Self::ShutdownOrMove,
+            Submission::Shutdown(_) | Submission::End(_) | Submission::FenceForMove(_) => Self::ShutdownOrMove,
             Submission::Flush(_)
             | Submission::Park(_)
             | Submission::AfterCut(_)
@@ -1894,6 +1913,7 @@ impl Writer {
                 if let Some(control) = pending.take() {
                     match control {
                         Control::Shutdown(reply) => Submission::Shutdown(reply),
+                        Control::End(reply) => Submission::End(reply),
                         Control::FenceForMove(reply) => Submission::FenceForMove(reply),
                         Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                     }
@@ -1965,7 +1985,7 @@ impl Writer {
                                         Err(_) => {}
                                     }
                                 }
-                                if matches!(pending, Some(Control::Shutdown(_) | Control::FenceForMove(_))) {
+                                if matches!(pending, Some(Control::Shutdown(_) | Control::End(_) | Control::FenceForMove(_))) {
                                     turn.withdraw();
                                 } else {
                                     Box::pin(turn.commit(&mut database, &status)).await;
@@ -2112,6 +2132,16 @@ impl Writer {
                     let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
+                }
+                Submission::End(reply) => {
+                    let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
+                    database.clear_exact_mirror();
+                    status.publish(&database);
+                    drop(recovery_ship);
+                    drop(cuts);
+                    drop(database);
+                    let _ = reply.send(result);
+                    return;
                 }
                 Submission::FenceForMove(reply) => {
                     let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;

@@ -322,7 +322,7 @@ impl ByReachability {
     /// The pending hold precedes this walk. Use the same physical closure as
     /// collection, including objects absent from the writer's incremental delta.
     pub async fn admit_pending(&self, storage: &ErasureStorage, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
-        let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
+        let cache = crate::storage::page_cache(storage.options());
         let store = storage.store().as_ref();
         visit_catalog_objects(storage, &[db_root(db, through, digest)], false, &cache, |key| async move {
             store.admit_object(&key).await?;
@@ -464,7 +464,7 @@ pub(super) async fn reach_catalogs_in(
     reachable: &mut BTreeSet<ObjectKey>,
     historical: bool,
 ) -> Result<()> {
-    let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
+    let cache = crate::storage::page_cache(storage.options());
     let mut names_cache = BTreeMap::new();
     reach_catalogs_with_cache(storage, roots, reachable, historical, &cache, &mut names_cache).await
 }
@@ -936,7 +936,7 @@ impl<'a> BranchProbes<'a> {
     pub(crate) fn new(storage: &'a ErasureStorage) -> Self {
         Self {
             storage,
-            cache: crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory),
+            cache: crate::storage::page_cache(storage.options()),
             objects: std::sync::Mutex::new(BTreeMap::new()),
         }
     }
@@ -1455,7 +1455,7 @@ impl Reclamation<'_> {
             return Err(invalid());
         }
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let mut copied = BTreeSet::new();
         visit_catalog_objects(self.storage, &[db_root(db, through, digest)], false, &cache, |key| {
             let first = copied.insert(key.clone());
@@ -1555,7 +1555,7 @@ impl Reclamation<'_> {
         // A superseded root object goes before the files only it reaches.
         let mut superseded = 0;
         if let Some(head) = head {
-            let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+            let cache = crate::storage::page_cache(self.storage.options());
             superseded = root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
                 self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
@@ -2341,7 +2341,7 @@ impl Reclamation<'_> {
         }
         // Discard each reached key immediately. The walk need not retain the
         // live pages of this family, including those outside the listed database.
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let mut names_cache: BTreeMap<Uuid, _> = BTreeMap::new();
         for &(owner, through, digest) in &family.root_set.live {
             let names = if let Some(cached) = names_cache.get(&owner).cloned() {
@@ -3080,7 +3080,7 @@ impl Reclamation<'_> {
             return Ok((Vec::new(), unreadable));
         }
         let (_, roots) = first;
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let mut names_cache = BTreeMap::new();
         let mut reach = BTreeSet::new();
         let mut walked = BTreeSet::new();

@@ -365,6 +365,26 @@ fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_re
     assert_eq!((cache.retained_bytes(), budget.used_bytes()), (0, 6), "a page that cannot fit even after eviction stays uncached");
 }
 
+/// Use does not keep a page: one that is read all the time still leaves at the second turn after it was decoded.
+#[test]
+fn a_cached_page_leaves_at_its_age_however_often_it_is_used() {
+    let budget = MemoryBudget::new(64);
+    let cache = PageCache::new(Arc::clone(&budget));
+    let output = output(1);
+    let key = read::CacheKey::new(PageRef { name: output.name, digest: output.digest }, [0; 32], &crate::BaseHead);
+    let insert = || cache.insert_table(
+        key, &Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() }), 4,
+    );
+    insert();
+    cache.turn_over();
+    assert!(cache.table(&key).is_some());
+    cache.turn_over();
+    assert!(cache.table(&key).is_none());
+    assert_eq!((cache.retained_bytes(), budget.used_bytes()), (0, 0));
+    insert();
+    assert!(cache.table(&key).is_some(), "a page read again starts a new age");
+}
+
 #[test]
 fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let cache = PageCache::new(MemoryBudget::new(1));

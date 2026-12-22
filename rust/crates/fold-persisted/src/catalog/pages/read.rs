@@ -170,17 +170,23 @@ impl CacheKey {
 
 const HELD_TABLES: usize = 4096;
 
+/// The longest a page stays in a [`PageCache::ageing`] cache after it was read. A page carries row bounds and sketches,
+/// so it is a copy of the rows it was made from: no erase waits for it, and this is what removes it.
+pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
 #[derive(Debug)]
 struct CacheInner {
     bytes: usize,
     tick: u64,
     entries: HashMap<CacheKey, CachedPage>,
     order: BTreeMap<u64, CacheKey>,
+    /// How many times [`PageCache::turn_over`] ran.
+    turn: u64,
     held: Lru<CacheKey, Weak<TableBody>>,
 }
 
 #[derive(Debug)]
-struct CachedPage { page: DecodedPage, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
+struct CachedPage { page: DecodedPage, _charge: Arc<MemoryReservation>, bytes: usize, last: u64, turn: u64 }
 
 #[derive(Clone, Debug)]
 enum DecodedPage {
@@ -190,7 +196,7 @@ enum DecodedPage {
 
 impl Default for CacheInner {
     fn default() -> Self {
-        Self { bytes: 0, tick: 0, entries: HashMap::new(), order: BTreeMap::new(), held: Lru::new(HELD_TABLES) }
+        Self { bytes: 0, tick: 0, entries: HashMap::new(), order: BTreeMap::new(), turn: 0, held: Lru::new(HELD_TABLES) }
     }
 }
 
@@ -236,6 +242,30 @@ impl PageCache {
         Arc::new(Self { share, reads, sketch_fetches: sketch_fetches.get(), inner: Mutex::default() })
     }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
+
+    /// Drops the pages that were already here at the last call, however often they were used since. A page comes back
+    /// only from storage, under a key that is still live. Two calls apart, no page is older than the time between them.
+    pub fn turn_over(&self) {
+        let mut inner = self.inner.lock();
+        let old: Vec<CacheKey> = inner.entries.iter().filter(|(_, page)| page.turn < inner.turn).map(|(key, _)| *key).collect();
+        for key in &old { inner.evict(key); }
+        inner.turn += 1;
+    }
+
+    /// Keeps every page out of this cache once it is [`PAGE_AGE`] old, used or not, until the cache is dropped. Every
+    /// cache a process keeps past one operation is made with this. It has to be called on the process's own runtime:
+    /// a runtime that ends takes the task with it.
+    pub fn ageing(self: Arc<Self>, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Arc<Self> {
+        let cache = Arc::downgrade(&self);
+        tokio::spawn(async move {
+            loop {
+                monotonic.sleep(PAGE_AGE / 2).await;
+                let Some(cache) = cache.upgrade() else { return };
+                cache.turn_over();
+            }
+        });
+        self
+    }
 
     pub(super) fn table(&self, reference: &CacheKey) -> Option<Arc<TableBody>> {
         let mut inner = self.inner.lock();
@@ -285,9 +315,9 @@ impl PageCache {
             if !inner.evict_oldest() { return; }
         };
         inner.tick += 1;
-        let tick = inner.tick;
+        let (tick, turn) = (inner.tick, inner.turn);
         inner.order.insert(tick, reference);
-        inner.entries.insert(reference, CachedPage { page, _charge: charge, bytes, last: tick });
+        inner.entries.insert(reference, CachedPage { page, _charge: charge, bytes, last: tick, turn });
         inner.bytes += bytes;
     }
 }

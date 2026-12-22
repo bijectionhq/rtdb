@@ -631,7 +631,7 @@ impl UnitStore {
         let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
         if range.start > range.end || range.end > length { return Err(invalid()); }
         let capacity = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
-        let mut bytes = bytes::BytesMut::with_capacity(capacity);
+        let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(capacity));
         let mut patches = HashMap::new();
         let mut at = range.start;
         while at < range.end {
@@ -664,7 +664,7 @@ impl UnitStore {
                 }
             }
         }
-        Ok(bytes.freeze())
+        Ok(Bytes::from_owner(bytes))
     }
 
     pub async fn view_length(&self, view: &PageView) -> Result<u64> {
@@ -1158,10 +1158,9 @@ impl UnitStore {
             let chunks = start..end;
             let sealed = source.read_range(key, header.physical(&chunks)).await?;
             let (keyring, lease) = self.range_lease(key, header.seal).await?;
-            let mut plaintext = header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, &sealed)?;
+            let plaintext = header.open_chunks(unit::Opening::Cached(&keyring, &lease), key, chunks, &sealed)?;
             sealed_digest.update(&sealed);
-            plaintext_digest.update(&plaintext);
-            zeroize::Zeroize::zeroize(&mut plaintext);
+            plaintext_digest.update(&*plaintext);
             start = end;
         }
         let observed: [u8; 32] = plaintext_digest.finalize().into();

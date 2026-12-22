@@ -195,6 +195,8 @@ pub(crate) struct ServingAttachment {
     pub(crate) idle_since: Option<Instant>,
     /// When this seat next reads whether another node quarantined its head.
     pub(crate) standing_due: Instant,
+    /// When the last read of this seat's head that found it still here began.
+    pub(crate) standing_read: Instant,
     pub(crate) jobs: JobPlan,
 }
 
@@ -350,6 +352,16 @@ impl Holdings {
             if let Some((_, attachment)) = self.get_mut(id) { attachment.due = None; }
         }
         due
+    }
+
+    /// The seats whose head no read has found here since `before`.
+    pub(crate) fn unread_since(&self, before: Instant) -> Vec<(DatabaseId, Arc<Seat>)> {
+        self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
+            (TenancyState::Held(seated), Some(attachment)) if attachment.standing_read <= before => {
+                Some((DatabaseId::from(db.0), Arc::clone(&seated.seat)))
+            }
+            _ => None,
+        }).collect()
     }
 
     pub(crate) fn next_due(&self) -> Option<Instant> { self.deadlines.next() }

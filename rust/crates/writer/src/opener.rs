@@ -197,7 +197,7 @@ impl DatabaseOpener {
         let OpenerParts { replication, interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
-        let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
+        let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory, &settings.monotonic);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         parent_roots.read_objects(Arc::clone(&store))?;
         Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication })

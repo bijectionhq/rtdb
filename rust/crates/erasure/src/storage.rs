@@ -256,7 +256,9 @@ impl ErasureStorage {
     }
 }
 
-/// A catalog page cache sized from `bytes` and charged to `memory`.
-pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
-    PageCache::funding_reads_from(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)), Arc::clone(memory))
+/// A catalog page cache of one pass, charged to its memory. A pass over a large domain runs long, so its pages age too.
+pub(crate) fn page_cache(options: &ErasureOptions) -> Arc<PageCache> {
+    let limit = usize::try_from(options.cache_bytes).unwrap_or(usize::MAX);
+    PageCache::funding_reads_from(options.memory.scope_with_limit(limit), Arc::clone(&options.memory))
+        .ageing(Arc::clone(&options.monotonic))
 }

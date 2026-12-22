@@ -170,6 +170,20 @@ impl LifecycleActs {
 
     }
 
+    /// Releases `expected` under the turn if it is still the held seat, whatever its head says now. Answers whether it
+    /// was.
+    pub async fn release_seat(
+        &self, db: Db, expected: &std::sync::Arc<crate::seat::Seat>, budget: &DispatchBudget,
+    ) -> Result<bool> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
+        if !tenancy.held().is_some_and(|seated| std::sync::Arc::ptr_eq(&seated.seat, expected)) {
+            return Ok(false);
+        }
+        self.release_locked(db, &tenancy).await;
+        Ok(true)
+    }
+
     /// Releases the held writer and records what it reported. A report that cannot be recorded now stays owed on the
     /// tenancy, which refuses the next seat until it is.
     pub(super) async fn release_locked(&self, db: Db, tenancy: &Tenancy) {

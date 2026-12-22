@@ -135,7 +135,7 @@ impl Reclamation<'_> {
 
 
     pub(super) async fn collection_catalog(&self, db: Uuid, root: &RootRef) -> Result<BoundedCatalog> {
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         BoundedCatalog::install(
             root_ref(db, root.root_publish.through, root.root_publish.root), self.storage.store().clone(),
             self.storage.object_names(db).await?, cache, self.storage.head_codec(),

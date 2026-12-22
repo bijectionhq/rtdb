@@ -161,7 +161,7 @@ impl Collector {
         }).collect();
         let retained = current_roots_unbounded(store, database, self.storage.disposed(database).await?).await?;
         let names = self.storage.object_names(database).await?;
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let mut listed = Vec::new();
         for (owner, at, digest) in retained.cut.live {
             let mut root = ListedRoot { at, digest, own: owner == database, settled: settled.contains(&(at, digest)), resolved: false };

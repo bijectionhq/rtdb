@@ -9,6 +9,7 @@ use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, HmacSha256, hkdf_sha256};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, MAX_FRAME_CHUNKS, chunk_nonce}};
 
@@ -457,17 +458,19 @@ impl Frames {
         if sealed_chunks.len() as u64 != header.sealed_length()? - header.header_bytes() as u64 {
             return Err(invalid_frame("The framed ciphertext length differs from its header").into());
         }
-        open_chunks(keys, binding, header, 0..header.entries.len(), sealed_chunks).map(Bytes::from)
+        open_chunks(keys, binding, header, 0..header.entries.len(), sealed_chunks).map(Bytes::from_owner)
     }
 
-    /// Opens exactly the stored chunks in `chunks`, including any with zero plaintext bytes.
+    /// Opens exactly the stored chunks in `chunks`, including any with zero plaintext bytes. The opened bytes are zeroed
+    /// when their last holder drops them, as those of [`Self::open_body`] and [`Self::open_range`] are: freed memory
+    /// keeps no copy of them. What a reader decodes or copies out of them is its own.
     pub fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
         keys: &K,
         binding: &Binding,
         header: &FrameHeader,
         chunks: Range<usize>,
         sealed_chunks: &[u8],
-    ) -> std::result::Result<Vec<u8>, FrameError<K::Error>> {
+    ) -> std::result::Result<Zeroizing<Vec<u8>>, FrameError<K::Error>> {
         if chunks.start >= chunks.end || chunks.end > header.chunk_count() {
             return Err(invalid_frame("The frame chunk range is outside its header").into());
         }
@@ -486,7 +489,7 @@ impl Frames {
             return Ok(Bytes::new());
         }
         let first = header.entries[chunks.start].start;
-        let plaintext = Bytes::from(open_chunks(keys, binding, header, chunks, sealed_chunks)?);
+        let plaintext = Bytes::from_owner(open_chunks(keys, binding, header, chunks, sealed_chunks)?);
         let start = usize::try_from(range.start - first)
             .map_err(|_| invalid_frame("Frame range offset overflows"))?;
         let end = usize::try_from(range.end - first)
@@ -527,10 +530,15 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     header: &FrameHeader,
     chunks: Range<usize>,
     sealed_chunks: &[u8],
-) -> std::result::Result<Vec<u8>, FrameError<K::Error>> {
-    let mut plaintext = Vec::new();
+) -> std::result::Result<Zeroizing<Vec<u8>>, FrameError<K::Error>> {
+    // Both buffers are full size from the start: one that grows leaves its earlier bytes behind in freed memory.
+    let lengths = || header.entries[chunks.clone()].iter().map(|entry| entry.length as usize);
+    let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
+    let mut buffer = Zeroizing::new(Vec::with_capacity(
+        lengths().max().unwrap_or(0).saturating_add(GCM_TAG_BYTES).min(sealed_chunks.len()),
+    ));
     let mut rest = sealed_chunks;
-    for chunk in chunks {
+    for chunk in chunks.clone() {
         let entry = &header.entries[chunk];
         let length = u64::from(entry.length) + GCM_TAG_BYTES as u64;
         let length = usize::try_from(length).map_err(|_| invalid_frame("Frame chunk length overflows"))?;
@@ -541,7 +549,8 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
             .chunk_key(entry.page, code_of(entry.code), &header.salt)
             .map_err(FrameError::Key)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
-        let mut buffer = bytes.to_vec();
+        buffer.clear();
+        buffer.extend_from_slice(bytes);
         let opened = Aes256Gcm::new(material.expose())
             .open(chunk_nonce(chunk as u64), &chunk_aad::<S>(header, binding, chunk), &mut buffer)
             .map_err(|_| invalid_frame("A frame chunk failed authentication"))?;

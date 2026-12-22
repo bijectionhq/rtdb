@@ -210,7 +210,7 @@ pub(crate) fn worker_jobs(
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
-    let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
+    let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory, effects.monotonic());
     let merge_config = crate::maintenance::merge_config(configuration)?;
     let erasure = erasure_policy(&configuration.domain_storage)?;
     // A worker plans nothing: it builds under the ledgers its request names, so it reads no masking mark.

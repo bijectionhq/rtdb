@@ -26,6 +26,22 @@ class SystemShellTests(ShellCase):
              "constant_panic_text(panic.payload()), std::backtrace", "panic, std::backtrace"),
             ("a serving process withholds panic text before it reads its configuration",
              "    rtdb_host::process_runtime::withhold_panic_values();\n", ""),
+            ("a writer whose head no read finds leaves memory within ten minutes",
+             "const SEAT_UNREAD_FOR: Duration = Duration::from_secs(600);", "const SEAT_UNREAD_FOR: Duration = Duration::from_secs(86400);"),
+            ("the unread writers are found by the time of their last read and released on their own tasks",
+             "serving.acts.release_seat(Db(db_id.uuid()), &seat, &budget).await", "serving.acts.release_stale(Db(db_id.uuid()), &budget).await"),
+            ("a released writer drops its database and does not only shut down",
+             "seat.end().await", "seat.shutdown().await"),
+            ("an ended writer drops its rows, its published head and the mirror before it answers",
+             "                    drop(database);\n                    let _ = reply.send(result);\n                    return;", "                    let _ = reply.send(result);"),
+            ("a decoded catalog page leaves its cache by its age, used or not",
+             "monotonic.sleep(PAGE_AGE / 2).await;", "monotonic.sleep(PAGE_AGE * 2).await;"),
+            ("the page cache of a process ages",
+             "\n        .ageing(Arc::clone(monotonic))", ""),
+            ("the page cache of a collection or erase pass ages",
+             "\n        .ageing(Arc::clone(&options.monotonic))", ""),
+            ("the opened bytes of a unit are zeroed when they are freed",
+             "let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));", "let mut plaintext = Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len()));"),
         ):
             self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
         for law, original, mutant in (

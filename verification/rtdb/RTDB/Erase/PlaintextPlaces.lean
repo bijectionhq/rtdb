@@ -15,13 +15,26 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 | `leaseCache` | within | the unit cache and the decoded section caches drop an entry when the lease of its keyring ends (`L_KEY`) |
 | `follower` | within | one that follows masks each head it publishes and drops the rows with the root that settles the Log line; one that ended, or read nothing for `UNREAD_FOR`, leaves memory (`cell::followers`) |
 | `segmentKey` | within | `RTDB.Erase.SegmentKeyCopies`; the longest hold is that of a writer that is cut off |
-| `writerLive` | owed | the root that settles the Log line empties it on a live seat; a seat that is cut off has no derived bound |
-| `query` | owed | nothing is delivered after the in-flight deadline, but a stalled client keeps its buffers, open spool and held head |
-| `catalogCache` | owed | decoded catalog pages (row bounds, sketches) leave by memory pressure only (`catalog/pages/read.rs` `PageCache`) |
-| `freedMemory` | owed | freed buffers are not zeroed, and only the unit cache locks its pages against swap |
+| `writerLive` | within | the root that settles the Log line empties it on a live seat; a writer whose head no read finds here for `SEAT_UNREAD_FOR` is ended and its rows dropped (`cell` `release_unread`, `WriterHandle::end`) |
+| `query` | within | a held read is judged every 10 s and fails 30 s after its last judgement (`HeldJudgement`); an answer nobody pulls loses its body, then its connection (`grpc/src/egress.rs`) |
+| `catalogCache` | within | a decoded page leaves `PageCache` at `PAGE_AGE`, used or not |
+| `freedMemory` | owed | the opened bytes of a unit are zeroed when freed (`rtdb-seal` `Frames`); rows decoded or copied out of them are not |
 
-`window` is how long after the erase a copy may still make another one: the in-flight deadline (`require_within`), and
-for a follower its served claim. No link area ties `Step` to Rust.
+`window` is how long after the erase a copy may still make another one: the in-flight deadline (`require_within`), which
+is an hour by default and at most a day. `seconds` is the longest hold of each place. Shell `plaintext-egress` keeps the
+constants of the writer, the page cache and the zeroed bytes. No link area ties `Step` to Rust.
+
+## The one number, and what the host has to do
+
+After `window + 900` seconds no process has the value, and after `window + 86550` seconds none has the segment key that
+its log record is sealed under (`only_freed_memory_remains`, `only_the_segment_key_outlasts_the_value`). The second is
+the hold of a Logkeeper writer that is cut off.
+
+Freed memory is the exception, and the host is what bounds it: **the host gives freed pages to no other process
+unzeroed, takes no image of the memory of a running node (no core dump, snapshot or hibernation), and has no swap or
+encrypts it under a key that a restart loses.** Under that assumption a freed copy is readable only inside its own process
+until its memory is used again. No code here checks it, except that the unit cache stays off without locked pages or
+encrypted swap.
 -/
 
 namespace RTDB.Erase.PlaintextPlaces
@@ -42,8 +55,24 @@ inductive Discipline
 
 def today : Place → Discipline
   | .telemetry | .coreDump | .deadFile => .never
-  | .leaseCache | .follower | .segmentKey => .within
-  | .writerLive | .query | .catalogCache | .freedMemory => .owed
+  | .leaseCache | .follower | .segmentKey | .writerLive | .query | .catalogCache => .within
+  | .freedMemory => .owed
+
+/-- The longest that a copy at each place lasts once it is made, or, for the writer and the follower, once an erase could
+stop reaching it.
+- `leaseCache`: `L_KEY`.
+- `query`: 30 s for an answer that nobody pulls and 15 s for its connection to go, on a clock that runs half as fast.
+- `catalogCache`: `PAGE_AGE`.
+- `follower`: `UNREAD_FOR` (600 s).
+- `writerLive`: `SEAT_UNREAD_FOR` (600 s), the 5 s between two looks and one act that has the turn (`ACT_TIMEOUT`, 120 s).
+- `segmentKey`: `SEGMENT_KEY_HOLD`. -/
+def seconds : Place → Nat
+  | .telemetry | .coreDump | .deadFile | .freedMemory => 0
+  | .leaseCache => 30
+  | .query => 90
+  | .catalogCache | .follower => 600
+  | .writerLive => 900
+  | .segmentKey => 86550
 
 structure Copy where
   place : Place
@@ -143,8 +172,8 @@ theorem place_is_empty {start T : Nat} {s : State} {p : Place} (run : Reach rule
     omega
 
 /-- **The whole.** After the receipt destroyed the keys, and after the bound of every ruled place, an erased item is
-unrecoverable from storage and from every process, provided that no copy is at an owed place. That last premise has no
-discharger today: `owed_places` lists what is behind it. -/
+unrecoverable from storage and from every process, provided that no copy is at an owed place. The host discharges that last premise, by the assumption above: `owed_places`
+says that freed memory is all there is behind it. -/
 theorem erased_item_is_unrecoverable {Item Key : Type} {inventory : Physical.Inventory Item Key} {live : Key → Prop}
     {tainted : Item → Prop} {copies : Item → State} {start T bound : Nat}
     (everyPlace : ∀ name, inventory.plaintext name → (copies name).copies ≠ [])
@@ -161,10 +190,35 @@ theorem erased_item_is_unrecoverable {Item Key : Type} {inventory : Physical.Inv
   exact place_is_empty (run item taint) (erased item taint) ruled
     (Nat.lt_of_le_of_lt (covers c.place ruled) (passed item taint)) c mem rfl
 
-/-- The places that no rule empties today. Closing one is an edit of `today` that breaks this statement. -/
-theorem owed_places (p : Place) :
-    today p = .owed ↔ p = .writerLive ∨ p = .query ∨ p = .catalogCache ∨ p = .freedMemory := by
+/-- The place that no rule empties today. Closing it is an edit of `today` that breaks this statement. -/
+theorem owed_places (p : Place) : today p = .owed ↔ p = .freedMemory := by
   cases p <;> decide
+
+/-- **The number.** `window + 86550` seconds after an erase, freed memory is the only place in any process that can have
+the value or the key of its log record. -/
+theorem only_freed_memory_remains {start T : Nat} {s : State} (run : Reach today seconds window (.born start) s)
+    (erased : s.erased = some T) (passed : T + window + 86550 < s.now) : ∀ c ∈ s.copies, c.place = .freedMemory := by
+  intro c mem
+  by_cases freed : c.place = .freedMemory
+  · exact freed
+  · have ruled : today c.place ≠ .owed := fun owed => freed ((owed_places _).mp owed)
+    have longest : seconds c.place ≤ 86550 := by cases c.place <;> decide
+    exact absurd rfl (place_is_empty run erased ruled (by omega) c mem)
+
+/-- The value itself goes within `window + 900` seconds: only the segment key can last longer. -/
+theorem only_the_segment_key_outlasts_the_value {start T : Nat} {s : State}
+    (run : Reach today seconds window (.born start) s) (erased : s.erased = some T) (passed : T + window + 900 < s.now) :
+    ∀ c ∈ s.copies, c.place = .segmentKey ∨ c.place = .freedMemory := by
+  intro c mem
+  by_cases key : c.place = .segmentKey
+  · exact .inl key
+  · by_cases freed : c.place = .freedMemory
+    · exact .inr freed
+    · have ruled : today c.place ≠ .owed := fun owed => freed ((owed_places _).mp owed)
+      have longest : seconds c.place ≤ 900 := by
+        revert key
+        cases c.place <;> decide
+      exact absurd rfl (place_is_empty run erased ruled (by omega) c mem)
 
 /-- A place that takes no plaintext holds none at any time, before or after an erase. -/
 theorem never_holds {start : Nat} {s : State} (run : Reach rule hold window (.born start) s) :

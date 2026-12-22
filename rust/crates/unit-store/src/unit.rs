@@ -419,7 +419,7 @@ impl UnitHeader {
 
     pub(crate) fn open_chunks(
         &self, keyring: Opening<'_>, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
-    ) -> Result<Vec<u8>> {
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
         let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal, page0: std::cell::OnceCell::new() };
         let bytes = Frames::open_chunks(&keys, &binding(object, &encode_locator(self.seal)), &self.frame, chunks, sealed)
             .map_err(|error| open_error(object, error))?;

@@ -157,7 +157,7 @@ impl Collector {
             _ => None,
         }).collect();
         roots.sort_unstable_by_key(|&(through, ..)| through);
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         for (through, time, digest) in roots {
             let Some(image) = self.root_image(member, through, digest, &cache).await? else { continue };
             let ordered = image.erase_on_history(*issuer.as_bytes(), position).map(|at| at.0);

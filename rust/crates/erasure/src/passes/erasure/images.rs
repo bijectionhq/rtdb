@@ -199,7 +199,7 @@ impl Collector {
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
         let mut kept = Vec::with_capacity(roots.len());
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };

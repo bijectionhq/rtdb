@@ -2841,9 +2841,12 @@ pub fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomal
 }
 
 /// A catalog page cache sized from `cache_bytes` and charged
-/// to the database's memory budget.
-pub fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
+/// to the database's memory budget. No page outlives [`rtdb_fold_persisted::catalog::PAGE_AGE`] in it.
+pub fn page_cache(
+    bytes: u64, memory: &Arc<MemoryBudget>, monotonic: &Arc<dyn logkeeper_contract::effects::Monotonic>,
+) -> Arc<PageCache> {
     PageCache::funding_reads_from(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)), Arc::clone(memory))
+        .ageing(Arc::clone(monotonic))
 }
 
 pub(crate) fn cut_in_progress() -> Anomaly {

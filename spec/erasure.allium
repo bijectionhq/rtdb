@@ -1193,6 +1193,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.
 -- A followed replica that ended, or that could not read its log for ten minutes, leaves memory at once, because it applies no later erase.
+-- A held writer whose head no read found on this node for ten minutes is ended and drops its rows, and the next wake opens afresh.
+-- A decoded catalog page stays in a process for at most ten minutes, however often it is used, because no erase waits for it.
+-- Past the in-flight deadline of an erase a running process holds the value for at most fifteen more minutes, except in freed memory, which the host bounds.
 
 ---- Tombstones and erase-record retirement
 

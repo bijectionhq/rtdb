@@ -499,7 +499,8 @@ impl Agent {
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),
             self.restore_collections(cancellation.clone()),
-            self.run_writer_tick(cancellation),
+            self.run_writer_tick(cancellation.clone()),
+            self.run_unread_seats(cancellation),
         );
     }
 
@@ -561,6 +562,17 @@ impl Agent {
                 .await
             {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
+            }
+        }
+    }
+
+    async fn run_unread_seats(&self, cancellation: CancellationToken) {
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                () = tokio::time::sleep(residency::UNREAD_SEATS_EVERY) => self.residency.release_unread(),
             }
         }
     }

@@ -53,6 +53,70 @@
       "require": {
         "a serving process withholds panic text before it reads its configuration": "harden_process_memory\\(\\)[\\s\\S]{0,200}?withhold_panic_values\\(\\);\\s*let config = arguments\\.config\\(\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "a writer whose head no read finds leaves memory within ten minutes": "const SEAT_UNREAD_FOR: Duration = Duration::from_secs\\(600\\);[\\s\\S]*?pub\\(super\\) const UNREAD_SEATS_EVERY: Duration = Duration::from_secs\\(5\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "the unread writers are found by the time of their last read and released on their own tasks": "checked_sub\\(SEAT_UNREAD_FOR\\)[\\s\\S]*?unread_since\\(before\\);\\s*for \\(db_id, seat\\) in unread \\{\\s*let serving = Arc::clone\\(self\\);\\s*tokio::spawn\\(async move \\{[\\s\\S]*?release_seat\\(Db\\(db_id\\.uuid\\(\\)\\), &seat, &budget\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a released writer drops its database and does not only shut down": "pub\\(super\\) async fn close\\([\\s\\S]*?if let Err\\(error\\) = seat\\.end\\(\\)\\.await \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "an ended writer drops its rows, its published head and the mirror before it answers": "Submission::End\\(reply\\) => \\{[\\s\\S]{0,200}?database\\.clear_exact_mirror\\(\\);\\s*status\\.publish\\(&database\\);\\s*drop\\(recovery_ship\\);\\s*drop\\(cuts\\);\\s*drop\\(database\\);\\s*let _ = reply\\.send\\(result\\);\\s*return;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+      ],
+      "require": {
+        "a decoded catalog page leaves its cache by its age, used or not": "pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs\\(600\\);[\\s\\S]*?filter\\(\\|\\(_, page\\)\\| page\\.turn < inner\\.turn\\)[\\s\\S]*?monotonic\\.sleep\\(PAGE_AGE / 2\\)\\.await;\\s*let Some\\(cache\\) = cache\\.upgrade\\(\\) else \\{ return \\};\\s*cache\\.turn_over\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "the page cache of a process ages": "pub fn page_cache\\([\\s\\S]{0,400}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*\\.ageing\\(Arc::clone\\(monotonic\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/storage.rs"
+      ],
+      "require": {
+        "the page cache of a collection or erase pass ages": "pub\\(crate\\) fn page_cache\\([\\s\\S]{0,300}?PageCache::funding_reads_from\\([^\\n]*\\n\\s*\\.ageing\\(Arc::clone\\(&options\\.monotonic\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/seal/src/frames.rs"
+      ],
+      "require": {
+        "the opened bytes of a unit are zeroed when they are freed": "let mut plaintext = Zeroizing::new\\(Vec::with_capacity\\(lengths\\(\\)\\.sum::<usize>\\(\\)\\.min\\(sealed_chunks\\.len\\(\\)\\)\\)\\);\\s*let mut buffer = Zeroizing::new\\("
+      }
     }
   ]
 }

@@ -513,7 +513,7 @@ impl<'a> ErasePlan<'a> {
 
     pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {
         let store = self.storage.store();
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let image = if self.storage.disposed(database).await? {
             self.newest_protected_image(database).await?
         } else {
@@ -591,7 +591,7 @@ impl<'a> ErasePlan<'a> {
     /// The member's newest root, its current registered fork birth, the roots its registry names, and the roots its
     /// open fork edges pin. Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
-        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let cache = crate::storage::page_cache(self.storage.options());
         let mut catalogs = vec![Arc::clone(&member.catalog)];
         let retained = collection::current_roots_unbounded(
             self.storage.store(), member.database, self.storage.disposed(member.database).await?,

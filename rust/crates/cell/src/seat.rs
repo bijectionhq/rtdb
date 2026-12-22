@@ -72,6 +72,12 @@ impl Seat {
         self.writes.shutdown().await
     }
 
+    /// Shuts the writer down and drops its database from memory ([`rtdb_writer::WriterHandle::end`]).
+    pub(crate) async fn end(&self) -> Result<()> {
+        self.handle.stop_tasks();
+        self.writes.end().await
+    }
+
     pub(crate) async fn fence_for_move(&self) -> Result<rtdb_writer::FencedForMove> {
         self.handle.stop_tasks();
         self.writes.fence_for_move().await
