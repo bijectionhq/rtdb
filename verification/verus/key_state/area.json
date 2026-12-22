@@ -1,9 +1,10 @@
 {
-  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones.",
+  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation. A generation is destroyed only once both regions' slots were read as tombstones. A frame draws each chunk's nonce once and never past its chunk bound.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
   "caller_sources": [
     "rust/crates/keys/src/bucket.rs",
-    "rust/crates/keys/src/memory.rs"
+    "rust/crates/keys/src/memory.rs",
+    "rust/crates/seal/src/frames.rs"
   ],
   "required_functions": {
     "proof::production::create": "rust/crates/keys/src/key_state.rs",
@@ -13,9 +14,41 @@
     "proof::destroyed_generation_cannot_be_provisioned_again": "verification/verus/key_state/proof.rs",
     "proof::destruction_before_key_creation_still_tombstones_the_slot": "verification/verus/key_state/proof.rs",
     "proof::creation_projection_matches_production": "verification/verus/key_state/proof.rs",
-    "proof::destruction_projection_matches_production": "verification/verus/key_state/proof.rs"
+    "proof::destruction_projection_matches_production": "verification/verus/key_state/proof.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::chunk_nonce::chunk_nonce": "rust/crates/seal/src/chunk_nonce.rs",
+    "proof::chunk_nonce::ChunkNonces::new": "rust/crates/seal/src/chunk_nonce.rs",
+    "proof::chunk_nonce::ChunkNonces::draw": "rust/crates/seal/src/chunk_nonce.rs",
+    "proof::distinct_ordinals_have_distinct_nonces": "verification/verus/key_state/proof.rs",
+    "proof::a_frame_draws_no_nonce_twice": "verification/verus/key_state/proof.rs",
+    "proof::a_new_frame_draws_its_first_nonces": "verification/verus/key_state/proof.rs"
   },
   "controls": {
+    "repeat_a_chunk_nonce": {
+      "mutate": [{
+        "file": "rust/crates/seal/src/chunk_nonce.rs",
+        "find": "        self.next = ordinal + 1;",
+        "replace": "        self.next = ordinal;"
+      }],
+      "expect": [{
+        "file": "rust/crates/seal/src/chunk_nonce.rs",
+        "function": "draw",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "draw_past_the_chunk_bound": {
+      "mutate": [{
+        "file": "rust/crates/seal/src/chunk_nonce.rs",
+        "find": "self.next >= MAX_FRAME_CHUNKS",
+        "replace": "self.next > MAX_FRAME_CHUNKS"
+      }],
+      "expect": [{
+        "file": "rust/crates/seal/src/chunk_nonce.rs",
+        "function": "draw",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "destroyed_in_one_region": {
       "mutate": [{
         "file": "rust/crates/keys/src/key_state.rs",

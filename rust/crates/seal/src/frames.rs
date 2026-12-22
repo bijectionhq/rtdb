@@ -11,7 +11,7 @@ use logkeeper_contract::effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use crate::{Binding, KeyMaterial, KeySource, Sealed};
+use crate::{Binding, KeyMaterial, KeySource, Sealed, chunk_nonce::{ChunkNonces, MAX_FRAME_CHUNKS, chunk_nonce}};
 
 const MAGIC: &[u8; 5] = b"RTDBF";
 /// Frame container wire format version.
@@ -26,8 +26,6 @@ pub const SINGLE_CHUNK_OVERHEAD: u64 = FIXED_HEADER_BYTES as u64 + ENTRY_BYTES a
 pub const FRAME_TAG_BYTES: u64 = 16;
 /// Maximum pages per framed object.
 pub const MAX_FRAME_PAGES: u64 = 1 << 20;
-/// Maximum chunks per framed object.
-pub const MAX_FRAME_CHUNKS: u64 = 1 << 24;
 
 /// How a [`Frames`] sealing chooses its 16-byte salt.
 pub enum SaltMode<'a> {
@@ -416,6 +414,7 @@ impl Frames {
         let length = header.sealed_length()?;
         sink.write_all(&header.encode())?;
         let mut buffer = Vec::new();
+        let mut nonces = ChunkNonces::new();
         for (chunk, entry) in header.entries.iter().enumerate() {
             buffer.resize(entry.length as usize, 0);
             source.read_exact(&mut buffer)?;
@@ -423,7 +422,8 @@ impl Frames {
                 .map_err(FrameError::Key)? else {
                 return Ok(Err(LeaseStopped));
             };
-            seal_chunk(&material, &header, binding, chunk, &mut buffer)?;
+            let nonce = nonces.draw().ok_or_else(|| invalid_frame("Frame layout exceeds chunk limits"))?;
+            seal_chunk(&material, &header, binding, chunk, nonce, &mut buffer)?;
             sink.write_all(&buffer)?;
         }
         if source.read(&mut [0u8])? != 0 {
@@ -504,12 +504,6 @@ fn resolve_salt(mode: SaltMode<'_>) -> Result<[u8; 16]> {
     }
 }
 
-fn chunk_nonce(chunk: usize) -> [u8; GCM_NONCE_BYTES] {
-    let mut nonce = [0u8; GCM_NONCE_BYTES];
-    nonce[4..].copy_from_slice(&(chunk as u64).to_be_bytes());
-    nonce
-}
-
 fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
     let mut aad = Vec::with_capacity(32 + 1 + 8 + S::DOMAIN.len() + binding.as_bytes().len());
     aad.extend_from_slice(&header.digest);
@@ -525,10 +519,11 @@ fn seal_chunk<S: KeySource>(
     header: &FrameHeader,
     binding: &Binding,
     chunk: usize,
+    nonce: [u8; GCM_NONCE_BYTES],
     buffer: &mut Vec<u8>,
 ) -> Result<()> {
     Aes256Gcm::new(material.expose())
-        .seal_in_place_append_tag(chunk_nonce(chunk), &chunk_aad::<S>(header, binding, chunk), buffer)
+        .seal_in_place_append_tag(nonce, &chunk_aad::<S>(header, binding, chunk), buffer)
         .map_err(|_| invalid_frame("AES-256-GCM refused a frame chunk"))
 }
 
@@ -554,7 +549,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         let mut buffer = bytes.to_vec();
         let opened = Aes256Gcm::new(material.expose())
-            .open(chunk_nonce(chunk), &chunk_aad::<S>(header, binding, chunk), &mut buffer)
+            .open(chunk_nonce(chunk as u64), &chunk_aad::<S>(header, binding, chunk), &mut buffer)
             .map_err(|_| invalid_frame("A frame chunk failed authentication"))?;
         plaintext.extend_from_slice(opened);
         rest = tail;
