@@ -2806,3 +2806,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   A disposal that did report `UnreadWait::OwedErase` loses that wait the same way, once a later pass certifies the tail.
   To check by the owner of the reclaim code: a declared-loss successor S that is dropped while an erase it published is not purged in a fork taken from the lost database before the loss. That fork is no child of S, so it is no lineage hold, and `sweep_disposed` keeps S only for a patch that already exists.
   `unresolved_issuer`, `resume_archive` and `reviewed` then take the settled disposal of S as the end of the erase.
+- verify(compose): `RTDB.System.Compose.RecoveryStore` reads the recovery store off the deployment object store (`Reading.store`, `State.recoveryStore`, `stored_root`, `stored_pages`, `root_other_key`). Nothing was elaborated or proved.
+  Owes the Lean build of `RTDB.System.Compose.RecoveryStore` (risk: `Option.bind_eq_some_iff` name, `cases step` on the put constructors) and the inventory check.
