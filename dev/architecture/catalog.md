@@ -147,6 +147,18 @@ Every subsequent allocation in that space emits a name outside the listing, rega
 A stable, complete listing covers every previous attempt.
 A concurrent creator can still win after discovery, in which case conflicting bytes fail the immutable create.
 A [root write](../../rust/crates/fold-persisted/src/catalog/roots.rs) may move a delta only after a validated closed or settled admission refuses the physical name.
+The first such refusal triggers one scan in the destination catalog directory unless the source counter is full.
+Write b and e for the start and end of the original interval, a for the end of the most recent preparation, and h for the observed cursor.
+For a nonempty interval, the least replacement starts at max(a, h) and has width e − b.
+A top-only publication chooses max(a + 1, h) because the counter must change for the top bytes to change.
+Neither case consumes any part of the preceding preparation, including its unwritten suffix.
+A move always starts from the original image, avoiding repeated translation of earlier references.
+The same scan counts all n rows, including opaque top names that reveal no child ordinal.
+There are at most n extra attempts and at most one per available counter increment.
+On a stable, complete listing with distinct physical keys for distinct top images, every permanent refusal consumes a different listed name.
+A new concurrent reservation may instead cause a bounded refusal.
+An unobserved, longer competing preparation can still race for a future name.
+The writer rechecks its publication basis before ordering, and a conflicting immutable winner stops the attempt.
 The [admission fold](../../rust/crates/unit-store/src/retirement.rs) owns the provisional cursor until an explicit final page.
 A failed inventory read drops the cursor and aborts before the first projected file.
 Once a listing starts, recovery examines all n admission names and requests all p pages, even if it observes the last ordinal early.
@@ -154,7 +166,7 @@ This preserves failures from the entire listing.
 The [adaptive scan bound](../../verification/rtdb/RTDB/Reclaim/CatalogInventory.lean) explains why an unobserved cell can change the cursor whenever the current count is below that cell's ceiling.
 Independent cells with only the namespace limit as a bound force a full scan on every run with room left.
 A successful scan retains one page at a time, the cursor and up to p - 1 distinct continuation tokens for cycle detection.
-Ordinary replay and flush use the catalog counter without this inventory read.
+Replay and a flush that encounters no terminal admission use the catalog counter without this inventory read.
 In particular, a writerless recovery cannot issue a child key still held by its source root.
 Each table or census directory checks the leaf tag on every reference and a strictly smaller sequence in its own space.
 The strict order passes the local counter bound down a path of any depth.

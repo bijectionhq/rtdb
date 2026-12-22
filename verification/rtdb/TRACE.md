@@ -1589,6 +1589,12 @@ The [page number laws](../verus/page_reach/names.rs) separate every such top nam
 `full` distinguishes a legal full namespace from an out-of-range count and a last local page from an unallocated one.
 `full_shift` reaches the last legal ordinal and rejects the next.
 `shift` composes the production translation and membership checks for arbitrary counters, proving preservation of every valid local dependency and every earlier or foreign address.
+`replace` proves that the [root writer](../../rust/crates/fold-persisted/src/catalog/roots.rs) selects the least disjoint interval with strict counter progress, or refuses when no such interval fits.
+No moved child can equal any earlier prepared or observed child.
+`last_replacement` covers both the final child and a top-only move reaching full capacity.
+`reservation` increments the saturating count of inspected rows, even for opaque tops, and the same step establishes the least cursor in `consume`.
+The storage caller must supply a complete, stable listing to exclude all existing names and preserve permanent refusals across retries.
+Distinct top images must have distinct physical keys for the bound on listed terminal refusals to imply eventual progress.
 Traversing the actual page structures, recomputing parent digests and authenticating the result are caller obligations.
 `allocation` calls the production allocator on any 64-bit input and proves every issued name fresh, strictly after any valid prior local child and below every top name.
 `staged` exercises the allocator on a private counter for an arbitrary request.

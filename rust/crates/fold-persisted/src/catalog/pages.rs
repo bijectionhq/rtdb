@@ -479,26 +479,30 @@ impl BoundedCatalog {
 
     pub(crate) fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.store.codec }
 
+    /// Count all previous attempts at the destination, including names with
+    /// no remaining bytes. The counter alone suffices at full capacity.
+    pub(super) async fn admitted(&self, destination: &UnitStore) -> Result<(u64, u64)> {
+        let base = self.root.next_page;
+        if !super::readback::valid_count(base) {
+            return Err(super::decision::PageLimit.into());
+        }
+        if !super::readback::representable(base) {
+            return Ok((base, 0));
+        }
+        // Once started, finish the listing and propagate even a late failure.
+        let directory = page_directory(self.database_id())?;
+        let inventory = destination.fold_admission_names(&directory, (base, 0), |state, name| {
+            address::reservation(directory.as_str().as_bytes(), name.as_str().as_bytes(), state)
+        }).await?;
+        Ok(inventory)
+    }
+
     /// Clear the projected contents while keeping this namespace's allocation history.
     /// A writerless boundary can share its database with an earlier retained root.
-    /// Count all previous attempts at the destination, even when a unit
-    /// was never sent or has already been retired. A concurrent creator
-    /// can still win after discovery, so immutable collisions remain fatal.
+    /// A concurrent creator can still win after discovery, so immutable collisions remain fatal.
     pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
         self.require_stationary()?;
-        let base = self.root.next_page;
-        // A full source already covers every possible destination ordinal.
-        // Once started, finish the listing and propagate even a late failure.
-        let next = if super::readback::representable(base) {
-            let directory = page_directory(self.database_id())?;
-            destination.fold_admission_names(&directory, base, |cursor, name| {
-                address::observe(directory.as_str().as_bytes(), name.as_str().as_bytes(), cursor)
-            }).await?
-        } else if super::readback::valid_count(base) {
-            base
-        } else {
-            return Err(super::decision::PageLimit.into());
-        };
+        let (next, _) = self.admitted(&destination).await?;
         let mut empty = Self::empty(
             self.database_id(), self.schema.for_filtered_fork(), destination,
             self.store.names.clone(), Arc::clone(&self.cache),

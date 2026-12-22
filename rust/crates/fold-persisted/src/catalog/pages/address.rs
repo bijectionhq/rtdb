@@ -161,3 +161,19 @@ pub(super) fn observe(directory: &[u8], raw: &[u8], next: u64) -> u64 {
     }
     out
 }
+
+/// Every admitted name can account for at most one permanent refusal
+/// along a sequence of distinct preparations. Count even opaque tops.
+/// Saturation leaves more retries than the child namespace can consume.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        state.0 <= out.0,
+        state.0 <= 0x4000_0000_0000_0000u64 ==> out.0 <= 0x4000_0000_0000_0000u64,
+        directory.len() == 72 ==> covered(directory@, raw@, out.0),
+        directory.len() == 72 ==> forall|bound: u64|
+            (out.0 <= bound) == (state.0 <= bound && #[trigger] covered(directory@, raw@, bound)),
+        out.1 as int == if state.1 == u64::MAX { u64::MAX as int } else { state.1 as int + 1 },
+))]
+pub(super) fn reservation(directory: &[u8], raw: &[u8], state: (u64, u64)) -> (u64, u64) {
+    (observe(directory, raw, state.0), state.1.saturating_add(1))
+}

@@ -645,17 +645,26 @@ impl BoundedCatalog {
         Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &publish.fold))
     }
 
-    /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
-    /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
-    /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
-    /// names each by the digest storing it gives.
-    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
+    /// Validate the cut and interval before sealing a sketch or creating a page.
+    pub(in crate::catalog) fn require_delta(&self, since: &BoundedCatalog, through: Lsn) -> Result<()> {
         if since.root.database_id != self.root.database_id || since.root.next_page > self.root.next_page {
             return Err(Anomaly::from_code(crate::errors::DELTA_BASE, "A catalog delta must start from an earlier image of the same catalog"));
         }
         if !crate::catalog::readback::representable(through.0) {
             return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
+        if !crate::catalog::readback::valid_count(self.root.next_page) {
+            return Err(PageLimit.into());
+        }
+        Ok(())
+    }
+
+    /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
+    /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
+    /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
+    /// names each by the digest storing it gives.
+    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
+        self.require_delta(since, through)?;
         let fresh = |page: &PageRef| crate::catalog::readback::fresh(
             page.name.seq, page.name.space == ObjectSpace::from(self.root.database_id), since.root.next_page, self.root.next_page,
         );

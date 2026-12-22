@@ -98,6 +98,27 @@ pub(super) fn shifted(next: u64, shift: u64) -> Option<u64> {
     if valid_count(end) { Some(end) } else { None }
 }
 
+/// Choose the first interval disjoint from the previous preparation
+/// and every observed child. Even a top-only move must advance the count
+/// so its top page commits to a different image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let floor = if next == base { after as int + 1 } else { after as int };
+        let start = if observed as int > floor { observed as int } else { floor };
+        &&& out.is_some() == (base <= next <= after &&
+            next as int + start - base as int <= 0x4000_0000_0000_0000u64)
+        &&& out matches Some(shift) ==> shift as int == start - base as int
+    }),
+))]
+pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Option<u64> {
+    if base > next || next > after { return None; }
+    let floor = if next == base { after.checked_add(1)? } else { after };
+    let start = if observed > floor { observed } else { floor };
+    let shift = start - base;
+    shifted(next, shift)?;
+    Some(shift)
+}
+
 /// Only a child in the local delta changes its address. Check the
 /// whole interval before translating any member of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

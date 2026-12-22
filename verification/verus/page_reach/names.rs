@@ -266,7 +266,8 @@ pub(super) fn consume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64)
         decreases seen.len() - i,
     {
         let raw = &seen[i];
-        let now = address::observe(directory, raw, next);
+        let (now, charged) = address::reservation(directory, raw, (next, i as u64));
+        assert(charged as int == i as int + 1);
         assert((now <= bound) == (next <= bound && address::covered(directory@, raw@, bound)));
         assert(covers(directory@, seen@, i as int + 1, bound)
             == (covers(directory@, seen@, i as int, bound) && address::covered(directory@, raw@, bound)));
@@ -339,5 +340,39 @@ fn shift(base: u64, next: u64, amount: u64, child: u64, directory: u64, local: b
     let issued = readback::child(directory, true, next);
     assert(issued && was_child ==> (prior == moved));
     assert(issued ==> b.unwrap() < 0xc000_0000_0000_0000u64);
+}
+
+// Exact feasibility and minimality for arbitrary old and competing
+// preparations. The listing may reveal an attempt beyond either one.
+fn replace(base: u64, next: u64, after: u64, observed: u64, trial: u64, child: u64, old: u64)
+    requires base <= next <= after,
+{
+    let choice = readback::replacement(base, next, after, observed);
+    let ghost admissible =
+        base as int + trial as int >= after &&
+        base as int + trial as int >= observed &&
+        next as int + trial as int > after &&
+        next as int + trial as int <= 0x4000_0000_0000_0000u64;
+    assert(admissible ==> choice.is_some() && choice.unwrap() <= trial);
+    let Some(shift) = choice else { return; };
+    let end = readback::shifted(next, shift).unwrap();
+    let start = base + shift;
+    assert(shift > 0 && start >= after && start >= observed && end > after);
+    assert(end - start == next - base && end <= 0x4000_0000_0000_0000u64);
+    let issued = readback::fresh(child, true, base, next);
+    let moved = readback::relocate(child, true, base, next, shift).unwrap();
+    let fresh = readback::fresh(moved, true, start, end);
+    let prepared = readback::child(old, true, after);
+    let listed = readback::child(old, true, observed);
+    assert(issued ==> fresh && ((listed || prepared) ==> moved > old));
+}
+
+fn last_replacement() {
+    let full = 0x4000_0000_0000_0000u64;
+    let last = readback::replacement(7, 8, 8, full - 1);
+    let exhausted = readback::replacement(7, 8, 8, full);
+    let top = readback::replacement(full - 1, full - 1, full - 1, 0);
+    let none = readback::replacement(full, full, full, 0);
+    assert(last == Some((full - 8) as u64) && exhausted.is_none() && top == Some(1u64) && none.is_none());
 }
 }

@@ -475,44 +475,44 @@ pub async fn write_root(
     through: rtdb_value::coord::Lsn,
     store: &Arc<UnitStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
-    const MAX_CONFLICT_RETRIES: usize = 8;
-    let since_next_page = since.next_page();
-    let mut cumulative_shift = 0u64;
-    let mut attempt = 0usize;
+    catalog.require_delta(since, through)?;
+    let mut candidate = catalog.clone();
+    let mut inventory = None;
     loop {
-        let candidate = if cumulative_shift == 0 {
-            catalog.clone()
-        } else {
-            catalog.with_shifted_fresh_pages(since_next_page, cumulative_shift)?
+        let refusal = match write_candidate(&candidate, since, through, store).await {
+            Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED => error,
+            result => return result,
         };
-        let upload = async {
-            let sealed = candidate.with_sealed_sketches(store.as_ref()).await?;
-            let delta = sealed.write_delta(since, through)?;
-            for (key, bytes) in delta.objects()? {
-                store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
-            }
-            let root = delta
-                .root()
-                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page"))?;
-            Ok::<_, Anomaly>((root, sealed))
-        }.await;
-        match upload {
-            Ok(result) => return Ok(result),
-            Err(error) if error.code == rtdb_unit_store::retirement::ADMISSION_CLOSED && attempt < MAX_CONFLICT_RETRIES => {
-                attempt += 1;
-                let random = rtdb_effects::entropy::random_uuid_bytes();
-                let step = u64::from(u32::from_le_bytes([random[0], random[1], random[2], random[3]])).max(1);
-                cumulative_shift = cumulative_shift.saturating_add(step);
-                tracing::info!(
-                    attempt,
-                    shift = cumulative_shift,
-                    through = through.0,
-                    "Moving fresh catalog pages past a closed admission"
-                );
-            }
-            Err(error) => return Err(error),
-        }
+        // One scan, only after a permanent refusal. Include the whole previous
+        // preparation, even names that have not yet reached the provider.
+        let (observed, remaining) = match inventory {
+            None => catalog.admitted(store).await?,
+            Some(saved) => saved,
+        };
+        let shift = super::readback::replacement(
+            since.next_page(), catalog.next_page(), candidate.next_page(), observed,
+        ).ok_or(super::decision::PageLimit)?;
+        // A retired top has an opaque key which reveals no ordinal. Under a
+        // stable listing each distinct refusal consumes one of the listed names.
+        // Bound races too, without relying on a fixed number of lucky guesses.
+        let Some(left) = remaining.checked_sub(1) else { return Err(refusal); };
+        inventory = Some((observed, left));
+        candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift)?;
     }
+}
+
+async fn write_candidate(
+    catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore,
+) -> Result<(ObjectRef, BoundedCatalog)> {
+    let sealed = catalog.with_sealed_sketches(store).await?;
+    let delta = sealed.write_delta(since, through)?;
+    for (key, bytes) in delta.objects()? {
+        store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
+    }
+    let root = delta.root().ok_or_else(|| Anomaly::from_code(
+        crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page",
+    ))?;
+    Ok((root, sealed))
 }
 
 #[cfg(test)]
@@ -1018,6 +1018,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_top_only_publication_can_pass_every_observed_closed_top() {
+        use rtdb_unit_store::retirement::RetirementProbe;
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let image = catalogs.checkpoint(&before, &parent_meta()).unwrap();
+        let (_, sealed) = write_root(&image, &before, Lsn(7), &catalogs.store).await.unwrap();
+        for offset in 0..11 {
+            let orphan = sealed.with_shifted_fresh_pages(sealed.next_page(), offset).unwrap();
+            let delta = orphan.write_delta(&sealed, Lsn(8)).unwrap();
+            let names = delta.objects().unwrap();
+            assert_eq!(names.len(), 1);
+            let probe = RetirementProbe::begin(&catalogs.store, &names[0].0).await.unwrap();
+            assert!(probe.close(&catalogs.store).await.unwrap());
+        }
+        let (root, moved) = write_root(&sealed, &sealed, Lsn(8), &catalogs.store).await.unwrap();
+        assert_eq!(moved.next_page(), sealed.next_page() + 11);
+        assert_eq!(moved.top_digest(Lsn(8)).unwrap(), root.digest);
+    }
+
+    #[tokio::test]
+    async fn replacement_can_fill_the_namespace_but_cannot_reuse_a_prepared_interval() {
+        use rtdb_unit_store::retirement::RetirementProbe;
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let before = BoundedCatalog::empty(
+            database_id(PARENT), Default::default(), Arc::clone(&catalogs.store),
+            catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+        );
+        let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
+        let image = before.with_table_catalog(Arc::new(registry)).unwrap();
+        let width = image.next_page() - before.next_page();
+        assert!(width > 0);
+        let full = 1u64 << 62;
+        let advance = full - image.next_page() - width;
+        let since = before.with_shifted_fresh_pages(before.next_page(), advance).unwrap();
+        let ready = image.with_shifted_fresh_pages(before.next_page(), advance).unwrap();
+        let names = ready.write_delta(&since, Lsn(7)).unwrap().objects().unwrap();
+        let probe = RetirementProbe::begin(&catalogs.store, &names[0].0).await.unwrap();
+        assert!(probe.close(&catalogs.store).await.unwrap());
+        let (_, last) = write_root(&ready, &since, Lsn(7), &catalogs.store).await.unwrap();
+        assert_eq!(last.next_page(), full);
+        let refused = write_root(&ready, &since, Lsn(7), &catalogs.store).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::PAGE_NUMBERS);
+    }
+
+    #[tokio::test]
     async fn write_root_rebases_fresh_pages_past_settled_uncommitted_orphan_pages() {
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
         use rtdb_unit_store::{
@@ -1059,10 +1107,16 @@ mod tests {
             retirement.retire(&store, key).await.unwrap();
         }
 
-        // Retrying `write_root` must rebase fresh pages past the settled physical names instead
-        // of permanently failing with `rtdb.storage/admission-closed`.
+        // A later preparation from the same base reserved a higher ordinal
+        // without ever sending its bytes. The entire interval is unavailable.
+        let reserved = image.next_page() + 17;
+        let key = crate::catalog::page_key(&rtdb_value::object::ObjectName {
+            space: image.database_id().into(), seq: crate::catalog::readback::LEAF_PAGE_SEQ + reserved,
+        }).unwrap();
+        store.admit_object(&key).await.unwrap();
         let (rebased_root, sealed) = write_root(&image, &before, through, &store).await.unwrap();
-        assert!(sealed.next_page() > image.next_page());
+        let width = image.next_page() - before.next_page();
+        assert_eq!(sealed.next_page(), reserved + 1 + width);
 
         // A follower holding the unshifted local head adopts the exact shift from the
         // authenticated top page and reproduces the writer's exact top digest.
