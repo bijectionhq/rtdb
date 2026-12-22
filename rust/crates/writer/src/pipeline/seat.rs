@@ -996,6 +996,7 @@ impl SeatLifecycle<'_> {
         let masks_current = ledgers_preloaded && through == opened && founder;
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
+        if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;
         }

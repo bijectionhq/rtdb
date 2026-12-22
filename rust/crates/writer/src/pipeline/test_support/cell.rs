@@ -263,7 +263,6 @@ impl Cell {
             memory,
             buffer_bytes: 1 << 20,
             lineage_secrets,
-            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,

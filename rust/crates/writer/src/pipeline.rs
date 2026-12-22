@@ -75,9 +75,6 @@ pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPT
 /// The legal erasure bound a deployment that names none runs with (`WriterOptions::legal_erasure_bound`): 30 days.
 pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
-/// The erase backlog a deployment that names none runs with (`WriterOptions::erase_backlog`).
-pub const DEFAULT_ERASE_BACKLOG: usize = 64;
-
 /// The erase-ledger bytes a deployment that names none lets one database hold in memory
 /// (`WriterOptions::erase_ledger_bytes`).
 pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
@@ -106,13 +103,10 @@ pub struct WriterOptions {
     pub buffer_budget: Arc<rtdb_read_tiers::cache::CacheBudget>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
-    /// The most erases of this database that may wait for their erase job before a new one is refused
-    /// `Overloaded{erase}`.
-    pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
-    /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
-    /// erases, bring it back under.
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES) for each subject. A chain whose ledgers
+    /// hold more is refused `Overloaded{erase}` at each refresh, so an erase that would lead above half of it is refused
+    /// before it is recorded (`LedgerRoom`).
     pub erase_ledger_bytes: u64,
     pub hold_lease: Duration,
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable

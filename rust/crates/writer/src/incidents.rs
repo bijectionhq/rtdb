@@ -33,8 +33,16 @@ pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
 /// says something else than the record. No writer opens the database until an operator ends it.
 pub const OWED_ERASE_REFUSED_TOTAL: &str = "rtdb_owed_erase_refused_total";
 
+/// Reads that found more erased rows in a database's ledgers than a quarter of what a database may hold: one for each time
+/// the ledgers grew past it, and one for each new writer. Erases still pass, up to half.
+pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
+
+/// Erases refused before they were recorded, because the ledgers would hold more than half of what a database may hold.
+/// Nothing was erased, and the legal duty to erase stands.
+pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 8] = [
+pub const METRICS: [(&str, Code); 10] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
@@ -43,6 +51,8 @@ pub const METRICS: [(&str, Code); 8] = [
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
     (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
     (OWED_ERASE_REFUSED_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER),
+    (ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
+    (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses and each job without a usable reply, and logs failed jobs.

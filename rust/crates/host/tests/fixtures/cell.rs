@@ -156,7 +156,6 @@ impl FakeStorage {
                 memory: Arc::clone(&memory),
                 buffer_bytes: 1 << 20,
                 lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
-                erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
                 erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
                 adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
                 legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,

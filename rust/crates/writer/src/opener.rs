@@ -40,8 +40,6 @@ pub struct DatabaseSettings {
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
-    /// Each database's `WriterOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
-    pub erase_backlog: usize,
     /// Each database's `WriterOptions::erase_ledger_bytes`; [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment
     /// names one.
     pub erase_ledger_bytes: u64,
@@ -73,7 +71,6 @@ impl DatabaseSettings {
             memory,
             buffer_bytes: 256 << 20,
             lineage_secrets,
-            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
@@ -380,7 +377,6 @@ impl DatabaseOpener {
             reclaim: Arc::new(self.clone()),
             lineage_keys: self.lineage_keys(db_id).await?,
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
-            erase_backlog: self.settings.erase_backlog,
             erase_ledger_bytes: self.settings.erase_ledger_bytes,
             hold_lease: self.settings.hold_lease,
             adapter_receipt_retention: self.settings.adapter_receipt_retention,

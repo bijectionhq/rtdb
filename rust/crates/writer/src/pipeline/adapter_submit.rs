@@ -305,8 +305,6 @@ pub struct EraseSite {
     pub buffers: std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
     pub domain: String,
     pub database: uuid::Uuid,
-    /// How many of the database's erases may wait for their erase job before another is refused.
-    pub erase_backlog: usize,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
     masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
@@ -330,7 +328,6 @@ impl super::erasure::ErasureView<'_> {
             buffers: std::sync::Arc::clone(&self.database.buffers),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
-            erase_backlog: self.database.options.erase_backlog,
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
             retirement_due: self.database.options.due_reporter.clone(),

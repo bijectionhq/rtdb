@@ -235,11 +235,13 @@ impl ErasureWork<'_> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
         let limit = self.database.options.erase_ledger_bytes;
+        let before = self.database.erasure_reader.held_subjects();
         let mut erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
         if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
             erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
         }
         let erasures = erasures?;
+        self.database.erasure().report_ledger_growth(before);
         if let Some(writer) = self.database.seat.phase.writer_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
@@ -710,6 +712,40 @@ impl ErasureView<'_> {
         if decision::may_pass(self.told_mark(owed).await?, Some(owed)) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,
             "The erase before this one is not published yet; repeat the request under the same key"))
+    }
+
+    /// Refuses an erase whose entry the readers of this database's ledgers might not hold. The refusal comes before the
+    /// record, because an entry past their limit stops every read and every later writer of the database. A resolution of
+    /// a family erase is no new erase and is not asked.
+    pub(super) fn require_ledger_room(&self, erase: &rtdb_tx::transact::ResolvedTransact) -> Result<()> {
+        use rtdb_erase_ledger::erase_ledger::{LedgerRoom, SUBJECT_BYTES};
+
+        let options = &self.database.options;
+        let (held, added) = (self.database.erasure_reader.held_subjects(), erase.ledger_subjects());
+        if LedgerRoom::of(held.saturating_add(added), options.erase_ledger_bytes) != LedgerRoom::Full { return Ok(()); }
+        let refused = Anomaly::overloaded(rtdb_value::error::Overload::Erase, format!(
+            "Nothing was erased. The erase ledgers of the database hold {held} subjects and this erase would add up to {added}, of {SUBJECT_BYTES} bytes each, \
+            above half of the {} bytes a database holds", options.erase_ledger_bytes,
+        ));
+        options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_LEDGER_FULL_TOTAL, refused.code.name, refused.to_string(),
+        ).with_database(options.database.to_string()));
+        Err(refused)
+    }
+
+    /// Tells the operator that the ledgers grew from `before` subjects to a size that later stops erases. A new writer has
+    /// read none before, so it tells again.
+    pub(super) fn report_ledger_growth(&self, before: usize) {
+        use rtdb_erase_ledger::erase_ledger::{LedgerRoom, SUBJECT_BYTES};
+
+        let options = &self.database.options;
+        let held = self.database.erasure_reader.held_subjects();
+        if held <= before || LedgerRoom::of(held, options.erase_ledger_bytes) == LedgerRoom::Free { return; }
+        options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET.name,
+            format!("The erase ledgers of the database and its ancestors hold {held} subjects of {SUBJECT_BYTES} bytes. New erases are refused above half of {} bytes, and reads above all of it",
+                options.erase_ledger_bytes),
+        ).with_database(options.database.to_string()));
     }
 
     /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a

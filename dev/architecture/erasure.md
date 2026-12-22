@@ -324,6 +324,21 @@ The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 
+## How large an erase ledger may grow
+
+A database holds the masks of its own ledger and of each ancestor's in memory, at most `erase_ledger_bytes` (64 MiB) at 64 bytes for each subject.
+A row counts twice and an exact version up to three times, as a mask and as a boundary.
+Above the limit every read and every new writer refuses `rtdb/overloaded-erase`, so no erase may get there:
+
+- Above a quarter of the limit, `rtdb_erase_ledger_filling_total` rises at each growth and with each new writer.
+- A new erase that would lead above half of the limit is refused with the same code before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased and the duty to erase stands, so the operator has to act.
+- The other half is for entries that are never refused: a fork reads its ancestors' ledgers and resolves their erases by unit in its own.
+
+An erase asks only for its own database and its ancestors.
+A fork whose ancestors erased much after its birth, or a third generation of forks, can still pass the limit of its reads.
+Nothing shortens a ledger unless `eraseRetirement` is set.
+No configuration raises the limit, so today only a release with a greater `DEFAULT_ERASE_LEDGER_BYTES` lets a full database erase again. It costs memory in every process that opens such a database.
+
 ## Chains of successors
 
 Each erase that reaches a file adds one link to the chain from the file as published to the view its readers end at.

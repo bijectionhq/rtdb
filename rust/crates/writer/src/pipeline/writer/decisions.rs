@@ -1581,6 +1581,9 @@ impl WriterCore {
         if erases && let Err(error) = self.erasure().require_predecessor_told().await {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
+        if erases && let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
+            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
         if erases || write.reaction_edits {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }

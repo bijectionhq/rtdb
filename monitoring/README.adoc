@@ -265,6 +265,14 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`rtdb_owed_erase_refused_total`
 |The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log or from its recovery copy. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
 |`RtdbOwedEraseRefused`
+
+|`rtdb_erase_ledger_filling_total`
+|The erase ledgers of a database and its ancestors grew past a quarter of what a database may hold. Counted at each growth and by each new writer.
+|`RtdbEraseLedgerFilling`
+
+|`rtdb_erase_ledger_full_total`
+|An erase was refused before it was recorded, because the ledgers would hold more than half of what a database may hold. See "How large an erase ledger may grow" in `dev/architecture/erasure.md`.
+|`RtdbEraseLedgerFull`
 |===
 
 == Erasure incidents

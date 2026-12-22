@@ -3,20 +3,44 @@ use super::*;
 crate::pipeline::test_support::cases::erased_family_fixture!();
 
 #[tokio::test]
+async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_recorded() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for (key, id) in [(1, 1), (2, 2), (3, 3)] { writer.apply_transaction(&put(key, id, "row")).await.unwrap(); }
+    // A row and its boundary. Half of the limit is for new erases.
+    let one_erase = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = 2 * one_erase;
+    writer.apply_transaction(&erase(4, 1)).await.expect("an erase that fills the half exactly fits");
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), 1, "the operator is told before the first refusal");
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL), 0);
+
+    let head = writer.head().cut();
+    let error = writer.apply_transaction(&erase(5, 2)).await.unwrap_err();
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
+    assert_eq!(writer.head().cut(), head, "nothing was recorded");
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL), 1);
+    writer.erasure_work().refresh_ledgers().await.expect("the refused erase leaves the ledgers readable");
+    writer.apply_transaction(&put(6, 4, "after")).await.expect("other writes go on");
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+
+    writer.options.erase_ledger_bytes = 4 * one_erase;
+    writer.apply_transaction(&erase(5, 2)).await.expect("the same request erases once there is room");
+}
+
+/// The limit of a reader stands behind the one of a new erase. A fork can reach it, because it reads its ancestors' ledgers.
+#[tokio::test]
 async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overloaded_on_erase() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    let one_erased_row_with_its_boundary = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    writer.options.erase_ledger_bytes = one_erased_row_with_its_boundary;
-    let error = writer.apply_transaction(&erase(4, 2)).await.unwrap_err();
-    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
+    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    writer.options.erase_ledger_bytes = rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
-    writer.options.erase_ledger_bytes = 2 * one_erased_row_with_its_boundary;
+    writer.options.erase_ledger_bytes = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     writer.erasure_work().refresh_ledgers().await.unwrap();
 }
 

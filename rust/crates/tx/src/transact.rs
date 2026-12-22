@@ -608,6 +608,17 @@ impl ResolvedTransact {
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
+    /// The most by which the ledger entry of this transaction's erase raises what its readers hold
+    /// (`LineageErasures::subjects`): each row and each exact version as a mask and as a boundary, and each closed unit.
+    pub fn ledger_subjects(&self) -> usize {
+        let rows: usize = self.effects.iter().map(|effect| match effect {
+            Effect::Erase { .. } | Effect::EraseIid { .. } => 2,
+            Effect::EraseVersions { versions, .. } => 1 + 2 * versions.len(),
+            _ => 0,
+        }).sum();
+        rows + crate::record_effect::closed_by(&self.effects).len() + usize::from(self.custody_edep().is_some())
+    }
+
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
     pub fn tx_key(&self) -> TxKey {

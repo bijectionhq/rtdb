@@ -403,6 +403,8 @@ rule RootDigestHidesItsPage {
 -- Only what the pages say is compared and never their split, order or encoding, so an erase that an older program stored can still be marked.
 -- Pages that no entry names belong to nobody. A writer that forms the same pages takes them, and one that forms others stores its own under the next set of names, which its entry names.
 -- While the mark is owed, a lost page is put back from the record by a writer that forms the pages as the entry's writer did.
+-- An erase whose entry would take the ledgers of its database and ancestors above half of what a reader holds is refused before it is recorded (rtdb/overloaded-erase): it erases nothing and leaves the database readable and writable.
+-- The operator is told from a quarter on (rtdb_erase_ledger_filling_total) and at each refusal (rtdb_erase_ledger_full_total). A family resolution is never refused for room.
 -- What is refused after that is counted at each attempt, and an operator ends it (rtdb_owed_erase_refused_total).
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.

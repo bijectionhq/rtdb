@@ -65,6 +65,24 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
     Ok(())
 }
 
+/// How full `subjects` make the ledgers of a chain whose readers hold at most `limit` bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LedgerRoom {
+    Free,
+    /// Past a quarter of the limit: the operator is told, and erases still pass.
+    Filling,
+    /// Past half of the limit: no new erase is recorded. The other half is for the entries that must not be refused: a
+    /// fork reads every ancestor's ledger with its own, and resolves an ancestor's erase by unit in an entry of its own.
+    Full,
+}
+
+impl LedgerRoom {
+    pub fn of(subjects: usize, limit: u64) -> Self {
+        let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);
+        if bytes > limit / 2 { Self::Full } else if bytes > limit / 4 { Self::Filling } else { Self::Free }
+    }
+}
+
 // Keep UUID boundaries without one CBOR integer per octet.
 mod packed_scope {
     use serde::{Deserializer, Serializer, de::{Error, Visitor}};
@@ -1497,6 +1515,12 @@ impl ErasureReader {
         }
         if !Arc::ptr_eq(&masks, &self.current()) { return Ok(None); }
         Ok(Some((masks, mark)))
+    }
+
+    /// The subjects that the ledgers of the chain hold as last read, counted as [`Self::refresh`] counts them.
+    pub fn held_subjects(&self) -> usize {
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.ledgers.values().map(|ledger| ledger.masks.subjects()).sum()
     }
 
     /// [`Self::mark`], once the ledgers have been read at all.
