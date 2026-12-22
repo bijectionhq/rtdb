@@ -19,7 +19,7 @@ open Kernel (Evidence FamilyReaders Unread UnreadStep unreadStep unreadOf verdic
 /-- An exemption is a drop's only, and needs every condition. -/
 theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
     dropped = true ∧ staging = false ∧ u.noHold = true ∧ u.recorded = true ∧ u.readers ≠ .unknown ∧
-      (u.readers = .living → u.accounted = true) := by
+      u.accounted = true := by
   obtain ⟨recorded, noHold, readers, accounted⟩ := u
   cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases readers <;> cases accounted <;>
     first
@@ -30,8 +30,7 @@ theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep drop
 theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db} (gone : verdict e = .gone d)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
     Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧
-      e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧
-      (e.unread.readers = .living → e.unread.accounted = true) := by
+      e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.gone_only_with_complete_evidence gone).2.2.2.1 with known | skips | excused
   · rw [uncovered] at known
     cases known
@@ -43,8 +42,7 @@ theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db
 theorem an_uncovered_range_is_retired_only_when_excused {e : Evidence} {p : Kernel.Plan} (retire : verdict e = .retire p)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
     Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧
-      e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧
-      (e.unread.readers = .living → e.unread.accounted = true) := by
+      e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.retireStep_retire (Kernel.retire_cases retire).2.2.2).1 with known | skips | excused
   · rw [uncovered] at known
     cases known
@@ -64,7 +62,8 @@ theorem every_condition_is_needed :
       verdict { excusedDrop with unread := ⟨false, true, .living, true⟩ } = .recordUnread 1 ∧
       verdict { excusedDrop with unread := ⟨true, true, .unknown, true⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with unread := ⟨true, true, .living, false⟩ } = .await .uncertifiedCoverage ∧
-      verdict { excusedDrop with unread := ⟨true, true, .nobody, false⟩ } = .retire ⟨1, false, some none⟩ ∧
+      verdict { excusedDrop with unread := ⟨true, true, .nobody, false⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨true, true, .nobody, true⟩ } = .retire ⟨1, false, some none⟩ ∧
       verdict { excusedDrop with hasForkStagingWriters := true } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with ending := ⟨1, 5, .lost 2⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with issuedInstance := true } = .await .holdInstanceStands := by
@@ -152,53 +151,86 @@ theorem an_open_mark_can_still_rise :
 
 end ClosedMark
 
-/-! ## Every keeper answers for itself -/
+/-! ## Every store that a genesis named answers for itself -/
 
 namespace Keepers
 
+/-- What a keeper answers to a drop. `SignedDrop` names the store that says so. -/
 inductive Reply where
-  | empty
-  | holds
   | silent
+  | empty (store : Nat)
+  | holds (store : Nat)
   deriving DecidableEq
 
-/-- One member of a segment's genesis: whether its store has the segment, and whether it answers now. -/
-structure Member where
-  stored : Bool
-  answers : Bool
-  deriving DecidableEq
+/-- One member of a segment's genesis over time. The keeper runs one store at a time, and a restart on another volume
+replaces it. `holds s` says whether store `s` has the segment, also while its disk is detached. -/
+structure Keeper where
+  named : Nat
+  running : Option Nat
+  holds : Nat → Bool
 
-def Member.reply (m : Member) : Reply :=
-  if m.answers then (if m.stored then .holds else .empty) else .silent
+def Keeper.reply (k : Keeper) : Reply :=
+  match k.running with
+  | none => .silent
+  | some store => if k.holds store then .holds store else .empty store
+
+/-- `gave_up`: only the store that the genesis named settles its member. -/
+def Settled (k : Keeper) : Prop := k.reply = .empty k.named
 
 /-- `stored_nowhere`. A silent member whose exact store an operator recorded as destroyed enters as one that holds
-nothing, on the operator's word. A member that answers is judged by its answer alone (`settled_members`). -/
-def StoredNowhere (members : List Member) : Prop := ∀ m, m ∈ members → m.reply = .empty
+nothing, on the operator's word. A member whose own store answers is judged by that answer alone (`settled_members`). -/
+def StoredNowhere (members : List Keeper) : Prop := ∀ k, k ∈ members → Settled k
 
-/-- After every member answered, no return of any of them can serve the segment. `kept` is the premise on Logkeeper: a
-member without the segment does not get it back after the log ended. -/
-theorem nobody_serves_again {members later : List Member} (nowhere : StoredNowhere members)
-    (kept : later.map Member.stored = members.map Member.stored) :
-    ∀ m, m ∈ later → m.stored = false := by
-  intro m mem
-  have named : m.stored ∈ later.map Member.stored := List.mem_map.mpr ⟨m, mem, rfl⟩
-  rw [kept] at named
-  obtain ⟨before, there, same⟩ := List.mem_map.mp named
-  have empty := nowhere before there
-  rw [← same]
-  obtain ⟨stored, answers⟩ := before
-  cases stored
-  · rfl
-  · cases answers <;> exact absurd empty (by decide)
+theorem settled_store_is_empty {k : Keeper} (settled : Settled k) : k.holds k.named = false := by
+  obtain ⟨named, running, holds⟩ := k
+  cases running with
+  | none =>
+    have answer : Reply.silent = .empty named := settled
+    cases answer
+  | some store =>
+    have answer : (if holds store then Reply.holds store else Reply.empty store) = .empty named := settled
+    by_cases held : holds store = true
+    · rw [if_pos held] at answer
+      cases answer
+    · rw [if_neg held] at answer
+      injection answer with same
+      show holds named = false
+      rw [← same]
+      exact Bool.eq_false_iff.mpr held
+
+/-- After every named store answered, none of them can serve the segment again, whichever store each keeper runs later.
+`kept` is the premise on Logkeeper: a store without the segment does not get it back after the log ended. -/
+theorem nobody_serves_again {members later : List Keeper} (nowhere : StoredNowhere members)
+    (kept : later.map (fun k => k.holds k.named) = members.map (fun k => k.holds k.named)) :
+    ∀ k, k ∈ later → k.holds k.named = false := by
+  intro k mem
+  have value : k.holds k.named ∈ later.map (fun k => k.holds k.named) := List.mem_map.mpr ⟨k, mem, rfl⟩
+  rw [kept] at value
+  obtain ⟨before, there, same⟩ := List.mem_map.mp value
+  exact same.symm.trans (settled_store_is_empty (nowhere before there))
+
+/-- A store that holds nothing, and one disk that does. -/
+def nothing : Nat → Bool := fun _ => false
+
+def onDisk (disk : Nat) : Nat → Bool := fun store => store == disk
 
 /-- Two of three members hold nothing, which is all that a `QuorumMissing` answer says. The silent third returns and
 serves the segment, so a quorum never proves that a range is lost. -/
 theorem a_silent_member_can_return :
-    let members : List Member := [⟨false, true⟩, ⟨false, true⟩, ⟨true, false⟩]
-    let returned : List Member := [⟨false, true⟩, ⟨false, true⟩, ⟨true, true⟩]
-    (members.filter (fun m => decide (m.reply = .empty))).length = 2 ∧
-      returned.map Member.stored = members.map Member.stored ∧
-      returned.any (fun m => decide (m.reply = .holds)) = true := by
+    let gone : Keeper := ⟨3, none, onDisk 3⟩
+    let back : Keeper := { gone with running := some 3 }
+    (Keeper.reply ⟨1, some 1, nothing⟩ = .empty 1 ∧ Keeper.reply ⟨2, some 2, nothing⟩ = .empty 2) ∧
+      gone.reply = .silent ∧ back.reply = .holds 3 := by
+  decide
+
+/-- The third keeper restarts under the same id on an empty volume, as store 30. All three keepers now say that they store
+nothing, and the third is not settled: its detached disk still has the segment, and serves it when it returns. A refusal
+that names no store cannot tell this history from a loss. -/
+theorem a_replaced_store_proves_nothing :
+    let replaced : Keeper := ⟨3, some 30, onDisk 3⟩
+    let back : Keeper := { replaced with running := some 3 }
+    (Keeper.reply ⟨1, some 1, nothing⟩ = .empty 1 ∧ Keeper.reply ⟨2, some 2, nothing⟩ = .empty 2) ∧
+      replaced.reply = .empty 30 ∧ replaced.reply ≠ .empty replaced.named ∧ back.reply = .holds 3 := by
   decide
 
 end Keepers

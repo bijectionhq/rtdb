@@ -573,7 +573,8 @@ pub enum ErasureIncident {
     /// A dropped database is destroyed although part of its log was never certified. The stored `incident` names the range,
     /// and each living relative that may miss an erase carries a copy.
     DisposedUnread { incident: rtdb_lineage::lineage::unread::DisposedUnread },
-    /// A dropped database is kept because part of its log is not certified. `wait` says why and what ends the wait.
+    /// A dropped database is kept because part of its log is not certified, or because a fence instance it issued can no
+    /// longer be settled. `wait` says why, and what ends the wait or that nothing in RTDB can.
     DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
     /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
     /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
@@ -656,7 +657,7 @@ impl ErasureIncident {
             }
             Self::DisposalWaits { database, wait } => {
                 tracing::error!(metric = IncidentKind::DisposalWaits.metric(), %database, %wait,
-                    "A dropped database is kept because part of its log is not certified");
+                    "A dropped database is kept, and its disposal waits");
                 (IncidentKind::DisposalWaits, Some(*database))
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {

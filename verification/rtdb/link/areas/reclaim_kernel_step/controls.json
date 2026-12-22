@@ -59,7 +59,7 @@
     "name": "unaccounted_range_projected_to_excused",
     "theorem": "link_unread_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "    else if readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }",
-    "replace": "    else if readers == 2 { if recorded { 2 } else { 1 } }"
+    "find": "    else if readers == 1 || readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }",
+    "replace": "    else if readers == 1 || readers == 2 { if recorded { 2 } else { 1 } }"
   }
 ]

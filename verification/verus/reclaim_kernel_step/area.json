@@ -98,7 +98,7 @@
     "proof::production::unread_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
-    "proof::laws::a_living_relative_keeps_an_unaccounted_range": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_unaccounted_range_is_kept_with_or_without_a_reader": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::nothing_unread_is_excused_before_its_incident_is_stored": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::only_a_drop_is_ever_excused": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unread_range_is_recorded_before_anything_is_destroyed": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -1039,8 +1039,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "FamilyReaders::Unknown => return UnreadStep::Keep,",
-          "replace": "FamilyReaders::Unknown => {}"
+          "find": "    if matches!(facts.unread.readers, FamilyReaders::Unknown) {\n        return UnreadStep::Keep;\n    }\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -1052,11 +1052,11 @@
       ]
     },
     "unaccounted_range_excused": {
-      "defect": "A living relative does not keep a range that may only be unavailable.",
+      "defect": "A range that may only be unavailable is taken for lost.",
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "            if !facts.unread.accounted {\n                return UnreadStep::Keep;\n            }\n",
+          "find": "    if !facts.unread.accounted {\n        return UnreadStep::Keep;\n    }\n",
           "replace": ""
         }
       ],

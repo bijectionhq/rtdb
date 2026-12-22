@@ -36,7 +36,8 @@ impl rtdb_log::unread::DestroyedStores for RecordedStores {
 
 /// The order that the End itself selected.
 enum SelectedOrder {
-    /// A terminal decision's End names its drop in the terminal register, not in an envelope.
+    /// A terminal decision's End names its drop in the terminal register, not in an envelope, so nothing ties a stored
+    /// order to it.
     Unnamed,
     Record(DropRecord),
     /// Nobody ordered the end of a discarded fork.
@@ -44,13 +45,12 @@ enum SelectedOrder {
 }
 
 /// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
-/// selected no other record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
+/// selected exactly that record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
 /// no list of holds, so nothing says that such a list was complete.
 fn ordered_holds(stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
     let Some(stored) = stored.filter(|stored| match selected {
-        SelectedOrder::Unnamed => true,
         SelectedOrder::Record(record) => record == *stored,
-        SelectedOrder::Discard => false,
+        SelectedOrder::Unnamed | SelectedOrder::Discard => false,
     }) else {
         return OrderedHolds::Unknown;
     };
@@ -132,7 +132,8 @@ impl DisposalRunner {
                                 self.page_unfinished_drop(db.0).await;
                                 return Ok(Some(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()) + DISPOSAL_RETRY_MS));
                             }
-                            // The last segment then certifies nothing, and the disposal judges it with the other gaps.
+                            // An outage gives the same error as a lost segment. The disposal finishes without this segment only
+                            // once `account_uncovered` proves it lost, and otherwise waits for the next pass.
                             Err(error) => tracing::warn!(%db, code = %error.code.name, "A dropped database's last segment did not open"),
                         }
                     }
@@ -308,7 +309,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
-    assert!(clear(ordered_holds(Some(&ordered), &SelectedOrder::Unnamed)));
+    assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Unnamed)), "an End that names no order");
     assert!(!clear(ordered_holds(None, &named(&ordered))), "a missing record");
     assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Discard)), "a discarded fork");
     let unbound = drop(DropHolds::Unbound);

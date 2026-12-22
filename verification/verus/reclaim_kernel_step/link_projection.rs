@@ -43,8 +43,7 @@ pub open spec fn unread_code(
     dropped: bool, staging: bool, no_hold: bool, recorded: bool, readers: int, accounted: bool,
 ) -> int {
     if !dropped || !no_hold || staging { 0 }
-    else if readers == 1 { if recorded { 2 } else { 1 } }
-    else if readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }
+    else if readers == 1 || readers == 2 { if !accounted { 0 } else if recorded { 2 } else { 1 } }
     else { 0 }
 }
 

@@ -451,17 +451,24 @@ Part of a log can be lost for good, and then that never happens.
 It needs all of these:
 
 - The stored drop order carries a decision about legal holds, which its owner read from a complete list.
-  RTDB cannot check that the list was complete.
+  The End must have selected that exact record.
+  RTDB cannot check that the list was complete, and it does not read the holds again.
+  A hold placed after the order stops no disposal, whether the range is certified or not, so whoever orders a drop must keep such a hold from being promised over the dropped data.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
 - No fork is being staged, and the family's permanent register names every relative.
 - If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
+- Without a living relative it settled only the positions of the last segment.
+  In both cases a last segment that opens keeps the database: this pass failed to certify it, and the next one can.
 - `DisposedUnread` is stored, after a copy for each living relative where part of the range is lost.
 
-A range is lost for good if the segment's key is tombstoned, or if every keeper of the segment says itself that it stores nothing.
+A range is lost for good if the segment's key is tombstoned, or if every store that the segment's genesis named says itself that it stores nothing.
+That answer is a `SignedDrop`, which names the store.
+A keeper that restarted on another volume runs another store, so its answer leaves the lost store silent.
 A silent keeper keeps the disposal waiting, because it can come back with the frames.
 
 `rtdb_erasure_disposal_waits_total` counts each pass that waits.
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
+It also says when nothing in RTDB can end the wait: the range may hold an unpublished erase while the masking mark is closed, or the database lost its mark, which also leaves a standing fence instance unsettled.
 Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.
 The statement is copied into the incident.
 Until the retirement is written, a keeper that answers again outranks the statement.

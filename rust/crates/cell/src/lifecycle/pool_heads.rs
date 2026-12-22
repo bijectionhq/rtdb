@@ -1360,6 +1360,11 @@ mod tests {
         records.record_drop(&pool, db, record).await.unwrap();
         let other = DropRecord { unreadable_by_micros: 78, ..record.clone() };
         assert_eq!(published_held_tail(&records, &pool, Some(&other), ended, &log, &head, &batch).await.unwrap(), None);
+        // One failed read leaves the last segment uncertified. It opens, so it is out of reach and not lost, also where nobody
+        // else reads the family.
+        use rtdb_log::unread::{Accounting, Asked, NoneDestroyed};
+        let accounting = log.account_uncovered(ended, &[(1, ended.end().0)], Asked::LastSegment, None, &NoneDestroyed).await.unwrap();
+        assert!(matches!(&accounting, Accounting::Whole(history) if history.last_segment_opens() && history.unreadable().is_empty()));
         let ended = published_held_tail(&records, &pool, Some(record), ended, &log, &head, &batch).await.unwrap().unwrap();
         assert_eq!(ended.certified_from(), Some(Lsn(1)));
         let rtdb_log::database_scope::TerminalSegments::Local { segments, ended: ended_log } = log.terminal_segments(

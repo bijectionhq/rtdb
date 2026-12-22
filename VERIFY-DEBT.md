@@ -2669,6 +2669,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   the link area `reclaim_kernel_step` (new `link_unread_code`), the shell gate with its mutants for every manifest this change edits, first `disposal-tombstone` and `reclaim-kernel-step`,
   and `cargo test --locked -p rtdb-reclaim -p rtdb-log unread -p rtdb-lineage unread -p rtdb-erase-ledger masking_mark -p rtdb-erasure -p rtdb-cell -p rtdb-writer --test erasure_suite`.
   Premises: a keeper without a segment of an ended log does not get it back; `HoldDecision::NoneStands` and `Released` come from a complete list of holds.
+  The correction after review (exact stores, `Unnamed`, the last segment, `accounted` without a reader) changes `unread_step`, `unreadStep`, `unread_code`, `excused_needs` and the two `only_when_excused` theorems, and adds `Keepers.a_replaced_store_proves_nothing`, so all of the above is owed on it too, with the shell gate's five new mutants and `cargo test --locked -p rtdb-cell held_drop`.
+  No test drives a passing error through `dispose_until`, or raises the alert of a lost mark under a standing instance.
   No hosted test covers a living relative with a silent keeper, a keeper that returns, or an owed erase in a range that still opens. No operator command reads the flags of a relative yet.
 - fix(cell-records,log,cell): a quarantine releases the selection of a Resume that has not completed. The register refuses every seal over a selected Resume, so such a database could not be dropped, and could not be cleared without a corroborated held batch. Nothing was compiled, proved or run.
   Owes `cargo test --locked -p rtdb-cell-records standing`, `-p rtdb-log`, `-p rtdb-writer`, `-p rtdb-cell` and `-p rtdb-host --test cell`.

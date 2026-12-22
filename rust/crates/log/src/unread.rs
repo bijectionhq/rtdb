@@ -49,11 +49,22 @@ impl DestroyedStores for NoneDestroyed {
     fn statement<'a>(&'a self, _: &'a Member) -> BoxFuture<'a, Result<Option<String>>> { Box::pin(async { Ok(None) }) }
 }
 
-/// Every position of the asked ranges, once each. Only [`DatabaseLog::account_uncovered`] makes one.
+/// Which uncovered positions must be accounted for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Asked {
+    /// A living relative can miss an erase in any of them.
+    Every,
+    /// Nobody else can read the family. Only the last segment is asked about, which the disposal could have certified: an
+    /// outage there must not end as a recorded loss.
+    LastSegment,
+}
+
+/// Every position that was asked for, once each. Only [`DatabaseLog::account_uncovered`] makes one.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct UncoveredHistory {
     unreadable: Vec<UnreadableRange>,
     owes_erase: bool,
+    last_segment_opens: bool,
 }
 
 impl UncoveredHistory {
@@ -63,6 +74,10 @@ impl UncoveredHistory {
     /// the log has a masking record at or after it. An opening does not say which records erase, so a later record that
     /// masks for another reason also counts.
     pub fn owes_erase(&self) -> bool { self.owes_erase }
+
+    /// Whether an asked position of the last segment opened now. Then it was only out of reach when the disposal tried to
+    /// certify it, and the next pass can.
+    pub fn last_segment_opens(&self) -> bool { self.last_segment_opens }
 }
 
 /// A segment that is neither opened nor proven unreadable, and what would settle it.
@@ -88,6 +103,24 @@ pub enum UndecidedOn {
 pub enum Accounting {
     Whole(UncoveredHistory),
     Undecided(UndecidedSegment),
+}
+
+/// The first position of the last segment that `head`, an End, names.
+fn last_segment_from(head: &Head) -> Option<u64> {
+    match head {
+        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.base.0),
+        _ => None,
+    }
+}
+
+/// The part of `ranges` that `asked` needs, where the last segment starts at `last_from`.
+fn asked_ranges(asked: Asked, ranges: &[(u64, u64)], last_from: Option<u64>) -> Vec<(u64, u64)> {
+    let from = match (asked, last_from) {
+        (Asked::Every, _) => 0,
+        (Asked::LastSegment, Some(from)) => from,
+        (Asked::LastSegment, None) => return Vec::new(),
+    };
+    ranges.iter().filter(|range| range.1 >= from).map(|range| (range.0.max(from), range.1)).collect()
 }
 
 /// Why a walk stopped before the end of its ranges.
@@ -134,14 +167,14 @@ fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> 
 }
 
 impl DatabaseLog {
-    /// Accounts for every position of `ranges`, inclusive and ascending, of the log that `ended`. Each one is opened now,
-    /// proven unreadable for good, or below this log's own first segment. An outage, a pending key retirement, a refusal,
-    /// a trim or a batch that does not open settles nothing: the answer then names the segment and the members it waits for.
-    /// `erased_through` is the version of the last erase the database published.
+    /// Accounts for the positions of `ranges`, inclusive and ascending, that `asked` names, of the log that `ended`. Each one
+    /// is opened now, proven unreadable for good, or below this log's own first segment. An outage, a pending key retirement, a
+    /// refusal, a trim or a batch that does not open settles nothing: the answer then names the segment and the members it
+    /// waits for. `erased_through` is the version of the last erase the database published.
     pub async fn account_uncovered(
-        &self, ended: LogEnded, ranges: &[(u64, u64)], erased_through: Option<u64>, destroyed: &dyn DestroyedStores,
+        &self, ended: LogEnded, ranges: &[(u64, u64)], asked: Asked, erased_through: Option<u64>, destroyed: &dyn DestroyedStores,
     ) -> Result<Accounting> {
-        match self.walk_uncovered(ended, ranges, erased_through, destroyed).await {
+        match self.walk_uncovered(ended, ranges, asked, erased_through, destroyed).await {
             Ok(history) => Ok(Accounting::Whole(history)),
             Err(Stop::Undecided(segment)) => Ok(Accounting::Undecided(segment)),
             Err(Stop::Failed(error)) => Err(error),
@@ -149,7 +182,7 @@ impl DatabaseLog {
     }
 
     async fn walk_uncovered(
-        &self, ended: LogEnded, ranges: &[(u64, u64)], erased_through: Option<u64>, destroyed: &dyn DestroyedStores,
+        &self, ended: LogEnded, ranges: &[(u64, u64)], asked: Asked, erased_through: Option<u64>, destroyed: &dyn DestroyedStores,
     ) -> std::result::Result<UncoveredHistory, Stop> {
         let head = self.head().await.map_err(log_error)?;
         self.check_head(&head.value).map_err(log_error)?;
@@ -160,7 +193,8 @@ impl DatabaseLog {
         }
         let last_masking = ended.last_masking();
         let mut history = UncoveredHistory::default();
-        for &(from, last) in ranges {
+        let last_from = last_segment_from(&head.value);
+        for (from, last) in asked_ranges(asked, ranges, last_from) {
             if from == 0 || from > last || last > ended.end().0 { return Err(log_error(Refusal::InvalidBasis).into()); }
             let mut at = from;
             while at <= last {
@@ -173,7 +207,12 @@ impl DatabaseLog {
                     }
                     Extent::Segment { segment, end } => {
                         let owes = |at: Lsn, version: u64| at <= last_masking && erased_through.is_none_or(|mark| version > mark);
-                        self.account_segment(&segment, end, at, last, owes, destroyed, &mut history).await?
+                        let proven = history.unreadable.len();
+                        let through = self.account_segment(&segment, end, at, last, owes, destroyed, &mut history).await?;
+                        // An unreadable rest that starts at `at` means that nothing of the segment opened.
+                        history.last_segment_opens |= last_from == Some(segment.genesis.base.0)
+                            && history.unreadable.get(proven).is_none_or(|rest| rest.from > at);
+                        through
                     }
                 };
                 // Every answer moves past the position it was asked for, or the walk proves nothing.
@@ -376,6 +415,16 @@ mod tests {
             settled_members(SegmentId(7), vec![(Owing { member: member(3), answered: true }, Some("disk shredded".into()))]),
             Err(UndecidedOn::Members { silent: vec![], answering: vec![member(3)] }),
         );
+    }
+
+    #[test]
+    fn without_a_reader_only_the_last_segment_is_asked_about() {
+        let ranges = [(1, 4), (6, 12)];
+        assert_eq!(asked_ranges(Asked::Every, &ranges, Some(9)), ranges);
+        assert_eq!(asked_ranges(Asked::LastSegment, &ranges, Some(9)), [(9, 12)]);
+        assert_eq!(asked_ranges(Asked::LastSegment, &ranges, Some(3)), [(3, 4), (6, 12)]);
+        assert!(asked_ranges(Asked::LastSegment, &ranges, Some(13)).is_empty());
+        assert!(asked_ranges(Asked::LastSegment, &ranges, None).is_empty(), "a parked End names no segment");
     }
 
     #[test]

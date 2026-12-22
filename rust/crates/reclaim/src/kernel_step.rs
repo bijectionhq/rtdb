@@ -296,11 +296,11 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
 }
 
 /// `unreadStep`: only a drop is ever excused from coverage, and only while no hold applies, no fork is being staged and
-/// the living readers of the family are known. With a living reader every uncovered generation must be accounted for.
+/// the living readers of the family are known. What an outage could hide from them or from the incident must be accounted for.
 /// The incident is recorded before anything is excused.
 pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
     if !(facts.ending is Dropped) || !facts.unread.no_hold || facts.has_fork_staging_writers
-        || facts.unread.readers is Unknown || (facts.unread.readers is Living && !facts.unread.accounted)
+        || facts.unread.readers is Unknown || !facts.unread.accounted
     {
         UnreadStep::Keep
     } else if facts.unread.recorded {
@@ -1001,7 +1001,9 @@ pub struct UnreadFacts {
     /// The drop's order carried a decision that no legal hold applies, and the masking mark is closed.
     pub no_hold: bool,
     pub readers: FamilyReaders,
-    /// Every uncovered generation was read whole and owes no erase, is proven unreadable for good, or was never this log's.
+    /// Each uncovered generation that was asked about was read whole and owes no erase, is proven unreadable for good, or was
+    /// never this log's. With a living reader all of them are asked about. Without one only those of the last segment are, which
+    /// this pass could have certified, and one that still opens is not accounted for.
     pub accounted: bool,
 }
 
@@ -1028,14 +1030,11 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
     if facts.has_fork_staging_writers {
         return UnreadStep::Keep;
     }
-    match facts.unread.readers {
-        FamilyReaders::Unknown => return UnreadStep::Keep,
-        FamilyReaders::Living => {
-            if !facts.unread.accounted {
-                return UnreadStep::Keep;
-            }
-        }
-        FamilyReaders::Nobody => {}
+    if matches!(facts.unread.readers, FamilyReaders::Unknown) {
+        return UnreadStep::Keep;
+    }
+    if !facts.unread.accounted {
+        return UnreadStep::Keep;
     }
     if !facts.unread.recorded {
         return UnreadStep::Record;
@@ -1173,8 +1172,9 @@ mod tests {
         assert_eq!(step(UnreadFacts { recorded: false, ..EXCUSED }), Disposal::RecordUnread);
         assert_eq!(step(UnreadFacts { accounted: false, ..EXCUSED }), Disposal::AwaitCoverage);
         assert_eq!(step(UnreadFacts { readers: FamilyReaders::Unknown, ..EXCUSED }), Disposal::AwaitCoverage);
-        let alone = UnreadFacts { readers: FamilyReaders::Nobody, accounted: false, ..EXCUSED };
+        let alone = UnreadFacts { readers: FamilyReaders::Nobody, ..EXCUSED };
         assert!(matches!(step(alone), Disposal::Retire { .. }));
+        assert_eq!(step(UnreadFacts { accounted: false, ..alone }), Disposal::AwaitCoverage, "its last segment may only be out of reach");
         assert_eq!(step(UnreadFacts { recorded: false, ..alone }), Disposal::RecordUnread);
         assert_eq!(disposal_step(DisposalFacts { has_fork_staging_writers: true, ..uncovered }), Disposal::AwaitCoverage);
         assert_eq!(disposal_step(DisposalFacts { ending: EndingStep::Lost(3), ..uncovered }), Disposal::AwaitCoverage);

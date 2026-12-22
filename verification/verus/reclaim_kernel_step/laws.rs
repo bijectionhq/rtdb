@@ -413,9 +413,8 @@ pub fn an_unknown_family_or_a_fork_under_way_keeps_an_unread_range(facts: Dispos
     assert(step is Keep);
 }
 
-pub fn a_living_relative_keeps_an_unaccounted_range(facts: DisposalFacts<i64, u64>)
+pub fn an_unaccounted_range_is_kept_with_or_without_a_reader(facts: DisposalFacts<i64, u64>)
     requires
-        facts.unread.readers is Living,
         !facts.unread.accounted,
 {
     let step = unread_step(&facts);

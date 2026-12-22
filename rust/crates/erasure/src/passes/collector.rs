@@ -147,9 +147,15 @@ impl Collector {
                 Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                     format!("The database's generation range is not certified for disposal{reason}")))
             }
+            DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
+                // A closed mark settled every instance the database issued. Without one nothing ever will.
+                if inquiry.mark.is_none() {
+                    super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents());
+                }
+                reclamation.disposal_progress(database).await
+            }
             DisposalVerdict::Await(
-                AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::HoldInstanceStands
-                | AwaitReason::SuccessorUnrooted { .. },
+                AwaitReason::ForkStagingActive | AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. },
             ) => reclamation.disposal_progress(database).await,
             DisposalVerdict::Retire(plan) => {
                 let log_end = match ended.kind() {

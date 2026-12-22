@@ -220,8 +220,7 @@ def unreadStep (dropped staging : Bool) (u : Unread) : UnreadStep :=
   else
     match u.readers with
     | .unknown => .keep
-    | .nobody => if u.recorded then .excused else .record
-    | .living => if !u.accounted then .keep else if u.recorded then .excused else .record
+    | .nobody | .living => if !u.accounted then .keep else if u.recorded then .excused else .record
 
 /-- `DisposalEvidence`, with `lineage.parent` as `parent` and `lineage.has_lineage_holds()` as `lineageHolds`. -/
 structure Evidence where

@@ -5,7 +5,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
 use rtdb_fold_persisted::catalog::{database_id, page_directory};
 use rtdb_lineage::{lineage::{hold_fence::HoldFence, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
-use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
+use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
     Coverage, DisposalVerdict, FamilyReaders, LineageEvidence, OrderedHolds, RecordedEnding, UnreadEvidence, Witness,
@@ -46,8 +46,13 @@ pub enum UnreadWait {
     Family,
     /// A fork of the family is still being staged.
     ForkStaging,
-    /// The range still opens, and may hold an erase that the living relatives never got.
+    /// The range still opens, and may hold an erase that the living relatives never got. The mark is closed, so nobody can
+    /// publish that erase any more.
     OwedErase,
+    /// The database lost its masking mark, and a fence instance it issued still stands. Only a closed mark settles it.
+    HoldInstance,
+    /// The last segment opens, so what kept this pass from certifying it has passed.
+    LastSegment,
     Segment(UndecidedSegment),
     Unavailable { code: String },
 }
@@ -55,14 +60,19 @@ pub enum UnreadWait {
 impl std::fmt::Display for UnreadWait {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let certified = "It can finish only once every generation is certified.";
+        let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
         match self {
             Self::HoldDecision => write!(f, "The drop's order carries no usable decision about legal holds, which counts as a hold. {certified}"),
-            Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified}"),
+            Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
                         a founder born in another storage domain never qualifies. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
-            Self::OwedErase => write!(f, "The uncertified range still opens and may hold an erase that the living relatives never got. {certified}"),
+            Self::OwedErase => write!(f, "The uncertified range still opens and may hold an erase that the living relatives never got. \
+                        The database's masking mark is closed, so that erase can no longer be published. {never}"),
+            Self::HoldInstance => write!(f, "A fence instance that the database issued still stands, and the database has no masking mark \
+                        that could be closed to settle it. {never}"),
+            Self::LastSegment => write!(f, "The last segment could not be certified in this pass, but it opens. The next pass tries again."),
             Self::Segment(UndecidedSegment { segment, from, waits: UndecidedOn::OtherPool { pool } }) =>
                 write!(f, "Segment {} from position {from} is on the keepers of pool {pool}, which this pool cannot ask. \
                     Pool {pool} cannot retire meanwhile. {certified}", hex(segment.0)),
@@ -203,29 +213,24 @@ impl Reader<'_, '_> {
             evidence.accounted = true;
             return Ok(evidence);
         }
-        let mut ranges = Vec::new();
-        if !relatives.is_empty() {
-            match inquiry.log.account_uncovered(inquiry.ended, &uncovered, mark.erase(), inquiry.destroyed).await {
-                Ok(Accounting::Whole(history)) if !history.owes_erase() => ranges = unreadable(&history),
-                Ok(Accounting::Whole(_)) => {
-                    self.found(Finding::Waits(UnreadWait::OwedErase));
-                    return Ok(evidence);
-                }
-                Ok(Accounting::Undecided(segment)) => {
-                    self.found(Finding::Waits(UnreadWait::Segment(segment)));
-                    return Ok(evidence);
-                }
-                Err(error) => {
-                    self.found(Finding::Waits(UnreadWait::Unavailable { code: error.code.name.to_string() }));
-                    return Ok(evidence);
-                }
+        // An erase that was never published reaches nobody where nobody else reads.
+        let (asked, owed) = if relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
+        let accounting = inquiry.log.account_uncovered(inquiry.ended, &uncovered, asked, mark.erase(), inquiry.destroyed).await;
+        let wait = match accounting {
+            Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
+            Ok(Accounting::Whole(history)) if owed && history.owes_erase() => UnreadWait::OwedErase,
+            Ok(Accounting::Whole(history)) => {
+                evidence.accounted = true;
+                self.found(Finding::Incident(DisposedUnread {
+                    database, end, uncovered, unreadable: unreadable(&history), holds: decision.clone(), erased_through: mark.erase(),
+                    last_masking: inquiry.ended.last_masking().0, relatives,
+                }));
+                return Ok(evidence);
             }
-        }
-        evidence.accounted = true;
-        self.found(Finding::Incident(DisposedUnread {
-            database, end, uncovered, unreadable: ranges, holds: decision.clone(), erased_through: mark.erase(),
-            last_masking: inquiry.ended.last_masking().0, relatives,
-        }));
+            Ok(Accounting::Undecided(segment)) => UnreadWait::Segment(segment),
+            Err(error) => UnreadWait::Unavailable { code: error.code.name.to_string() },
+        };
+        self.found(Finding::Waits(wait));
         Ok(evidence)
     }
 
