@@ -6,8 +6,6 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
 #[cfg(not(verus_keep_ghost))]
 use logkeeper_contract::{SegmentGenesis, chain_base};
 #[cfg(verus_keep_ghost)]
-use logkeeper_contract::MAX_APPEND_RECORDS;
-#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -38,14 +36,6 @@ pub struct BatchEnd {
 verus! {
 pub open spec fn seeded<C: Fn(SegmentId) -> Digest32>(initial: C, segment: SegmentId, seed: Digest32) -> bool {
     forall|answer: Digest32| #[trigger] initial.ensures((segment,), answer) ==> answer == seed
-}
-
-pub open spec fn spans(base: Lsn, limit: Lsn, seal: BatchSeal) -> bool {
-    &&& 0 < base.0 <= seal.previous_last.0 + 1
-    &&& seal.last.0 <= limit.0 && seal.last.0 < u64::MAX
-    &&& seal.last.0 <= seal.previous_last.0 + MAX_APPEND_RECORDS
-    &&& seal.previous_last.0 < seal.last.0 ||
-        seal.previous_last == seal.last && seal.last.0 + 1 == base.0 && seal.chain == seal.previous
 }
 
 impl VerifiedSeal {
@@ -147,12 +137,13 @@ impl VerifiedSeal {
         requires initial.requires((segment,)),
         ensures
             out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal &&
-                signed && spans(base, limit, *seal) && seal.anchored(base, segment, initial),
+                signed && seal.last.0 <= limit.0 && seal.commit.0 <= limit.0 &&
+                seal.fits(base, limit) && seal.anchored(base, segment, initial),
             (out matches Err(SealVerificationError::BadSignature)) == !signed,
             out matches Err(SealVerificationError::BadSpan) ==> signed &&
-                (!spans(base, limit, *seal) || seal.different_seed(base, segment, initial)),
+                (!seal.fits(base, limit) || seal.different_seed(base, segment, initial)),
             forall|seed: Digest32| #[trigger] seeded(initial, segment, seed) ==>
-                (out is Ok) == (signed && spans(base, limit, *seal)
+                (out is Ok) == (signed && seal.fits(base, limit)
                     && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed)),
     ))]
     fn checked<C: Fn(SegmentId) -> Digest32>(

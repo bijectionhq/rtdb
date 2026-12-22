@@ -145,6 +145,20 @@ fn writer_and_fence_evidence_stop_at_the_inclusive_segment_cutoff() {
 }
 
 #[test]
+fn an_in_range_packet_or_beacon_cannot_report_a_commit_past_its_segment() {
+    let roll = Roll::new();
+    let id = roll.prior.id();
+    let start = roll.prior.predecessor_end();
+    let seed = chain_base(id);
+    let limit = roll.prior.last_allowed;
+    for (last, chain) in [(start, seed), (roll.held.last, roll.held.chain)] {
+        let sign = |commit| BatchSeal::sign_batch(&roll.writer, id, last, start, seed, chain, [4; 32], commit);
+        assert!(VerifiedSeal::verify(&roll.prior, &sign(limit)).is_ok());
+        assert_eq!(VerifiedSeal::verify(&roll.prior, &sign(Lsn(limit.0 + 1))), Err(SealVerificationError::BadSpan));
+    }
+}
+
+#[test]
 fn a_first_packet_or_empty_beacon_cannot_replace_the_segment_seed() {
     let mut roll = Roll::new();
     let id = roll.prior.id();
