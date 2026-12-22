@@ -303,6 +303,11 @@
       "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
     }
   },
+  "watch_opening": {
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs": {
+      "unreported": "RTDB.Read.WatchOpening.unreported"
+    }
+  },
   "quarantine_bound": {
     "rust/crates/cell/src/lifecycle/quarantine_bound.rs": {
       "reaches_acknowledged": "RTDB.System.SuccessorCut.reachesAcknowledged"

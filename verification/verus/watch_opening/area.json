@@ -1,0 +1,75 @@
+{
+  "summary": "Opening of a database subscription: what committed between the client's exclusive starting cut and the sampled feed tail is reported from a round sent after the sample, once (RTDB Read.WatchOpening).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "opening",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::opening::unreported": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "proof::laws::a_commit_before_the_round_is_reported": "verification/verus/watch_opening/laws.rs",
+    "proof::laws::a_held_end_is_not_reported_again": "verification/verus/watch_opening/laws.rs"
+  },
+  "controls": {
+    "opening_removed": {
+      "defect": "The subscription starts at the sampled feed tail and never reports the commits before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "    if held < committed { Some(committed) } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "function": "unreported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_repeats_the_held_cut": {
+      "defect": "A subscriber at the committed end hears its own starting cut again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "    if held < committed { Some(committed) } else { None }\n}",
+          "replace": "    if held <= committed { Some(committed) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "function": "unreported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The opening promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "    ensures out == if held < committed { Some(committed) } else { None },",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/watch_opening/laws.rs",
+          "function": "a_commit_before_the_round_is_reported",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/watch_opening/laws.rs",
+          "function": "a_held_end_is_not_reported_again",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -80,6 +80,7 @@ import RTDB.Liveness.Default
 import RTDB.Read.Ack
 import RTDB.Read.Changes
 import RTDB.Read.Fresh
+import RTDB.Read.WatchOpening
 import RTDB.Read.WitnessCustody
 import RTDB.Read.FrozenReceipt
 import RTDB.Read.FrozenHistory

@@ -29,7 +29,13 @@ impl PoolWatch {
             .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
+        let mut initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
+        if initial_position.as_ref().is_none_or(FeedPosition::is_empty) {
+            // The first page may be split. Its first part then carries this sample: an empty position would make a
+            // reader resuming from it sample a later tail and lose the rest of the page.
+            let sampled = feed.lookup(&selection.feed.intervals).await.map_err(feed_poll_refusal)?;
+            initial_position = (!sampled.is_empty()).then_some(sampled);
+        }
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
         let owner_counters = selection.owner_counters;

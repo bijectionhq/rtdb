@@ -3057,6 +3057,10 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
     -- The evidence route checks the current cell and selection against that position under the feed grant.
     -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
+    -- A database subscription without a sampled feed position starts at the feed's tail, so it then asks for the committed end in a round sent after that sample.
+    -- It reports that end when it lies past the client's starting cut, or the end of a database that already ended, before any later feed change.
+    -- Only the last event of that read carries a resume cursor, so a client cannot resume past an unreported commit.
+    -- A streaming pool feed without a starting position samples one before its first page, so each part of a split page names the position to resume from.
     -- R83: a database subscription emits a resume cursor only within the Subscribe frame budget with the full credential and cut fields.
     -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
     -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "opening_reports_nothing",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "find": "    ensures out == if held < committed { Some(committed) } else { None },",
+    "replace": "    ensures out == if held < committed { None } else { None },",
+    "theorem": "link_unreported"
+  },
+  {
+    "name": "opening_repeats_the_held_cut",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+    "find": "    ensures out == if held < committed { Some(committed) } else { None },",
+    "replace": "    ensures out == if held <= committed { Some(committed) } else { None },",
+    "theorem": "link_unreported"
+  }
+]

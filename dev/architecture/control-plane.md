@@ -661,6 +661,9 @@ An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.
 Subscription cancellation releases an in-flight keeper page read, including expiry repair, before it can settle a new position.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
+A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.
+It reports that end when it lies past the client's exclusive starting cut, and reports a database that already ended as ended.
+A streaming pool feed without a starting position samples one first, so a split first page names a position the client can resume from.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
 A first watch or replay change may exceed the change page byte target and settle alone.
 A later change that cannot fit remains beyond the settled prefix.

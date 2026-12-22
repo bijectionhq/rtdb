@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::effects::Monotonic;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
-use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, FreshProbe, KeeperTime, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
@@ -234,6 +234,13 @@ pub enum ServingEpoch {
     Retired,
     Absent,
     Ended,
+}
+
+/// Where a database's committed history stands at one round sent after the read began.
+pub enum CommittedEnd {
+    /// Every commit acknowledged before the read began lies at or below this position.
+    At(Lsn),
+    Ended { address: DbRef, observed: Box<HeadObservation> },
 }
 
 impl HeadAccess {
@@ -542,6 +549,25 @@ impl HeadAccess {
 
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
         head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
+    }
+
+    /// The committed end by the one reader rule. A cached or registered Hot head names only its segment's start.
+    pub async fn committed_end(&self, pool: &str, database: Uuid) -> Result<CommittedEnd> {
+        let logs = self.logs.of(&Pool::new(pool)).await?;
+        let log = logs.database(database);
+        let address = log.db.clone();
+        match FreshProbe::new(log).cut().await {
+            Ok(cut) => Ok(CommittedEnd::At(cut.position())),
+            // An End is final, so an observation after the refused round still names it.
+            Err(error) => {
+                let observed = head_evidence::observe(&logs, Db(database)).await?;
+                if matches!(observed.head.value, Head::End { .. }) {
+                    Ok(CommittedEnd::Ended { address, observed: Box::new(observed) })
+                } else {
+                    Err(error)
+                }
+            }
+        }
     }
 
     pub async fn open_fork_filter(

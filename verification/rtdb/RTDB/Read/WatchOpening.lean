@@ -1,0 +1,137 @@
+import Std
+
+/-!
+The opening of a database subscription (`adapter-server/src/cell/heads/route/pool_watch/subscription.rs`).
+
+A subscriber holds everything through its starting cut. The feed serves it only entries after a sampled tail, so the
+subscriber also asks for the committed end in a round sent after that sample and reports it when it exceeds the cut
+(`subscription/opening.rs` `unreported`). From there it reports a feed entry only past what it already reported
+(`Subscriber::changed`).
+
+`Sampled` is the premise on the round: every commit is at or below the committed end, or a feed entry after the sample
+reaches it. The fresh round discharges the first case for a commit acknowledged before it was sent
+(`RTDB.Read.Fresh.CoversAcks`), and the round follows the sample, so any other commit reaches the feed after it.
+-/
+
+namespace RTDB.Read.WatchOpening
+
+/-- The position the opening round adds. -/
+def unreported (held committed : Nat) : Option Nat :=
+  if held < committed then some committed else none
+
+/-- The feed entries reported by a subscriber that has reported everything through `held`. -/
+def follow : Nat → List Nat → List Nat
+  | _, [] => []
+  | held, entry :: rest => if held < entry then entry :: follow entry rest else follow held rest
+
+/-- Everything one subscription reports from its starting cut. -/
+def reports (held committed : Nat) (entries : List Nat) : List Nat :=
+  match unreported held committed with
+  | some position => position :: follow position entries
+  | none => follow held entries
+
+def Sampled (commits : Nat → Prop) (committed : Nat) (entries : List Nat) : Prop :=
+  ∀ commit, commits commit → commit ≤ committed ∨ ∃ entry ∈ entries, commit ≤ entry
+
+/-- Every commit past the starting cut is reached by a report. -/
+def Covers (commits : Nat → Prop) (held : Nat) (reported : List Nat) : Prop :=
+  ∀ commit, commits commit → held < commit → ∃ position ∈ reported, commit ≤ position
+
+theorem follow_past (entries : List Nat) :
+    ∀ held, ∀ position ∈ follow held entries, held < position := by
+  induction entries with
+  | nil => intro held position reported; simp [follow] at reported
+  | cons entry rest step =>
+    intro held position reported
+    by_cases past : held < entry
+    · rw [follow, if_pos past] at reported
+      rcases List.mem_cons.mp reported with same | later
+      · exact same ▸ past
+      · exact Nat.lt_trans past (step entry position later)
+    · rw [follow, if_neg past] at reported
+      exact step held position reported
+
+theorem follow_increases (entries : List Nat) :
+    ∀ held, (follow held entries).Pairwise (· < ·) := by
+  induction entries with
+  | nil => intro held; simp [follow]
+  | cons entry rest step =>
+    intro held
+    by_cases past : held < entry
+    · rw [follow, if_pos past]
+      exact List.pairwise_cons.mpr ⟨follow_past rest entry, step entry⟩
+    · rw [follow, if_neg past]
+      exact step held
+
+theorem follow_reaches (entries : List Nat) :
+    ∀ held commit, held < commit → (∃ entry ∈ entries, commit ≤ entry) →
+      ∃ position ∈ follow held entries, commit ≤ position := by
+  induction entries with
+  | nil => intro held commit _ reached; obtain ⟨_, member, _⟩ := reached; cases member
+  | cons entry rest step =>
+    intro held commit after reached
+    obtain ⟨later, member, reaches⟩ := reached
+    by_cases past : held < entry
+    · rw [follow, if_pos past]
+      by_cases here : commit ≤ entry
+      · exact ⟨entry, List.mem_cons_self, here⟩
+      · rcases List.mem_cons.mp member with same | tail
+        · exact absurd (same ▸ reaches) here
+        · obtain ⟨position, reported, bound⟩ :=
+            step entry commit (Nat.lt_of_not_le here) ⟨later, tail, reaches⟩
+          exact ⟨position, List.mem_cons_of_mem _ reported, bound⟩
+    · rw [follow, if_neg past]
+      rcases List.mem_cons.mp member with same | tail
+      · exact absurd (Nat.lt_of_lt_of_le after (same ▸ reaches)) past
+      · exact step held commit after ⟨later, tail, reaches⟩
+
+theorem reports_behind {held committed : Nat} (behind : held < committed) (entries : List Nat) :
+    reports held committed entries = committed :: follow committed entries := by
+  simp [reports, unreported, behind]
+
+theorem reports_current {held committed : Nat} (current : ¬ held < committed) (entries : List Nat) :
+    reports held committed entries = follow held entries := by
+  simp [reports, unreported, current]
+
+/-- A subscription reaches every commit after its starting cut. -/
+theorem reports_cover {commits : Nat → Prop} {held committed : Nat} {entries : List Nat}
+    (sampled : Sampled commits committed entries) : Covers commits held (reports held committed entries) := by
+  intro commit happened after
+  by_cases behind : held < committed
+  · rw [reports_behind behind]
+    by_cases opening : commit ≤ committed
+    · exact ⟨committed, List.mem_cons_self, opening⟩
+    · obtain ⟨position, reported, bound⟩ := follow_reaches entries committed commit (Nat.lt_of_not_le opening)
+        ((sampled commit happened).resolve_left opening)
+      exact ⟨position, List.mem_cons_of_mem _ reported, bound⟩
+  · rw [reports_current behind]
+    refine follow_reaches entries held commit after ((sampled commit happened).resolve_left ?_)
+    intro opening
+    exact behind (Nat.lt_of_lt_of_le after opening)
+
+/-- Reports strictly increase past the starting cut, so none repeats or goes back. -/
+theorem reports_increase (held committed : Nat) (entries : List Nat) :
+    (held :: reports held committed entries).Pairwise (· < ·) := by
+  by_cases behind : held < committed
+  · rw [reports_behind behind]
+    refine List.pairwise_cons.mpr ⟨?_, List.pairwise_cons.mpr ⟨follow_past entries committed, follow_increases entries committed⟩⟩
+    intro position reported
+    rcases List.mem_cons.mp reported with same | later
+    · exact same ▸ behind
+    · exact Nat.lt_trans behind (follow_past entries committed position later)
+  · rw [reports_current behind]
+    exact List.pairwise_cons.mpr ⟨follow_past entries held, follow_increases entries held⟩
+
+/-- Control: without the opening round a sampled feed loses a commit made before the sample, on a database that then
+stays quiet. -/
+theorem feed_alone_misses_a_commit :
+    ∃ (commits : Nat → Prop) (held committed : Nat) (entries : List Nat),
+      Sampled commits committed entries ∧ ¬ Covers commits held (follow held entries) := by
+  refine ⟨(· = 1), 0, 1, [], ?_, ?_⟩
+  · intro commit happened
+    exact Or.inl (Nat.le_of_eq happened)
+  · intro covers
+    obtain ⟨position, reported, _⟩ := covers 1 rfl Nat.zero_lt_one
+    simp [follow] at reported
+
+end RTDB.Read.WatchOpening

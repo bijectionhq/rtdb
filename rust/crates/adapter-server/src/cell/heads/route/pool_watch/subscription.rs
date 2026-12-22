@@ -7,8 +7,11 @@ use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;
+use rtdb_cell::head_access::CommittedEnd;
 
 use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
+
+mod opening;
 
 #[derive(Clone, PartialEq, Message)]
 struct Resume {
@@ -210,6 +213,8 @@ impl Subscriber {
                 Err(error) if error.code == rtdb_cell_records::errors::MOVE_IN_FLIGHT => {}
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
+            // A read without a sampled position starts at the feed's tail, past whatever committed since `from`.
+            let opening = self.prior.as_ref().and_then(|prior| prior.cursor.as_ref()).is_none_or(FeedPosition::is_empty);
             let request = PoolWatchSelection {
                 pool: rtdb_cell_records::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
@@ -245,13 +250,20 @@ impl Subscriber {
                 let cursor = change.cursor.clone();
                 self.changed(change);
                 self.resume.database = cursor;
-                if let Some(last) = self.pending.back_mut() {
-                    let limit = crate::protocol::watch::watch_resume_bytes();
-                    if self.resume.encoded_len() > limit && let Some(item) = first {
-                        return Err(cell_item_bytes_refusal(item, limit));
-                    }
-                    last.resume_cursor = self.resume.encode_for_session()?;
+            }
+            // The round follows the sampled tail, so a commit lies at or below its end or after the sample.
+            // Only the last event carries the cursor: an earlier one would resume past an unreported end.
+            if opening && !self.ended {
+                let end = node.access.committed_end(watch.serving_pool(), self.database).await
+                    .map_err(|error| watch_subscription_refusal(&error))?;
+                self.opened(end)?;
+            }
+            if let Some(last) = self.pending.back_mut() {
+                let limit = crate::protocol::watch::watch_resume_bytes();
+                if self.resume.encoded_len() > limit && let Some(item) = first {
+                    return Err(cell_item_bytes_refusal(item, limit));
                 }
+                last.resume_cursor = self.resume.encode_for_session()?;
             }
             let retained = self.resume.encoded_len()
                 + self.scope.as_ref().map_or(0, Message::encoded_len)
@@ -287,6 +299,27 @@ impl Subscriber {
         self.emit(Event::Rescan(proto::SubscriptionRescan {
             refusal: Some(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
         }));
+    }
+
+    /// Reports what committed between the starting cut and the feed position the subscription opened at.
+    fn opened(&mut self, end: CommittedEnd) -> Outcome<()> {
+        match end {
+            CommittedEnd::At(end) => {
+                let Some(position) = opening::unreported(self.from, end.0) else { return Ok(()) };
+                let through = proto::Cut { database_id: self.database_id.clone(), position, time_micros: None };
+                self.from = position;
+                self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed: None }));
+            }
+            CommittedEnd::Ended { address, observed } => {
+                let head = wire_head(&observed, &address, &self.database_id)?;
+                self.changed(proto::PoolWatchChange {
+                    database_id: self.database_id.clone(),
+                    lifecycle: vec![proto::PoolWatchLifecycle { head: Some(head), ..Default::default() }],
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(())
     }
 
     fn changed(&mut self, change: proto::PoolWatchChange) {

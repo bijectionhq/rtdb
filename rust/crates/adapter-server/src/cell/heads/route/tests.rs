@@ -697,6 +697,89 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     })));
 }
 
+/// A reader the pool's signer admits on `db` alone.
+async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db) -> Arc<Principal> {
+    use rtdb_domain::names::{CellName, PoolName};
+
+    let signer = rtdb_trust::capability::PoolSigner::new(1, &[1; 32]);
+    rtdb_cell_records::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&Pool::new("pool"), 1, &SeedCustody(1)).await.unwrap();
+    let watch = fixture.heads.pool_watch.as_ref().unwrap();
+    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
+    let birth_key = fixture.heads.access.birth_feed_key(db.0).await.unwrap().unwrap();
+    let chain = signer.issue(
+        &CellName::try_from("cell".to_owned()).unwrap(),
+        &PoolName::try_from("pool".to_owned()).unwrap(),
+        *db.0.as_bytes(),
+        birth_key,
+        rtdb_crypto::KeyDigest::from([7; 32]),
+        rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros()),
+    ).unwrap();
+    let auth = Authenticator::open(
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
+    ).await.unwrap();
+    auth.admit_capability_chain(
+        &chain.encode_cbor(),
+        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
+        rtdb_auth::ChainBearer::KeyOnly,
+        &watch.roots,
+        watch.wall.now(),
+    ).unwrap()
+}
+
+fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::SubscribeRequest {
+    let database_id = Bytes::copy_from_slice(db.0.as_bytes());
+    proto::SubscribeRequest {
+        database_id: database_id.clone(), from: Some(proto::Cut { database_id, position, time_micros: None }),
+        resume_cursor, ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_first_feed_read() {
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let source = Arc::new(EmptyAdvanceSource::default());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
+    let db = fixture.create("orders", 29).await;
+    let writer = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+        .await.unwrap().into_parts().1.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+    let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
+
+    let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+    let (event, _) = subscription.next().await.unwrap().unwrap();
+    let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
+    assert_eq!(changed.through.unwrap().position, 1);
+    assert!(!event.resume_cursor.is_empty());
+
+    let mut resumed = backend.subscribe(subscribe_after(db, 1, event.resume_cursor), MemoryBudget::new(32 << 20)).await.unwrap();
+    let mut caught_up = backend.subscribe(subscribe_after(db, 1, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+    for quiet in [&mut subscription, &mut resumed, &mut caught_up] {
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(200), quiet.next()).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_subscription_to_a_database_that_already_ended_reports_the_end() {
+    use logkeeper_contract::{Ending, HeadVersion, SealEnvelope};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let source = Arc::new(EmptyAdvanceSource::default());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source);
+    let db = fixture.create("orders", 29).await;
+    let head = fixture.log.seal(SealEnvelope::new(&address(db), HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
+    log.seal_terminal_at(
+        head.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }),
+        Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string()),
+    ).await.unwrap();
+    let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
+
+    let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+    let (event, _) = subscription.next().await.unwrap().unwrap();
+    assert!(matches!(event.event, Some(proto::subscription_event::Event::Ended(_))));
+    assert!(subscription.next().await.is_none());
+}
+
 #[test]
 fn a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -705,45 +788,13 @@ fn a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed() {
     ).unwrap();
     det.block_on(async move {
     use std::sync::atomic::Ordering;
-    use rtdb_crypto::KeyDigest;
-    use rtdb_trust::capability::PoolSigner;
-    use rtdb_domain::names::{CellName, PoolName};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(EmptyAdvanceSource::default());
     let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source.clone());
     let db = fixture.create("idle", 29).await;
-    let pool = Pool::new("pool");
-    let signer = PoolSigner::new(1, &[1; 32]);
-    rtdb_cell_records::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
-    let watch = fixture.heads.pool_watch.as_ref().unwrap();
-    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
-    let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
-    let birth_key = fixture.heads.access.birth_feed_key(db.0).await.unwrap().unwrap();
-    let chain = signer.issue(
-        &CellName::try_from("cell".to_owned()).unwrap(),
-        &PoolName::try_from("pool".to_owned()).unwrap(),
-        *db.0.as_bytes(),
-        birth_key,
-        KeyDigest::from([7; 32]),
-        now,
-    ).unwrap();
-    let auth = Authenticator::open(
-        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
-    ).await.unwrap();
-    let principal = auth.admit_capability_chain(
-        &chain.encode_cbor(),
-        rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
-        &watch.roots,
-        watch.wall.now(),
-    ).unwrap();
-    let backend = Arc::clone(&fixture.heads).bind(principal, None);
-    let id = Bytes::copy_from_slice(db.0.as_bytes());
-    let mut subscription = backend.subscribe(proto::SubscribeRequest {
-        database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: 0, time_micros: None }),
-        ..Default::default()
-    }, MemoryBudget::new(32 << 20)).await.unwrap();
+    let backend = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
+    let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
     assert!(futures::poll!(&mut next).is_pending());

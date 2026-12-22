@@ -2255,3 +2255,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal` and `floor_raise` in `rtdb-writer`, and the unit tests of `rtdb-reclaim-ledger` and `rtdb-erasure`.
 - verify(fold-persisted): the fold encoder check releases a base's contents only to a build with the encoder it names (X-12). Nothing was compiled or run.
   Owes Verus `fold_encoder` (baseline and 2 controls; risk: `call_ensures` on the generic `admit::<()>`), `cargo test --locked -p rtdb-fold-persisted` (the two foreign-encoder tests), and `check_inventory.py`.
+- fix(adapter): a database subscription reports what committed between its starting cut and its first feed sample. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-cell -p rtdb-adapter-server`, Verus `watch_opening` (baseline + 3 controls), link `--area watch_opening` (2 controls), Lean `RTDB.Read.WatchOpening`, and the `pool-feed` and `resumable-tokens` shell gates.
+  No test splits the first page of a streaming pool feed that names no starting position.
