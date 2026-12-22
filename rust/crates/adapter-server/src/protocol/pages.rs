@@ -171,10 +171,8 @@ async fn project_change_window<A>(
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
-                if let Some(owner) = owner_evidence {
-                    mask_covers.extend(owner.mask_covers());
-                    owners.push(owner);
-                }
+                mask_covers.extend(owner_evidence.mask_covers());
+                owners.push(owner_evidence);
                 seen = seen.min(table_seen);
                 frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
                 times.extend(table_times);
@@ -362,7 +360,7 @@ async fn project_change_window<A>(
         let mut page = proto::RowChangePage {
             edep_evidence: edep::encode(
                 owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
-                edep::Opening::SingleLog,
+                edep::Opening::SingleLog, last,
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
             certificate: None, frame: None, owner_complete_through: None, inherited: None,
             after: read.after,
@@ -615,7 +613,7 @@ pub async fn typed_read_page(
         Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
         None => edep::Opening::SingleLog,
     };
-    let edep_evidence = edep::encode(read.custody_edep, opening)
+    let edep_evidence = edep::encode(read.custody_edep, opening, cut.position)
         .map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
@@ -878,7 +876,7 @@ mod tests {
                 .chain([(through, Timestamp(7))]).collect();
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
-                owner_evidence: None,
+                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
@@ -1041,7 +1039,7 @@ mod tests {
             }).collect();
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: None,
+                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
@@ -1527,7 +1525,7 @@ mod tests {
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: None,
+                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }

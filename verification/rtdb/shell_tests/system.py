@@ -354,7 +354,7 @@ class SystemShellTests(ShellCase):
             ("edep-wire-cutover", "D5 RestoreRequest retires 7 and carries 8",
              "optional uint64 custody_edep = 8;", "optional uint64 custody_edep = 7;"),
             ("edep-wire-cutover", "D5 admits only matching cut and dependency openings",
-             "if opening.is_some_and(|expected| actual != expected) {", "if false {"),
+             "if opening.is_some_and(|expected| Opening::SingleLog != expected) {", "if false {"),
             ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
              'reserved "edep_floor_unwitnessed";', ""),
             ("edep-upper-bound", "D5 records first presence and only strict increases",

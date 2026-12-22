@@ -466,7 +466,9 @@ entity TypedRead {
     -- A witness carries the same evidence as the read that authored it.
     -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
     -- Point reads carry their observed cover even when a key is absent or masked.
-    -- A read with no queries observes no cover.
+    -- An embedded read with no queries observes no cover. A hosted page always says what it found.
+    -- On the wire a page that found no version names the position up to which it looked, at or above its cut.
+    -- A client refuses a page that carries neither. A refusal may carry neither, because it may come before any cut.
     custody_edep: Integer?
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- Typed admission and recording agree on section positions before evaluation.

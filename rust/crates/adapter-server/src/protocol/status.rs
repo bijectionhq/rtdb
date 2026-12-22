@@ -347,12 +347,12 @@ pub fn read_status(error: Status, report: &ReadReport) -> Status {
 pub(crate) fn relayed_read_evidence(
     refusal: &Refusal, mut local: ReadEvidence,
 ) -> rtdb_value::error::Result<ReadEvidence> {
-    if let Some((opening, dependency)) = edep::admit(refusal.edep_evidence.as_ref(), None)? {
+    if let Some((opening, dependency)) = edep::admit_refused(refusal.edep_evidence.as_ref(), None)? {
         local.cover = local.cover.max(Some(dependency));
         local.placed |= opening == edep::Opening::CriticalPlaced;
     }
     for owner in &refusal.registry_owners {
-        let relayed = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
+        let relayed = edep::admit_refused(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
             .map(|(_, dependency)| dependency);
         let observed = local.registry_covers.entry(owner.owner).or_default();
         *observed = (*observed).max(relayed);
@@ -365,9 +365,9 @@ pub(crate) fn relayed_read_evidence(
 pub fn attach_read_evidence(
     refusal: &mut Refusal, evidence: ReadEvidence,
 ) -> rtdb_value::error::Result<()> {
-    refusal.edep_evidence = edep::encode(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
+    refusal.edep_evidence = edep::encode_refused(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
     refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)| {
-        let edep_evidence = edep::encode(dependency, edep::Opening::CriticalPlaced)?;
+        let edep_evidence = edep::encode_refused(dependency, edep::Opening::CriticalPlaced)?;
         Ok(crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep_evidence })
     }).collect::<rtdb_value::error::Result<_>>()?;
     Ok(())
@@ -628,15 +628,15 @@ pub fn observe_read_edep(
         None => page.cut.as_ref().map(|_| edep::Opening::SingleLog),
     };
     rtdb_adapter_api::evidence::edep::check_footprints(page, opening).map_err(normalize)?;
-    observe_wire_edep(report, page.edep_evidence.as_ref(), opening)
+    observe_wire_edep(report, edep::admit(page.edep_evidence.as_ref(), opening, edep::position(page.cut.as_ref())))
 }
 
+/// Joins the dependency that a peer's reply was admitted with.
 pub fn observe_wire_edep(
-    report: &ReadReport, evidence: Option<&crate::protocol::proto::EdepEvidence>,
-    opening: Option<edep::Opening>,
+    report: &ReadReport, admitted: rtdb_value::error::Result<Option<(edep::Opening, u64)>>,
 ) -> Result<(), Status> {
     let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    match edep::admit(evidence, opening).map_err(normalize)? {
+    match admitted.map_err(normalize)? {
         Some((edep::Opening::SingleLog, version)) => report.observe_cover(Some(version)).map_err(normalize),
         Some((edep::Opening::CriticalPlaced, version)) => report.observe_placed_edep(Some(version)).map_err(normalize),
         None => Ok(()),

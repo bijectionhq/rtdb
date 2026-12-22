@@ -735,13 +735,13 @@ fn read_status_preserves_and_joins_refusal_evidence() {
     remote.observe_cover(Some(0)).unwrap();
     remote.observe_registry_cover(2, None).unwrap();
     let peer = read_status(status.clone(), &remote);
-    assert_eq!(refused(peer.clone()).edep_evidence, edep::encode(Some(0), edep::Opening::SingleLog).unwrap());
+    assert_eq!(refused(peer.clone()).edep_evidence, edep::encode_refused(Some(0), edep::Opening::SingleLog).unwrap());
     let local = ReadReport::default();
     local.observe_cover(Some(41)).unwrap();
     local.observe_registry_cover(3, None).unwrap();
     let reply = refused(read_status(peer, &local));
     assert_eq!(reply.reason, Some(Reason::Withheld(Empty {})));
-    assert_eq!(reply.edep_evidence, edep::encode(Some(41), edep::Opening::SingleLog).unwrap());
+    assert_eq!(reply.edep_evidence, edep::encode_refused(Some(41), edep::Opening::SingleLog).unwrap());
     assert_eq!(reply.registry_owners, [
         crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: None },
         crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep_evidence: None },

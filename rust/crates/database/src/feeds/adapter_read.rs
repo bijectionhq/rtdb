@@ -456,10 +456,8 @@ async fn read_typed_at_mode_inner(
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
     let version = cut.basis.version();
-    if !queries.is_empty() {
-        let evidence = head.owner_read_evidence();
-        work.observe_cover(evidence.edep_at(version)?)?;
-    }
+    let evidence = head.owner_read_evidence();
+    work.observe_cover(evidence.edep_at(version)?)?;
     let mut redemption = match count_contributors::redemption(queries, tokens.is_some())? {
         Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;

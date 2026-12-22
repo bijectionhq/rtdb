@@ -1755,7 +1755,7 @@ impl HostedDatabase {
         &self, observed: &AdapterWitnessHead, after: u64, include_after: bool, through: Option<u64>,
         scopes: &[&ReaderScope],
     ) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, None, scopes)).await
+        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, scopes)).await
     }
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.

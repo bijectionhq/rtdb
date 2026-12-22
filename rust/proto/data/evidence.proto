@@ -5,9 +5,13 @@ package rtdb.data.v1;
 import "data/types.proto";
 
 // The custody-sequencer version observed at the accompanying cut.
+// Every page, and every footprint in it, carries one. A page without it is refused.
+// A refusal without it says nothing about custody versions.
 message EdepEvidence {
   oneof observation {
     uint64 base = 1;
+    // No version was observed, up to and including this position. It is at or above the page's cut, or 0 on a page that names no cut.
+    uint64 none_through = 3;
   }
   reserved 2;
   reserved "critical_placed";

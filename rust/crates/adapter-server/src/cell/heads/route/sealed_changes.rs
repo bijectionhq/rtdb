@@ -117,9 +117,8 @@ impl BoundHeads {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
                         edep_evidence: edep::encode(
-                            (!sealed.head().state().meta.placed()).then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
-                                .transpose().map_err(|error| refusal(&error))?.flatten(),
-                            edep::Opening::SingleLog,
+                            sealed.head().owner_read_evidence().edep_at(window.through.basis.version()).map_err(|error| refusal(&error))?,
+                            edep::Opening::from_placed(sealed.head().state().meta.placed()), window.through.basis.position(),
                         ).map_err(|error| refusal(&error))?,
                         ..Default::default()
                     })
@@ -286,7 +285,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,
-                        edep_evidence: edep::encode(dependency, edep::Opening::SingleLog).map_err(archive_refusal)?,
+                        edep_evidence: edep::encode(dependency, edep::Opening::SingleLog, version).map_err(archive_refusal)?,
                     });
                     RowChangeResponse::Page(page)
                 }

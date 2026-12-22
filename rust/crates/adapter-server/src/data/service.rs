@@ -949,7 +949,7 @@ impl DataService {
                     request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     client.place_census(request).await
                 }).await?;
-                observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
+                observe_wire_edep(report, reply.get_ref().admitted_edep())?;
                 let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
                 let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
                     .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
@@ -991,7 +991,7 @@ impl DataService {
             cut: Some(cut),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
-            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog).map_err(pre)?,
+            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog, page.cut.basis.position()).map_err(pre)?,
             clock_bounds,
         });
         let cutoff = if admitted.routed_delivery() {
@@ -1606,7 +1606,7 @@ impl DataService {
             position,
             time_micros: (position > 0).then_some(planned.cut.system_time.0),
         };
-        let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog).map_err(pre)?;
+        let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog, position).map_err(pre)?;
         let answer = plan_join_order_answer_to_wire(
             &decoded.plan_request,
             cut,
@@ -1674,12 +1674,12 @@ impl DataService {
         )?;
         match &reply.get_ref().outcome {
             Some(proto::plan_join_order_reply::Outcome::Plan(answer)) => {
-                observe_wire_edep(report, answer.edep_evidence.as_ref(), None)?;
+                observe_wire_edep(report, answer.admitted_edep())?;
             }
             Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => {
-                observe_wire_edep(report, refusal.edep_evidence.as_ref(), None)?;
+                observe_wire_edep(report, refusal.admitted_edep())?;
                 for owner in &refusal.registry_owners {
-                    let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))
+                    let version = owner.admitted_edep()
                         .map_err(pre)?
                         .map(|(_, version)| version);
                     report.observe_registry_cover(owner.owner, version).map_err(pre)?;
@@ -1912,9 +1912,9 @@ impl DataService {
                         crate::protocol::status::observe_read_edep(&report, page)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                        observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;
+                        observe_wire_edep(&report, refusal.admitted_edep())?;
                         for owner in &refusal.registry_owners {
-                            let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))
+                            let version = owner.admitted_edep()
                                 .map_err(pre)?.map(|(_, version)| version);
                             report.observe_registry_cover(owner.owner, version).map_err(pre)?;
                         }

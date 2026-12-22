@@ -533,7 +533,7 @@ impl FamilySubjects {
                     visits -= 1;
                     let page = run_member(*member, None, 0, None).await?;
                     *ceiling = page.reply.ceiling;
-                    observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
+                    observe_wire_edep(report, page.reply.admitted_edep())?;
                     cursor.intaken += 1;
                 }
                 while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
@@ -541,7 +541,7 @@ impl FamilySubjects {
                     let position = cursor.position.take();
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
-                    observe_wire_edep(report, page.reply.edep_evidence.as_ref(), None)?;
+                    observe_wire_edep(report, page.reply.admitted_edep())?;
                     rows -= page.reply.rows_scanned;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
@@ -578,7 +578,8 @@ impl FamilySubjects {
                 complete: next.is_empty(),
                 edep_evidence: {
                     let observed = report.evidence();
-                    edep::encode(observed.cover, edep::Opening::from_placed(observed.placed))
+                    // The page spans databases and names no cut. Each member's reply was admitted at its own ceiling.
+                    edep::encode(observed.cover, edep::Opening::from_placed(observed.placed), 0)
                         .map_err(pre)?
                 },
                 answers: vec![proto::Answer {
@@ -831,7 +832,7 @@ impl FamilySubjects {
                 ceiling: page.ceiling,
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
-                edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog)
+                edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog, page.ceiling)
                     .map_err(pre)?,
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),

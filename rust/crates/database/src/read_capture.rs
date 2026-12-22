@@ -33,6 +33,12 @@ impl OwnerReadEvidence {
     }
 
     pub fn mask_covers(&self) -> impl Iterator<Item = u64> { self.masks.iter().copied() }
+
+    /// The registers of a database that observed no version, for a source without a head.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn genesis() -> Self {
+        Self { owner: Arc::clone(rtdb_fold_persisted::history::DbHead::genesis([1; 16]).index()), masks: Vec::new() }
+    }
 }
 
 

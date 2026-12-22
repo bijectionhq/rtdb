@@ -1146,8 +1146,13 @@ mod birth_cut {
         proto::Cut { database_id: Bytes::copy_from_slice(&child().0), position, time_micros: Some(TIME) }
     }
 
+    fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
+        use rtdb_adapter_api::evidence::edep;
+        edep::encode(None, edep::Opening::SingleLog, position).unwrap()
+    }
+
     fn page(evidence: proto::ReadCutEvidence, cut: proto::Cut) -> proto::ReadPage {
-        proto::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() }
+        proto::ReadPage { edep_evidence: no_custody(cut.position), cut: Some(cut), evidence: Some(evidence), ..Default::default() }
     }
 
     #[test]
@@ -1228,7 +1233,8 @@ mod birth_cut {
                 assert!(read(&own, at).is_err(), "the record is no frame of version {at}");
             }
             let end = |at| proto::RowChangePage {
-                after: VERSION, through: Some(cut(at)), sealed: own.sealed.clone(), frame: own.frame.clone(), ..Default::default()
+                after: VERSION, through: Some(cut(at)), sealed: own.sealed.clone(), frame: own.frame.clone(),
+                edep_evidence: no_custody(at), ..Default::default()
             };
             let change = |at| rtdb_adapter_api::evidence::certificate::verify_change_page(
                 &end(at), child().0, VERSION, &whole, &mut ClientState::default(),
@@ -1289,7 +1295,7 @@ mod birth_cut {
             page, child().0, after, &Selection { tables: Vec::new(), windows: Vec::new() }, &mut ClientState::default(),
         ).is_ok();
         let inherited = |after, through| proto::RowChangePage {
-            after, through: Some(cut(through)), inherited: Some(birth.clone()), ..Default::default()
+            after, through: Some(cut(through)), inherited: Some(birth.clone()), edep_evidence: no_custody(through), ..Default::default()
         };
         for (after, through) in [(VERSION - 9, VERSION - 5), (VERSION - 5, VERSION)] {
             let page = inherited(after, through);
@@ -1307,7 +1313,8 @@ mod birth_cut {
 
         let (sealed, frame) = sealed_frame(&signer, &segment, VERSION + 1, VERSION + 2, VERSION + 2, 0);
         let own = proto::RowChangePage {
-            after: VERSION, through: Some(cut(VERSION + 2)), sealed: Some(sealed), frame: Some(frame), ..Default::default()
+            after: VERSION, through: Some(cut(VERSION + 2)), sealed: Some(sealed), frame: Some(frame),
+            edep_evidence: no_custody(VERSION + 2), ..Default::default()
         };
         assert!(served(&own, VERSION));
         assert!(verifier.inherited_page(&own, VERSION).is_err());

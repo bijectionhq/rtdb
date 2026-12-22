@@ -130,7 +130,7 @@ impl DataService {
                     }),
                     owner_epoch: held.tenure.epoch,
                     last_restore: last_restore.map(crate::protocol::pages::restore_marker),
-                    edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog)
+                    edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog, held.cut.basis.position())
                         .map_err(pre)?,
                     counters: held
                         .page

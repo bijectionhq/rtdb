@@ -1084,9 +1084,8 @@ impl ReadCall {
                 }
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     edep_evidence: edep::encode(
-                        owner_evidence.as_ref().map(|owner| owner.edep_at(Version(through)))
-                            .transpose().map_err(|error| refusal_of(&error))?.flatten(),
-                        edep::Opening::SingleLog,
+                        owner_evidence.edep_at(Version(through)).map_err(|error| refusal_of(&error))?,
+                        edep::Opening::SingleLog, through,
                     ).map_err(|error| refusal_of(&error))?,
                     certificate: None, frame: None, owner_complete_through: None, inherited: None,
                     after: request.after,
@@ -2612,7 +2611,10 @@ mod tests {
                 else { panic!("expected a live witness invalidation"); };
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
-            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_evidence: None, id: 10, observed: progress.through }]);
+            assert_eq!(advances.invalidated, [proto::WitnessInvalidated {
+                edep_evidence: edep::encode(None, edep::Opening::SingleLog, progress.through.as_ref().unwrap().position).unwrap(),
+                id: 10, observed: progress.through,
+            }]);
             let stale = decide(5, None, guard()).await;
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
             let mut tampered = sealed.to_vec();

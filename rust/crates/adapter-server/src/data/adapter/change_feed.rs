@@ -197,7 +197,7 @@ impl FeedPort {
                     Ok((LiveWitness::Invalidated { at }, dependency)) => {
                         // An invalidation is stamped with the commit that caused it, not the judged head.
                         let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
-                        match cause.and_then(|cause| Ok((cause, edep::encode(dependency, edep::Opening::SingleLog)?))) {
+                        match cause.and_then(|cause| Ok((cause, edep::encode(dependency, edep::Opening::SingleLog, cut.basis.position())?))) {
                             Ok((cause, edep_evidence)) => advances.invalidated.push(proto::WitnessInvalidated {
                                 id, observed: Some(proto::Cut {
                                     database_id: to_wire(self.opened.database_id()),

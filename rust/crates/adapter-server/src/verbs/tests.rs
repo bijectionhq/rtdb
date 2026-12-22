@@ -25,6 +25,12 @@ use crate::protocol::{
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
 
+/// The dependency of a page at `position` whose server observed no custody version.
+fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
+    use rtdb_adapter_api::evidence::edep;
+    edep::encode(None, edep::Opening::SingleLog, position).unwrap()
+}
+
 fn ungrouped_register() -> (u32, Bytes) {
     let register = rtdb_format::census::CensusRegister::ungrouped();
     (register.version(), Bytes::copy_from_slice(&register.digest()))
@@ -215,6 +221,7 @@ impl TestBackend {
             complete,
             register_version,
             register_digest: register_digest.clone(),
+            edep_evidence: no_custody(position),
             ..Default::default()
         };
         let pages = if request.query_count == 0 {
@@ -930,6 +937,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
                 complete: false,
                 register_version,
                 register_digest: first_digest,
+                edep_evidence: no_custody(8),
                 ..Default::default()
             }),
             Ok(proto::ReadPage {
@@ -937,6 +945,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
                 complete: true,
                 register_version: second_version,
                 register_digest: second_digest,
+                edep_evidence: no_custody(8),
                 ..Default::default()
             }),
         ];
@@ -2661,6 +2670,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
                     evidence: Some(evidence),
                     register_version,
                     register_digest,
+                    edep_evidence: no_custody(8),
                     ..Default::default()
                 })
             });
@@ -2695,6 +2705,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
                     cut: Some(cut(8)),
                     register_version,
                     register_digest,
+                    edep_evidence: no_custody(8),
                     ..Default::default()
                 }),
                 Err(Reason::LogRegressed(LogRegressed {

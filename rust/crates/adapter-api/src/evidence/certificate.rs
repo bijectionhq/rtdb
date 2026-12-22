@@ -234,7 +234,7 @@ pub fn verify_read_page(
     let evidence = required(&page.evidence)?;
     let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening))?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), cut.position)?;
     super::edep::check_footprints(page, Some(opening))?;
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
@@ -347,7 +347,7 @@ pub(super) fn inherited_page_frame(
     {
         return Err(invalid());
     }
-    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog))?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog), cut.position)?;
     inherited_cut_frame(required(&page.inherited)?, cut, database)
 }
 
@@ -441,7 +441,7 @@ pub fn verify_change_page(
     let kind = ReadKind::Feed { after };
     let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening))?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), cut.position)?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
@@ -485,8 +485,8 @@ pub fn verify_owner_change_page(
     }
     let certificate = required(&complete.certificate)?;
     let opening = Some(super::edep::Opening::of(certificate)?);
-    super::edep::admit(page.edep_evidence.as_ref(), opening)?;
-    super::edep::admit(complete.edep_evidence.as_ref(), opening)?;
+    super::edep::admit(page.edep_evidence.as_ref(), opening, cut.position)?;
+    super::edep::admit(complete.edep_evidence.as_ref(), opening, complete.version)?;
     let witness = complete.time_witness.as_ref().map(decode_single_log_time_witness).transpose()?;
     let kind = ReadKind::OwnerPage { after, owner, witness };
     let mut next = state.clone();
@@ -639,14 +639,14 @@ mod tests {
 
 
     #[test]
-    fn owner_complete_through_distinguishes_an_absent_dependency_from_zero() {
-        use super::super::edep::{Opening, admit};
-        let zero = proto::EdepEvidence { observation: Some(proto::edep_evidence::Observation::Base(0)) };
-        for (edep_evidence, expected) in [(None, None), (Some(zero), Some((Opening::SingleLog, 0)))] {
+    fn owner_complete_through_distinguishes_no_dependency_from_zero() {
+        use super::super::edep::{Opening, admit, encode};
+        for (dependency, expected) in [(None, None), (Some(0), Some((Opening::SingleLog, 0)))] {
+            let edep_evidence = encode(dependency, Opening::SingleLog, 11).unwrap();
             let wire = proto::OwnerCompleteThrough { edep_evidence: edep_evidence.clone(), ..Default::default() };
             let decoded = proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap();
             assert_eq!(decoded.edep_evidence, edep_evidence);
-            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog)).unwrap(), expected);
+            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog), 11).unwrap(), expected);
         }
     }
 

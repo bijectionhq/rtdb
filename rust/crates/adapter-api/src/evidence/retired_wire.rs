@@ -237,9 +237,15 @@ mod tests {
                 }),
             ]
         };
-        for result in replies(None).into_iter().chain(replies(Some(base))) {
+        let none = data::EdepEvidence { observation: Some(Observation::NoneThrough(0)) };
+        for result in replies(Some(none)).into_iter().chain(replies(Some(base))) {
             result.unwrap();
         }
+        let [census, family, counters, witness, refusal] = replies(None);
+        for page in [census, family, counters, witness] {
+            page.unwrap_err();
+        }
+        refusal.unwrap();
         let placed = [18, 2, 8, 0];
         let field = |tag, bytes: &[u8]| {
             let mut out = Vec::new();

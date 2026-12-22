@@ -344,7 +344,7 @@ pub enum AdapterChanges {
     /// end at. `seen` is the applied head.
     Touches {
         seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
-        owner_evidence: Option<crate::read_capture::OwnerReadEvidence>,
+        owner_evidence: crate::read_capture::OwnerReadEvidence,
         /// Internal completeness bound in the final commit, absent when that commit is complete.
         through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
@@ -385,7 +385,7 @@ pub async fn read_adapter_changes_from_floor(
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through, touches, markers, times, memory: Arc::new(budget),
-        owner_evidence: Some(head.owner_read_evidence()),
+        owner_evidence: head.owner_read_evidence(),
         through_event: frontier.map(|position| position.key),
     })
 }
@@ -435,7 +435,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through: at, touches: page.touches, markers: page.markers, times,
-        owner_evidence: Some(head.owner_read_evidence()),
+        owner_evidence: head.owner_read_evidence(),
         memory: Arc::new(budget), through_event: page.through.receipt(),
     })
 }
@@ -635,7 +635,7 @@ pub async fn read_adapter_owner_changes(
     }
     Ok(AdapterChanges::Touches {
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget),
-        owner_evidence: Some(owner.owner_read_evidence()),
+        owner_evidence: owner.owner_read_evidence(),
         through_event: frontier.map(|position| position.key),
     })
 }
@@ -1415,13 +1415,13 @@ async fn change_window(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_adapter_progress(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
-    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>, scopes: &[&ReaderScope],
+    scopes: &[&ReaderScope],
 ) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, include_after, through, min_floor, line, Follows::Every(scopes)).await? {
+    match change_window(head, storage, after, include_after, through, min_floor, None, Follows::Every(scopes)).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
-            seen: line.map_or_else(|| applied_position(head), |(_, cut)| cut.basis.position()),
-            owner_evidence: line.is_none().then(|| head.owner_read_evidence()),
+            seen: applied_position(head),
+            owner_evidence: head.owner_read_evidence(),
             through,
             through_event: None,
             touches: Vec::new(),
