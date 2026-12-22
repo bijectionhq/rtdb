@@ -1,0 +1,106 @@
+{
+  "summary": "A failing due item waits the initial backoff before its first retry, twice as long after each further failure up to 2^16 times, never less after more failures, and refires at the escalation ceiling once it has failed max_attempts times, which is final (T34).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "backoff",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::backoff::escalated": "rust/crates/cell-due/src/backoff.rs",
+    "proof::backoff::backoff_factor": "rust/crates/cell-due/src/backoff.rs",
+    "proof::laws::the_first_retry_waits_the_initial_backoff": "verification/verus/due_backoff/laws.rs",
+    "proof::laws::each_failure_doubles_the_wait_until_the_cap": "verification/verus/due_backoff/laws.rs",
+    "proof::laws::the_factor_never_passes_the_cap": "verification/verus/due_backoff/laws.rs",
+    "proof::laws::a_later_attempt_never_waits_less": "verification/verus/due_backoff/laws.rs",
+    "proof::laws::escalation_is_final": "verification/verus/due_backoff/laws.rs"
+  },
+  "controls": {
+    "first_retry_doubled": {
+      "defect": "The first retry already waits twice the initial backoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "    let doublings = if attempts == 0 {\n        0\n    } else if attempts - 1 > MAX_DOUBLINGS {\n        MAX_DOUBLINGS\n    } else {\n        attempts - 1\n    };\n",
+          "replace": "    let doublings = if attempts > MAX_DOUBLINGS { MAX_DOUBLINGS } else { attempts };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "function": "backoff_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "escalates_one_failure_late": {
+      "defect": "An item that has failed max_attempts times still backs off once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "    attempts >= max_attempts\n}",
+          "replace": "    attempts > max_attempts\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "function": "escalated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncapped_doubling": {
+      "defect": "The factor keeps doubling past 2^16.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "    } else if attempts - 1 > MAX_DOUBLINGS {\n        MAX_DOUBLINGS\n",
+          "replace": "    } else if attempts - 1 > 31 {\n        31\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "function": "backoff_factor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "factor_contract_dropped": {
+      "defect": "The backoff factor promises nothing about the attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/backoff.rs",
+          "find": "        out.is_some() ==> out.unwrap() == (1u32 << doublings_of(attempts)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "the_first_retry_waits_the_initial_backoff",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "each_failure_doubles_the_wait_until_the_cap",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "the_factor_never_passes_the_cap",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/due_backoff/laws.rs",
+          "function": "a_later_attempt_never_waits_less",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

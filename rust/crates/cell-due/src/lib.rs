@@ -1,6 +1,7 @@
 //! Durable due invitations, shard scheduling and the fired-due index.
 #![recursion_limit = "256"]
 
+pub mod backoff;
 pub mod bucket_bits;
 pub mod due;
 pub mod due_queue;

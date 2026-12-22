@@ -48,7 +48,7 @@ impl DueRunner {
             Some(DueItemState::Escalated { attempts, .. }) => attempts.saturating_add(1),
             _ => 1,
         };
-        if attempts >= self.config.max_attempts {
+        if crate::backoff::escalated(attempts, self.config.max_attempts) {
             let since_micros = match current {
                 Some(DueItemState::Escalated { since_micros, .. }) => *since_micros,
                 _ => now_micros,
@@ -63,14 +63,13 @@ impl DueRunner {
         }
     }
 
-    /// The wait before attempt `attempts + 1` of a failing item: exponential from the initial backoff, and the required
+    /// The wait before attempt `attempts + 1` of a failing item ([`crate::backoff`]): exponential from the initial backoff, and the required
     /// non-zero escalation ceiling once the item has escalated (T34).
     fn retry_delay(&self, attempts: u32) -> Duration {
-        if attempts >= self.config.max_attempts {
-            return self.config.escalation_ceiling;
+        match crate::backoff::backoff_factor(attempts, self.config.max_attempts) {
+            None => self.config.escalation_ceiling,
+            Some(factor) => self.config.initial_backoff.saturating_mul(factor).min(self.config.escalation_ceiling),
         }
-        let shift = attempts.saturating_sub(1).min(16);
-        self.config.initial_backoff.saturating_mul(1u32 << shift).min(self.config.escalation_ceiling)
     }
 
     /// Poll the local act under the claim and schedule renewal every quarter ceiling.
@@ -222,7 +221,7 @@ impl DueRunner {
                 if let Some(retried) = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry).await? {
                     self.failures.record(work.marker.kind, retried.failures);
                 }
-                if attempts >= self.config.max_attempts {
+                if crate::backoff::escalated(attempts, self.config.max_attempts) {
                     tracing::warn!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item escalated");
                 } else {
                     tracing::debug!(key = %work.marker.key(), attempts, code = error.as_str(), "A due item backs off");
