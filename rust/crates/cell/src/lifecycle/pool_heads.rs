@@ -260,7 +260,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
 
 /// Whether `head` is `Hot` with only its terminal reserve left, so that no roll, wake or takeover can install another
 /// segment. If its segment then expires, or its writer is gone, no Park can run either.
-fn only_ends(head: &Versioned<Head>) -> bool {
+pub(super) fn only_ends(head: &Versioned<Head>) -> bool {
     matches!(&head.value, Head::Hot { .. })
         && matches!(
             head.seal_over(head.version, &Next::Hot { checkpoint: None, last_allowed: None }),

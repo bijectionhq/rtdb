@@ -1906,13 +1906,18 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-cell`, including `a_drop_ends_a_hot_head_directly_once_only_its_terminal_reserve_is_left`,
   `a_drop_ends_a_hot_head_that_no_node_can_seat_or_park` and the two `held_drop_reopens_*` tests, and the shell gate with
   `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
-  No test covers a temporary Park error at the last versions.
 
 - fix(cell): a Drop ends another node's Hot head only once its writer is proved gone.
   Unbuilt and unrun.
   Owes `cargo test --locked -p rtdb-cell`, including `a_drop_ends_a_hot_head_that_no_node_can_seat_or_park` and
   `a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions`, a build of the `rtdb-adapter-server` and
   `rtdb-host` test fixtures, and the shell gate with `terminal-successor` and `tenure-fences`.
+
+- fix(cell): a last Park repeats its seal with the root it cut before it releases the writer.
+  Unbuilt and unrun.
+  Owes `cargo test --locked -p rtdb-cell`, including `a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_seals`,
+  and the shell gate with `terminal-successor`, `suspension`, `shard-due-route` and `seal-evidence`.
+  An outage longer than the bounded attempts still ends the head without a root, and no test covers that end.
 
 - fix(cell): a Drop ends a quarantined database whose incident records no held batch.
   Unbuilt and unrun. `HotDrop` gains `sent`, a hard cutover.

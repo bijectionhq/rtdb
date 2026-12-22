@@ -271,6 +271,31 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
     }
 }
 
+/// A park cuts its root before its seal. At the last versions no later writer could cut that root again, so a register that
+/// refuses the seal for a moment must not cost the drop its root.
+#[tokio::test]
+async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_seals() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let logs = ScopedLogs::new();
+    let heads = logs.refusing_heads();
+    let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
+    logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
+
+    heads.refuse(2);
+    let name = DatabaseName::parse("n").unwrap();
+    let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
+    x.acts.drop_database(db, &name, record, DropScope::Ordinary).await.expect("the same drop parks, then ends");
+    assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
+    let ended = head(&x.log, db).await;
+    assert_eq!(ended.version, HeadVersion(u64::MAX));
+    assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
+}
+
 /// The keepers stop hearing an idle writer long before its node is gone. At the last versions a drop on another node leaves
 /// that writer its park, and the same drop on its own node ends with the parked root.
 #[tokio::test]

@@ -1404,7 +1404,10 @@ A writer on another node keeps the head too, even an idle one that the keepers n
 The Drop refuses `rtdb/database-not-held`, and `PoolActs::dispatch` forwards it to that writer's node, which parks and ends with a root.
 Only an exact read of that writer's own advertisement that proves it gone lets this node end the head.
 A read that cannot decide refuses in the same way.
-A Park that fails after it released its writer leaves no writer that could be seated again, so the same Drop then ends the head directly.
+A Park cuts its root before it seals the head, and at that reserve no later writer could cut it again.
+`Seats::seal_park` therefore repeats a seal that failed for a moment, with the same root, a few times before it releases the writer.
+It stops at once when the head left the writer's tenure or the refusal is final.
+A Park that still fails, or that fails between its fence and its root, releases its writer and leaves no writer that could be seated again, so the same Drop then ends the head directly.
 A segment without a fence quorum still needs a declared loss.
 Disposal certifies only the last segment from the selected batch.
 Earlier generations that no root or archive covers keep the disposal open and paged.

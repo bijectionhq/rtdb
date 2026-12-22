@@ -82,6 +82,7 @@ struct MoveMembership {
     inherited_version: Option<Version>,
 }
 
+#[derive(Clone)]
 enum ParkPurpose {
     Idle,
     Erase { writer_epoch: u64, standing: Standing },

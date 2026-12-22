@@ -2,7 +2,15 @@
 
 use super::*;
 
-use rtdb_value::error::{BusyKind, Kind};
+use rtdb_value::error::{BusyKind, Kind, Retry};
+
+use crate::lifecycle::pool_heads::only_ends;
+
+/// How often a Park seals the root it cut when the head has no version left for another writer.
+const LAST_SEAL_ATTEMPTS: u32 = 5;
+
+/// The pause after the first of those attempts. Each later pause grows by as much again.
+const LAST_SEAL_PAUSE: Duration = Duration::from_millis(200);
 
 impl Seats {
     /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
@@ -10,7 +18,8 @@ impl Seats {
     /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
     /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
     /// after the fence. A recovery refusal before the fence leaves the writer available for a retry.
-    /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward.
+    /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward. At the terminal reserve no wake
+    /// fits, so there a seal that failed for a moment is retried with the root already cut before the writer is released.
     pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
         self.park_for(db, ParkPurpose::Idle).await
     }
@@ -94,9 +103,9 @@ impl Seats {
                 _ => None,
             };
             let segment = decide::parked_segment(&before.head.value, self.me);
-            Ok((serving, seated_epoch, purpose, certify, segment))
+            Ok((serving, seated_epoch, purpose, certify, segment, only_ends(&before.head)))
         }.await;
-        let (serving, seated_epoch, purpose, certify, segment) = match prepared {
+        let (serving, seated_epoch, purpose, certify, segment, last) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
                 if reseated {
@@ -142,7 +151,7 @@ impl Seats {
                             return Err(err);
                         }
                     };
-                    return self.seal_park(db, &serving, seated_epoch, parked, segment, ParkPurpose::Idle).await;
+                    return self.seal_park(db, &serving, seated_epoch, parked, segment, ParkPurpose::Idle, only_ends(&rolled.head)).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;
@@ -150,19 +159,69 @@ impl Seats {
                 }
             },
         };
-        self.seal_park(db, &serving, seated_epoch, parked, segment, purpose).await
+        self.seal_park(db, &serving, seated_epoch, parked, segment, purpose, last).await
     }
 
+    /// Seals the cut root, releases the writer and keeps the parked segment's evidence. `last` says that the head had only
+    /// its terminal reserve left before the fence.
     async fn seal_park(
         &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
-        purpose: ParkPurpose,
+        purpose: ParkPurpose, last: bool,
     ) -> Result<Versioned<Head>> {
+        let mut attempt = 1;
+        let sealed = loop {
+            match self.seal_cut_root(db, serving, seated_epoch, parked.clone(), segment.as_ref(), purpose.clone()).await {
+                Err(error) if attempt < LAST_SEAL_ATTEMPTS && error.retry() != Retry::Never
+                    && self.holds_last_root(db, serving, seated_epoch, last).await =>
+                {
+                    tracing::info!(target: "rtdb_multi::cell", %db, attempt, code = %error.code.name, "The last Park seals its cut root again");
+                    self.own.monotonic().sleep(LAST_SEAL_PAUSE * attempt).await;
+                    attempt += 1;
+                }
+                sealed => break sealed,
+            }
+        };
+        self.release(db).await;
+        let (head, settled) = sealed?;
+        let through = head.value.recorded().0;
+        self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &parked.due).await?;
+        if let Some(segment) = &segment {
+            let kept = settled.as_ref().and_then(|(position, _, sealed)| {
+                sealed.as_ref().filter(|seal| {
+                    *position == through && seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
+                })
+            });
+            match kept.cloned().or_else(|| sealed_at_park(segment, &head.value)) {
+                Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
+                None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,
+            }
+            self.drop_parked_segment(segment, &head).await?;
+        }
+        Ok(head)
+    }
+
+    /// Whether `serving` still holds the `Hot` head it fenced and no later writer could cut this root again. A head that
+    /// cannot be read keeps the answer from before the fence, `last`: the reserve never grows back.
+    async fn holds_last_root(&self, db: Db, serving: &Seat, seated_epoch: u64, last: bool) -> bool {
+        match self.observe(db).await {
+            Ok(Some(current)) => self.matches_active_tenure(&current, serving, seated_epoch) && only_ends(&current.head),
+            Ok(None) => false,
+            Err(_) => last,
+        }
+    }
+
+    /// Reports the due work of a cut root and seals it `Cold`, answering the writer's settled head beside it. A failure
+    /// leaves the writer seated, so the same root can be sealed again.
+    async fn seal_cut_root(
+        &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<&SegmentRef>,
+        purpose: ParkPurpose,
+    ) -> Result<(Versioned<Head>, Option<(u64, [u8; 32], Option<WriterSeal>)>)> {
         // The cover can predate an admitted write. Verify the head is still this seat's tenure and segment before
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
-        let reported = async {
+        let standing = async {
             let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             if !self.matches_active_tenure(&current, serving, seated_epoch)
-                || segment.as_ref().is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
+                || segment.is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
             {
                 return Err(head_moved(db, "the held writer's tenure changed before Park"));
             }
@@ -222,38 +281,14 @@ impl Seats {
                     }))
                 }
             }
-        }.await;
-        let standing = match reported {
-            Ok(standing) => standing,
-            Err(error) => {
-                self.release(db).await;
-                return Err(error);
-            }
-        };
+        }.await?;
         // What the park reads of its settled head is never the park's to fail on.
         let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
             tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
             None
         });
-        let due = parked.due.clone();
         let sealed = serving.writer().seal_parked_under(parked, standing).await;
-        self.release(db).await;
-        let head = sealed?;
-        let through = head.value.recorded().0;
-        self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &due).await?;
-        if let Some(segment) = &segment {
-            let kept = settled.as_ref().and_then(|(position, _, sealed)| {
-                sealed.as_ref().filter(|seal| {
-                    *position == through && seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
-                })
-            });
-            match kept.cloned().or_else(|| sealed_at_park(segment, &head.value)) {
-                Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
-                None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,
-            }
-            self.drop_parked_segment(segment, &head).await?;
-        }
-        Ok(head)
+        Ok((sealed?, settled))
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {

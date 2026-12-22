@@ -3,6 +3,7 @@
 
 pub(crate) use std::collections::{HashMap, VecDeque};
 pub(crate) use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
 pub(crate) use std::time::Duration;
 
 pub(crate) use async_trait::async_trait;
@@ -740,6 +741,11 @@ impl ScopedLogs {
         Arc::new(ForgedMoveView { inner: self.heads.clone(), state: Mutex::new(MoveView::Original) })
     }
 
+    /// This cell's head registers, behind a port that can refuse head writes.
+    pub fn refusing_heads(&self) -> Arc<RefusingHeads> {
+        Arc::new(RefusingHeads { inner: self.heads.clone(), refusals: AtomicUsize::new(0) })
+    }
+
     pub fn node_with_registers(
         &self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str,
         me: KeyDigest, heads: Arc<dyn logkeeper::Objects>,
@@ -762,6 +768,32 @@ impl ScopedLogs {
             (pool, (pool_log, log))
         }).collect();
         node_with_logs(registers, storage, logs, name, me)
+    }
+}
+
+/// Refuses the next head writes `Busy`, which changes nothing in the register.
+pub struct RefusingHeads {
+    inner: Arc<logkeeper::MemoryRegisters>,
+    refusals: AtomicUsize,
+}
+
+impl RefusingHeads {
+    pub fn refuse(&self, writes: usize) { self.refusals.store(writes, Ordering::SeqCst); }
+    pub fn outstanding(&self) -> usize { self.refusals.load(Ordering::SeqCst) }
+}
+
+impl logkeeper::Objects for RefusingHeads {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+        logkeeper::Objects::get(self.inner.as_ref(), key)
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
+        -> BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
+        let head = rtdb_log::scoped_head::decode_head_record(&bytes).is_some();
+        if head && self.refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Busy)));
+        }
+        logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition)
     }
 }
 
