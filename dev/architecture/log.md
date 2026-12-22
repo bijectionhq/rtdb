@@ -149,6 +149,8 @@ The fence verifier counts only replies whose certified zone matches the correspo
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
+RTDB reaches that entry only through `HeadActs::replace`, whose `Route` names why the head is replaced, refuses a transition of another route before anything is sent, and alone adds the held batch or the roll source.
+The writer's own roll goes through Logkeeper's `Writer::reseal`.
 The digest binds the optional source segment for a same-writer roll, the optional private Restore register input and the selected Move control independently.
 The seal's predecessor read, conditional write and lost-CAS readback carry the same envelope.
 Restore segment operations have a database-bound read view on the same keeper and writer state, and their writer reseals carry both inputs.

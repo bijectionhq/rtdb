@@ -10,10 +10,14 @@ Logkeeper's `SuccessorCut.RtdbContract` asks two clauses of RTDB when it replace
 to `Heads::seal` ends at or after the highest end RTDB recorded as acknowledged.
 
 **Routes.** RTDB constructs no cut. Logkeeper's fence, recovery and repair are
-`pub(in crate::log)`. RTDB replaces a head only through the methods of `DatabaseLog`
-(`rust/crates/log/src/database_scope.rs`) that `Route` lists, each of which calls `ScopedHeads::seal`
-(`scoped_head.rs`) and so Logkeeper's `Heads::seal`, and through `Writer::reseal`, which runs the body
-of the same seal for its own writer (`onlySeal`). That the list is complete rests on reading.
+`pub(in crate::log)`. RTDB replaces a head in two ways. `HeadActs::replace`
+(`rust/crates/log/src/database_scope/head_acts.rs`) is the only call that reaches `ScopedHeads::seal`
+(`scoped_head.rs`) and so Logkeeper's `Heads::seal`: `HeadActs` keeps the handle private, and its
+argument is a Rust `Route` with one case for each constructor below except `reseal`.
+`Writer::reseal` runs the body of the same seal for its own writer (`onlySeal`).
+So a new way to replace a head needs a new case there and here. The shell rules of `seal-evidence`
+bind the call and forbid another holder of the handle. A node's served log is another database, which
+Logkeeper opens and seals itself (`served.rs`).
 
 RTDB does ask keepers to fence. `keeper_release.rs` sends `SegRequest::Fence` and `SegRequest::Drop`
 when it forgets a segment. Those change no head and choose no cut. Logkeeper's model has them as
@@ -44,7 +48,8 @@ namespace RTDB.System.SuccessorCut
 
 open _root_.Logkeeper.SuccessorCut
 
-/-- RTDB's entry points that replace a head. All but `reseal` are methods of `DatabaseLog`. -/
+/-- RTDB's entry points that replace a head. All but `reseal` are methods of `DatabaseLog`, each
+with its own case of the Rust `Route`. -/
 inductive Route where
   /-- `seal`. -/
   | seal

@@ -23,6 +23,9 @@ use crate::served::ClaimKeeper;
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod dead_keys;
+mod head_acts;
+pub use head_acts::HeadActs;
+use head_acts::Route;
 pub(crate) mod keeper_release;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
@@ -566,7 +569,7 @@ pub enum ResumeSeat {
 /// it is checked under, and the cell's limits its databases are written under.
 #[derive(Clone)]
 pub struct PoolLog {
-    pub heads: Arc<dyn Heads>,
+    pub heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
@@ -641,7 +644,7 @@ impl PoolLog {
         debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
         let bounded = crate::key_use::KeyUse::over(Arc::clone(&log), Arc::clone(&monotonic));
         Self {
-            heads: Arc::clone(&bounded) as Arc<dyn Heads>,
+            heads: HeadActs::new(Arc::clone(&bounded) as Arc<dyn Heads>),
             head_reads: Arc::clone(&bounded) as Arc<dyn HeadReads>,
             segments: bounded as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
@@ -698,7 +701,7 @@ impl PoolLog {
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
-        self.heads = Arc::new(ScopedHeads { inner: self.heads, registers: Arc::clone(&scoped_heads), register_input: None });
+        self.heads = self.heads.scoped(Arc::clone(&scoped_heads));
         self.scoped_heads = Some(scoped_heads);
         self
     }
@@ -765,7 +768,7 @@ impl PoolLog {
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
-            heads: Arc::clone(&self.heads),
+            heads: self.heads.clone(),
             head_reads: Arc::clone(&self.head_reads),
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
@@ -793,7 +796,7 @@ impl PoolLog {
 /// under, and the cell's limits it is written under ([`PoolLog::database`]).
 #[derive(Clone)]
 pub struct DatabaseLog {
-    pub heads: Arc<dyn Heads>,
+    pub heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
@@ -915,7 +918,7 @@ impl DatabaseLog {
     /// The pool this database lives in, through the same handle.
     pub fn pool(&self) -> PoolLog {
         PoolLog {
-            heads: Arc::clone(&self.heads),
+            heads: self.heads.clone(),
             head_reads: Arc::clone(&self.head_reads),
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
@@ -1527,7 +1530,9 @@ impl DatabaseLog {
         let input = turn.register_input();
         let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
         Ok(Self {
-            heads: Arc::new(ScopedHeads { inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)) }),
+            heads: HeadActs::new(Arc::new(ScopedHeads {
+                inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)),
+            })),
             head_reads: native.clone(),
             segments: native.clone(),
             maintenance: native,
@@ -1629,7 +1634,7 @@ impl DatabaseLog {
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
-            match self.heads.seal(envelope).await {
+            match self.heads.replace(Route::Park, envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if control.is_none() => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -1676,7 +1681,7 @@ impl DatabaseLog {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(predecessor.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
-        match self.heads.seal(envelope.clone()).await {
+        match self.heads.replace(Route::Resume, envelope.clone()).await {
             Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
             // Settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4). The selection is RTDB's: the
@@ -1752,7 +1757,7 @@ impl DatabaseLog {
         let control = registers.move_seal_control(&self.db, observed, id).await?;
         let next = Next::Move { to: self.db.pool.clone() };
         let envelope = self.seal_envelope(observed.head.version, next).with_move_control(control);
-        let sealed = self.heads.seal(envelope).await;
+        let sealed = self.heads.replace(Route::Move, envelope).await;
         if matches!(&sealed, Err(WriteError::Definite(Refusal::InvalidBasis))) {
             // Logkeeper evaluates destination scope before version when the Move has already won.
             let current = registers.read(&self.db, None).await?;
@@ -1762,24 +1767,24 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        self.seal_over_annex_changes(version, next, None, None).await
+        self.seal_over_annex_changes(version, next, Route::Seal, None).await
     }
 
     /// Takes over the head whose control section the caller read in `decided`. The seal follows a floor, deadline or
     /// lineage edit, but a change of the control section is a fact the caller never judged: it answers `HeadMoved`.
     pub async fn seal_hot_decided(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        self.seal_over_annex_changes(decided.version, next, None, Some(decided)).await
+        self.seal_over_annex_changes(decided.version, next, Route::Decided, Some(decided)).await
     }
 
     /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
     pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
-        self.heads.seal(self.hot_envelope_at(expected).await?).await
+        self.heads.replace(Route::HandOff, self.hot_envelope_at(expected).await?).await
     }
 
     /// Never reprepare a quarantine decision over an intervening annex write.
     pub async fn recover_hot_at(&self, expected: HeadVersion, held: BatchSeal) -> WriteResult<Sealed> {
-        self.heads.seal(self.hot_envelope_at(expected).await?.recovering(held)).await
+        self.heads.replace(Route::Recover(held), self.hot_envelope_at(expected).await?).await
     }
 
     async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<SealEnvelope> {
@@ -1793,11 +1798,11 @@ impl DatabaseLog {
 
     pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        self.seal_over_annex_changes(version, next, Some(from), None).await
+        self.seal_over_annex_changes(version, next, Route::Roll(from), None).await
     }
 
     async fn seal_over_annex_changes(
-        &self, version: HeadVersion, next: Next, roll: Option<SegmentId>, decided: Option<&Versioned<Head>>,
+        &self, version: HeadVersion, next: Next, route: Route, decided: Option<&Versioned<Head>>,
     ) -> WriteResult<Sealed> {
         // A scoped End, Move or Park selects a control in the same CAS and has its own sender (`seal_terminal_at`,
         // `adopt_move_at`, `seal_park`). Nothing was sent, so this is definite, never an unknown outcome.
@@ -1812,11 +1817,8 @@ impl DatabaseLog {
             }
             self.require_open_seal(&observed.head).await?;
             self.check_cell_writer().await?;
-            let mut envelope = self.seal_envelope(observed.head.version, next.clone());
-            if let Some(from) = roll {
-                envelope = envelope.rolling_from(from);
-            }
-            match self.heads.seal(envelope).await {
+            let envelope = self.seal_envelope(observed.head.version, next.clone());
+            match self.heads.replace(route.clone(), envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -1829,13 +1831,13 @@ impl DatabaseLog {
     /// Selects terminal evidence at the exact predecessor through Logkeeper's sole seal entry.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
         let envelope = self.prepare_terminal_at(version, next, evidence).await?;
-        self.heads.seal(envelope).await
+        self.heads.replace(Route::End, envelope).await
     }
 
     /// The incident and the keeper fence must select one batch in the same End CAS.
     pub async fn seal_held_terminal_at(&self, version: HeadVersion, held: BatchSeal, evidence: Bytes) -> WriteResult<Sealed> {
         let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;
-        self.heads.seal(envelope.recovering(held)).await
+        self.heads.replace(Route::EndHeld(held), envelope).await
     }
 
     async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {

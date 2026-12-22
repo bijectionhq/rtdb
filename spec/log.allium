@@ -968,7 +968,7 @@ rule HeadSealIsTheOnlyAuthorityChange {
     -- Annex-only edits advance the version without changing authority and are not seals.
     -- A seal from Cold to Hot binds the image's end and chain in the new genesis.
     -- End is absorbing.
-    -- Wake, failover, handoff, in-place roll, park, Resume, Move, drop, terminal decision, split and declared loss are its instances: cell/src/decide.rs decides each from the head it read, log/src/database_scope.rs sends each, and a lost reply is settled by UnknownSealSettledByTheHead.
+    -- Wake, failover, handoff, in-place roll, park, Resume, Move, drop, terminal decision, split and declared loss are its instances: cell/src/decide.rs decides each from the head it read, log/src/database_scope/head_acts.rs HeadActs::replace sends each under its named Route, and a lost reply is settled by UnknownSealSettledByTheHead.
     -- Premises: ObjectStore.conditional_cas_atomic for the register; LogContract.fenced_append_exclusive and prefix_durable for the fence; neither uses a clock.
     -- A Cold predecessor has no writer to fence: its image already bounds every committed position.
     when: HeadSealed(log, predecessor_version, sealed_version, from_hot, fenced, declared_loss, fenced_end)
