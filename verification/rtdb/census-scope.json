@@ -2,7 +2,7 @@
   "name": "RTDB",
   "root": "../..",
   "exclude": ["verification/", "target/"],
-  "verus_areas": ["verification/verus"],
+  "verus_areas": ["verification/verus", "verification/rtdb/dependencies"],
   "links": ["verification/rtdb/link/specs.json"],
   "mechanical_glue": {
     "local_crates": ["rtdb_"],
