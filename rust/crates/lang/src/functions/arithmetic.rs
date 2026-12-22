@@ -7,6 +7,7 @@ use rtdb_columnar::ChargedColumn;
 
 use rtdb_value::{
     calendar::CivilDateTime,
+    division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     instant_text::Instant,
@@ -280,11 +281,17 @@ fn eval_interval_product(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     }
 }
 
-fn integer_div(a: i128, b: i128) -> Result<i128> {
-    if b == 0 {
-        return Err(div_zero());
+fn refused(refusal: Refusal) -> Anomaly {
+    match refusal {
+        Refusal::ByZero => div_zero(),
+        Refusal::Overflow => overflow(),
     }
-    a.checked_div(b).ok_or_else(overflow)
+}
+
+/// SQL `/` on integers: truncation toward zero, a zero divisor refused (verified `rtdb_value::division::quotient`, Lean
+/// `Arithmetic.quotient_truncates`). The result narrows once, so a BIGINT or INTEGER `MIN / -1` refuses overflow.
+fn integer_div(a: i128, b: i128) -> Result<i128> {
+    division::quotient(a, b).map_err(refused)
 }
 
 fn float_div(a: f64, b: f64) -> Result<f64> {
@@ -294,28 +301,18 @@ fn float_div(a: f64, b: f64) -> Result<f64> {
     Ok(a / b)
 }
 
+/// SQL `%` on integers: what the truncated quotient leaves, with the dividend's sign, so `a = b * (a / b) + a % b`
+/// (verified `rtdb_value::division::remainder`); a zero divisor refused.
 fn integer_mod(a: i128, b: i128) -> Result<i128> {
-    if b == 0 {
-        return Err(div_zero());
-    }
-    let remainder = if b == -1 { 0 } else { a % b };
-    if remainder != 0 && (remainder < 0) != (b < 0) {
-        Ok(remainder + b)
-    } else {
-        Ok(remainder)
-    }
+    division::remainder(a, b).map_err(refused)
 }
 
+/// `%` on floating values follows the same rule: the remainder has the dividend's sign (`f64` `%` truncates).
 fn float_mod(a: f64, b: f64) -> Result<f64> {
     if b == 0.0 {
         return Err(div_zero());
     }
-    let remainder = a % b;
-    if remainder != 0.0 && b.is_finite() && (remainder < 0.0) != (b < 0.0) {
-        Ok(remainder + b)
-    } else {
-        Ok(remainder)
-    }
+    Ok(a % b)
 }
 
 fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

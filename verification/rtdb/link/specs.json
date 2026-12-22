@@ -753,6 +753,11 @@
       "numbers": "RTDB.Query.Aggregates.rowNumber"
     }
   },
+  "division": {
+    "rust/crates/value/src/division.rs": {
+      "truncates": "RTDB.Query.Arithmetic.truncates"
+    }
+  },
   "sum_total": {
     "rust/crates/value/src/sum_total.rs": {
       "measured": "RTDB.Query.Aggregates.measured",

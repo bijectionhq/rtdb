@@ -1,0 +1,71 @@
+{
+  "summary": "SQL integer division and remainder: quotient truncates toward zero (quotient_of over the sizes, and truncates: the remainder has the dividend's sign and is smaller than the divisor), refusing a zero divisor and only i128::MIN / -1; remainder is what that quotient leaves. Linked to Lean RTDB.Query.Arithmetic.truncates, which fixes the quotient (truncates_unique).",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/arithmetic.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::sizes_truncate": "rust/crates/value/src/division.rs",
+    "proof::production::magnitude": "rust/crates/value/src/division.rs",
+    "proof::production::negated": "rust/crates/value/src/division.rs",
+    "proof::production::quotient": "rust/crates/value/src/division.rs",
+    "proof::production::remainder": "rust/crates/value/src/division.rs"
+  },
+  "controls": {
+    "floored_quotient": {
+      "defect": "A quotient of mixed signs rounds away from zero, as floored division does for an inexact quotient.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "find": "        Ok(negated(whole))",
+          "replace": "        Ok(negated(whole + 1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "quotient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "remainder_takes_divisor_sign": {
+      "defect": "The remainder takes the divisor's sign instead of the dividend's.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "find": "    Ok(if dividend < 0 { negated(rest) } else { rest as i128 })",
+          "replace": "    Ok(if divisor < 0 { negated(rest) } else { rest as i128 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "remainder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overflow_unrefused": {
+      "defect": "i128::MIN / -1 wraps instead of being refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "find": "        if whole > i128::MAX as u128 {",
+          "replace": "        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "quotient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import RTDB.Query.Aggregates
+import RTDB.Query.Arithmetic
 import RTDB.Query.Binary64
 import RTDB.Query.ByteKeyRange
 import RTDB.Query.Controls

@@ -60,6 +60,8 @@
 
 -- Integer arithmetic may widen intermediate values to BIGINT.
 -- An INTEGER result column returns each final value as INTEGER or reports overflow if it is out of range.
+-- Integer division truncates toward zero, and % (MOD) is the remainder of that quotient, with the dividend's sign: a = b * (a / b) + a % b, so -7 / 2 = -3, -7 % 2 = -1 and 7 % -2 = 1.
+-- Division and remainder by zero are refused; the one quotient outside its result range, MIN / -1, reports overflow, while MIN % -1 is 0. Floating % keeps the dividend's sign too.
 
 -- Floating addition, subtraction, multiplication, division and modulo return the promoted operand type in both row and column evaluation.
 -- REAL with INTEGER yields REAL, while REAL with BIGINT or DOUBLE yields DOUBLE.

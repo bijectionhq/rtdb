@@ -23,6 +23,7 @@ pub mod epoch_timestamp;
 pub mod epochs;
 pub mod schema;
 pub mod diagnostics;
+pub mod division;
 pub mod domain;
 pub mod domain_hash;
 pub mod error;
