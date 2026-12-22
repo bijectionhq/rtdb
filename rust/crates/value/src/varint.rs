@@ -1,4 +1,4 @@
-//! Canonical unsigned base-128 integers. A number consumes at most
+//! Canonical base-128 integers with signed ZigZag conversion. A number consumes at most
 //! ten bytes and leaves every later byte for the next field.
 
 #![allow(unexpected_cfgs)]
@@ -131,7 +131,53 @@ verus! {
             }
         }
     }
+
+    pub open spec fn encoded_signed(n: i64) -> u64 {
+        (if n < 0 { -2 * n - 1 } else { 2 * n }) as u64
+    }
+
+    pub open spec fn decoded_signed(code: u64) -> i64 {
+        (if code % 2 == 0 { (code / 2) as int } else { -1 - (code / 2) }) as i64
+    }
+
+    /// The two codings invert each other on the entire machine domains.
+    /// The k-byte signed interval contains exactly 128^k integers until saturation.
+    pub proof fn signed_width(n: i64, k: u8)
+        requires k > 0,
+        ensures
+            decoded_signed(encoded_signed(n)) == n,
+            bytes(encoded_signed(n)).len() <= k <==>
+                -capacity(k) <= 2 * n < capacity(k),
+    {
+        fits(encoded_signed(n), k);
+        assert(capacity(k) == 128 * capacity((k - 1) as u8));
+    }
+
+    pub proof fn signed_reencode(code: u64)
+        ensures encoded_signed(decoded_signed(code)) == code,
+    {}
 }
+
+/// Protobuf sint64 ZigZag. Subtract before doubling so i64::MIN fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == encoded_signed(n), decoded_signed(out) == n,
+))]
+pub fn zigzag(n: i64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! { signed_width(n, 10); }
+    if n < 0 { (-1 - n) as u64 * 2 + 1 } else { n as u64 * 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == decoded_signed(code), encoded_signed(out) == code,
+))]
+pub fn unzigzag(code: u64) -> i64 {
+    #[cfg(verus_keep_ghost)]
+    proof! { signed_reencode(code); }
+    let half = (code / 2) as i64;
+    if code % 2 == 0 { half } else { -1 - half }
+}
+
 
 /// Size exactly the space that `append` will consume.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -224,6 +270,19 @@ pub fn consume(cursor: &mut &[u8]) -> Result<u64, Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_endpoints_and_the_one_byte_interval() {
+        for (n, code, size) in [
+            (i64::MIN, u64::MAX, 10), (-65, 129, 2), (-64, 127, 1),
+            (-1, 1, 1), (0, 0, 1), (1, 2, 1), (63, 126, 1), (64, 128, 2),
+            (i64::MAX, u64::MAX - 1, 10),
+        ] {
+            assert_eq!(zigzag(n), code);
+            assert_eq!(unzigzag(code), n);
+            assert_eq!(encoded_len(code), size);
+        }
+    }
 
     #[test]
     fn canonical_unsigned_fields_never_borrow_from_the_next_field() {

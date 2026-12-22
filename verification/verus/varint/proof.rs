@@ -18,6 +18,26 @@ proof fn prefix(a: u64, b: u64, tail: Seq<u8>)
     assert(varint::bytes(a) + Seq::<u8>::empty() =~= varint::bytes(a));
 }
 
+fn signed(n: i64, suffix: &[u8], k: u8)
+    requires suffix@.len() + 10 <= isize::MAX, k > 0,
+{
+    let code = varint::zigzag(n);
+    let length = varint::encoded_len(code);
+    let mut buffer = Vec::new();
+    varint::append(&mut buffer, code);
+    buffer.extend_from_slice(suffix);
+    proof {
+        varint::signed_width(n, k);
+        assert(buffer@ =~= varint::bytes(code) + suffix@);
+        varint::prepend(code, suffix@, u64::MAX);
+    }
+    assert(length <= k <==> -varint::capacity(k) <= 2 * n < varint::capacity(k));
+    assert(buffer@.len() == suffix@.len() + length);
+    let Ok((read, rest)) = varint::split(buffer.as_slice()) else { assert(false); return; };
+    let time = varint::unzigzag(read);
+    assert(time == n && rest@ == suffix@);
+}
+
 fn consecutive(first: u64, second: u64, suffix: &[u8])
     requires suffix@.len() + 20 <= isize::MAX,
 {

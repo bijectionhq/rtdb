@@ -1,5 +1,5 @@
 {
-  "summary": "Prove canonical unsigned integer encoding, exact width, unchanged tails and refusal of malformed fields.",
+  "summary": "Prove canonical unsigned and signed integer encoding, exact width, unchanged tails and refusal of malformed fields.",
   "caller_sources": [
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/catalog/src/unit_segments.rs",
@@ -24,7 +24,12 @@
     "proof::consecutive": "verification/verus/varint/proof.rs",
     "proof::unfinished": "verification/verus/varint/proof.rs",
     "proof::redundant": "verification/verus/varint/proof.rs",
-    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs"
+    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
+    "proof::varint::signed_width": "rust/crates/value/src/varint.rs",
+    "proof::varint::signed_reencode": "rust/crates/value/src/varint.rs",
+    "proof::varint::zigzag": "rust/crates/value/src/varint.rs",
+    "proof::varint::unzigzag": "rust/crates/value/src/varint.rs",
+    "proof::signed": "verification/verus/varint/proof.rs"
   },
   "controls": {
     "empty": {
@@ -159,6 +164,74 @@
         {
           "file": "rust/crates/value/src/varint.rs",
           "function": "encoded_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_bit": {
+      "defect": "Map negative inputs onto nonnegative even codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "(-1 - n) as u64 * 2 + 1",
+          "replace": "(-1 - n) as u64 * 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "zigzag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positive_bit": {
+      "defect": "Use an odd code for positive values.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "else { n as u64 * 2 }",
+          "replace": "else { n as u64 * 2 + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "zigzag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_zero": {
+      "defect": "Decode a negative unit as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "else { -1 - half }",
+          "replace": "else { -half }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "unzigzag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_parity": {
+      "defect": "Discard the sign of odd codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "if code % 2 == 0 { half }",
+          "replace": "if true { half }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "unzigzag",
           "category": "postcondition not satisfied"
         }
       ]

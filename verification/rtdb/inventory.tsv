@@ -493,7 +493,7 @@ verification/verus/varint/area.json	varint	verus	keep	r-w2-fold	Canonical unsign
 verification/verus/varint/proof.rs	-	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
 verification/verus/varint/proof.rs	varint	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
 rust/crates/fold-persisted/src/history/staging/extensions.rs	varint	verus	keep	r-w2-fold	Count the embedded message length exactly before staging or retiring a publication [P7-05]	design	active
-rust/crates/value/src/varint.rs	varint	verus	keep	r-w2-fold	Prove the canonical base-128 unsigned word with a ten-byte ceiling and refusal preserving the cursor	design	active
+rust/crates/value/src/varint.rs	varint	verus	keep	r-w2-fold	Prove canonical unsigned and ZigZag words with exact widths and refusal preserving the cursor	design	active
 rust/crates/catalog/src/unit_set.rs	varint	verus	keep	r-w2-fold	Caller emits and reads a count and increasing fingerprint gaps	design	active
 rust/crates/catalog/src/unit_segments.rs	varint	verus	keep	r-w2-fold	Caller emits and reads object space counts, fingerprint counts and gaps	design	active
 rust/crates/catalog/src/cold_manifest.rs	varint	verus	keep	r-w2-fold	Caller emits and reads run count, names and descriptor lengths	design	active
