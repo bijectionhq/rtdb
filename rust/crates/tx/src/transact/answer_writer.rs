@@ -249,6 +249,22 @@ fn append_deadlines<C: Nested>(out: &mut Vec<u8>, rows: &[C]) {
     proof! { assert(images(rows@).take(i as int) =~= images(rows@)); }
 }
 
+/// The replay bit is always present. An erasure time of zero still
+/// occupies its own field and differs from an absent time.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(out)@ == old(out)@ + (answer::bit(replayed) + answer::erased(erasure)),
+))]
+fn append_status(out: &mut Vec<u8>, replayed: bool, erasure: Option<i64>) {
+    out.push(40);
+    out.push(replayed as u8);
+    if let Some(time) = erasure {
+        out.push(48);
+        varint::append(out, varint::zigzag(time));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= old(out)@ + (answer::bit(replayed) + answer::erased(erasure))); }
+}
+
 /// The record omits adapter evidence. The retained row carries it.
 /// Everything else, including the complete ordered cancellation list,
 /// uses the same canonical writer for both owners.
@@ -309,12 +325,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
         proof! { answer::parts(self.fields()); }
         let mut out = bytes;
         self.outcome.append_decision(&mut out)?;
-        out.push(40);
-        out.push(self.replayed as u8);
-        if let Some(time) = self.erasure {
-            out.push(48);
-            varint::append(&mut out, varint::zigzag(time));
-        }
+        append_status(&mut out, self.replayed, self.erasure);
         append_adapter(&mut out, &self.adapter)?;
         append_deadlines(&mut out, self.cancelled_deadlines.as_slice());
         #[cfg(verus_keep_ghost)]

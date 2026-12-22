@@ -279,7 +279,8 @@
     "proof::storage::recorded_refusal": "verification/verus/receipt_visibility/storage.rs",
     "proof::transaction::Ordered::as_ref": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::transaction::Ordered::try_map": "rust/crates/tx/src/transaction_api/settlement.rs",
-    "proof::transaction::Ordered::paired": "rust/crates/tx/src/transaction_api/settlement.rs"
+    "proof::transaction::Ordered::paired": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::answer_writer::append_status": "rust/crates/tx/src/transact/answer_writer.rs"
   },
   "controls": {
     "truncate": {
@@ -2399,14 +2400,14 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "out.push(self.replayed as u8);",
+          "find": "out.push(replayed as u8);",
           "replace": "out.push(0);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "function": "append",
+          "function": "append_status",
           "category": "assertion failed"
         }
       ]
@@ -2416,19 +2417,14 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "find": "varint::append(&mut out, varint::zigzag(time));",
-          "replace": "varint::append(&mut out, time as u64);"
+          "find": "varint::append(out, varint::zigzag(time));",
+          "replace": "varint::append(out, time as u64);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "function": "append",
-          "category": "precondition not satisfied"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/answer_writer.rs",
-          "function": "append",
+          "function": "append_status",
           "category": "assertion failed"
         }
       ]
@@ -2712,6 +2708,23 @@
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_zero_time": {
+      "defect": "Omit an erasure field whose recorded time is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "    if let Some(time) = erasure {\n        out.push(48);\n        varint::append(out, varint::zigzag(time));\n    }",
+          "replace": "    if let Some(time) = erasure {\n        if time != 0 {\n            out.push(48);\n            varint::append(out, varint::zigzag(time));\n        }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append_status",
+          "category": "assertion failed"
         }
       ]
     }
