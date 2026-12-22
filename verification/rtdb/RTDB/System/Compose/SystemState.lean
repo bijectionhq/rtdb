@@ -148,6 +148,38 @@ theorem Next.tick {s t : State backend} {a : Action backend} (next : Next s a t)
   | ledger _ _ _ _ => exact Nat.le_refl _
   | object _ _ => exact Nat.le_refl _
 
+/-- The count only grows, so a node that runs one boot at both ends of an
+interval ran that boot inside it. -/
+theorem Node.uninterrupted {L : Type} {a b c : Node L} {boot : Nat} {before after : L}
+    (low : a.tick ≤ b.tick) (high : b.tick ≤ c.tick) (start : a = .running boot before)
+    (finish : c = .running boot after) : ∃ apps, b = .running boot apps := by
+  subst start
+  subst finish
+  cases b with
+  | running other apps =>
+    simp only [Node.tick] at low high
+    have same : other = boot := by omega
+    exact ⟨apps, by rw [same]⟩
+  | stopped other =>
+    simp only [Node.tick] at low high
+    exfalso
+    omega
+
+theorem Run.tick (run : Run (machine backend)) (n : NodeId) {i j : Nat} (later : i ≤ j) :
+    ((run.state i).nodes n).tick ≤ ((run.state j).nodes n).tick := by
+  induction later with
+  | refl => exact Nat.le_refl _
+  | @step k _ ih => exact Nat.le_trans ih (Next.tick (run.next k) n)
+
+/-- One process in any run of the deployment. An uploader and a registrar with
+the same node and boot are one process, with no crash between the two acts. -/
+theorem Run.one_process (run : Run (machine backend)) {n : NodeId} {boot i j k : Nat}
+    {before after : DatabaseId → Database.Replica} (first : i ≤ j) (rest : j ≤ k)
+    (start : (run.state i).nodes n = .running boot before)
+    (finish : (run.state k).nodes n = .running boot after) :
+    ∃ apps, (run.state j).nodes n = .running boot apps :=
+  Node.uninterrupted (run.tick n first) (run.tick n rest) start finish
+
 /-! ## The missing ledger transition -/
 
 namespace Ledger
@@ -634,27 +666,11 @@ theorem Runs.tick (run : Runs s t) (n : NodeId) : (s.nodes n).tick ≤ (t.nodes 
   | refl => exact Nat.le_refl _
   | tail _ step ih => exact Nat.le_trans ih (step.tick n)
 
-/-- One process. If a node runs the same boot at both ends of a run, it ran
-that boot throughout. So an uploader and a registrar with the same node and
-boot are one process, with no crash between the two acts. -/
+/-- `Run.one_process` for runs of the system. -/
 theorem Runs.process (first : Runs s t) (rest : Runs t u) {n : NodeId} {boot : Nat}
     {before after : DatabaseId → Database.Replica} (start : s.nodes n = .running boot before)
-    (finish : u.nodes n = .running boot after) : ∃ apps, t.nodes n = .running boot apps := by
-  have low := first.tick n
-  have high := rest.tick n
-  rw [start] at low
-  rw [finish] at high
-  cases found : t.nodes n with
-  | running other apps =>
-    rw [found] at low high
-    simp only [Node.tick] at low high
-    have same : other = boot := by omega
-    exact ⟨apps, by rw [same]⟩
-  | stopped other =>
-    rw [found] at low high
-    simp only [Node.tick] at low high
-    exfalso
-    omega
+    (finish : u.nodes n = .running boot after) : ∃ apps, t.nodes n = .running boot apps :=
+  Node.uninterrupted (first.tick n) (rest.tick n) start finish
 
 end SystemState
 end RTDB.System.Compose
