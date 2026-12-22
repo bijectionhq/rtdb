@@ -158,6 +158,15 @@ theorem installed_segment_is_kept {birth now : World K W R X} (born : ∀ S, bir
     (run : Moves H d0 birth now) : Kept now :=
   run.kept fun S t installed => by rw [born S] at installed; cases installed
 
+private theorem done_keeps_installed {s s' : Sys K W R X} (run : Steps H d0 s s')
+    (done : s.head = .done) : s'.head = .done ∧ s'.installed = s.installed := by
+  induction run with
+  | refl => exact ⟨done, rfl⟩
+  | tail _ step ih =>
+    obtain ⟨hd, hi⟩ := ih
+    obtain ⟨hd', hi', _⟩ := done_has_no_successor_step step hd
+    exact ⟨hd', hi'.trans hi⟩
+
 /-- **What `DropsCompleted` rests on.** The record was read empty at `ended`, after the head ended. The listing found no
 row of `S` at a later moment, `seen`. Then the keepers released `S` if any head ever installed it, now and for good,
 however many losing writers still ran. -/
@@ -167,7 +176,7 @@ theorem forgotten_segment_is_released {birth ended seen final : World K W R X}
     {S t : Nat} (toListing : Moves H d0 ended seen) (unlisted : ¬ seen.row S)
     (after : Moves H d0 seen final) (installed : final.log.installed S = some t) :
     final.released S := by
-  rw [((toListing.trans after).logRun.ended_installs_nothing done).2] at installed
+  rw [(done_keeps_installed (toListing.trans after).logRun done).2] at installed
   rcases installed_segment_is_kept born life S t installed with recorded | held
   · exact absurd recorded (emptied S)
   · rcases toListing.owed held with row | released
@@ -185,6 +194,7 @@ theorem forgotten_batch_is_released {birth ended seen final : World K W R X}
   obtain ⟨_, _, _, installed, _⟩ := (reachable_inv inj reach).facts_ok f acknowledged
   exact forgotten_segment_is_released born life done emptied toListing unlisted after installed
 
+omit [DecidableEq K] in
 /-- Control: a swap sent before its record is stored breaks the law, for a listing then finds a key and no member. -/
 theorem unrecorded_install_is_missed (s : Sys K W R X) {S t : Nat} (installed : s.installed S = some t) :
     ¬ Kept (⟨s, fun _ => False, fun _ => False, fun _ => False⟩ : World K W R X) := by
