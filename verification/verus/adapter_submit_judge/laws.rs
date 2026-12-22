@@ -723,6 +723,73 @@ pub(crate) proof fn net_is_row_change<A, R>(totals: Seq<Total<R>>, group: int, r
     }
 }
 
+/// The opening read finds the one version `at` holds, refuses two and reports none.
+pub(crate) fn opening_row<R, F: Fn(&R) -> bool>(versions: &[R], active: &F, Ghost(at): Ghost<spec_fn(R) -> bool>)
+    requires
+        forall|i: int| 0 <= i < versions@.len() ==> #[trigger] call_requires(active, (&versions@[i],)),
+        forall|row: R, held: bool| #[trigger] call_ensures(active, (&row,), held) ==> held == at(row),
+{
+    let found = crate::rows::sole(versions, active);
+    assert forall|i: int, held: bool| 0 <= i < versions@.len() && #[trigger] call_ensures(active, (&versions@[i],), held) implies held == at(versions@[i]) by {}
+    if let Some(Some(row)) = found {
+        let ghost i = choose|i: int| 0 <= i < versions@.len() && *row == versions@[i] && #[trigger] call_ensures(active, (&versions@[i],), true)
+            && forall|j: int| 0 <= j < versions@.len() && j != i ==> #[trigger] call_ensures(active, (&versions@[j],), false);
+        assert(at(versions@[i]));
+        assert forall|j: int| 0 <= j < versions@.len() && j != i implies !at(#[trigger] versions@[j]) by {
+            assert(call_ensures(active, (&versions@[j],), false));
+        }
+    } else if found.is_some() {
+        assert forall|j: int| 0 <= j < versions@.len() implies !at(#[trigger] versions@[j]) by {
+            assert(call_ensures(active, (&versions@[j],), false));
+        }
+    }
+    assert(found is None == exists|i: int, j: int| 0 <= i < j < versions@.len() && at(#[trigger] versions@[i]) && at(#[trigger] versions@[j]));
+    assert((found == Some(None::<&R>)) == forall|i: int| 0 <= i < versions@.len() ==> !at(#[trigger] versions@[i]));
+    assert(found matches Some(Some(row)) ==> at(*row) && exists|i: int| 0 <= i < versions@.len() && *row == #[trigger] versions@[i]
+        && forall|j: int| 0 <= j < versions@.len() && at(#[trigger] versions@[j]) ==> j == i);
+}
+
+/// The groups `Plan::record` gives rows, by their keys: each opens at its key's first row.
+pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
+    requires vstd::laws_cmp::obeys_cmp::<K>(),
+{
+    let ghost all = keys@;
+    let mut rest = keys;
+    let mut histories = crate::debits::Histories::<usize>::new();
+    let mut active = crate::rows::Groups::<K>::new();
+    let mut shares: Vec<usize> = Vec::new();
+    while rest.len() > 0
+        invariant
+            vstd::laws_cmp::obeys_cmp::<K>(), rest@.len() + shares@.len() == all.len(), rest@ == all.take(rest@.len() as int),
+            active.within(histories.count() as int),
+            forall|j: int| 0 <= j < shares@.len() ==> active.opens(all[all.len() - 1 - j], #[trigger] shares@[j] as int),
+        decreases rest@.len(),
+    {
+        let Some(key) = rest.pop() else { return };
+        let ghost (k, before) = (key, active);
+        assert(all[rest@.len() as int] == k);
+        let group = if let Some(group) = active.find(&key) { group } else {
+            let history = histories.open();
+            active.enter(key, history);
+            proof {
+                crate::fit::comparison::<K>();
+                assert(crate::fit::same(k, k));
+                assert forall|j: int| 0 <= j < shares@.len() implies active.opens(all[all.len() - 1 - j], #[trigger] shares@[j] as int) by {
+                    let (other, g) = (all[all.len() - 1 - j], shares@[j] as int);
+                    assert(before.opens(other, g));
+                    if crate::fit::same(k, other) { assert(crate::fit::same(other, k)); before.respects(other, k, g); }
+                }
+            }
+            history
+        };
+        shares.push(group);
+    }
+    assert forall|i: int, j: int| 0 <= i < shares@.len() && 0 <= j < shares@.len() implies
+        (#[trigger] shares@[i] == #[trigger] shares@[j]) == crate::fit::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
+        active.one_group(histories.count() as int, all[all.len() - 1 - i], all[all.len() - 1 - j], shares@[i] as int, shares@[j] as int);
+    }
+}
+
 /// One submitted operation as `Plan::record` reads it. `supplied` and `tested` are by group.
 pub(crate) struct Submitted {
     pub writes: Vec<(u64, Option<crate::debits::Share>, Option<crate::debits::Share>)>,
@@ -753,6 +820,7 @@ fn record_operation(histories: &mut crate::debits::Histories<usize>, op: &Submit
         out is Some ==> forall|ops: Seq<crate::debits::Op<usize>>| #[trigger] old(histories).follows(ops) ==>
             final(histories).follows(ops.push(operation(*op, at as int))),
         out is Some ==> forall|group: int| i128::MIN <= #[trigger] crate::debits::net(operation(*op, at as int).edits, group) <= i128::MAX,
+        out is Some ==> crate::debits::declared(operation(*op, at as int).edits),
 {
     let ghost edits = operation(*op, at as int).edits;
     let mut changes = crate::debits::Changes::new();
@@ -805,7 +873,8 @@ fn record_operation(histories: &mut crate::debits::Histories<usize>, op: &Submit
 fn plan_operations(submitted: &Vec<Submitted>, count: usize) -> (out: Option<crate::debits::Histories<usize>>)
     ensures
         out matches Some(histories) ==> histories.count() == count && histories.follows(operations(submitted@))
-            && forall|group: int| #[trigger] crate::debits::sized(operations(submitted@), group),
+            && (forall|group: int| #[trigger] crate::debits::sized(operations(submitted@), group))
+            && forall|n: int| 0 <= n < submitted@.len() ==> crate::debits::declared(#[trigger] operations(submitted@)[n].edits),
 {
     let mut histories = crate::debits::Histories::<usize>::new();
     let mut opened = 0;
@@ -823,6 +892,7 @@ fn plan_operations(submitted: &Vec<Submitted>, count: usize) -> (out: Option<cra
         invariant
             n <= submitted.len(), ops == operations(submitted@), histories.count() == count, histories.follows(ops.take(n as int)),
             forall|group: int, m: int| 0 <= m < n ==> i128::MIN <= #[trigger] crate::debits::net(ops[m].edits, group) <= i128::MAX,
+            forall|m: int| 0 <= m < n ==> crate::debits::declared(#[trigger] ops[m].edits),
         decreases submitted.len() - n,
     {
         record_operation(&mut histories, &submitted[n], n)?;
@@ -859,6 +929,7 @@ pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
         invariant
             g <= groups.len(), ops == operations(submitted@), exposures@.len() == groups@.len(), histories.count() == groups@.len(), histories.follows(ops),
             forall|group: int| #[trigger] crate::debits::sized(ops, group),
+            forall|n: int| 0 <= n < submitted@.len() ==> crate::debits::declared(#[trigger] ops[n].edits),
             from.len() == crossed@.len(),
             forall|j: int| 0 <= j < from.len() ==> 0 <= #[trigger] from[j] < g && *crossed@[j] == groups@[from[j]]
                 && overrun(ops, from[j], exposures@[from[j]] as int),
@@ -881,6 +952,13 @@ pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
                 // The reported site is the first operation whose writes overrun the group.
                 assert(submitted@.len() == submitted.len() && ops[n] == operation(submitted@[n], n));
                 assert(*found.at == n);
+                // Its one declaration of the bound is the maximum it exceeds.
+                assert forall|i: int| 0 <= i < ops[n].edits.len() && (crate::debits::names(#[trigger] ops[n].edits[i].before, g as int)
+                    || crate::debits::names(ops[n].edits[i].after, g as int)) implies
+                    crate::debits::level(ops, g as int, exposure as int, n + 1) > ops[n].edits[i].max by {
+                    assert(crate::debits::declared(ops[n].edits));
+                    assert(crate::debits::limit(ops[n].edits, g as int) == Some(ops[n].edits[i].max));
+                }
             }
             crossed.push(&groups[g]);
             proof { from = from.push(g as int); }

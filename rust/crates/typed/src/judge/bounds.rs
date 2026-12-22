@@ -35,7 +35,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod debits;
 mod prefix;
+mod rows;
 use debits::{Changes, Histories, Share, Unruled};
+use rows::Groups;
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
 use rtdb_value::labels::BoundAuthority;
@@ -43,7 +45,7 @@ use rtdb_value::labels::BoundAuthority;
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, exposure::{self, Listed}, BoundKey},
-    model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
+    model::{IndexKind, Row, TableDef, TableName, TotalBound},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
         Branch, Capacity, DeleteValidTime, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
@@ -67,13 +69,7 @@ fn bounded(def: &TableDef) -> Vec<Bounded<'_>> {
 
 /// What `row` adds to the bounded quantity: one row, or its sum column.
 pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
-    if bound.sum.is_empty() {
-        return 1;
-    }
-    match row.columns.get(&bound.sum) {
-        Some(Value::Int64(value)) => i128::from(*value),
-        _ => 0,
-    }
+    rows::amount(bound.sum.is_empty(), row.columns.get(&bound.sum))
 }
 
 /// A row the predecessor holds, or one it has not read.
@@ -85,9 +81,8 @@ enum Read {
 fn read<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: &[u8]) -> Result<Read, Refusal> {
     match view.view.versions(table, key) {
         Ok(rows) => {
-            let mut active = rows.iter().filter(|row| row.valid.contains(view.time));
-            let row = active.next();
-            if active.next().is_some() || row.is_some_and(|row| row.key() != key) {
+            let row = rows::sole(&rows, &|row: &Row| row.valid.contains(view.time)).ok_or(Refusal::EvidenceUnavailable)?;
+            if row.is_some_and(|row| row.key() != key) {
                 return Err(Refusal::EvidenceUnavailable);
             }
             Ok(Read::Row(row.cloned()))
@@ -106,7 +101,6 @@ impl From<Refusal> for Unread {
 /// What one bound holds at the cut as the judge has read and moved it.
 struct Held {
     max: u64,
-    /// The values of the bound's scope columns, its identity in a refusal: what the batch's own rows hold.
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
@@ -282,7 +276,7 @@ struct Plan<'v, V> {
     introduced: BTreeSet<TableName>,
     groups: Vec<GroupPlan>,
     histories: Histories<DebitSite>,
-    active: BTreeMap<BoundKey, usize>,
+    active: Groups<BoundKey>,
     fresh: BTreeSet<(TableName, String)>,
     fit_keys: BTreeMap<BoundKey, usize>,
     authority: BoundAuthority,
@@ -356,18 +350,19 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 for (row, share) in [&before, &address.current].into_iter().zip(&mut shares) {
                     let Some(row) = row else { continue; };
                     let key = BoundKey::of(changed, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
-                    let group = *self.active.entry(key.clone()).or_insert_with(|| {
+                    let group = if let Some(group) = self.active.find(&key) { group } else {
                         let group = BoundGroup {
                             table: changed.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row),
                         };
                         let fresh = self.overlay.fresh.contains(changed)
                             || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
                         let history = self.histories.open();
+                        self.active.enter(key.clone(), history);
                         self.groups.push(GroupPlan {
                             key, group, fresh, opening_max: total.bound.max, history, contributors: Vec::new(),
                         });
                         history
-                    });
+                    };
                     *share = Some(Share { group, quantity: quantity(total.bound, row) });
                 }
                 let [lost, gained] = shares;
@@ -399,7 +394,9 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let previous = self.overlay.definition(table)?;
         let ending = previous.as_ref().map(|def| bound::ending(def, next).map(str::to_owned).collect::<BTreeSet<_>>())
             .unwrap_or_default();
-        self.active.retain(|key, _| key.table != *table || !ending.contains(&key.index));
+        for group in self.groups.iter().filter(|group| group.key.table == *table && ending.contains(&group.key.index)) {
+            self.active.end(&group.key);
+        }
         self.fresh.extend(ending.into_iter().map(|index| (table.clone(), index)));
         if let Some(next) = next {
             self.fresh.extend(bound::bounded(next).filter(|(index, _)| {
@@ -427,7 +424,7 @@ impl OrderedWrites<'_> {
         }).collect();
         let mut plan = Plan {
             overlay: Overlay::new(view), addresses: BTreeMap::new(), groups: Vec::new(), histories: Histories::new(),
-            active: BTreeMap::new(), fresh: BTreeSet::new(),
+            active: Groups::new(), fresh: BTreeSet::new(),
             introduced, fit_keys, authority,
         };
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
@@ -676,7 +673,6 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 
 /// Every owner's net change of one bound, refunds first (they never refuse, and what they return a reclaim folds back), each judged
 /// over the rows as the earlier ones left them.
-
 fn judge_bound<V: Predecessor>(
     view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
 ) -> Result<(), Unread> {

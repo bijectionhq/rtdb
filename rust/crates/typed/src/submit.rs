@@ -3,7 +3,6 @@
 
 pub mod columnar;
 mod fit;
-pub use fit::admits_denials;
 pub mod global_changes;
 pub mod reaction;
 

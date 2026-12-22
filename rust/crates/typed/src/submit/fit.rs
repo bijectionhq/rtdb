@@ -196,7 +196,7 @@ verus! {
         exists|j: int| 0 <= j < crossed.len() && same(*#[trigger] crossed[j], keys[q])
     }
 
-    proof fn comparison<K: Ord>()
+    pub(crate) proof fn comparison<K: Ord>()
         requires obeys_cmp::<K>(),
         ensures
             forall|a: K| #[trigger] same(a, a),

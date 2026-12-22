@@ -18,6 +18,8 @@ mod exposure;
 mod prefix;
 #[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
 mod debits;
+#[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]
+mod rows;
 /// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
 mod submit {
     use vstd::prelude::*;

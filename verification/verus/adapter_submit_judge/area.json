@@ -130,7 +130,17 @@
     "proof::laws::net_is_row_change": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::record_operation": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::plan_operations": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::denied_writes": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::denied_writes": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::rows::sole": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::amount": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::new": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::find": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::enter": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::end": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::one_group": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::rows::Groups::respects": "rust/crates/typed/src/judge/bounds/rows.rs",
+    "proof::laws::opening_row": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::row_groups": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1559,12 +1569,12 @@
       ]
     },
     "debit_latest_limit": {
-      "defect": "Judge an operation by the last maximum it named.",
+      "defect": "Net one group under two maxima and judge by the last.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "(change.0.checked_add(delta)?, change.1)",
-          "replace": "(change.0.checked_add(delta)?, max)"
+          "find": "Some(change) if change.1 == max =>",
+          "replace": "Some(change) =>"
         }
       ],
       "expect": [

@@ -74,6 +74,12 @@ verus! {
         }
     }
 
+    /// Every edit of a group is under one maximum: the operation wrote under a single declaration.
+    pub(super) open spec fn declared(edits: Seq<Edit>) -> bool {
+        forall|i: int, group: int| 0 <= i < edits.len() && (names(#[trigger] edits[i].before, group) || names(edits[i].after, group))
+            ==> #[trigger] limit(edits, group) == Some(edits[i].max)
+    }
+
     impl<S> Op<S> {
         /// A growing group refuses past its maximum exactly when its client declared that.
         pub(super) open spec fn refuses(self, group: int) -> bool {
@@ -265,6 +271,7 @@ verus! {
     impl Changes {
         pub(super) closed spec fn sums(self, edits: Seq<Edit>) -> bool {
             &&& btree_map_wf(&self.by_group)
+            &&& declared(edits)
             &&& forall|group: usize| #[trigger] self.by_group@.contains_key(group) == limit(edits, group as int) is Some
             &&& forall|group: usize| #[trigger] self.by_group@.contains_key(group) ==>
                 self.by_group@[group].0 == net(edits, group as int) && Some(self.by_group@[group].1) == limit(edits, group as int)
@@ -302,7 +309,7 @@ impl Changes {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sums(Seq::empty())))]
     pub(super) fn new() -> Self { Self { by_group: BTreeMap::new() } }
 
-    /// One write's effect on one total. `None` refuses a sum past i128.
+    /// One write's effect on one total. `None` refuses a sum past i128, or a second maximum for a group.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() ==> forall|edits: Seq<Edit>| #[trigger] old(self).sums(edits) ==>
@@ -319,6 +326,17 @@ impl Changes {
                 let next = edits.push(Edit { max, before, after });
                 assert(next.drop_last() =~= edits);
                 assert(next.last() == Edit { max, before, after });
+                assert(declared(next)) by {
+                    assert forall|i: int, group: int| 0 <= i < next.len() && (names(#[trigger] next[i].before, group) || names(next[i].after, group))
+                        implies #[trigger] limit(next, group) == Some(next[i].max) by {
+                        if i < edits.len() {
+                            assert(next[i] == edits[i]);
+                            assert(limit(edits, group) == Some(edits[i].max));
+                        } else {
+                            assert(start.by_group@.contains_key(group as usize) == limit(edits, group) is Some);
+                        }
+                    }
+                }
                 assert forall|group: usize| true implies {
                     &&& #[trigger] self.by_group@.contains_key(group) == limit(next, group as int) is Some
                     &&& self.by_group@.contains_key(group) ==> self.by_group@[group].0 == net(next, group as int)
@@ -337,7 +355,7 @@ impl Changes {
             out.is_some() && btree_map_wf(&old(self).by_group) ==> {
                 let old = old(self).by_group@;
                 &&& btree_map_wf(&final(self).by_group)
-                &&& old.contains_key(group) ==> i128::MIN <= old[group].0 + delta <= i128::MAX
+                &&& old.contains_key(group) ==> old[group].1 == max && i128::MIN <= old[group].0 + delta <= i128::MAX
                     && final(self).by_group@ == old.insert(group, ((old[group].0 + delta) as i128, old[group].1))
                 &&& !old.contains_key(group) ==> final(self).by_group@ == old.insert(group, (delta, max))
             },
@@ -346,7 +364,8 @@ impl Changes {
         #[cfg(verus_keep_ghost)]
         proof! { usize_keys(); }
         let change = match self.by_group.get(&group) {
-            Some(change) => (change.0.checked_add(delta)?, change.1),
+            Some(change) if change.1 == max => (change.0.checked_add(delta)?, max),
+            Some(_) => return None,
             None => (delta, max),
         };
         self.by_group.insert(group, change);
@@ -356,7 +375,7 @@ impl Changes {
     /// The operation's debits: its nonzero net changes and no other.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires exists|edits: Seq<Edit>| #[trigger] self.sums(edits),
-        ensures forall|edits: Seq<Edit>| #[trigger] self.sums(edits) ==> lists(out@, edits),
+        ensures forall|edits: Seq<Edit>| #[trigger] self.sums(edits) ==> lists(out@, edits) && declared(edits),
     ))]
     pub(super) fn debits(&self) -> Vec<Debit> {
         let mut out: Vec<Debit> = Vec::new();
@@ -621,9 +640,10 @@ mod tests {
         let mut changes = Changes::new();
         changes.replace(10, share(0, 5), share(1, 5)).unwrap();
         changes.replace(10, share(1, 5), share(2, 7)).unwrap();
-        changes.replace(20, None, share(2, -3)).unwrap();
+        changes.replace(10, None, share(2, -3)).unwrap();
         let debits: Vec<_> = changes.debits().into_iter().map(|debit| (debit.group, debit.max, debit.delta)).collect();
         assert_eq!(debits, [(0, 10, -5), (2, 10, 4)]);
+        assert!(changes.replace(20, None, share(2, 1)).is_none(), "one operation writes under one declaration");
         assert!(changes.replace(10, share(3, i128::MIN), None).is_none());
     }
 
