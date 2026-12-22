@@ -1140,6 +1140,8 @@ rule FlushOnBytesOrAge {
     -- It waits while anything the head can open, a live file or a manifest of its cold archive, lies at or below the highest cap, is read masked, or is still the parent's under an unsettled birth edge.
     -- A manifest is judged by the highest coordinate of its runs, so caps found over an archive stay for as long as the head names it.
     -- A rewritten run at or below a cap is offloaded only after the caps are dropped, unless the archive already holds them.
+    -- A rewrite of a capped historical file takes every file of the same level, partition and last version, and dates each row again from the versions the cap leaves.
+    -- A filtered or imported birth writes the rows of its source's cold runs into its own files and keeps none of the source's cold manifests.
     -- Before a fork materialization marker, check that its inherited catalog pages can be renamed on the same captured catalog and metadata.
     -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.

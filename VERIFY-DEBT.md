@@ -2427,3 +2427,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a grant is strictly after every erase the lineage chain issued and this database holds.
   Nothing was compiled, proved or run. Owes Verus `system_time` with its `omit_inherited_erase` control, the shell gates `witnessed-assignment` and `n1-idle-floor` with their mutants,
   and the tests of `rtdb-fold-core`, `rtdb-fold-persisted` and the `rtdb-writer` erasure suite.
+- fix(restore): two wrong answers after a restore or a fork. Unexecuted.
+  A rewrite of a capped historical file kept its old date, so later reads skipped a row the cap had made current again.
+  A filtered fork kept its parent's cold archive, which held rows outside its filter. An imported database kept its source's archive without the caps.
+  Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a dated file and one with a cold manifest. None exists yet.

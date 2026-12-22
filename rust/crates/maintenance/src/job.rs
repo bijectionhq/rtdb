@@ -144,9 +144,14 @@ impl CompactionJob {
             && self.inputs[0].meta.class == FileClass::Historical)
     }
 
-    /// Whether this job rewrites one file a fork ancestor's cap still covers, which materializes the fork's image.
+    /// Whether this job rewrites one file a fork or restore cap still covers, or every file of that file's slot
+    /// ([`redate_capped`]), which materializes the capped image.
     pub fn is_cap_rewrite(&self) -> bool {
-        self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap().is_some())
+        self.absorbs_erase.is_none() && match self.inputs.as_slice() {
+            [input] => input.cap().is_some(),
+            inputs => inputs.iter().any(|input| input.cap().is_some())
+                && inputs.iter().all(|input| same_slot(&input.trie.key, &self.output)),
+        }
     }
 
     /// Whether this job rewrites one masked file alone (SHARD-v2 R60 P1 §5): its output holds only the rows of the cells the
@@ -375,8 +380,68 @@ pub(crate) async fn plan_catalog_tables<'a>(
                 &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now, turn,
             )?);
         }
+        let redated = redate_capped(jobs.split_off(planned), &tries, witness, hits, meta.as_ref())?;
+        jobs.extend(redated);
     }
     Ok(offer(jobs, &indexed, exclusive))
+}
+
+/// Whether two files came from one merge, or from rewrites in place of its outputs: they differ in date and epoch alone.
+fn same_slot(left: &TrieKey, right: &TrieKey) -> bool {
+    (left.level(), left.part(), left.through()) == (right.level(), right.part(), right.through())
+}
+
+/// Gives the rows of a capped historical file new dates when a job rewrites it.
+///
+/// A file's date is the last time one of its rows can be current, given every version that closed one. A cap hides some
+/// of those versions, so a row they closed is current again, past the file's date. Reads therefore skip no capped file
+/// by its date. The rewritten file has no cap, and under its old date every read at a later time would skip that row.
+///
+/// The rewrite of such a file takes every file of its slot and computes each date again from the rows the cap leaves.
+/// Taking the whole slot leaves no other live file at the undated key of the output. A row closed by a version in
+/// another file gets a later date than it needs, which hides nothing. A slot another job reads waits for a later plan.
+fn redate_capped(
+    planned: Vec<CompactionJob>, tries: &TableTries, witness: Option<Version>, hits: &UnitHits, fold: Option<&DbHead>,
+) -> Result<Vec<CompactionJob>> {
+    let mut jobs = Vec::with_capacity(planned.len());
+    let mut redated: Vec<CompactionJob> = Vec::new();
+    let mut waiting = Vec::new();
+    for job in planned {
+        let capped = matches!(job.inputs.as_slice(), [input] if input.cap().is_some())
+            && job.recency_mode == RecencyMode::Preserve;
+        if !capped {
+            jobs.push(job);
+            continue;
+        }
+        let key = &job.inputs[0].trie.key;
+        let mut slot = Vec::new();
+        for file in tries.files().iter().filter(|file| i64::from(file.meta.level) == key.level() && file.meta.part == key.part()) {
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
+            if same_slot(&input.trie.key, key) { slot.push((input, file.tainted)); }
+        }
+        if slot.iter().any(|(input, _)| input.cap().is_some() && input.trie.key.recency().is_some()) {
+            waiting.push((job, slot));
+        } else {
+            jobs.push(job);
+        }
+    }
+    let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
+    for (mut job, slot) in waiting {
+        if redated.iter().any(|other| same_slot(&other.output, &job.output)) { continue; }
+        let tainted = slot.iter().any(|(_, tainted)| *tainted);
+        if (tainted && witness.is_none()) || slot.iter().any(|(input, _)| taken.contains(&input.meta.object.name)) { continue; }
+        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0)
+            .checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+            .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+        job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.with_epoch(epoch);
+        job.recency_mode = RecencyMode::Partition;
+        job.absorbs_erase = witness.filter(|_| tainted);
+        job.inputs = slot.into_iter().map(|(input, _)| input).collect();
+        job.purge = job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min();
+        redated.push(job);
+    }
+    jobs.extend(redated);
+    Ok(jobs)
 }
 
 /// The jobs in the order they are offered: those that remove closed units first, earliest rewrite deadline first, then every other
@@ -688,11 +753,26 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
     for file in files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level >= 1) {
         groups.entry((file.meta.level, file.meta.part.clone())).or_default().push(file);
     }
-    for ((level, part), group) in groups {
+    let mut taken = BTreeSet::new();
+    for ((level, part), mut group) in groups {
+        group.retain(|file| !taken.contains(&file.meta.object.name));
         if group.len() < 4 { continue; }
         let next = level.checked_add(1).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
-        let inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
-        let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
+        let mut inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
+        let mut output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
+        // A file that `redate_capped` made current again sits at its old position, whose first occupant may already be
+        // one level up. Two live files cannot share a key, so this merge takes the one its output would meet.
+        let met = tries.files().iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == next && file.meta.part == part)
+            .map(|file| Ok((CompactionInput::from_file(file, tries.table(), fold)?, file.tainted)))
+            .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, &output));
+        if let Some((met, tainted)) = met {
+            if tainted && !masked { continue; }
+            let epoch = met.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            output = output.with_epoch(epoch);
+            inputs.push(met);
+        }
+        taken.extend(inputs.iter().map(|input| input.meta.object.name));
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
             absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
@@ -712,7 +792,9 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
             let Some(date) = last.recency() else { continue };
             if !run.iter().all(|file| file.meta.class == FileClass::Historical
                 && file.trie.key.level() == last.level() && file.trie.key.part() == last.part()
-                && file.trie.key.recency() == Some(date))
+                && file.trie.key.recency() == Some(date)
+                // Its rows need new dates, which this merge does not compute.
+                && file.cap().is_none())
             {
                 continue;
             }

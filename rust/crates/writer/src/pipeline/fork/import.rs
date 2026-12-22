@@ -127,7 +127,8 @@ impl WriterCore {
         // The projection reads the source's files under the source's caps, so a row a restore undid stays undone. The files
         // it writes are the replacement's own, and the recorded fold caps none of them.
         let head = head.with_catalog(catalog).with_meta(Arc::new(meta.clone()));
-        let meta = meta.materialized_through(version.0);
+        // The cold runs' rows are in those files as well. Kept without the caps, the archive would show what a restore undid.
+        let meta = meta.with_cold_index(Default::default()).materialized_through(version.0);
 
         // Every row and version at the cut, in the replacement's own files and catalog.
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(

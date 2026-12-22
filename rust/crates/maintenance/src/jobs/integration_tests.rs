@@ -346,6 +346,38 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     }
 }
 
+/// A file at `level` named for the last version `through`, dated `day` or undated.
+fn slot_file(seq: u64, level: i64, day: Option<u32>, through: u64) -> publication::File {
+    let date = day.map(|day| rtdb_value::calendar::CivilDate::from_ymd(1970, 1, day).unwrap());
+    let key = TrieKey::new(level, date, Vec::new(), Version(through)).unwrap();
+    publication::File { trie_key: Some(key.to_string()), ..file(seq, 1, &[]) }
+}
+
+/// A version that closed a row can lie above the cap. The row is then current in the child, so the file that held it
+/// under an old date must not keep that date once its cap is gone.
+#[tokio::test]
+async fn a_capped_historical_file_is_rewritten_with_its_slot_and_dated_again() {
+    let inherited = catalog(vec![slot_file(1, 1, None, 3), slot_file(2, 1, Some(2), 3), slot_file(3, 1, Some(9), 3), slot_file(4, 1, Some(2), 4)]);
+    let capped = inherited.with_head_image_with(&capped_fold(4), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
+    let jobs = available_jobs(&capped).await.unwrap();
+    let slots: Vec<Vec<u64>> = jobs.iter().map(|job| job.names().map(|name| name.seq).collect()).collect();
+    assert_eq!(slots, [vec![1, 2, 3], vec![4]], "each slot is rewritten once and whole");
+    for job in &jobs {
+        assert_eq!(job.recency_mode(), RecencyMode::Partition);
+        assert_eq!((job.output().recency(), job.output().epoch()), (None, 1));
+        assert!(job.is_cap_rewrite());
+    }
+}
+
+#[tokio::test]
+async fn a_merge_takes_the_live_file_its_output_key_would_meet() {
+    let files = vec![slot_file(1, 1, None, 1), slot_file(2, 1, None, 2), slot_file(3, 1, None, 3), slot_file(4, 1, None, 4), slot_file(5, 2, None, 4)];
+    let jobs = available_jobs(&catalog(files)).await.unwrap();
+    let [job] = jobs.as_slice() else { panic!("expected one merge") };
+    assert_eq!(job.names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+    assert_eq!((job.output().level(), job.output().through(), job.output().epoch()), (2, Version(4), 1));
+}
+
 #[tokio::test]
 async fn a_tainted_fork_input_requires_the_masked_route() {
     let capped = catalog(vec![file(1, 2, &[1])]).with_head_image_with(&capped_fold(2), &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
