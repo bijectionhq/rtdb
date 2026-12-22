@@ -12,11 +12,7 @@ pub(in crate::transact) enum LoweredOp {
         /// The dependency domain the typed definition declares, for its row table; its index tables declare none.
         domain: Option<rtdb_value::domain::DomainDecl>,
     },
-    Put {
-        table: TableRef, id: EntityId, valid: Option<ValidTime>, cells: StructFields<Value>,
-        /// The typed write that supplied these cells. Derived postings and registry entries have no typed row.
-        source: Option<usize>,
-    },
+    Put { table: TableRef, id: EntityId, valid: Option<ValidTime>, cells: StructFields<Value> },
     Row(RowEffect),
     /// Ends one row, named with the locality value that places it, over `valid`. The removal depends on `units`.
     Delete {
@@ -66,8 +62,8 @@ pub(in crate::transact) fn lower(
         ops.push(LoweredOp::CloseUnits(closed.clone()));
     }
     let mut defined_placed: BTreeSet<TableRef> = BTreeSet::new();
-    let put = |table: TableRef, id: &[u8], cells: StructFields<Value>, valid, source| LoweredOp::Put {
-        table, id: entity_id(id), valid, cells, source,
+    let put = |table: TableRef, id: &[u8], cells: StructFields<Value>, valid| LoweredOp::Put {
+        table, id: entity_id(id), valid, cells,
     };
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
@@ -84,7 +80,7 @@ pub(in crate::transact) fn lower(
                 cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
                     Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
             }
-            Ok::<_, Anomaly>(put(index, &key, cells, None, None))
+            Ok::<_, Anomaly>(put(index, &key, cells, None))
         };
         let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
             LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
@@ -102,7 +98,7 @@ pub(in crate::transact) fn lower(
         };
         entry.lower(put_entry, erase, end)
     };
-    for (source, write) in writes.iter().enumerate() {
+    for write in writes {
         match write {
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
                 let table = def.table.table_ref();
@@ -129,7 +125,7 @@ pub(in crate::transact) fn lower(
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
-                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None, None));
+                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None));
             }
             adapter::Write::Drop(table) => {
                 ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Drop }));
@@ -146,7 +142,7 @@ pub(in crate::transact) fn lower(
                 } else {
                     ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
                 };
-                ops.push(put(table.table_ref(), &row.key(), stored, Some(valid), Some(source)));
+                ops.push(put(table.table_ref(), &row.key(), stored, Some(valid)));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
                 if !is_bound {

@@ -192,7 +192,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     };
-    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None, author: super::author::Engine::writes() })
+    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes() })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

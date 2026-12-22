@@ -1587,7 +1587,7 @@ fn ordered_erase_replay(
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, &rtdb_format::log_record::AlignedRecordFacts, |_| {
         let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
-        Ok(super::decide::Decision::Append { tx: record, typed_puts: BTreeMap::new(), typed: None, author })
+        Ok(super::decide::Decision::Append { tx: record, typed: None, author })
     })?;
     let Resolved::Decided(append) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;

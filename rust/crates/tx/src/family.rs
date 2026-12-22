@@ -366,79 +366,132 @@ pub(crate) fn timestamp_of(time: Option<i64>, name: &str) -> Result<Timestamp> {
 mod tests {
     use super::*;
 
+    /// The samples of each kind. A kind without a case, or a case without a sample, does not compile, and each sample must
+    /// be of its case's kind.
+    macro_rules! samples {
+        ($($kind:pat => [$($sample:expr),+ $(,)?]),+ $(,)?) => {{
+            let samples = vec![$($({
+                let sample = $sample;
+                assert!(matches!(sample, $kind), "{sample:?} is listed under another kind");
+                sample
+            }),+),+];
+            for sample in &samples { match sample { $($kind => {})+ } }
+            samples
+        }};
+    }
+
+    /// Each kind of value, with the payloads that a parser of its type would refuse or rewrite.
     #[test]
-    fn every_value_variant_round_trips_with_its_payload_exactly() {
-        let date = CalendarDate::new(CivilDate::from_epoch_day(19_000).unwrap(), DateUnit::Millisecond);
+    fn every_value_reads_back_as_it_was_written() {
+        let day = |day, unit| Value::Date(CalendarDate::new(day, unit));
+        let floats = || ListValue::from(vec![Value::F32(1.5), Value::F32(-0.0)]);
         let cells = StructFields::from([("b".to_owned(), Value::I64(2)), ("a".to_owned(), Value::Null)]);
-        let all = vec![
-            Value::Undefined, Value::Null, Value::Bool(true), Value::I8(-8), Value::I16(-16), Value::I32(-32), Value::I64(i64::MIN),
-            Value::U8(8), Value::U16(16), Value::U32(32), Value::U64(u64::MAX), Value::F16(0x3c00),
-            Value::F32(f32::from_bits(0x7fc0_0001)), Value::F64(-0.0), Value::Utf8("text".into()), Value::Binary(vec![1, 2]),
-            Value::FixedSizeBinary(vec![3; 4]),
-            Value::Decimal(DecimalValue { unscaled: vec![0xff, 0x01], precision: 10, scale: 2, bit_width: 128 }),
-            Value::Date(date), Value::DateDay(-3), Value::DateMilli(86_400_000),
-            Value::Time { value: 5, unit: TimeUnit::Nanosecond, bit_width: 64 },
-            Value::Timestamp { value: 7, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-            Value::Timestamp { value: 7, unit: TimeUnit::Second, timezone: None },
-            Value::Duration { value: -9, unit: TimeUnit::Millisecond }, Value::IntervalYearMonth(13),
-            Value::IntervalDayTime { days: 1, milliseconds: 2 },
-            Value::IntervalMonthDayNano { months: 1, days: 2, nanoseconds: 3 },
-            Value::IntervalMonthDayMicro { months: 4, days: 5, nanoseconds: 6000 },
-            Value::Keyword(Keyword::parse("status").unwrap()), Value::Uuid([9; 16]), Value::Uri("urn:x".into()),
-            Value::Oid(1), Value::RegClass(2), Value::RegProc(3),
-            Value::List(ListValue::from(vec![Value::I64(1), Value::Null])), Value::Set(vec![Value::Utf8("s".into())]),
-            Value::Map { entries: vec![(Value::Utf8("k".into()), Value::I32(1))], sorted: true },
-            Value::FixedSizeList(ListValue::from(vec![Value::F32(1.5), Value::F32(-0.0)])),
-            Value::TimestampTzRange { lower: 1, upper: 2 }, Value::Struct(cells.clone()),
+        let all = samples![
+            Value::Undefined => [Value::Undefined],
+            Value::Null => [Value::Null],
+            Value::Bool(_) => [Value::Bool(true), Value::Bool(false)],
+            Value::I8(_) => [Value::I8(i8::MIN)],
+            Value::I16(_) => [Value::I16(i16::MIN)],
+            Value::I32(_) => [Value::I32(i32::MIN)],
+            Value::I64(_) => [Value::I64(i64::MIN)],
+            Value::U8(_) => [Value::U8(u8::MAX)],
+            Value::U16(_) => [Value::U16(u16::MAX)],
+            Value::U32(_) => [Value::U32(u32::MAX)],
+            Value::U64(_) => [Value::U64(u64::MAX)],
+            Value::F16(_) => [Value::F16(0x3c00), Value::F16(u16::MAX)],
+            Value::F32(_) => [Value::F32(-0.0)],
+            Value::F64(_) => [Value::F64(-0.0)],
+            Value::Utf8(_) => [Value::Utf8("text".into()), Value::Utf8(String::new())],
+            Value::Binary(_) => [Value::Binary(vec![1, 2]), Value::Binary(Vec::new())],
+            Value::FixedSizeBinary(_) => [Value::FixedSizeBinary(vec![3; 4]), Value::FixedSizeBinary(Vec::new())],
+            Value::Decimal(_) => [
+                Value::Decimal(DecimalValue { unscaled: vec![0xff, 0x01], precision: 10, scale: 2, bit_width: 128 }),
+                Value::Decimal(DecimalValue { unscaled: Vec::new(), precision: 0, scale: -1, bit_width: u16::MAX }),
+                Value::Decimal(DecimalValue { unscaled: vec![0, 0, 1], precision: 1, scale: 0, bit_width: 0 }),
+            ],
+            Value::Date(_) => [day(CivilDate::MIN, DateUnit::Day), day(CivilDate::MAX, DateUnit::Millisecond)],
+            Value::DateDay(_) => [Value::DateDay(i32::MIN)],
+            Value::DateMilli(_) => [Value::DateMilli(i64::MAX)],
+            Value::Time { .. } => [
+                Value::Time { value: 5, unit: TimeUnit::Nanosecond, bit_width: 64 },
+                Value::Time { value: i64::MIN, unit: TimeUnit::Second, bit_width: u8::MAX },
+            ],
+            Value::Timestamp { .. } => [
+                Value::Timestamp { value: 7, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+                Value::Timestamp { value: i64::MIN, unit: TimeUnit::Second, timezone: None },
+                Value::Timestamp { value: i64::MAX, unit: TimeUnit::Nanosecond, timezone: Some(String::new()) },
+                Value::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("no such zone".into()) },
+            ],
+            Value::Duration { .. } => [Value::Duration { value: i64::MIN, unit: TimeUnit::Millisecond }],
+            Value::IntervalYearMonth(_) => [Value::IntervalYearMonth(i32::MIN)],
+            Value::IntervalDayTime { .. } => [Value::IntervalDayTime { days: i32::MIN, milliseconds: i32::MAX }],
+            Value::IntervalMonthDayNano { .. } => [
+                Value::IntervalMonthDayNano { months: i32::MIN, days: i32::MAX, nanoseconds: i64::MIN },
+            ],
+            Value::IntervalMonthDayMicro { .. } => [
+                Value::IntervalMonthDayMicro { months: 4, days: 5, nanoseconds: 6000 },
+                Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1 },
+            ],
+            Value::Keyword(_) => [
+                Value::Keyword(Keyword::from_name("status")), Value::Keyword(Keyword::from_name(":status")),
+                Value::Keyword(Keyword::from_name("in progress")), Value::Keyword(Keyword::from_name("")),
+            ],
+            Value::Uuid(_) => [Value::Uuid([9; 16]), Value::Uuid([0; 16])],
+            Value::Uri(_) => [
+                Value::Uri("urn:x".into()), Value::Uri("HTTP://EXAMPLE.com/%ab".into()), Value::Uri("bad uri".into()),
+                Value::Uri(String::new()),
+            ],
+            Value::Oid(_) => [Value::Oid(-1)],
+            Value::RegClass(_) => [Value::RegClass(-2)],
+            Value::RegProc(_) => [Value::RegProc(-3)],
+            Value::List(_) => [
+                Value::List(ListValue::from(vec![Value::I64(1), Value::Null])), Value::List(ListValue::from(Vec::new())),
+                Value::List(floats()),
+            ],
+            Value::Set(_) => [Value::Set(vec![Value::Utf8("s".into())]), Value::Set(vec![Value::Null, Value::Null])],
+            Value::Map { .. } => [
+                Value::Map { entries: vec![(Value::Utf8("k".into()), Value::I32(1))], sorted: false },
+                Value::Map { entries: vec![(Value::Null, Value::I8(1)), (Value::Null, Value::I8(2))], sorted: true },
+            ],
+            Value::FixedSizeList(_) => [Value::FixedSizeList(floats())],
+            Value::TimestampTzRange { .. } => [Value::TimestampTzRange { lower: i64::MAX, upper: i64::MIN }],
+            Value::Struct(_) => [
+                Value::Struct(cells.clone()), Value::Struct(StructFields::from([(String::new(), Value::Undefined)])),
+            ],
         ];
         for item in all {
-            let decoded = value(Some(value_of(&item))).unwrap();
-            assert_eq!(format!("{decoded:?}"), format!("{item:?}"));
+            assert_eq!(format!("{:?}", value(Some(value_of(&item))).unwrap()), format!("{item:?}"));
+        }
+        // `Debug` shows every NaN alike, so its bits are compared.
+        for bits in [0x7fc0_0001, u32::MAX] {
+            let read = value(Some(value_of(&Value::F32(f32::from_bits(bits))))).unwrap();
+            assert!(matches!(read, Value::F32(float) if float.to_bits() == bits));
+        }
+        for bits in [0x7ff8_0000_0000_0001, u64::MAX] {
+            let read = value(Some(value_of(&Value::F64(f64::from_bits(bits))))).unwrap();
+            assert!(matches!(read, Value::F64(float) if float.to_bits() == bits));
         }
         let decoded = fields_of(Some(fields(&cells))).unwrap();
         assert_eq!(decoded.keys().collect::<Vec<_>>(), ["b", "a"], "a struct keeps its field order");
     }
 
-    /// A client's keyword reaches a row by `Keyword::from_name`, which takes any text. A decoder that parses it again
-    /// reads another name, or refuses a record that was acknowledged.
+    /// Each kind of row id. A row's address is the digest of its handle, so the handle must read back too.
     #[test]
-    fn a_keyword_reads_back_as_it_was_written() {
-        for name in ["status", ":status", "::status", "in progress", ""] {
-            let keyword = Keyword::from_name(name);
-            assert_eq!(value(Some(value_of(&Value::Keyword(keyword.clone())))).unwrap(), Value::Keyword(keyword.clone()));
-            let id = EntityId::Keyword(keyword);
+    fn every_row_id_reads_back_as_it_was_written() {
+        let ids = samples![
+            EntityId::String(_) => [EntityId::String("k".into()), EntityId::String(String::new())],
+            EntityId::Keyword(_) => [
+                EntityId::Keyword(Keyword::from_name("status")), EntityId::Keyword(Keyword::from_name(":status")),
+                EntityId::Keyword(Keyword::from_name("in progress")), EntityId::Keyword(Keyword::from_name("")),
+            ],
+            EntityId::Integer(_) => [EntityId::Integer(i64::MIN)],
+            EntityId::Uuid(_) => [EntityId::Uuid([0; 16])],
+            EntityId::Binary(_) => [EntityId::Binary(vec![0xff]), EntityId::Binary(Vec::new())],
+        ];
+        for id in ids {
             let read = entity_id_of(Some(entity_id(&id))).unwrap();
             assert_eq!(read, id);
-            assert_eq!(read.handle_bytes(), id.handle_bytes(), "a row's address is the digest of its handle");
-        }
-    }
-
-    /// Values that a parser of their type would refuse or rewrite.
-    #[test]
-    fn a_value_at_the_edge_of_its_type_reads_back_as_it_was_written() {
-        let day = |day, unit| Value::Date(CalendarDate::new(day, unit));
-        let edges = vec![
-            Value::Utf8(String::new()), Value::Binary(Vec::new()), Value::FixedSizeBinary(Vec::new()), Value::Uuid([0; 16]),
-            Value::Uri(String::new()), Value::Uri("HTTP://EXAMPLE.com/%ab".into()), Value::Uri("bad uri".into()),
-            Value::F16(u16::MAX), Value::F32(f32::from_bits(u32::MAX)), Value::F64(f64::from_bits(u64::MAX)),
-            Value::Decimal(DecimalValue { unscaled: Vec::new(), precision: 0, scale: -1, bit_width: u16::MAX }),
-            Value::Decimal(DecimalValue { unscaled: vec![0, 0, 1], precision: 1, scale: 0, bit_width: 0 }),
-            day(CivilDate::MIN, DateUnit::Day), day(CivilDate::MAX, DateUnit::Millisecond),
-            Value::DateDay(i32::MIN), Value::DateMilli(i64::MAX),
-            Value::Time { value: i64::MIN, unit: TimeUnit::Second, bit_width: u8::MAX },
-            Value::Timestamp { value: i64::MIN, unit: TimeUnit::Nanosecond, timezone: Some(String::new()) },
-            Value::Timestamp { value: i64::MAX, unit: TimeUnit::Millisecond, timezone: Some("no such zone".into()) },
-            Value::Duration { value: i64::MIN, unit: TimeUnit::Second }, Value::IntervalYearMonth(i32::MIN),
-            Value::IntervalDayTime { days: i32::MIN, milliseconds: i32::MAX },
-            Value::IntervalMonthDayNano { months: i32::MIN, days: i32::MAX, nanoseconds: i64::MIN },
-            Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1 },
-            Value::TimestampTzRange { lower: i64::MAX, upper: i64::MIN },
-            Value::List(ListValue::from(Vec::new())), Value::Set(vec![Value::Null, Value::Null]),
-            Value::Map { entries: vec![(Value::Null, Value::I8(1)), (Value::Null, Value::I8(2))], sorted: true },
-            Value::Struct(StructFields::from([(String::new(), Value::Undefined)])),
-        ];
-        for edge in edges {
-            assert_eq!(format!("{:?}", value(Some(value_of(&edge))).unwrap()), format!("{edge:?}"));
+            assert_eq!(read.handle_bytes(), id.handle_bytes());
         }
     }
 

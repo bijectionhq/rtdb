@@ -396,7 +396,7 @@ pub(in crate::transact) fn check_record(
                         }
                         if !class.is_home() { declared.insert(table, class); }
                     }
-                    LoweredOp::Put { table, id, cells, valid, .. } => {
+                    LoweredOp::Put { table, id, cells, valid } => {
                         if !partial {
                             // A drop followed by a fresh declaration resets even an inherited TTL.
                             let expires = current(&table).and_then(|def| def.ttl_micros)

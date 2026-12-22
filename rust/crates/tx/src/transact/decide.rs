@@ -21,7 +21,6 @@ pub(crate) enum Decision {
     /// Typed judgments also carry the staging data that would otherwise require decoding the request and frame.
     Append {
         tx: ResolvedTransact,
-        typed_puts: BTreeMap<usize, rtdb_typed::model::Row>,
         typed: Option<TypedArtifacts>,
         author: Author,
     },
@@ -150,7 +149,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
-    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None, author })
+    Ok(Decision::Append { tx, typed: None, author })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

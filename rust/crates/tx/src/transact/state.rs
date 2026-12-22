@@ -2369,7 +2369,7 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { mut tx, typed_puts, typed, author } => {
+        super::decide::Decision::Append { mut tx, typed, author } => {
             let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
@@ -2413,7 +2413,7 @@ pub(crate) fn prepare(
                 None
             };
             let route = Route::Author {
-                typed_puts: &typed_puts, publication_intent: typed.and_then(|typed| typed.publication_intent),
+                publication_intent: typed.and_then(|typed| typed.publication_intent),
                 receipt_keys: receipt_keys.as_ref(), author,
             };
             let judged = Judged::stage(tx, |mut tx| {
@@ -2439,12 +2439,12 @@ pub(crate) fn prepare(
 /// How a record reaches its staging. [`stage_record`] takes everything else from the record, its predecessor and the
 /// histories read there, so the two routes can differ only by what is named here.
 ///
-/// An author's typed row is the document its put's cells encode, and its publication intent is the one its canonical request
-/// retains. A replay derives both from the record. The receipt keys, the text evidence and the row addresses reach the owner
+/// Both encode the document of a put from the cells that the record carries. An author's publication intent is the one its
+/// canonical request retains, and a replay derives it from the record. The receipt keys, the text evidence and the row addresses reach the owner
 /// sections and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
 enum Route<'a> {
     Author {
-        typed_puts: &'a BTreeMap<usize, rtdb_typed::model::Row>, publication_intent: Option<[u8; 32]>,
+        publication_intent: Option<[u8; 32]>,
         receipt_keys: Option<&'a ReceiptKeys>, author: super::decide::author::Author,
     },
     Replay,
@@ -2456,18 +2456,18 @@ fn stage_record(
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
     let floor = || base.catalog().fold().read_floor();
-    let (stored, typed_puts, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
-        Route::Author { typed_puts, publication_intent, receipt_keys, author } => {
+    let (stored, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
+        Route::Author { publication_intent, receipt_keys, author } => {
             author.stages(&tx.effects)?;
             (
-                StoredReceipt::new(tx, publication_intent), Some(typed_puts), None, RecordTextWrites::Author,
+                StoredReceipt::new(tx, publication_intent), None, RecordTextWrites::Author,
                 RecordRowAddresses::Author(receipt_keys), RecordEndedLabels::Author, floor(),
             )
         }
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
         Route::Replay => (
-            StoredReceipt::of(tx)?, None, tx.text_erase(), RecordTextWrites::Carried(tx.text_writes()),
+            StoredReceipt::of(tx)?, tx.text_erase(), RecordTextWrites::Carried(tx.text_writes()),
             RecordRowAddresses::Replay(appended.and_then(|sections| sections.row_addresses.as_ref())),
             RecordEndedLabels::Carried(&tx.ended_labels),
             appended.and_then(super::MetadataSections::floor).unwrap_or_else(floor),
@@ -2475,7 +2475,7 @@ fn stage_record(
     };
     let row = stored.row(tx.receipt_units())?;
     let record = RecordBody {
-        metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(), typed_puts,
+        metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(),
         text_erase, text_writes, row_addresses, ended_labels, kept_owner: tx.kept_owner(), erase_by: tx.receipt.erasure,
         settles: &tx.receipt,
     };

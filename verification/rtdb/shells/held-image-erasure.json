@@ -143,7 +143,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a decision stages effects only under the author that made them": "Route::Author \\{ typed_puts, publication_intent, receipt_keys, author \\} => \\{\\s*author\\.stages\\(&tx\\.effects\\)\\?;"
+        "a decision stages effects only under the author that made them": "Route::Author \\{ publication_intent, receipt_keys, author \\} => \\{\\s*author\\.stages\\(&tx\\.effects\\)\\?;"
       }
     },
     {

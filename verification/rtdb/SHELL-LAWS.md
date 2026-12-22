@@ -5962,13 +5962,13 @@ The selftest controls follow `8e2a8127ad` (typed published unit sets and index b
 
 ## Gate debt 2: typed Arrow put path
 
-The selftest controls follow `88f89b8483` (stage and project typed rows directly through Arrow), which added a second put path to `tx/src/transact/candidate.rs` and a `typed_puts` field to the record body.
+The selftest controls follow `88f89b8483` (stage and project typed rows directly through Arrow), which added a second put path to `tx/src/transact/candidate.rs`. Its `typed_puts` field of the record body is gone: the author and a replay encode a put with one function, `document` in `tx/src/typed/cells.rs`, from the cells of the record.
 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `erased-units`: every row a decision puts is checked against the units closed at its head before it is written. | Strengthened. The law bound only the judged put path; it now also binds the staged Arrow put path. | Mutants drop or discard the check on either path. |
 | `held-copy-subject-erase`: an ordinary write checks every unit it lands, including the units of a held row. | Strengthened to require the check on both put paths. | Mutants filter or empty the units on the judged path and empty them on the staged path. The no-exemption forbid is planted on the judged path. |
-| `authz-ordered-admission`: the ordered stage and replay stage each use the record admission. | MOVED to record bodies that carry `typed_puts`. | One mutant per stage drops the admission. |
+| `authz-ordered-admission`: the ordered stage and replay stage each use the record admission. | MOVED to the record body that both stages build. | One mutant per stage drops the admission. |
 
 ## Gate debt 2: index, due runner and retired page controls
 

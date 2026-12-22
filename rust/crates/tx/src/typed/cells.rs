@@ -9,8 +9,10 @@
 //! Definitions are rows of the registry table [`definitions`], keyed by `schema.name`, whose `def` cell holds a versioned typed definition.
 //! A declared table name never starts with `_`, so the registry cannot collide with a typed table.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{FundedColumn, copy_funded_column_refs, to_field};
 use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}};
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_value::{
@@ -29,9 +31,6 @@ use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PREC
 
 mod columnar;
 mod common;
-mod encode;
-
-pub(crate) use encode::document;
 
 pub use columnar::{event_binary, event_visibility_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
@@ -128,6 +127,20 @@ pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
         }
     }
     Ok(cells)
+}
+
+/// The one-row Arrow document of a put's cells: each cell under the type of its own value, in the order of the cells. The
+/// author of a record and each node that replays it encode the put with this function, from the cells that the record
+/// carries.
+pub(crate) fn document(cells: &StructFields<Stored>, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
+    let mut fields = Vec::with_capacity(cells.len());
+    let mut columns = Vec::with_capacity(cells.len());
+    for (name, cell) in cells {
+        let ty = cell.logical_type();
+        fields.push(to_field(name, &ty)?);
+        columns.push(copy_funded_column_refs(&ty, &[cell], memory)?);
+    }
+    FundedColumn::from_struct(fields.into(), columns, None, 1)
 }
 
 /// The stored valid time of a row: its own in a table with valid time, every valid time otherwise.
@@ -331,9 +344,7 @@ mod tests {
 
     #[test]
     fn direct_typed_event_round_trips_match_the_durable_cells() {
-        use std::sync::Arc;
         use arrow_array::Array;
-        use rtdb_budget::memory::MemoryBudget;
         use rtdb_format::batch::{EventBatch, build_event_batch, funded_put_batch};
         use rtdb_value::id::Iid;
 
@@ -393,8 +404,7 @@ mod tests {
             let direct = event_row(&defined, &event, &row.key()).unwrap();
             let expected = self::row(&defined, &row.key(), event.header().valid_time, &document).unwrap();
             let header = event.header();
-            let bytes = Basis::new([0; 16], index as u64 + 4);
-            let authored = self::document(row, &row.key(), bytes, &memory).unwrap();
+            let authored = self::document(cells, &memory).unwrap();
             assert_eq!(authored.array().data_type(), batch.put_document().unwrap().unwrap().data_type());
             let authored = funded_put_batch(Arc::clone(authored.array()), &[header], &memory).unwrap();
             let authored = EventBatch::new(authored.as_record_batch().clone()).unwrap();
@@ -408,6 +418,44 @@ mod tests {
             assert_eq!(event_row(&defined, &event, &rtdb_value::place::row_key(b"other", &row.id)).unwrap_err().code,
                 crate::errors::STORED_ROW);
         }
+    }
+
+    /// A replay reads the cells from the record. Their document must be the author's, in its layout too: here elements of a
+    /// list omit a nullable struct and a nullable point.
+    #[test]
+    fn a_put_has_one_document_before_and_after_the_record() {
+        use arrow_array::Array;
+        use crate::family::{fields, fields_of};
+
+        let point = Value::Point { lon: F64(-0.0), lat: F64(42.5) };
+        let inner = Value::Struct(BTreeMap::from([("x".into(), Value::Int64(1))]));
+        let columns = BTreeMap::from([
+            ("flag".into(), Value::Bool(false)), ("whole".into(), Value::Int64(i64::MIN)),
+            ("float".into(), Value::Float64(F64(f64::from_bits(0x7ff8_0000_0000_0001)))), ("minus".into(), Value::Float64(F64(-0.0))),
+            ("amount".into(), Value::Decimal { scale: 3, unscaled: -1_234_567 }), ("text".into(), Value::Utf8(String::new())),
+            ("bytes".into(), Value::Binary(Vec::new())), ("owner".into(), Value::Id(b"o".to_vec())),
+            ("shape".into(), Value::Geometry(vec![1, 2, 3])), ("at".into(), Value::Timestamp(-12)), ("spot".into(), point.clone()),
+            ("embedding".into(), Value::Vector(vec![F32(-0.0), F32(f32::from_bits(0x7fc0_0001))])),
+            ("absent".into(), Value::Null), ("none".into(), Value::List(Vec::new())), ("hollow".into(), Value::Struct(BTreeMap::new())),
+            ("lists".into(), Value::List(vec![Value::List(Vec::new()), Value::List(vec![Value::Int64(1)])])),
+            ("items".into(), Value::List(vec![
+                Value::Struct(BTreeMap::from([("s".into(), inner), ("p".into(), point)])),
+                Value::Struct(BTreeMap::new()),
+                Value::Struct(BTreeMap::from([("late".into(), Value::Utf8("z".into()))])),
+            ])),
+        ]);
+        let row = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            valid: ValidTime { from: 10, to: None }, expires: Some(99), columns,
+        };
+        let mut cells = cells(&row).unwrap();
+        cells.sort_keys();
+        cells.insert("_id".into(), Stored::Binary(row.key()));
+        let memory = MemoryBudget::new(1 << 20);
+        let authored = document(&cells, &memory).unwrap();
+        let replayed = document(&fields_of(Some(fields(&cells))).unwrap(), &memory).unwrap();
+        assert_eq!(authored.array().data_type(), replayed.array().data_type());
+        assert_eq!(authored.array().to_data(), replayed.array().to_data());
     }
 
     #[test]

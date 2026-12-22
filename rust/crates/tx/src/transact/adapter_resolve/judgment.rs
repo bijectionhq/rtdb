@@ -243,12 +243,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, Decided { metadata, effects, author }, positions) = match batch.outcome() {
+    let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit.selected_ops(*branch).ok_or_else(invalid_record)?);
-            let positions = then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted))
+            then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted))
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
@@ -282,11 +282,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             if let Some(settlement) = &adapter.publication_settlement {
                 decided.metadata.settle_staging(settlement.clone());
             }
-            (Outcome::Then, decided, positions)
+            (Outcome::Then, decided)
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
-            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, author: Author::typed(&admitted), ..Decided::default() }, BTreeMap::new())
+            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, author: Author::typed(&admitted), ..Decided::default() })
         }
     };
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
@@ -319,16 +319,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let fingerprint = *batch.fingerprint();
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
-    let mut typed_puts = BTreeMap::new();
-    if let BatchOutcome::Writes { writes, .. } = batch.into_outcome() {
-        for (index, write) in writes.into_iter().enumerate() {
-            if let Some(&effect) = positions.get(&index) && let adapter::Write::Put { row, .. } = write {
-                typed_puts.insert(effect, row);
-            }
-        }
-    }
     Ok(Decision::Append {
-        typed_puts,
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
@@ -370,7 +361,6 @@ fn sources_retired(
         cancelled_deadlines: Vec::new(),
     };
     Ok(Decision::Append {
-        typed_puts: BTreeMap::new(),
         tx: ResolvedTransact {
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,

@@ -320,15 +320,14 @@ impl<'a> Candidate<'a> {
     /// Applies the operations that a typed submission or a decision of the database's own lowers to.
     pub(super) fn execute_adapter(
         &mut self, ops: Vec<super::adapter_resolve::LoweredOp>, author: Author,
-    ) -> Result<BTreeMap<usize, usize>> {
+    ) -> Result<()> {
         self.author = author;
         let cut = self.terms();
-        let mut typed_puts = BTreeMap::new();
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(&effect, true)?,
                 super::adapter_resolve::LoweredOp::TypedStorage { table, columns, domain } => self.define_typed_storage(&table, &columns, domain)?,
-                super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells, source } => {
+                super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells } => {
                     if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
                         && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
                     {
@@ -346,11 +345,7 @@ impl<'a> Candidate<'a> {
                     self.key_placed(&table, &id, Some(&cells))?;
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                    let effect = self.effects.len();
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
-                    if let Some(source) = source && matches!(self.effects.get(effect), Some(Effect::Put { .. })) {
-                        typed_puts.insert(source, effect);
-                    }
                 }
                 super::adapter_resolve::LoweredOp::Delete { table, id, locality, valid, units } => {
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
@@ -388,8 +383,7 @@ impl<'a> Candidate<'a> {
                 }
             }
         }
-        self.fold_tallies()?;
-        Ok(typed_puts)
+        self.fold_tallies()
     }
 
     pub(super) fn record_binding_premises(

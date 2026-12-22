@@ -381,7 +381,7 @@ class TransactionShellTests(ShellCase):
             ("fresh and reopened admissions select nonrefused instant edits or application rows",
              "if !self.carries_application_events() {", "if false {"),
             ("the ordered stage and replay stage each use the record admission",
-             "write_admission: tx.write_admission.as_ref(), typed_puts,", "write_admission: None, typed_puts,"),
+             "write_admission: tx.write_admission.as_ref(),", "write_admission: None,"),
             ("the ordered stage and replay stage each use the record admission",
              "stage_record(&self.head, tx, Route::Replay,", "stage_unrecorded(&self.head, tx,"),
             ("admission is authenticated by the application entry without changing its transaction batch",

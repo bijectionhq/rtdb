@@ -380,10 +380,6 @@ impl SubmitFrame {
         &self.outcome
     }
 
-    pub(crate) fn into_outcome(self) -> BatchOutcome {
-        self.outcome
-    }
-
     /// Reconstruct the receipt at the original applied cut using the verified outer log record's digest.
     pub fn retained_receipt(
         &self,

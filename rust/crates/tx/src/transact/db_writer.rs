@@ -586,8 +586,6 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
     pub(crate) write_admission: Option<&'a rtdb_format::event::EventAdmission>,
-    // Authored rows are indexed by their exact effect in the durable record.
-    pub(crate) typed_puts: Option<&'a BTreeMap<usize, rtdb_typed::model::Row>>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -737,7 +735,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, kept_owner, erase_by, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, kept_owner, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -788,7 +786,7 @@ fn stage_over(
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
     let mut rows = RowStep::at(buffer.staged_events());
-    for (index, effect) in effects.iter().enumerate() {
+    for effect in effects {
         if !metadata.defines().is_empty()
             && crate::typed::bound_places::definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)
         {
@@ -796,7 +794,7 @@ fn stage_over(
         }
         // A record writes one row of the receipts, its own, which is appended after its effects.
         if effect.written_table().is_some_and(is_receipts_table) { return Err(crate::errors::invalid_record()); }
-        let typed_put = typed_puts.and_then(|rows| rows.get(&index));
+        let typed_put = adapter_batch && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
         match effect {
             Effect::Put { table, valid, cells } => {
                 // A unit's marker is an erase by unit's closure: the record owes an erase ledger entry naming the unit,
@@ -807,9 +805,9 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if let Some(row) = typed_put {
+                if typed_put {
                     let Some(Value::Binary(key)) = cells.get("_id") else { return Err(crate::errors::invalid_record()); };
-                    let document = crate::typed::cells::document(row, key, cut.basis, memory)?;
+                    let document = crate::typed::cells::document(cells, memory)?;
                     let admission = write_admission.filter(|_| application_event_table(effect).is_some());
                     buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;
                 } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
@@ -908,7 +906,7 @@ fn stage_over(
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
         rows = rows.after(effect.stages_row(), buffer.staged_events()).ok_or_else(crate::errors::invalid_record)?;
-        if typed_put.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
+        if !typed_put && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
         if matches!(ended_source, RecordEndedLabels::Author) && let Some((table, iid, taken)) = taken_rows(&buffer, effect)? {

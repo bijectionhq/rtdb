@@ -92,7 +92,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(),
         appended: None,
     };
-    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None, author })
+    Ok(Decision::Append { tx, typed: None, author })
 }
 
 impl ResolvedTransact {

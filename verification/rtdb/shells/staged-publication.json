@@ -65,7 +65,7 @@
       ],
       "require": {
         "replay checks every typed record's fingerprint against the manifest and premises in its request": "\\|\\|\\s+crate::adapter::recorded_fingerprint\\(submission,\\s+request\\.custody_edep\\(\\),\\s+request\\.client_admission_digest\\(\\)\\)\\?\\s+!=\\s+tx\\.fingerprint",
-        "only a successful publication settles its directory at the transaction cut": "if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*\\(Outcome::Then, decided, positions\\)\\s*\\}\\s*BatchOutcome::Refused\\(cause\\)\\s*=>\\s*\\{\\s*let effects = reclaim_effects\\(batch\\.reclaimed_bounds\\(\\), cut\\)\\?;\\s*\\(Outcome::Refused\\s*\\{\\s*error:\\s*recorded_refusal\\(cause\\)\\s*\\},\\s*Decided\\s*\\{\\s*effects,\\s*author:\\s*Author::typed\\(&admitted\\),\\s*\\.\\.Decided::default\\(\\)\\s*\\},\\s*BTreeMap::new\\(\\)\\)\\s*\\}",
+        "only a successful publication settles its directory at the transaction cut": "if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*\\(Outcome::Then, decided\\)\\s*\\}\\s*BatchOutcome::Refused\\(cause\\)\\s*=>\\s*\\{\\s*let effects = reclaim_effects\\(batch\\.reclaimed_bounds\\(\\), cut\\)\\?;\\s*\\(Outcome::Refused\\s*\\{\\s*error:\\s*recorded_refusal\\(cause\\)\\s*\\},\\s*Decided\\s*\\{\\s*effects,\\s*author:\\s*Author::typed\\(&admitted\\),\\s*\\.\\.Decided::default\\(\\)\\s*\\}\\)\\s*\\}",
         "the sealed receipt and the ordered request bind the same manifest": "frame\\.publication_manifest\\(\\) != manifest"
       }
     },
