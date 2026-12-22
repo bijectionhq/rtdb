@@ -809,6 +809,8 @@ impl WriterHandle {
         self.request(|reply| Submission::AfterCut(Box::new(control(reply)))).await
     }
 
+    /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again
+    /// may never settle it: a caller that must know repeats the write under the same key.
     pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatus { key, reply }).await

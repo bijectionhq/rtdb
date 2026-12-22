@@ -549,7 +549,9 @@ impl ErasureView<'_> {
     /// Refuses to report the erase at `position` of this database's own log while its masking mark may still be owed: a
     /// caller that learns of the erase would find its rows in a descendant. The refusal is the one of a key still being
     /// decided, and always says that the write may have applied: this erase did. A writer finishes the erase first. Any
-    /// other reader answers this until a writer is seated, or until the segment is sealed or the database ended.
+    /// other reader wakes nobody and answers this for as long as no writer is seated: a repeat of the write under its key
+    /// needs one, and so ends the wait. Without a writer only a declared loss of the database and the disposal of an
+    /// ended one raise the mark. A sealed segment and an End do not by themselves.
     /// Without masking marks a descendant takes every entry it lists, so the erase is told once its entry is stored.
     /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones.
     pub(super) async fn require_told(&self, position: u64) -> Result<()> {
@@ -565,7 +567,8 @@ impl ErasureView<'_> {
             Ok::<_, Anomaly>(stored.then_some(owed))
         }.await.map_err(Anomaly::with_prior_use_unknown)?;
         if !rtdb_erase_ledger::masking_mark::decision::may_tell(told, Some(owed), position) {
-            return Err(crate::speculation::pending_error().with_prior_use_unknown());
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_PENDING,
+                "The outcome under this key is not settled; repeat the request under the same key to settle it").with_prior_use_unknown());
         }
         Ok(())
     }

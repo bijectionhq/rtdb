@@ -122,6 +122,8 @@ pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Confli
 /// `crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
 pub const SUSPENSION_NON_ERASE_RECORD: Code =
     Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::NonEraseRecord));
+/// The outcome under a key is not settled yet. A status only reads, so asking again may never end this: with no writer
+/// seated nothing settles the key. Repeating the write under the same key does, since it needs a writer.
 pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy));
 pub const WORKLOAD_GRANT: Code =
     Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
