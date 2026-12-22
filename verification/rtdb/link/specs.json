@@ -846,6 +846,13 @@
       "decimal_order": "RTDB.Query.Relational.decimalOrder"
     }
   },
+  "period_relation": {
+    "rust/crates/value/src/period_relation.rs": {
+      "holds": "RTDB.Core.Span.mem",
+      "covers": "RTDB.Query.Periods.covers",
+      "spans": "RTDB.Core.Span.nonempty"
+    }
+  },
   "percentile": {
     "rust/crates/value/src/percentile.rs": {
       "discrete_ranks": "RTDB.Query.Aggregates.discreteRanks",

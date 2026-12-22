@@ -14,6 +14,7 @@ import RTDB.Query.Operators
 import RTDB.Query.OuterJoin
 import RTDB.Query.PartitionedTopK
 import RTDB.Query.Precedence
+import RTDB.Query.Periods
 import RTDB.Query.Phantom
 import RTDB.Query.ProgressWait
 import RTDB.Query.RangeObservation

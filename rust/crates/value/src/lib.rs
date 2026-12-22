@@ -64,6 +64,7 @@ pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
 pub mod percentile;
+pub mod period_relation;
 pub mod place;
 mod scratch;
 pub mod position;

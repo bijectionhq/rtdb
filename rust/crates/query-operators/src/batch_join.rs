@@ -102,7 +102,7 @@ impl PeriodProbe {
         let mut matched = false;
         for (ordinal, bounds) in self.ranges.iter().enumerate() {
             context.check_cancelled_at(ordinal)?;
-            if bounds.is_some_and(|(lower, upper)| (lower..upper).contains(&point)) {
+            if bounds.is_some_and(|(lower, upper)| rtdb_value::period_relation::contains_point(lower, upper, i128::from(point))) {
                 matched = true;
                 if accept(ordinal, table.position(ordinal))?.is_break() { break; }
             }
@@ -139,9 +139,7 @@ impl JoinRow<'_> {
         let bounds = periods::bounds(ranges, range_row)?;
         let point = zoned_microsecond_arrow(points, point_row)?;
         match (bounds, point) {
-            (Some((lower, upper)), Some(point)) => {
-                Some((i128::from(lower)..i128::from(upper)).contains(&point))
-            }
+            (Some((lower, upper)), Some(point)) => Some(rtdb_value::period_relation::contains_point(lower, upper, point)),
             (None, _) | (_, None) => Some(false),
         }
     }

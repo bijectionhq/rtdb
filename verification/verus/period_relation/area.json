@@ -1,0 +1,71 @@
+{
+  "summary": "SQL:2011 period relations over half-open [lower, upper) microsecond spans: contains_point (holds, Lean Span.mem), contains (covers, Lean Periods.covers, containment of instants for a nonempty inner period by covers_iff), narrow (the bounds Span.inter reads) and nonempty (spans, Lean Span.nonempty). Link area period_relation proves the specs equal to the Lean definitions.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/period.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::contains_point": "rust/crates/value/src/period_relation.rs",
+    "proof::production::contains": "rust/crates/value/src/period_relation.rs",
+    "proof::production::narrow": "rust/crates/value/src/period_relation.rs",
+    "proof::production::nonempty": "rust/crates/value/src/period_relation.rs"
+  },
+  "controls": {
+    "upper_inclusive": {
+      "defect": "A period holds its upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "    lower as i128 <= point && point < upper as i128",
+          "replace": "    lower as i128 <= point && point <= upper as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "contains_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_by_lower_only": {
+      "defect": "A period covers every period that starts within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "    outer_lower <= inner_lower && inner_upper <= outer_upper\n}\n\n/// The bounds of",
+          "replace": "    outer_lower <= inner_lower\n}\n\n/// The bounds of"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "narrow_widens": {
+      "defect": "Narrowing keeps the earlier lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "    (if lower >= from { lower } else { from }, if upper <= to { upper } else { to })",
+          "replace": "    (if lower <= from { lower } else { from }, if upper <= to { upper } else { to })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

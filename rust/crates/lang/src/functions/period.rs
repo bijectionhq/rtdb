@@ -3,6 +3,7 @@
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
+    period_relation,
     value::Value,
 };
 
@@ -98,10 +99,12 @@ fn eval_contains(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(period_err("CONTAINS first operand must be a period"));
     };
     match b {
-        Value::TimestampTzRange { lower: l2, upper: u2 } => Ok(Value::Bool(*l1 <= *l2 && *u1 >= *u2)),
+        Value::TimestampTzRange { lower: l2, upper: u2 } => {
+            Ok(Value::Bool(period_relation::contains(*l1, *u1, *l2, *u2)))
+        }
         Value::Timestamp { value, unit, .. } => {
             let t = unit.rescale_ticks(*value, TimeUnit::Microsecond)?;
-            Ok(Value::Bool(*l1 <= t && t < *u1))
+            Ok(Value::Bool(period_relation::contains_point(*l1, *u1, i128::from(t))))
         }
         _ => Err(period_err("CONTAINS second operand must be period or timestamp")),
     }
@@ -119,10 +122,9 @@ fn eval_overlaps(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
         let Value::TimestampTzRange { lower: from, upper: to } = value else {
             return Err(period_err("OVERLAPS requires period operands"));
         };
-        lower = lower.max(*from);
-        upper = upper.min(*to);
+        (lower, upper) = period_relation::narrow(lower, upper, *from, *to);
     }
-    Ok(Value::Bool(lower < upper))
+    Ok(Value::Bool(period_relation::nonempty(lower, upper)))
 }
 
 pub(super) fn eval_intersection(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
@@ -132,8 +134,8 @@ pub(super) fn eval_intersection(args: &[Value], _: &EvalContext<'_>) -> Result<V
     }
     let (Value::TimestampTzRange { lower: l1, upper: u1 }, Value::TimestampTzRange { lower: l2, upper: u2 }) =
         (left, right) else { return Err(period_err("Period intersection requires period operands")); };
-    let (lower, upper) = ((*l1).max(*l2), (*u1).min(*u2));
-    Ok(if lower < upper { Value::TimestampTzRange { lower, upper } } else { Value::Null })
+    let (lower, upper) = period_relation::narrow(*l1, *u1, *l2, *u2);
+    Ok(if period_relation::nonempty(lower, upper) { Value::TimestampTzRange { lower, upper } } else { Value::Null })
 }
 fn eval_strictly_contains(args: &[Value], _: &EvalContext<'_>) -> Result<Value> {
     period_pair(args, |(l1, u1), (l2, u2)| l1 < l2 && u1 > u2)

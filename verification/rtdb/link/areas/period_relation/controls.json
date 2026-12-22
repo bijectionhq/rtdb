@@ -1,0 +1,23 @@
+[
+  {
+    "name": "holds_upper_inclusive",
+    "file": "rust/crates/value/src/period_relation.rs",
+    "find": "    lower <= point && point < upper\n",
+    "replace": "    lower <= point && point <= upper\n",
+    "theorem": "link_holds"
+  },
+  {
+    "name": "covers_ignores_upper",
+    "file": "rust/crates/value/src/period_relation.rs",
+    "find": "    outer_lower <= inner_lower && inner_upper <= outer_upper\n}\n\n/// The period `[lower, upper)` holds an instant.",
+    "replace": "    outer_lower <= inner_lower\n}\n\n/// The period `[lower, upper)` holds an instant.",
+    "theorem": "link_covers"
+  },
+  {
+    "name": "spans_inclusive",
+    "file": "rust/crates/value/src/period_relation.rs",
+    "find": "    lower < upper\n}\n\n}",
+    "replace": "    lower <= upper\n}\n\n}",
+    "theorem": "link_spans"
+  }
+]
