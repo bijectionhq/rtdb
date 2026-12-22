@@ -834,6 +834,7 @@ invariant ReplacedRegionIsOutstanding {
 -- After adding its instance the eraser reads each lease, then takes a fresh keeper cut.
 -- A lease-free stream is settled, and an Ended lease settles when the cut covers its last send.
 -- An Open lease settles when it read at least the instance's add generation and the cut covers its sent extent.
+-- A prune that a raised floor owes on an awake database runs at its writer, on whichever node that sits, and a parked database is woken for it and parked again.
 -- For a raised cold floor, history_writer_needed may skip a tombstoned local parked prefix only when the linked settled journal reaches its exact segment, base and end.
 -- A missing genesis or a second parked checkpoint cannot hide older work, including empty segments sharing the same numeric extent.
 -- An unprepared, live, withdrawn or terminal retirement without settlement still blocks frame collection.

@@ -216,8 +216,10 @@ impl Mover {
         Ok(ready)
     }
 
-    pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
-        self.residency.prune_history(db, parked).await
+    /// Wakes the parked `db` here for the prune that it owes, and parks it again. [`Self::maintain`] asks the writer of
+    /// an awake one, on whichever node it sits.
+    pub(crate) async fn prune_parked_history(&self, db: Db) -> Result<()> {
+        self.residency.prune_parked_history(db).await
     }
 
     pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {

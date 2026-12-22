@@ -322,6 +322,8 @@ pub enum MaintenanceWork {
     /// Cut a new root in the place of this published one, by its position and catalog, or of the birth root of a database
     /// that has published none. A collection could not open its object.
     ReplaceDamagedRoot { root: Option<(u64, [u8; 32])> },
+    /// Rewrite the tables and drop the segments that a raised history floor still owes. A collection found them owed.
+    PruneHistory,
 }
 
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row

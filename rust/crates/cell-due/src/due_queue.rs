@@ -956,6 +956,8 @@ impl DueRegisters<'_> {
             // It comes from the collection of any member and has no due of its own. The root it names is its guard: the
             // writer cuts one root in the place of its newest, and does nothing for another.
             MaintenanceWork::ReplaceDamagedRoot { .. } => return Ok(true),
+            // It comes from a collection too. The writer reads what its own root and floor owe, and does no more than that.
+            MaintenanceWork::PruneHistory => return Ok(true),
         };
         self.holds_job_claim(&marker, node, now).await
     }
@@ -2336,6 +2338,8 @@ mod tests {
         timers.arm_in_pool(&next, node.as_str(), None).await.unwrap();
         timers.settle(&claim.work, 22).await.unwrap();
         assert!(!timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::Pass, &node, 22).await.unwrap());
+        // The collection of any member asks for a prune, and it holds no maintenance claim.
+        assert!(timers.holds_maintenance_claim(&pool, database, &crate::due_runner::MaintenanceWork::PruneHistory, &node, 22).await.unwrap());
         let owed = timers.markers_of(&pool, first.subject()).await.unwrap();
         assert_eq!(owed, [DueMarker::of_db(pool, 22, DueKind::Maintenance, database)]);
     }

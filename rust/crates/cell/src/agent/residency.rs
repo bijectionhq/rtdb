@@ -698,6 +698,12 @@ impl NodeServing {
             self.require_in_tenure(db, &hold).await?;
             return Ok(MaintenanceProgress::Done);
         }
+        if matches!(work, MaintenanceWork::PruneHistory) {
+            // It leaves a maintenance pass that is running here alone.
+            self.prune_seated(db, &seat).await?;
+            self.require_in_tenure(db, &hold).await?;
+            return Ok(MaintenanceProgress::Done);
+        }
         let cancellation = seat.bind_maintenance()?;
         seat.writer().flush().await?;
         // A new witness may be unavailable even while a prior folded floor
@@ -774,26 +780,26 @@ impl NodeServing {
         self.job_delay * JOB_RETRY_INTERVALS
     }
 
-    pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
+    /// Drives what a raised history floor owes on the writer of `seat`.
+    async fn prune_seated(&self, db: Db, seat: &Seat) -> Result<()> {
+        seat.writer().flush().await?;
+        self.jobs.prune_history(db.0, seat.writer(), &tokio_util::sync::CancellationToken::new()).await?;
+        seat.writer().reclaim_keys().await
+    }
+
+    pub(super) async fn prune_parked_history(&self, db: Db) -> Result<()> {
         let database = DatabaseId::from(db.0);
         let kind = WakeKind::Erasure;
         let (_, hold) = self.wake_admitted(database, kind, &DispatchBudget::standard(&self.monotonic)).await?;
         let hold = hold.ok_or_else(not_held)?;
         let handle = hold.attachment.upgrade().ok_or_else(not_held)?;
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        let result = async {
-            handle.writer().flush().await?;
-            self.jobs.prune_history(db.0, handle.writer(), &cancellation).await?;
-            handle.writer().reclaim_keys().await
-        }.await;
+        let result = self.prune_seated(db, &handle).await;
         drop(hold);
-        if parked {
-            let erase_only = self.residency.holdings.lock().get(&database)
-                .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &handle))
-                .map(|(_, holding)| holding.erase_only.is_some());
-            if let Some(erase_only) = erase_only {
-                self.park_idle_seat(database, &handle, erase_only).await?;
-            }
+        let erase_only = self.residency.holdings.lock().get(&database)
+            .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &handle))
+            .map(|(_, holding)| holding.erase_only.is_some());
+        if let Some(erase_only) = erase_only {
+            self.park_idle_seat(database, &handle, erase_only).await?;
         }
         result
     }

@@ -256,7 +256,7 @@ impl NodePoolDueWork {
             Err(error) => return Err(log_error(error)),
         };
         match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => mover.prune_history_here(member, true).await,
+            (Head::Cold(..), Some(mover)) => mover.prune_parked_history(member).await,
             (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, &[DueKind::Maintenance]).await,
             _ => Ok(()),
         }
@@ -592,7 +592,10 @@ impl PoolDueWork for NodePoolDueWork {
                 (HistoryWriter::ReplaceRoot(root), Head::Hot { .. }) => {
                     mover.maintain(db, &MaintenanceWork::ReplaceDamagedRoot { root }).await?;
                 }
-                (_, held) => mover.prune_history_here(db, matches!(held, Head::Cold(..))).await?,
+                (HistoryWriter::Prune, Head::Hot { .. }) => {
+                    mover.maintain(db, &MaintenanceWork::PruneHistory).await?;
+                }
+                (_, _) => mover.prune_parked_history(db).await?,
             }
         }
         Ok(collected)

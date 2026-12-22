@@ -434,6 +434,22 @@
       "require": {
         "an archived run holds the collection certificate back": "if keeps_archived_runs\\(&meta\\) \\{ return Ok\\(true\\); \\}[\\s\\S]*?if !root_serves_pruned_floor\\(root, &copy, required, raised\\.time\\)\\.await\\?\\s*\\|\\| self\\.storage\\.open_head\\(&copy\\)\\?\\.is_some_and\\(\\|meta\\| keeps_archived_runs\\(&meta\\)\\)[\\s\\S]*?log\\.record_collection\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "a prune owed by an awake database goes to its writer on whichever node it sits": "\\(HistoryWriter::Prune, Head::Hot \\{ \\.\\. \\}\\) => \\{\\s*mover\\.maintain\\(db, &MaintenanceWork::PruneHistory\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "the writer asked for a prune drives it and stays in its tenure": "if matches!\\(work, MaintenanceWork::PruneHistory\\) \\{[\\s\\S]{0,120}?self\\.prune_seated\\(db, &seat\\)\\.await\\?;\\s*self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s*return Ok\\(MaintenanceProgress::Done\\);[\\s\\S]*?async fn prune_seated\\([^\\n]*\\n\\s*seat\\.writer\\(\\)\\.flush\\(\\)\\.await\\?;\\s*self\\.jobs\\.prune_history\\([^\\n]*\\n\\s*seat\\.writer\\(\\)\\.reclaim_keys\\(\\)\\.await"
+      }
     }
   ]
 }
