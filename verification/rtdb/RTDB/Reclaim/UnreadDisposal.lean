@@ -262,7 +262,7 @@ structure Halted (named : Nat) (read : List Nat) (o : Original) : Prop where
 
 theorem serves_past {named epoch : Nat} {read standing : List Nat} (past : named < epoch) :
     Halted named read ⟨epoch, .serving, standing⟩ :=
-  ⟨Nat.le_of_lt past, fun frozen (same : Service.serving = .suspended frozen) => nomatch same,
+  ⟨Nat.le_of_lt past, (fun frozen (same : Service.serving = .suspended frozen) => nomatch same),
     .inr ⟨past, fun frozen (same : Service.serving = .suspended frozen) => nomatch same⟩⟩
 
 theorem halted_step {named : Nat} {read : List Nat} {o : Original} (now : Halted named read o) (step : Between) :
@@ -280,7 +280,7 @@ theorem halted_step {named : Nat} {read : List Nat} {o : Original} (now : Halted
     | hold id => exact serves_past past
     | takeover => exact serves_past grown
     | park =>
-      exact ⟨Nat.le_of_lt grown, fun frozen (same : Service.parked = .suspended frozen) => nomatch same,
+      exact ⟨Nat.le_of_lt grown, (fun frozen (same : Service.parked = .suspended frozen) => nomatch same),
         .inr ⟨grown, fun frozen (same : Service.parked = .suspended frozen) => nomatch same⟩⟩
     | suspend =>
       refine ⟨Nat.le_of_lt grown, fun frozen (same : Service.suspended epoch = .suspended frozen) => ?_,
@@ -572,9 +572,7 @@ def close (m : Mark) : Mark := { m with closed := true }
 
 theorem raise_closed {m : Mark} (h : m.closed = true) (to : Nat) : raise m to = m := by
   unfold raise
-  split
-  · rfl
-  · rw [ite_eq_left h]
+  by_cases hc : to ≤ m.erase <;> simp [hc, h]
 
 theorem closed_is_final {m : Mark} (h : m.closed = true) (later : List Nat) : later.foldl raise m = m := by
   induction later with
@@ -725,7 +723,8 @@ theorem written_off_is_lost {record : List Segment} {position : Nat} (off : writ
   split at clear
   · assumption
   · cases clear
-  · rw [decide_eq_true held] at clear
+  · unfold Segment.holds at held
+    rw [decide_eq_true held] at clear
     cases clear
 
 /-- The rule this replaces: the lost segment held the only link downwards, so everything below it is lost too. -/

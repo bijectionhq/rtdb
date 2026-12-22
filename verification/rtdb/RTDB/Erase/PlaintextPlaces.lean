@@ -166,7 +166,7 @@ theorem Reach.kept {start : Nat} {s : State} (run : Reach rule hold window (.bor
   generalize first : State.born start = b at run
   induction run with
   | refl => subst first; intro c mem; simp [State.born] at mem
-  | step _ next ih => exact next.kept (ih first)
+  | step _ next ih => exact next.kept ih
 
 /-- **One place.** A place that is not owed holds no copy once the window and its own hold have passed since the erase. -/
 theorem place_is_empty {start T : Nat} {s : State} {p : Place} (run : Reach rule hold window (.born start) s)
