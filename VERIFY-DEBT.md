@@ -3433,3 +3433,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `ordered_selection` (two new functions, one law, two controls, `lex_native` mounted), a regenerated `census.tsv`, the tests of `rtdb-value` and `rtdb-typed`, and the shell gate `ordered-tuple-key` with its new mutants.
 - verify(format): what a page's column summary says of one kind is the verified `kind_summary::kind_held` (metadata.rs `unrecorded_kind` folded into it). Nothing was compiled, proved or run.
   Owes Verus `kind_summary` (6 laws, 4 controls), Lean `RTDB.Read.FileReach` (`kindHeld_covers`, `holdsOnly_sound`, `incomplete_summary_misses`) and `cargo test -p rtdb-format kind_summary metadata` plus `-p rtdb-query-scan page_metadata`.
+- fix(log): a pool keeps its hold on a database whose register shows no head. `keeps_segments_in_this_pool` answered "none", which let the pool release the hold that protects the segments on its keepers.
+  Owes the build and tests of `rtdb-log`, `rtdb-cell` and `rtdb-host`. No test holds a database without a head.

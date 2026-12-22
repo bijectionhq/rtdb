@@ -174,14 +174,11 @@ impl DatabaseLog {
     /// Whether a segment of this handle's pool still has a live key, for a database that now lives in another pool or was
     /// declared lost. The walk starts at the public head and stops at the first segment whose key is tombstoned in both
     /// regions, because drops go from the oldest segment up. A lost log's walk starts at the segment it lost, which lies
-    /// above the checkpoint its End names. Whatever cannot be read counts as a live segment.
+    /// above the checkpoint its End names. Whatever cannot be read counts as a live segment,
+    /// and a register without a head refuses: a database that left the pool had one.
     pub async fn keeps_segments_in_this_pool(&self) -> ReadResult<bool> {
         self.require_public_head()?;
-        let head = match self.head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(false),
-            Err(error) => return Err(error),
-        };
+        let head = self.head().await?;
         self.check_head(&head.value)?;
         if head.pool == self.db.pool && !matches!(&head.value, Head::End { .. }) {
             return Ok(true);
