@@ -1,0 +1,58 @@
+{
+  "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote.",
+  "caller_sources": [
+    "rust/crates/sql-ident/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::quote": "rust/crates/sql-ident/src/quoting.rs",
+    "proof::production::read_quoted": "rust/crates/sql-ident/src/quoting.rs",
+    "proof::production::round_trip": "rust/crates/sql-ident/src/quoting.rs",
+    "proof::production::escaped_push": "rust/crates/sql-ident/src/quoting.rs"
+  },
+  "controls": {
+    "quote_keeps_single_quotes": {
+      "defect": "A quote inside the identifier is written once, so reading stops early.",
+      "mutate": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "find": "        if byte == QUOTE {\n            out.push(QUOTE);\n        }\n        out.push(byte);",
+        "replace": "        out.push(byte);"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "function": "quote",
+        "category": "assertion failed"
+      }]
+    },
+    "doubled_quote_closes": {
+      "defect": "The reader stops at a doubled quote.",
+      "mutate": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "find": "        } else if i + 1 < text.len() && text[i + 1] == QUOTE {",
+        "replace": "        } else if false && i + 1 < text.len() && text[i + 1] == QUOTE {"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "function": "read_quoted",
+        "category": "assertion failed"
+      }]
+    },
+    "round_trip_without_its_premise": {
+      "defect": "The round trip is claimed for text that continues with a quote, where a doubled quote reads on.",
+      "mutate": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "find": "    requires rest.len() == 0 || rest[0] != QUOTE,\n",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/sql-ident/src/quoting.rs",
+        "function": "round_trip",
+        "category": "assertion failed"
+      }]
+    }
+  }
+}

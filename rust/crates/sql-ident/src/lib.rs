@@ -3,6 +3,8 @@
 //! Both the lexer and `quote_ident` read this single table. Period pseudo-column names
 //! (`_valid_time`, `_system_time`) are intentionally absent (they belong to `rtdb-format::Period`).
 
+pub mod quoting;
+
 /// Classification of an SQL keyword in the RTDB grammar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KeywordClass {
@@ -192,7 +194,8 @@ pub fn quote_ident(ident: &str) -> String {
     if Lexicon::is_unquoted_identifier(ident) {
         ident.to_owned()
     } else {
-        format!("\"{}\"", ident.replace('"', "\"\""))
+        // Quoting adds only the one-byte `"`, so the text stays UTF-8.
+        String::from_utf8(quoting::quote(ident.as_bytes())).expect("A quoted identifier is UTF-8")
     }
 }
 
@@ -212,22 +215,11 @@ pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
     let mut rest = text;
     loop {
         rest = rest.trim_start();
-        if let Some(quoted) = rest.strip_prefix('"') {
-            let mut name = String::new();
-            let mut chars = quoted.char_indices();
-            loop {
-                let (at, ch) = chars.next()?;
-                if ch != '"' {
-                    name.push(ch);
-                } else if quoted[at + 1..].starts_with('"') {
-                    name.push('"');
-                    chars.next();
-                } else {
-                    rest = &quoted[at + 1..];
-                    break;
-                }
-            }
-            names.push(name);
+        if rest.starts_with('"') {
+            // The verified reader stops just after the closing quote, a character boundary.
+            let (name, end) = quoting::read_quoted(rest.as_bytes(), 1)?;
+            names.push(String::from_utf8(name).ok()?);
+            rest = &rest[end..];
         } else {
             let end = rest.find('.').unwrap_or(rest.len());
             let word = rest[..end].trim_end();

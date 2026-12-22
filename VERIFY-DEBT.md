@@ -2441,3 +2441,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `RTDB.System.Multi.SeatOwnership` does not state `SealOver::admit`. No test forks a quarantined parent.
 - fix(feed): a pool watch page names the databases whose fired row deadlines it does not list in full.
   Nothing was compiled or run. Owes the `rtdb-cell` row deadline tests, `rtdb-adapter-server`, the shell gate `fired-row-dues` and the persisted-name snapshot check, whose one new line was written by hand.
+- verify(sql-ident): quoted identifiers are written and read by verified rtdb_sql_ident::quoting::quote and read_quoted, and Verus round_trip proves a quoted identifier reads back; quote_ident and parse_qualified use them.
+  Owes Verus `sql_ident` (new area, baseline + 3 controls; risks: `escaped` fuel in `escaped_push`, the `continued` invariant in `read_quoted`), `cargo test --locked -p rtdb-sql-ident -p rtdb-lang`. Nothing was compiled or run. The unquoted path of the round trip remains a unit test.
