@@ -173,6 +173,12 @@ The host checks that client and certificate node before sharing its address with
 The served exception compares full placement, including the pool name omitted from a head key.
 A head lease can spare a seat a head read, but cannot select a record format or replace a fence.
 The served log rolls Hot and replays through Logkeeper's feed below the new base.
+A process whose certificate names no pool member (a read follower or a stateless analytical reader) writes its served log and no other database.
+`rtdb-host`'s `KeeperWrites::bound` asks `NodeIdentity::member` for a `MemberCertificate` before the tier is built, and without one hands the tier only the decorators of `rtdb_log::keeper::served_log_only`.
+Their keeper port learns the served log's segments from its own geneses and from the served head it reads, and answers `NotInScope` to a write of any other segment without sending it.
+Their head store refuses a write of any key but the served head and its annex objects as a storage denial.
+Such a process starts no retirement worker.
+Under `LocalSingleKeeper` the client builds its own transport, so only the head store is held.
 A failed replay installs no writer in the ledger.
 A replacement cannot use an empty roll over a served writer's nonempty history as a checked frame cut.
 For an advancing ordinary cut, the judge compares up to 32 positions to the requested interval before interpreting any opening.

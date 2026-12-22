@@ -39,7 +39,7 @@ pub mod network_caps;
 pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;
 pub use key::NodeKey;
-pub use node::{NodeIdentity, PeerPolicy};
+pub use node::{MemberCertificate, NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
 pub use subject::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, PoolRole, SubjectCodec, UrnSubjectCodec};

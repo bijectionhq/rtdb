@@ -1813,3 +1813,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - refactor(writer): build the successor's pipeline from the serving token.
   Owes: cargo check/test -p rtdb-writer (WriteView::pipeline_from, successor_pipeline, recovery tests); Verus segment_boundary, restore_spans, fold, system_time baselines (cursor.rs gains `Serving::captures`); shell funded-clock-range + append-witness and the writer.py mutants (rule "recovery builds the pipeline from the committed prefix before serving" deleted).
+
+- feat(log): hold a process without a member certificate to its own served log.
+  `MemberCertificate`, `log/src/keeper/served_only.rs`, `scoped_head::hot_segment` and `KeeperWrites` are unbuilt.
+  Owes: `cargo test --locked -p rtdb-log --lib keeper::tier::`, `cargo test --locked -p rtdb-identity --lib local::`,
+  `cargo test --locked -p rtdb-host --lib logkeeper_logs::`, and the follower and stateless analytical reader cases of `rtdb-host`.
+  The new test drives the decorators through the tier. None drives `LogkeeperLogs::over` with a follower's certificate, and none covers `LocalSingleKeeper`.
+  The deployed follower role (`deploy/src/iam.rs`) grants no write under `head/` or `head-annex/`, so on AWS a follower cannot open its served log; no test shows it.

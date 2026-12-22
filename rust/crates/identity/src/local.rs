@@ -281,6 +281,7 @@ mod tests {
         let renewed = changed.renew(identity.key()).await.unwrap();
         assert!(identity.install(renewed, now).is_err());
         assert_eq!(identity.certified().domain(), Some(&domain("blue")));
+        assert_eq!(identity.member().map(|member| member.key()), Some(identity.key_digest()));
     }
 
     #[tokio::test]
@@ -298,6 +299,7 @@ mod tests {
         assert_eq!(identity.role(), crate::PoolRole::Follower);
         let as_member = authority.caller(member).renew(identity.key()).await.unwrap();
         assert!(identity.install(as_member, now).is_err(), "a renewal never changes a follower into a member");
+        assert_eq!(identity.member(), None);
     }
 
     fn serving(lifetime: Duration) -> Arc<LocalAuthority> {

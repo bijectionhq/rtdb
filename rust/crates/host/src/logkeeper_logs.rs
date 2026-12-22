@@ -20,7 +20,7 @@ use logkeeper_contract::{
     SegmentKeys,
 };
 use rtdb_store::register::Pool;
-use rtdb_identity::NodeIdentity;
+use rtdb_identity::{MemberCertificate, NodeIdentity};
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
@@ -105,6 +105,39 @@ impl logkeeper_proto::Bucket for RecoveryKeyBucket {
     }
 }
 
+/// What the process's certificate lets it write through its log tier (premise X-23).
+enum KeeperWrites {
+    /// Every database of its pool.
+    Pool(MemberCertificate),
+    /// Its own served log alone: a read follower, or a stateless analytical reader.
+    ServedLog,
+}
+
+impl KeeperWrites {
+    /// The boundary to build the tier over. Without a member certificate the raw one is given up here, so the tier
+    /// holds no way to write another database.
+    fn bound(
+        identity: &NodeIdentity, keepers: KeeperBoundary, heads: Arc<dyn logkeeper::Objects>, cell: &CellId, own: &PoolId,
+    ) -> (Self, KeeperBoundary, Arc<dyn logkeeper::Objects>) {
+        if let Some(member) = identity.member() {
+            return (Self::Pool(member), keepers, heads);
+        }
+        let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
+        let served = rtdb_log::served::node_served_log(cell.clone(), own.clone(), node);
+        let (keepers, heads) = rtdb_log::keeper::served_log_only(keepers, heads, served);
+        (Self::ServedLog, keepers, heads)
+    }
+
+    fn member(&self) -> Result<&MemberCertificate> {
+        match self {
+            Self::Pool(member) => Ok(member),
+            Self::ServedLog => Err(Anomaly::from_code(
+                crate::errors::CERTIFICATE_ROLE, "Only a pool member's certificate writes the pool's databases",
+            )),
+        }
+    }
+}
+
 struct SegmentKeyHome(Arc<keyhome::KeyHome>);
 
 impl SegmentKeyReconciliation for SegmentKeyHome {
@@ -181,6 +214,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
 /// [`rtdb_log::keeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
+    writes: KeeperWrites,
     cell_id: CellId,
     limits: CellLimits,
     verifier: Arc<dyn IdentityVerifier>,
@@ -307,6 +341,7 @@ impl LogkeeperLogs {
     }
 
     pub(crate) fn start_retirements(&self) -> Result<()> {
+        self.writes.member()?;
         self.tier.log().map_err(tier_error)?.start_retirements().map_err(rtdb_log::log_error)
     }
 
@@ -352,13 +387,6 @@ impl LogkeeperLogs {
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
-        let recovery = match (recovery_history, &keepers) {
-            (None, _) => None,
-            (Some(history), KeeperBoundary::Standard { port, .. }) => Some(SegmentShipper::new(Arc::clone(port), history)),
-            (Some(_), KeeperBoundary::LocalSingleKeeper { .. }) => {
-                return Err(Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication"));
-            }
-        };
         if keepers.key() != identity.key().digest() {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
@@ -369,6 +397,14 @@ impl LogkeeperLogs {
         let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
         let own = PoolId::new(domain, name);
+        let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads, &cell, &own);
+        let recovery = match (recovery_history, &keepers) {
+            (None, _) => None,
+            (Some(history), KeeperBoundary::Standard { port, .. }) => Some(SegmentShipper::new(Arc::clone(port), history)),
+            (Some(_), KeeperBoundary::LocalSingleKeeper { .. }) => {
+                return Err(Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication"));
+            }
+        };
         let verifier = keepers.verifier(verifier);
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
@@ -409,6 +445,7 @@ impl LogkeeperLogs {
         ));
         Ok(Arc::new(Self {
             tier,
+            writes,
             cell_id: cell,
             limits,
             verifier,

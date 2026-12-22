@@ -98,6 +98,15 @@ impl fmt::Debug for NodeIdentity {
     }
 }
 
+/// A member certificate of this process, by its key. Only [`NodeIdentity::member`] makes one, so code that asks for it runs
+/// in no read follower and no analytical reader. A keeper checks no role (premise X-23): this is where RTDB does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemberCertificate(KeyDigest);
+
+impl MemberCertificate {
+    pub fn key(&self) -> KeyDigest { self.0 }
+}
+
 impl NodeIdentity {
     /// Generates the process key and obtains its first certificate.
     pub async fn obtain(port: &dyn IdentityPort, trust: Trust, now: SystemTime) -> Result<Self> {
@@ -165,6 +174,12 @@ impl NodeIdentity {
     /// Whether this process is a member of its pool or a read follower, as its certificate names it.
     pub fn role(&self) -> crate::PoolRole {
         self.inner.current.read().certified.role
+    }
+
+    /// This process's right to write its pool's databases, which its certificate gives it only as a member. A renewal
+    /// keeps the certificate's names ([`Self::install`]), so the right holds for the life of the process.
+    pub fn member(&self) -> Option<MemberCertificate> {
+        (self.role() == crate::PoolRole::Member).then(|| MemberCertificate(self.key_digest()))
     }
 
     pub fn not_before(&self) -> SystemTime {
