@@ -174,6 +174,10 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
+            let segment = seat.segment();
+            if self.database.state().consumed().is_some_and(|image| !image.admits_end(segment.id, segment.genesis.base, end, &recovered)) {
+                return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
+            }
             Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded, admission })
         }.await;
         self.end_parking(parked.is_ok());

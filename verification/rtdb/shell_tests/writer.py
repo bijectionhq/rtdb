@@ -2544,7 +2544,7 @@ class WriterShellTests(ShellCase):
             ("a publication is applied only over the chain it names at its cut",
              ".is_some_and(|chain| chain.names(through.0, &publish.chain))", ".is_none_or(|chain| chain.names(through.0, &publish.chain))"),
             ("a publication is applied only over the chain it names at its cut",
-             "tip, chain: self.chain }", "tip, chain: None }"),
+             "tip, chain: self.chain, consumed }", "tip, chain: None, consumed }"),
             ("an imported birth supplies its image's admissions and chain to the frames its first root covers",
              "first.entry.check_import(first.at, &birth)?;", ""),
             ("a restore from a cold head links its frame to the chain of the root or image it parked at",

@@ -1178,6 +1178,7 @@ rule FlushOnBytesOrAge {
     -- Withdrawal stays available and the last attempt requires all the same floor and hold checks.
     -- Preparation keeps the original cut metadata throughout retention planning and commit.
     -- If the cut already names the unchanged catalog, both publication paths use its immutable image and original publication facts.
+    -- A certified root names one keeper chain. It is the chain of the seal in its own FlushCut, and the chain of the packets the fold read, when the fold read the last record of the cut from the log.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
     -- Applying the matching RootPublish clears the pending cut even if the caller later loses the registration reply.
     -- In the observed two-flush schedule a reply or fresh read identifies the first winner before the next Own.

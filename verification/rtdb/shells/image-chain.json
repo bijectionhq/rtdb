@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/consumed.rs"
+      ],
+      "require": {
+        "only a whole verified packet gives a fold its keeper chain": "let seal = batch\\.seal\\(\\);\\s*if seal\\.last != at \\{ return None; \\}[\\s\\S]*?chain: seal\\.chain, opening:",
+        "an image admits only the end its records reach": "through == self\\.last && if segment == self\\.segment \\{ \\*chain == self\\.chain \\} else \\{ through < base \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "a page gives each record it opened the packet end that admitted it": "records\\.push\\(\\(at, bytes\\)\\);\\s*ends\\.push\\(ConsumedTo::of\\(&page, batch, at\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a packet on another chain is another history": "if end\\.last\\(\\) != self\\.head \\|\\| self\\.consumed\\.is_some_and\\(\\|prior\\| !end\\.extends\\(&prior\\)\\) \\{\\s*return Err\\(log_record_regressed\\(self\\.head\\)\\);\\s*\\}\\s*self\\.consumed = Some\\(end\\);",
+        "both replays stand on every packet they apply": "(?s)state\\.read_back\\(stored, opening\\.digest\\)[^\\n]*\\n\\s*state\\.stand_on\\(records\\.consumed\\(\\)\\)\\.map_err\\(ReplayError::Regressed\\)\\?;.*?state\\.read_back\\(digest, exact\\)[^\\n]*\\n\\s*state\\.stand_on\\(consumed\\)\\.map_err\\(ReplayError::Regressed\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => seal\\.last == checkpoint\\.through && seal\\.chain == checkpoint\\.chain,[\\s\\S]*?if !cut_names \\|\\| consumed\\.is_some_and\\(\\|end\\| !end\\.admits\\(&checkpoint\\)\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "require": {
+        "a writerless boundary compares its fence with the fold": "let checkpoint = Checkpoint::boundary\\([\\s\\S]*?if self\\.state\\(\\)\\.consumed\\(\\)\\.is_some_and\\(\\|image\\| !image\\.admits\\(&checkpoint\\)\\) \\{\\s*return Err\\([\\s\\S]*?put_root\\("
+      }
+    }
+  ]
+}

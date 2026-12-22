@@ -5,7 +5,7 @@ use futures::{Stream, StreamExt, stream::{self, BoxStream}};
 use logkeeper_contract::{Lsn, Tail};
 use rtdb_value::error::Anomaly;
 
-use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
+use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, ConsumedTo, PAGE_SIZE, Page, replay_order};
 use replay_order::{Delivery, PageStart};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,12 +26,13 @@ pub enum FindTxError {
     Predicate(Anomaly),
 }
 
-type ScannedRecord = ((Lsn, Bytes), (Lsn, Lsn));
+type ScannedRecord = ((Lsn, Bytes), (Lsn, Lsn), Option<ConsumedTo>);
 
 pub struct Records<'a> {
     scan: BoxStream<'a, Result<ScannedRecord, ScanError>>,
     floor: Option<Lsn>,
     head: Option<Lsn>,
+    consumed: Option<ConsumedTo>,
 }
 
 impl Records<'_> {
@@ -40,6 +41,9 @@ impl Records<'_> {
 
     /// The greatest committed head evidenced by any record in this scan.
     pub fn head(&self) -> Option<Lsn> { self.head }
+
+    /// The signed packet the most recent record ends. `None` inside a packet.
+    pub fn consumed(&self) -> Option<ConsumedTo> { self.consumed }
 }
 
 impl Stream for Records<'_> {
@@ -48,7 +52,8 @@ impl Stream for Records<'_> {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         match std::task::ready!(this.scan.as_mut().poll_next(cx)) {
-            Some(Ok((record, (floor, head)))) => {
+            Some(Ok((record, (floor, head), consumed))) => {
+                this.consumed = consumed;
                 this.floor = Some(floor);
                 this.head = Some(Lsn(replay_order::observed_head(this.head.map(|seen| seen.0), head.0)));
                 Poll::Ready(Some(Ok(record)))
@@ -100,6 +105,7 @@ struct ScanPage {
     floor: Lsn,
     head: Lsn,
     records: std::vec::IntoIter<(Lsn, Bytes)>,
+    ends: std::vec::IntoIter<Option<ConsumedTo>>,
     tail: Option<Tail>,
 }
 
@@ -143,7 +149,7 @@ where
             // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
             // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
             // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
-            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), tail: next.tail });
+            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), ends: next.ends.into_iter(), tail: next.tail });
         }
         let current = page.as_mut().expect("the scan fetched a page");
         let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
@@ -154,9 +160,10 @@ where
             Delivery::Record(payload, next) => (payload, next.map(Lsn)),
         };
         let bounds = (current.floor, current.head);
-        Ok(Some((((at, payload), bounds), (read, cursor, page))))
+        let consumed = current.ends.next().flatten();
+        Ok(Some((((at, payload), bounds, consumed), (read, cursor, page))))
     });
-    Records { scan: scan.boxed(), floor: None, head: None }
+    Records { scan: scan.boxed(), floor: None, head: None, consumed: None }
 }
 
 #[cfg(test)]
@@ -171,6 +178,7 @@ mod tests {
             head: Lsn(head),
             active: true,
             records: positions.iter().map(|&at| (Lsn(at), Bytes::from_static(b"frame"))).collect(),
+            ends: Vec::new(),
             tail: None,
         })
     }

@@ -109,6 +109,24 @@ class NativeDecisions(ShellCase):
         ):
             self.check_rejected_replacements("boundary-basis", law, before, (after,))
 
+    def test_image_chain(self):
+        for law, before, after in (
+            ("only a whole verified packet gives a fold its keeper chain", "if seal.last != at { return None; }", ""),
+            ("an image admits only the end its records reach", "{ *chain == self.chain }", "{ true }"),
+            ("a page gives each record it opened the packet end that admitted it",
+             "ends.push(ConsumedTo::of(&page, batch, at));", "ends.push(None);"),
+            ("a packet on another chain is another history", " || self.consumed.is_some_and(|prior| !end.extends(&prior))", ""),
+            ("both replays stand on every packet they apply",
+             "state.stand_on(consumed).map_err(ReplayError::Regressed)?;", ""),
+            ("certification compares the checkpoint with the cut and with the fold",
+             " && seal.chain == checkpoint.chain", ""),
+            ("certification compares the checkpoint with the cut and with the fold",
+             "consumed.is_some_and(|end| !end.admits(&checkpoint))", "false"),
+            ("a writerless boundary compares its fence with the fold",
+             "self.state().consumed().is_some_and(|image| !image.admits(&checkpoint))", "false"),
+        ):
+            self.check_rejected_replacements("image-chain", law, before, (after,))
+
     def test_cut_replay(self):
         self.check_rejected_replacements(
             "boundary-basis", "a segment that continues a sealed one opens with its boundary cut unless it holds a birth",

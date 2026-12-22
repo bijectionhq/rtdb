@@ -3,7 +3,7 @@ use logkeeper_contract::Lsn;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
-use super::{ExtensionKind, SegmentLog, SegmentLogError, ScanError, replay_order, segment_log_error, log_regressed};
+use super::{ConsumedTo, ExtensionKind, SegmentLog, SegmentLogError, ScanError, replay_order, segment_log_error, log_regressed};
 use reading::{Reading, Settled};
 use replay_order::Span;
 
@@ -14,6 +14,8 @@ pub struct Retained<T> {
     pub at: Lsn,
     pub entry: T,
     pub digest: [u8; 32],
+    /// The signed packet the frame ends, if it ends one.
+    pub consumed: Option<ConsumedTo>,
 }
 
 /// A retained scan stops at an extension before releasing any of that frame's payload.
@@ -71,7 +73,7 @@ impl SegmentLog {
                             None => return Err(error),
                         },
                     };
-                    let frame = Retained { at: lsn, entry, digest: Sha256::digest(&bytes).into() };
+                    let frame = Retained { at: lsn, entry, digest: Sha256::digest(&bytes).into(), consumed: records.consumed() };
                     reading = reading.take(lsn.0, frame).ok_or_else(gap)?;
                 }
                 reading = match reading.settle(records.head().map(|seen| seen.0), newest) {

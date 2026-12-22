@@ -6383,7 +6383,8 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     let completed = second.state().transactions.head().live().latest_completed_tx().unwrap();
     let boundary = second.state().cut.clone().unwrap();
     assert!(boundary.hi.is_none());
-    assert!(matches!(boundary.tip, rtdb_tx::replay::CutTip::Boundary { .. }));
+    let rtdb_tx::replay::CutTip::Boundary { end } = boundary.tip else { panic!("expected a boundary cut") };
+    assert_eq!(boundary.consumed.map(|image| image.last()), Some(end), "the claim folded the sealed segment from the log");
     let error = second.flush_writer().begin_cut(stale, flush::Trigger::Policy).await.err().unwrap();
     assert_eq!(error.code, rtdb_log::no_writer().code);
     let resumed = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();

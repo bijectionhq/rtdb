@@ -265,6 +265,7 @@ pub(super) struct RetentionPlan {
     log: rtdb_log::segment_log::SegmentLog,
     observed: Versioned<Head>,
     tip: CutTip,
+    consumed: Option<rtdb_log::segment_log::ConsumedTo>,
     objects: Option<RegisterStore>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
@@ -501,8 +502,7 @@ impl RetentionPlan {
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);
         let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: Vec::new() };
-        let boundary = boundary_end(self.tip);
-        let certificate = certify_root(seat, boundary, &root).await?;
+        let certificate = certify_root(seat, Some(self.tip), self.consumed, &root).await?;
         #[cfg(test)]
         if let Some(gate) = self.gate {
             gate.wait().await;
@@ -1412,10 +1412,11 @@ impl FlushWriter<'_> {
         &mut self, epoch: AppendAuthority, image: PreparedRoot,
     ) -> Result<Option<RetentionPlan>> {
         let Some(tip) = image.basis.pending_tip(self.database.state()) else { return Ok(None) };
+        let consumed = self.database.state().cut.as_ref().and_then(|cut| cut.consumed);
         let observed = self.database.flush_read().policy_head(epoch).await?.head;
         Ok(Some(RetentionPlan {
             pages: image, snapshot: self.database.fork_history().retention_snapshot(),
-            pin: self.database.pinned_floor_time(), log: self.database.db_log.clone(), observed, tip,
+            pin: self.database.pinned_floor_time(), log: self.database.db_log.clone(), observed, tip, consumed,
             objects: self.database.options.row_deadline_store.clone(),
             memory: Arc::clone(&self.database.options.memory), clock: self.database.monotonic(),
             #[cfg(test)]
@@ -2330,12 +2331,15 @@ fn boundary_end(tip: CutTip) -> Option<Lsn> {
     }
 }
 
+/// Certifies `root` at its cut. The writer looks the checkpoint's keeper chain up by position. The root's image is a fold
+/// of records, so the chain must also be the one the cut's record names over them and the one the fold consumed.
 async fn certify_root(
-    seat: &rtdb_log::segment_log::SeatedLog, boundary: Option<Lsn>, root: &RootRef,
+    seat: &rtdb_log::segment_log::SeatedLog, tip: Option<CutTip>, consumed: Option<rtdb_log::segment_log::ConsumedTo>,
+    root: &RootRef,
 ) -> Result<logkeeper_contract::Checkpoint> {
     let (through, last_masking) = (root.through, root.last_masking);
     let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
-    let checkpoint = match boundary {
+    let checkpoint = match tip.and_then(boundary_end) {
         Some(end) if end == through => match boundary_checkpoint(seat, end, digest, last_masking)? {
             Some(checkpoint) => checkpoint,
             // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
@@ -2350,6 +2354,13 @@ async fn certify_root(
         None => seat.writer.checkpoint(through, digest, last_masking).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
     };
+    let cut_names = match tip {
+        Some(CutTip::Own(seal)) => seal.last == checkpoint.through && seal.chain == checkpoint.chain,
+        Some(CutTip::Boundary { .. }) | None => true,
+    };
+    if !cut_names || consumed.is_some_and(|end| !end.admits(&checkpoint)) {
+        return Err(Anomaly::from_code(crate::errors::FLUSH, "A root's checkpoint names another history than its image holds"));
+    }
     Ok(checkpoint)
 }
 
@@ -2633,12 +2644,11 @@ impl FlushRead<'_> {
     ) -> Result<Stored<RootPublish>> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
-        let boundary = self.database.state().cut.as_ref()
-            .filter(|cut| cut.through() == root_publish.frontier.0)
-            .and_then(|cut| boundary_end(cut.tip));
+        let cut = self.database.state().cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
+        let (tip, consumed) = (cut.map(|cut| cut.tip), cut.and_then(|cut| cut.consumed));
         let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed: Vec::new() };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let checkpoint = certify_root(seat, boundary, &root).await?;
+        let checkpoint = certify_root(seat, tip, consumed, &root).await?;
         self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await
     }
 

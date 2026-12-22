@@ -81,6 +81,8 @@ struct Page {
     /// True if the stand that selected the segment had no successor for it.
     active: bool,
     records: Vec<(Lsn, Bytes)>,
+    /// The signed packet each record ends, if it ends one.
+    ends: Vec<Option<ConsumedTo>>,
     /// Where the page after this one must open. None when this page released only a prefix of what it accepted.
     tail: Option<Tail>,
 }
@@ -207,6 +209,8 @@ mod packet;
 mod prepared;
 mod record_frame;
 pub mod replay_order;
+mod consumed;
+pub use consumed::ConsumedTo;
 mod retained;
 pub use retained::{Retained, RetainedEnd};
 mod sealed;
@@ -882,7 +886,7 @@ impl SegmentLog {
             (Err(Refusal::Trimmed { base }), end) => match logkeeper_contract::trimmed_read(from.0, base.0) {
                 logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
                 logkeeper_contract::TrimmedRead::PastEnd { committed } if end.is_none() && base.0 > 0 => {
-                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new(), tail: stood });
+                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new(), ends: Vec::new(), tail: stood });
                 }
                 logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
             },
@@ -894,6 +898,7 @@ impl SegmentLog {
         let mut tail = stood.unwrap_or_else(|| page.opening());
         tail.advance(&page).map_err(log_error)?;
         let mut records = Vec::with_capacity(page.records.len());
+        let mut ends = Vec::with_capacity(page.records.len());
         for &(at, ref record) in &page.records {
             let batch = page.packet(at).ok_or(SegmentLogError::Corrupted)?;
             let bytes = match self.open_frame_for(at, record, segment, batch, purpose).await {
@@ -905,9 +910,10 @@ impl SegmentLog {
                 Err(error) => return Err(error),
             };
             records.push((at, bytes));
+            ends.push(ConsumedTo::of(&page, batch, at));
         }
         let tail = (records.len() == page.records.len()).then_some(tail);
-        Ok(Page { floor, head: page.committed, active, records, tail })
+        Ok(Page { floor, head: page.committed, active, records, ends, tail })
     }
 
     pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
@@ -3751,7 +3757,7 @@ mod tests {
     #[test]
     fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
         let frame = Bytes::from_static(b"frame");
-        let page = Page { floor: Lsn(2), head: Lsn(3), active: true, records: vec![(Lsn(3), frame.clone())], tail: None };
+        let page = Page { floor: Lsn(2), head: Lsn(3), active: true, records: vec![(Lsn(3), frame.clone())], ends: Vec::new(), tail: None };
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)), Some(frame));
         assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)), None);
@@ -3768,7 +3774,7 @@ mod tests {
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
         assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)), None);
         let last = Lsn(u64::MAX);
-        let tip = Page { floor: last, head: last, active: true, records: vec![(last, Bytes::from_static(b"tip"))], tail: None };
+        let tip = Page { floor: last, head: last, active: true, records: vec![(last, Bytes::from_static(b"tip"))], ends: Vec::new(), tail: None };
         assert_eq!(tip.unchanged_tail(last, last), Some(Bytes::from_static(b"tip")));
     }
 
