@@ -25,9 +25,9 @@ impl Seats {
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
             let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             let status = held.seat.writer().status();
-            if status.occupancy.holds(held.writer_epoch)
-                && self.in_tenure(&observed, &held.seat, held.writer_epoch)
-            {
+            if tenure::serves(
+                status.occupancy.holds(held.writer_epoch()), self.in_tenure(&observed, &held.seat, held.writer_epoch()),
+            ) {
                 let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
@@ -94,10 +94,10 @@ impl Seats {
         };
         // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
         let seated_epoch = won.version.0;
-        if is_resume && seated_epoch != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
-        if seated_epoch < writer_epoch {
+        let Some(sealed_tenure) = SealedTenure::select(seated_epoch, writer_epoch, is_resume) else {
+            if is_resume { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated_epoch}, below the retired floor's successor {writer_epoch}")));
-        }
+        };
         let (sealed_at, recorded) = (won.version, won.value.recorded());
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
@@ -108,19 +108,22 @@ impl Seats {
             let _ = serving.shutdown().await;
             return Err(not_held(db));
         };
-        if opened_epoch != seated_epoch {
-            let _ = serving.shutdown().await;
-            return Err(head_moved(db, format!("the opened writer epoch {opened_epoch} differs from the sealed epoch {seated_epoch}")));
-        }
         // The seal carried the decided standing, so the head at its exact version still holds it.
-        if let Err(error) = confirm_opened(db, &log, &serving, opened_epoch, Some(sealed_at)).await {
-            let _ = serving.shutdown().await;
-            return Err(error);
-        }
+        let confirmed = self.reobserve(db, &serving, seated_epoch).await.and_then(|(version, serves)| {
+            sealed_tenure.confirm(opened_epoch, version == sealed_at, serves)
+                .ok_or_else(|| head_moved(db, "the writer or standing changed while opening"))
+        });
+        let tenure = match confirmed {
+            Ok(tenure) => tenure,
+            Err(error) => {
+                let _ = serving.shutdown().await;
+                return Err(error);
+            }
+        };
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
-            writer_epoch: opened_epoch, grant, seat: serving, opened, kind,
+            tenure, grant, seat: serving, opened, kind,
         }));
-        Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: opened_epoch })
+        Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: tenure.epoch() })
     }
 
     /// The `Hot` seal of `db` from `predecessor`, over the head `decided` its caller judged. A seal Logkeeper could not settle is never answered as a refusal
@@ -239,7 +242,8 @@ impl Seats {
     /// holds it until that writer serves.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
-        let Some(Seated { writer_epoch: prior_epoch, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let Some(Seated { tenure: prior, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let prior_epoch = prior.epoch();
         let status = serving.writer().status();
         match decide::reseal(status.needs_reseal, !status.occupancy.holds(prior_epoch)) {
             Reseal::Keep => return Ok(Rolled::Kept),
@@ -294,59 +298,35 @@ impl Seats {
             let _ = serving.shutdown().await;
             return Ok(Rolled::Released);
         };
-        if self.log(db).scoped_heads.is_some() && writer_epoch != prior_epoch {
+        let scoped = self.log(db).scoped_heads.is_some();
+        if !tenure::continues(prior_epoch, writer_epoch, scoped) {
             // A self-seal under scoped heads keeps its tenure's writer epoch; never seat a mismatched epoch.
             let _ = serving.shutdown().await;
             return Ok(Rolled::Released);
         }
-        if let Err(error) = confirm_opened(db, &self.log(db), &serving, writer_epoch, None).await {
-            let _ = serving.shutdown().await;
-            return Err(error);
-        }
+        let confirmed = self.reobserve(db, &serving, writer_epoch).await.and_then(|(_, serves)| {
+            prior.reseated(writer_epoch, scoped, serves)
+                .ok_or_else(|| head_moved(db, "the writer changed while opening"))
+        });
+        let tenure = match confirmed {
+            Ok(tenure) => tenure,
+            Err(error) => {
+                let _ = serving.shutdown().await;
+                return Err(error);
+            }
+        };
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
-            writer_epoch, grant, seat: serving, opened, kind,
+            tenure, grant, seat: serving, opened, kind,
         }));
         Ok(Rolled::Reseated(reopen))
     }
-}
 
-/// Re-open the head after replay, immediately before installing the seat.
-/// A wake reports a specific standing revision. A fenced roll only renews the active segment.
-async fn confirm_opened(
-    db: Db, log: &DatabaseLog, serving: &Seat, epoch: u64, standing: Option<HeadVersion>,
-) -> Result<()> {
-    let observed = log.observe_head().await.map_err(log_error)?;
-    rtdb_log::checked_head(log, &observed.head.value)?;
-    if standing.is_some_and(|version| version != observed.head.version)
-        || !serving.writer().status().occupancy.holds(epoch)
-        || !serving.writer().matches_observed_head(&observed, epoch)
-    {
-        return Err(head_moved(db, "the writer or standing changed while opening"));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn opening_cannot_install_a_writer_displaced_twice_at_the_same_position() {
-    use logkeeper_contract::SealEnvelope;
-    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
-    let db = Db(DatabaseId::from_log_number(19).uuid());
-    cell.create(db.0).await;
-    let seat = Seat::new(cell.writer(db.0, 1).await);
-    let Role::Writer(WriterEpoch(epoch)) = seat.writer().status().role else { panic!("expected writer") };
-    let log = cell.logs().observer(db.0);
-    let first = log.observe_head().await.unwrap().head;
-    confirm_opened(db, &log, &seat, epoch, Some(first.version)).await.unwrap();
-    let mut version = first.version;
-    for node in [2, 1] {
-        let next = cell.logs().database_log(Arc::new(cell.logs().handle(node)), db.0);
-        let Sealed::Hot { head, .. } = next.heads.seal(SealEnvelope::new(
-            &next.db, version, Next::Hot { checkpoint: None, last_allowed: None },
-        )).await.unwrap() else { panic!("expected hot successor") };
-        assert_eq!(head.value.recorded(), first.value.recorded());
-        version = head.version;
-        assert!(confirm_opened(db, &log, &seat, epoch, Some(first.version)).await.is_err());
-        assert!(confirm_opened(db, &log, &seat, epoch, None).await.is_err());
+    /// Re-opens the head after replay, immediately before the seat is installed: its version, and whether it finds the
+    /// writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
+    /// A fenced roll only renews the active segment.
+    async fn reobserve(&self, db: Db, serving: &Seat, epoch: u64) -> Result<(HeadVersion, bool)> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let occupied = serving.writer().status().occupancy.holds(epoch);
+        Ok((observed.head.version, tenure::serves(occupied, self.matches_active_tenure(&observed, serving, epoch))))
     }
 }

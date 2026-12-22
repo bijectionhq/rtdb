@@ -15,6 +15,7 @@ use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
 
+use crate::lifecycle::tenure::Tenure;
 use crate::seat::{Seat, SeatKind};
 
 /// Admission dimensions owned by [`Residency`] (replacing `OverloadCause` for node residency).
@@ -66,7 +67,7 @@ pub struct Seated {
     /// The writer epoch of this seat's tenure. The node's writer key outlives a tenure: the same node can release a
     /// database and win it again, so a head that names this node is this seat's only at this epoch. A self-seal keeps
     /// it, and with it the placement of every session on the database.
-    pub writer_epoch: u64,
+    pub tenure: Tenure,
     pub grant: SeatGrant,
     pub seat: Arc<Seat>,
     pub opened: Opened,
@@ -75,6 +76,8 @@ pub struct Seated {
 }
 
 impl Seated {
+    pub fn writer_epoch(&self) -> u64 { self.tenure.epoch() }
+
     pub fn transient_erase(&self) -> bool { matches!(self.kind, SeatKind::Erasure) }
 }
 
@@ -95,9 +98,9 @@ impl std::fmt::Debug for TenancyState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Waking { expected_version } => f.debug_struct("Waking").field("expected_version", expected_version).finish(),
-            Self::Held(Seated { writer_epoch, grant, opened, kind, .. }) => f
+            Self::Held(Seated { tenure, grant, opened, kind, .. }) => f
                 .debug_struct("Held")
-                .field("writer_epoch", writer_epoch)
+                .field("writer_epoch", &tenure.epoch())
                 .field("grant", grant)
                 .field("opened", opened)
                 .field("kind", kind)

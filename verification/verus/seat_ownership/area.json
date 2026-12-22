@@ -1,0 +1,211 @@
+{
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "tenure",
+    "--verify-module",
+    "absence",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::tenure::floor": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::admits": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::serves": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::continues": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::authorizes": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::succeeds": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::SealedTenure::epoch": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::SealedTenure::confirm": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::Tenure::epoch": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::Tenure::reseated": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::absence::exact_negative": "rust/crates/cell-membership/src/membership/absence_step.rs",
+    "proof::absence::covers": "rust/crates/cell-membership/src/membership/absence_step.rs",
+    "proof::laws::an_installed_wake_serves_above_every_retired_epoch": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_resume_is_installed_only_at_its_selected_epoch": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_moved_revision_or_a_replaced_writer_is_never_installed": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_scoped_roll_keeps_its_epoch": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_replaced_writer_never_reseats": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_later_tenure_refuses_an_earlier_park": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_same_epoch_roll_never_activates_a_prewarmed_target": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_lease_live_at_the_read_start_nominates_no_fence": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::an_expired_lease_is_named_expired": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::an_absence_covers_no_other_revision_or_writer": "verification/verus/seat_ownership/laws.rs"
+  },
+  "controls": {
+    "seat_below_the_retired_floor": {
+      "defect": "A seal below the retired floor opens a tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    floor <= sealed && (!pinned || sealed == floor)\n}",
+          "replace": "    !pinned || sealed == floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_ignores_its_selection": {
+      "defect": "A resume is seated at an epoch its selection did not record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    floor <= sealed && (!pinned || sealed == floor)\n}",
+          "replace": "    floor <= sealed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replaced_writer_serves": {
+      "defect": "A seat whose tenure the head left still counts as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    occupied && names\n",
+          "replace": "    occupied\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moved_revision_installed": {
+      "defect": "A writer is installed although the head moved off the revision its grant was judged on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if opened == self.epoch && revision && serves {",
+          "replace": "        if opened == self.epoch && serves {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnamed_writer_installed": {
+      "defect": "A writer the head no longer names is installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if opened == self.epoch && revision && serves {",
+          "replace": "        if opened == self.epoch && revision {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roll_changes_epoch": {
+      "defect": "A scoped roll reseats a writer of another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    !recorded || opened == held\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_of_a_later_tenure": {
+      "defect": "A park decided for one epoch ends a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    current == decided && same\n",
+          "replace": "    current >= decided && same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "authorizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_epoch_activation": {
+      "defect": "A same-epoch roll activates a pre-warmed target.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    predecessor < current && names\n",
+          "replace": "    predecessor <= current && names\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "succeeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "live_lease_is_absent": {
+      "defect": "A lease live at the read start settles as absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "            } else if read_start < expires_at_millis {\n                None\n",
+          "replace": "            } else if read_start < expires_at_millis {\n                Some(ExactNegative::Expired)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "function": "exact_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absence_of_another_revision": {
+      "defect": "An absence settled for one head admits a takeover of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "    subject == version && same_writer\n",
+          "replace": "    same_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

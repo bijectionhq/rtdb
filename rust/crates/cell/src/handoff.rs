@@ -19,6 +19,7 @@ use rtdb_writer::{DatabaseOpener, Role, SeatGrant, WriterHandle, recovery::Won};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
+use crate::lifecycle::tenure;
 use crate::peer::{Answer, Dialer, Request, Verdict};
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
@@ -269,9 +270,10 @@ impl PreWarmedSeat {
             }
         };
         let scoped = won.log.scoped_heads.is_some();
-        if observed.writer_epoch <= self.predecessor_epoch
-            || !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, scoped)
-        {
+        if !tenure::succeeds(
+            self.predecessor_epoch, observed.writer_epoch,
+            observed.matches_segment_tenure(won.segment(), observed.writer_epoch, scoped),
+        ) {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,
@@ -300,8 +302,9 @@ impl PreWarmedSeat {
         }
         let status = self.handle.status();
         if status.role != Role::Writer(successor_epoch)
-            || !status.occupancy.holds(successor_epoch.0)
-            || !self.handle.matches_observed_head(&current, successor_epoch.0)
+            || !tenure::serves(
+                status.occupancy.holds(successor_epoch.0), self.handle.matches_observed_head(&current, successor_epoch.0),
+            )
             || self.handle.watch_applied().position() < parked_cut
         {
             let _ = self.handle.shutdown().await;

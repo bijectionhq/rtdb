@@ -74,7 +74,7 @@ impl InUse {
             || !node.seats.matches_active_tenure(observed, &seat, epoch)
             || !occupancy(&seat).holds(epoch)
             || !node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, attachment)| {
-                Arc::ptr_eq(&current.seat, &seat) && current.writer_epoch == epoch
+                Arc::ptr_eq(&current.seat, &seat) && current.writer_epoch() == epoch
                     && attachment.erase_only.is_none() && matches!(attachment.usage, Usage::Serving(n) if n > 0)
             })
         {
@@ -297,7 +297,7 @@ impl NodeServing {
                 let mut holdings = self.residency.holdings.lock();
                 let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));
                 let (seated, current) = holdings.get(&db_id)?;
-                (entered, current.usage, occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff, seated.writer_epoch, Arc::clone(&seated.seat))
+                (entered, current.usage, occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff, seated.writer_epoch(), Arc::clone(&seated.seat))
             };
             if let Some(entered) = entered {
                 let hold = match entered {
@@ -309,7 +309,7 @@ impl NodeServing {
                         if self.seats.in_tenure(&observed, &serving, writer_epoch)
                             && occupancy(&serving).holds(writer_epoch)
                             && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
-                                Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch == writer_epoch
+                                Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch() == writer_epoch
                             }) =>
                     {
                         return Some(Ok((self.accept(db, writer_epoch), Some(hold))));
@@ -545,7 +545,7 @@ impl NodeServing {
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
         let turn = tenancy.lock_turn().await;
         let seated = tenancy.held().ok_or_else(not_held)?;
-        let writer_epoch = seated.writer_epoch;
+        let writer_epoch = seated.writer_epoch();
         if self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| Arc::ptr_eq(&current.seat, &seated.seat)) {
             return Ok((self.use_holding_for(db_id, kind)?.ok_or_else(not_held)?, writer_epoch));
         }
@@ -696,7 +696,7 @@ impl NodeServing {
     pub(super) async fn require_in_tenure(&self, db: Db, hold: &InUse) -> Result<()> {
         let (serving, writer_epoch) = self.residency.get(db).and_then(|tenancy| tenancy.held())
             .filter(|seated| hold.attachment.ptr_eq(&Arc::downgrade(&seated.seat)))
-            .map(|seated| (Arc::clone(&seated.seat), seated.writer_epoch))
+            .map(|seated| (Arc::clone(&seated.seat), seated.writer_epoch()))
             .ok_or_else(not_held)?;
         if !self.seats.observe(db).await?.is_some_and(|observed| self.seats.in_tenure(&observed, &serving, writer_epoch)) {
             return Err(not_held());
@@ -704,7 +704,7 @@ impl NodeServing {
         let still_held = self.residency.get(db).and_then(|tenancy| tenancy.held())
             .is_some_and(|seated| {
                 Arc::ptr_eq(&seated.seat, &serving)
-                    && seated.writer_epoch == writer_epoch
+                    && seated.writer_epoch() == writer_epoch
                     && occupancy(&serving).holds(writer_epoch)
             });
         if !still_held {
@@ -936,7 +936,7 @@ impl NodeServing {
             None => None,
             Some(epoch) => {
                 let held = self.residency.holdings.lock().get(&db_id)
-                    .filter(|(seated, _)| seated.writer_epoch == epoch)
+                    .filter(|(seated, _)| seated.writer_epoch() == epoch)
                     .map(|(seated, _)| Arc::clone(&seated.seat));
                 let Some(seat) = held else { return Ok(()) };
                 Some(seat)
@@ -952,13 +952,13 @@ impl NodeServing {
                     && tenancy.erase_only.is_none()
                     && tenancy.jobs.wants_root(tenancy.appended.is_some())
             })
-            .map(|(seated, tenancy)| (Arc::clone(&seated.seat), seated.writer_epoch, tenancy.appended));
+            .map(|(seated, tenancy)| (Arc::clone(&seated.seat), seated.writer_epoch(), tenancy.appended));
         let Some((serving, seated_epoch, appended)) = held else { return Ok(()); };
         let db = Db(db_id.uuid());
         let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
         let _turn = tenancy.lock_turn().await;
         if !self.residency.holdings.lock().get(&db_id).is_some_and(|(seated, _)| {
-            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch == seated_epoch
+            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
         }) {
             return Ok(());
         }
@@ -967,7 +967,7 @@ impl NodeServing {
         {
             let holdings = self.residency.holdings.lock();
             let Some((_, current)) = holdings.get(&db_id).filter(|(seated, _)| {
-                Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch == seated_epoch
+                Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
             }) else {
                 return Ok(());
             };
@@ -985,7 +985,7 @@ impl NodeServing {
         self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;
         let mut holdings = self.residency.holdings.lock();
         if let Some((_, current)) = holdings.get_mut(&db_id).filter(|(seated, _)| {
-            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch == seated_epoch
+            Arc::ptr_eq(&seated.seat, &serving) && seated.writer_epoch() == seated_epoch
         }) {
             current.jobs = JobPlan::Reported(inputs);
         }
@@ -1074,7 +1074,7 @@ fn attach_for_test(
     use crate::residency::{Opened, Seated, TenancyState};
 
     residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
-        writer_epoch: 1,
+        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
         grant: Default::default(),
         seat: seat.clone(),
         kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },
@@ -1145,7 +1145,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     let first = Arc::new(Seat::new(cell.reader(db.0).await));
     let tenancy = residency.tenancy(db);
     tenancy.swap_state(TenancyState::Held(Seated {
-        writer_epoch: 1,
+        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
         grant: Default::default(),
         seat: Arc::clone(&first),
         kind: SeatKind::Serving,
@@ -1163,7 +1163,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     // Replacing the seat (as a fenced roll inside park_for does) detaches the serving attachment and leaves the new seat unserved.
     let second = Arc::new(Seat::new(cell.reader(db.0).await));
     tenancy.swap_state(TenancyState::Held(Seated {
-        writer_epoch: 1,
+        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
         grant: Default::default(),
         seat: second,
         kind: SeatKind::Serving,

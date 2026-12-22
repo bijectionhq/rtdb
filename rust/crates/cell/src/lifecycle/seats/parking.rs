@@ -69,7 +69,7 @@ impl Seats {
         let prepared: Result<_> = async {
             let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
             let transient_erase = seated.transient_erase();
-            let seated_epoch = seated.writer_epoch;
+            let seated_epoch = seated.writer_epoch();
             let serving = seated.seat;
             let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             if !self.in_tenure(&before, &serving, seated_epoch) {
@@ -90,7 +90,7 @@ impl Seats {
                 }
             };
             if let Some((epoch, allowed)) = authority
-                && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
+                && !tenure::authorizes(epoch, before.writer_epoch, Standing::read_live(&self.log(db), &before.head).await? == *allowed)
             {
                 return Err(head_moved(db, "the writer changed before the controlled Park"));
             }
@@ -125,7 +125,7 @@ impl Seats {
                     }
                     let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
                     let serving = seated.seat;
-                    let seated_epoch = seated.writer_epoch;
+                    let seated_epoch = seated.writer_epoch();
                     // The roll left the writer on a fresh segment, which is the one this park fences.
                     let rolled = match self.observe(db).await {
                         Ok(Some(observed)) => observed,
@@ -240,7 +240,7 @@ impl Seats {
             match purpose {
                 ParkPurpose::Idle => Ok(None),
                 ParkPurpose::Erase { writer_epoch, standing } => {
-                    if current.writer_epoch != writer_epoch || Standing::read_live(&log, &current.head).await? != standing {
+                    if !tenure::authorizes(writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing) {
                         return Err(head_moved(db, "the transient erase-only writer changed before Park"));
                     }
                     let Standing::Live { service: Service::Suspended { cut: previous, .. }, .. } = &standing else {
@@ -255,18 +255,16 @@ impl Seats {
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Suspend { identity, standing } => {
-                    if current.writer_epoch != identity.writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
-                        || Standing::read_live(&log, &current.head).await? != standing
-                    {
+                    if !tenure::authorizes(
+                        identity.writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing,
+                    ) {
                         return Err(head_moved(db, "the writer changed while preparing suspension"));
                     }
                     let standing = standing.suspend_at(identity, cut)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Move { destination, authority, writer_epoch, standing } => {
-                    if current.writer_epoch != writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
-                        || Standing::read_live(&log, &current.head).await? != standing
-                    {
+                    if !tenure::authorizes(writer_epoch, current.writer_epoch, Standing::read_live(&log, &current.head).await? == standing) {
                         return Err(head_moved(db, "the writer changed while preparing Move"));
                     }
                     MoveGuard::new(

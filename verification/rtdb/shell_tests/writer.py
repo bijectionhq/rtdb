@@ -2579,7 +2579,7 @@ class WriterShellTests(ShellCase):
         for original, mutant in (
             ("*id == self.ready.segment && *end >= self.ready.through", "*end >= self.ready.through"),
             ("*end >= self.ready.through => *end", "true => *end"),
-            ("!self.handle.matches_observed_head(&current, successor_epoch.0)", "false"),
+            ("self.handle.matches_observed_head(&current, successor_epoch.0)", "true"),
             ("self.handle.watch_applied().position() < parked_cut", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))

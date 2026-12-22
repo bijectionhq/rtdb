@@ -1674,7 +1674,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
 
     let tenancy = residency.tenancy(db);
     tenancy.swap_state(TenancyState::Held(Seated {
-        writer_epoch: 7,
+        tenure: crate::lifecycle::tenure::Tenure::fixture(7),
         grant: SeatGrant::Serving { retired_through: 0 },
         seat: Arc::clone(&old_seat),
         opened: Opened { feed_key: Vec::new(), rolled: false },
@@ -1682,7 +1682,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
     }));
     // Simulate A -> B -> A replacement: the node now holds a brand-new Seat at epoch 9.
     tenancy.swap_state(TenancyState::Held(Seated {
-        writer_epoch: 9,
+        tenure: crate::lifecycle::tenure::Tenure::fixture(9),
         grant: SeatGrant::Serving { retired_through: 0 },
         seat: Arc::clone(&new_seat),
         opened: Opened { feed_key: Vec::new(), rolled: false },
@@ -1696,7 +1696,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
         Ok(Rolled::Kept)
     ));
     assert!(trace.events.lock().is_empty());
-    assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch == 9 && Arc::ptr_eq(&seated.seat, &new_seat)));
+    assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch() == 9 && Arc::ptr_eq(&seated.seat, &new_seat)));
 
     // Only a matching `new_seat` executes `roll_seat`, and `move_writer_for` forwards its exact tenure target.
     assert!(matches!(

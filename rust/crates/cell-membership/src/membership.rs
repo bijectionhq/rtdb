@@ -36,6 +36,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
 
+mod absence_step;
 pub mod agent;
 mod control;
 pub use control::{ControlMember, ControlQuery, ControlRank};
@@ -46,6 +47,7 @@ pub mod renew_step;
 pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 
+use absence_step::{Advertised, ExactNegative};
 use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
 /// A three-valued member lookup in a published view (I05-15, T24): a view past its refresh deadline answers
@@ -119,21 +121,10 @@ pub struct WriterAbsence {
     settled: ExactNegative,
 }
 
-/// What the exact advertisement read returned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ExactNegative {
-    /// A miss the provider's tagged-absence guarantee certifies.
-    CertifiedMiss,
-    /// The writer's advertisement, whose lease ended at or before the read started.
-    Expired,
-    /// The node advertises another writer key.
-    OtherWriter,
-}
-
 impl WriterAbsence {
     /// Whether this evidence covers the `Hot` predecessor at `version` written by `writer`.
     pub fn names(&self, version: u64, writer: logkeeper_contract::KeyDigest) -> bool {
-        self.subject.version == version && self.subject.writer == writer
+        absence_step::covers(self.subject.version, version, self.subject.writer == writer)
     }
 
     pub fn subject(&self) -> &HotWriter { &self.subject }
@@ -803,16 +794,17 @@ impl Membership {
         if settle_by.expired() { return NamedWriter::Unknown; }
         let read_start = rtdb_cell_records::timing::wall_millis(wall);
         let read = settle_by.run(records.read_member_settled(pool, &subject.node)).await;
-        let settled = match read {
-            Some(Ok(rtdb_cell_records::records::SettledMember::CertifiedMiss)) => ExactNegative::CertifiedMiss,
-            Some(Ok(rtdb_cell_records::records::SettledMember::Advertised(record))) => match record.writer_key() {
-                Some(key) if key == subject.writer && record.expires_at_millis > read_start => return NamedWriter::Live,
-                Some(key) if key == subject.writer => ExactNegative::Expired,
-                _ => ExactNegative::OtherWriter,
+        let advertised = match read {
+            Some(Ok(rtdb_cell_records::records::SettledMember::CertifiedMiss)) => Advertised::CertifiedMiss,
+            Some(Ok(rtdb_cell_records::records::SettledMember::Advertised(record))) => Advertised::Named {
+                same_writer: record.writer_key() == Some(subject.writer), expires_at_millis: record.expires_at_millis,
             },
             Some(Err(_)) | None => return NamedWriter::Unknown,
         };
-        NamedWriter::Absent(WriterAbsence { subject, read_start, settled })
+        match absence_step::exact_negative(advertised, read_start) {
+            Some(settled) => NamedWriter::Absent(WriterAbsence { subject, read_start, settled }),
+            None => NamedWriter::Live,
+        }
     }
 
     pub fn published_writer_peer(

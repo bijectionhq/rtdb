@@ -1,0 +1,44 @@
+[
+  {
+    "name": "below_the_floor",
+    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "find": "    ensures out == (floor <= sealed && (!pinned || sealed == floor)),",
+    "replace": "    ensures out == (!pinned || sealed == floor),",
+    "theorem": "link_admits"
+  },
+  {
+    "name": "serves_unnamed",
+    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "find": "    ensures out == (occupied && names),",
+    "replace": "    ensures out == occupied,",
+    "theorem": "link_serves"
+  },
+  {
+    "name": "roll_changes_epoch",
+    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "find": "    ensures out == (!recorded || opened == held),",
+    "replace": "    ensures out == (!recorded || held <= opened),",
+    "theorem": "link_continues"
+  },
+  {
+    "name": "later_tenure_parked",
+    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "find": "    ensures out == (current == decided && same),",
+    "replace": "    ensures out == (decided <= current && same),",
+    "theorem": "link_authorizes"
+  },
+  {
+    "name": "same_epoch_activation",
+    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "find": "    ensures out == (predecessor < current && names),",
+    "replace": "    ensures out == (predecessor <= current && names),",
+    "theorem": "link_succeeds"
+  },
+  {
+    "name": "another_revision_covered",
+    "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+    "find": "    ensures out == (subject == version && same_writer),",
+    "replace": "    ensures out == same_writer,",
+    "theorem": "link_covers"
+  }
+]

@@ -21,13 +21,11 @@ impl Seats {
                 let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
                     return Err(head_moved(db, "the pre-warmed writer is no longer held"));
                 };
-                if seated.writer_epoch != writer_epoch {
-                    return Err(head_moved(db, "the held writer epoch changed during pre-warm"));
-                }
                 let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-                if observed.writer_epoch != writer_epoch
-                    || observed.head.value.segment().is_none_or(|current| current.id != segment)
-                    || !self.in_tenure(&observed, &seated.seat, seated.writer_epoch)
+                let same = observed.head.value.segment().is_some_and(|current| current.id == segment);
+                if !tenure::authorizes(writer_epoch, seated.writer_epoch(), true)
+                    || !tenure::authorizes(writer_epoch, observed.writer_epoch, same)
+                    || !self.in_tenure(&observed, &seated.seat, seated.writer_epoch())
                 {
                     return Err(head_moved(db, "the pre-warmed head moved before cutover"));
                 }
@@ -347,7 +345,7 @@ mod tests {
         let seat_a2 = Arc::new(Seat::new(writer_a2));
         let tenancy = residency.tenancy(db);
         tenancy.swap_state(TenancyState::Held(Seated {
-            writer_epoch: epoch_a2,
+            tenure: tenure::Tenure::fixture(epoch_a2),
             grant: SeatGrant::Serving { retired_through: 0 },
             seat: Arc::clone(&seat_a2),
             opened: Opened { feed_key: Vec::new(), rolled: false },
@@ -360,13 +358,13 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, rtdb_log::errors::HEAD_MOVED);
-        assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch == epoch_a2 && Arc::ptr_eq(&seated.seat, &seat_a2)));
+        assert!(tenancy.held().is_some_and(|seated| seated.writer_epoch() == epoch_a2 && Arc::ptr_eq(&seated.seat, &seat_a2)));
         assert_eq!(seat_a2.writer().status().role, Role::Writer(WriterEpoch(epoch_a2)));
 
         // 2. Even if stale A1 were still cached in residency while the head already moved to A2, observed head rejects it.
         let seat_a1 = Arc::new(Seat::new(writer_a1));
         tenancy.swap_state(TenancyState::Held(Seated {
-            writer_epoch: epoch_a1,
+            tenure: tenure::Tenure::fixture(epoch_a1),
             grant: SeatGrant::Serving { retired_through: 0 },
             seat: Arc::clone(&seat_a1),
             opened: Opened { feed_key: Vec::new(), rolled: false },

@@ -250,14 +250,14 @@ impl WriterTenures for ResidentTenures {
             "This node holds no writer tenure of the certified database at the certified epoch",
         );
         let seated = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if seated.writer_epoch != epoch.get() || seated.transient_erase() {
+        if seated.writer_epoch() != epoch.get() || seated.transient_erase() {
             return Err(not_held());
         }
         let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;
         let domain = StorageDomain::new(bucket.domain.as_str())?;
         self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
         let current = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if !Arc::ptr_eq(&current.seat, &seated.seat) || current.writer_epoch != epoch.get()
+        if !Arc::ptr_eq(&current.seat, &seated.seat) || current.writer_epoch() != epoch.get()
             || current.transient_erase() || !current.seat.writer().status().occupancy.holds(epoch.get())
         {
             return Err(not_held());

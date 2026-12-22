@@ -61,6 +61,7 @@ use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreP
 use crate::seat::{Seat, SeatKind};
 use crate::databases::WriterDatabases;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
+use super::tenure::{self, SealedTenure};
 use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
@@ -319,8 +320,7 @@ impl Seats {
         let observed = self.observe(db).await?.ok_or_else(|| not_held(db))?;
         if scope.cell != self.cell || scope.pool != self.pool
             || !self.held(db).is_some_and(|held| Arc::ptr_eq(&held, seat))
-            || !seat.writer().status().occupancy.holds(epoch)
-            || !self.matches_active_tenure(&observed, seat, epoch)
+            || !tenure::serves(seat.writer().status().occupancy.holds(epoch), self.matches_active_tenure(&observed, seat, epoch))
         {
             return Err(not_held(db));
         }
@@ -456,12 +456,12 @@ impl Seats {
     /// errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
-        if crate::residency::occupancy(&held.seat).releases(held.writer_epoch) {
+        if crate::residency::occupancy(&held.seat).releases(held.writer_epoch()) {
             self.release(db).await;
             return Ok(());
         }
         let current = self.observe(db).await?;
-        if !current.is_some_and(|observed| self.in_tenure(&observed, &held.seat, held.writer_epoch)) {
+        if !current.is_some_and(|observed| self.in_tenure(&observed, &held.seat, held.writer_epoch())) {
             self.release(db).await;
         }
         Ok(())
@@ -471,7 +471,7 @@ impl Seats {
 /// The lowest writer epoch a seat over `standing` may land at: one past every retired epoch.
 pub fn standing_floor(standing: &Standing) -> u64 {
     match standing {
-        Standing::Live { service, .. } => service.retired_through().saturating_add(1),
+        Standing::Live { service, .. } => tenure::floor(service.retired_through()),
         Standing::Ended(_) => u64::MAX,
     }
 }

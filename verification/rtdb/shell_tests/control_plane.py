@@ -4060,7 +4060,7 @@ class ControlPlaneShellTests(ShellCase):
              "let settle_by = deadline.capped(rtdb_cell_records::records::MEMBER_READ_WITHIN);",
              "let settle_by = DispatchBudget::within(clock, rtdb_cell_records::records::MEMBER_READ_WITHIN);"),
             ("a matching lease live at read start defeats the negative and an unsettled read is unknown (PC-D37 R1)",
-             "record.expires_at_millis > read_start", "record.expires_at_millis > rtdb_cell_records::timing::wall_millis(wall)"),
+             "exact_negative(advertised, read_start)", "exact_negative(advertised, rtdb_cell_records::timing::wall_millis(wall))"),
             ("an exact member miss counts only under the provider's tagged-absence guarantee",
              "None if self.store.space().certifies_tagged_absence() => Ok(SettledMember::CertifiedMiss),",
              "None => Ok(SettledMember::CertifiedMiss),"),

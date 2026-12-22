@@ -344,5 +344,17 @@
       "or": "RTDB.Query.Relational.disj",
       "not": "RTDB.Query.Relational.neg"
     }
+  },
+  "seat_ownership": {
+    "rust/crates/cell/src/lifecycle/tenure.rs": {
+      "admits": "RTDB.System.Multi.SeatOwnership.admits",
+      "serves": "RTDB.System.Multi.SeatOwnership.serves",
+      "continues": "RTDB.System.Multi.SeatOwnership.continues",
+      "authorizes": "RTDB.System.Multi.SeatOwnership.authorizes",
+      "succeeds": "RTDB.System.Multi.SeatOwnership.succeeds"
+    },
+    "rust/crates/cell-membership/src/membership/absence_step.rs": {
+      "covers": "RTDB.System.Multi.SeatOwnership.covers"
+    }
   }
 }
