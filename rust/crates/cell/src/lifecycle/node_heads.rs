@@ -284,6 +284,10 @@ impl HeadAuthority for NodeHeads {
         Ok(self.seats.lineage_spent(child).await? || self.heads.birth_slot(child).await?.is_over())
     }
 
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+        self.heads.database_end(db).await
+    }
+
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
         self.seats.forks_no_more(parent, child).await
     }

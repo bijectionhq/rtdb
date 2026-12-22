@@ -1168,6 +1168,15 @@ impl PoolHeads {
         }
     }
 
+    /// How `db` ended, as its create-only head slot says. `None` while it lives, and for an id that nothing was born under.
+    pub async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+        match self.log(db).head().await {
+            Ok(head) => crate::head_evidence::database_end(&self.records, &self.cell, db, &head.value).await,
+            Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => Ok(None),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+
     /// Durably fences an abandoned birth that never created a Logkeeper head, using Logkeeper's create-only
     /// `retire_unborn` slot. If a head already occupies the slot (concurrent birth won), answers
     /// [`super::acts::AbandonedUnborn::Occupied`]; if an earlier discard or cleanup already fenced the slot unborn,

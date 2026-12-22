@@ -3718,6 +3718,12 @@ class ControlPlaneShellTests(ShellCase):
              "Self::Fenced | Self::Dropped)", "Self::Free | Self::Fenced | Self::Dropped)"),
             ("a replay of a spent id says so and writes nothing",
              "&& self.heads.fork_id_spent(child).await? {", "&& false {"),
+            ("a replay tells the end of a child before it says that the id is spent",
+             "if let Some(end) = self.fork_end(child).await? {", "if let Some(end) = None {"),
+            ("a hosted caller learns the end only of a fork that is tied to its parent",
+             "end if ours => told_end(child, &end),", "end if true => told_end(child, &end),"),
+            ("an ended fork of another parent is refused",
+             "Some(source) if source == Some(parent.0.into_bytes()) => Ok(true),", "Some(_) if true => Ok(true),"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 

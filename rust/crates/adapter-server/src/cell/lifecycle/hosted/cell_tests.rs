@@ -26,6 +26,8 @@ struct RecordingDispatcher {
     reads: Mutex<Vec<LifecycleRead>>,
     /// The pages that the pool answers a fork list with, by the cursor.
     forks: Mutex<std::collections::BTreeMap<Option<Db>, rtdb_cell::lifecycle::desk::ForksView>>,
+    /// What the pool answers to the replay of a fork.
+    fork: Mutex<Option<LifecycleReadAnswer>>,
 }
 
 #[async_trait]
@@ -95,6 +97,7 @@ impl ActDispatcher for RecordingDispatcher {
                 standing: Standing::default(),
             }))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
+            LifecycleRead::ForkBirth { .. } => Ok(self.fork.lock().clone().expect("the test sets the answer")),
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
@@ -718,6 +721,58 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
     assert_eq!(api.dispatch(&caller, None, None, Request::DiscardFork(fork)).await.unwrap(), first);
     assert_eq!(dispatcher.acts.lock().len(), 1, "a repeated discard answers its receipt");
     assert_eq!(records.receipts().read(&forked).await.unwrap().unwrap().value, receipt, "the fork keeps its own");
+}
+
+/// A fork that was born and ended is told as that to a caller that it can be tied to, and never as one that lives.
+#[tokio::test]
+async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
+    use crate::protocol::decode::cell::DecodedFork;
+    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase, ForkRetryKey, ForkSource, LossRecord, NamedRecord};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let id = |id| Db(Uuid::from_u128(id));
+    let (own, other, successor) = (id(1), id(2), id(9));
+    let caller = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER.union(Access::SHAPE), Coverage::Cell);
+    let cut = TerminalCut { position: 7, time_micros: None };
+    let birth = |parent: Option<Db>| NamedRecord {
+        feed_key: vec![9], fork_source: parent.map(|parent| ForkSource { parent, cut }),
+        birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(caller.creator.clone(), None).unwrap(), Default::default())),
+        ..NamedRecord::new(Uuid::from_u128(77).to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    };
+    let cell = Cell::new("cell-1");
+    records.create_named(&cell, own, &birth(None)).await.unwrap();
+    let (standing, disposed, foreign, unknown) = (id(11), id(12), id(13), id(14));
+    records.create_named(&cell, standing, &birth(Some(own))).await.unwrap();
+    for (child, parent) in [(disposed, own), (foreign, other)] {
+        records.record_end(&cell, child, &EndedDatabase::of(child, &birth(Some(parent)), DatabaseEnd::Dropped)).await.unwrap();
+    }
+    let replay = |child| DecodedFork {
+        custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent: own, cut,
+        filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
+        retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
+    };
+    let ended = |end| Some(LifecycleReadAnswer::ForkEnded { end, birth: None });
+    let lost = || DatabaseEnd::Lost(LossRecord::decided(successor, None));
+
+    for (end, cause) in [(DatabaseEnd::Dropped, GoneCause::Dropped), (DatabaseEnd::Ended, GoneCause::Ended), (lost(), GoneCause::Lost)] {
+        *dispatcher.fork.lock() = ended(end);
+        for child in [standing, disposed] {
+            let Err(Reason::Gone(told)) = caller.fork(replay(child)).await else { panic!("{child} ended") };
+            assert_eq!(told.cause, i32::from(cause), "{child}");
+        }
+        assert_eq!(caller.fork(replay(foreign)).await, Err(Reason::Forbidden(Empty {})), "it was forked from another database");
+    }
+    // Nothing says whose fork this was, so the caller learns only that the id bears none.
+    for (end, told) in [
+        (DatabaseEnd::Dropped, Reason::ForkIdSpent(Empty {})), (DatabaseEnd::Ended, Reason::ForkIdSpent(Empty {})),
+        (lost(), Reason::NoDecision(Empty {})),
+    ] {
+        *dispatcher.fork.lock() = ended(end);
+        assert_eq!(caller.fork(replay(unknown)).await, Err(told));
+    }
 }
 
 /// The verbs that make a child of a database, publish it or split the database.

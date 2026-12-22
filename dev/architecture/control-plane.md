@@ -97,8 +97,11 @@ A fork keeps its parent's history window, and so do the copy that a restore keep
 Only an order that names a window sets another one, and `HistoryPolicy` bounds it.
 The default of the policy is for a new database that names none.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
-A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry and replay answers the same.
-It is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
+A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry answers the same.
+A replay keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: neither is known yet, and the caller asks again.
+A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
+If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end still answers a grant that names its id and birth key.
+`ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
 When the parent opens no fork edge any more and no birth image of the child stands, the act fences that slot first, as the reservation timer does.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.

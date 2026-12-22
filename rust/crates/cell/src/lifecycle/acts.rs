@@ -379,6 +379,8 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(false) }
+    /// How `db` ended, as its head says. `None` while it lives, and for an id that nothing was born under. It writes nothing.
+    async fn database_end(&self, _db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
     /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it
     /// continues none, or was disposed of.
     async fn surviving_cut(&self, _successor: Db) -> Result<Option<rtdb_cell_records::records::SurvivingCut>> { Ok(None) }

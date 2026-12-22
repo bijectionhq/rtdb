@@ -727,7 +727,7 @@ pub enum LifecycleRead {
     Basis { db: Db },
     /// The readable floor and restorable range.
     RestorePoints { db: Db },
-    /// The signed birth a fork child's head carries, once it has one.
+    /// The signed birth a fork child's head carries, once it has one, or how the child ended.
     ForkBirth {
         child: Db,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -843,6 +843,8 @@ pub enum LifecycleReadAnswer {
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
+    /// The child was born and ended. `birth` is its signed birth while that can still be read.
+    ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>> },
     ForkTime {
         lo_micros: i64,
         hi_micros: i64,

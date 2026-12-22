@@ -267,6 +267,13 @@ impl HeadAuthority for FakeHeads {
             || matches!(self.heads.lock().get(&child), Some((_, _, _, Standing::Ended(TerminalDecision::Dropped { .. })))))
     }
 
+    async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+        Ok(match self.heads.lock().get(&db) {
+            Some((_, _, _, Standing::Ended(decision))) => Some(rtdb_cell_records::records::DatabaseEnd::decided(decision, None)),
+            _ => None,
+        })
+    }
+
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
         Ok(self.closed_parents.lock().contains(&parent) && !self.births.lock().contains_key(&child))
     }
@@ -805,8 +812,13 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
                     assert_eq!(refused.code, FORK_ID_SPENT, "{case:?}");
                     assert!(refused.message.as_deref().is_some_and(|text| text.contains(&child.to_string())), "{case:?}: it names the child");
                 }
-                assert_eq!(replayed.unwrap_err().code, FORK_ID_SPENT, "{case:?}");
                 let fenced = !matches!(case, Case::ChildDropped);
+                if fenced {
+                    assert_eq!(replayed.unwrap_err().code, FORK_ID_SPENT, "{case:?}: nothing was ever born");
+                } else {
+                    let ended = LifecycleReadAnswer::ForkEnded { end: rtdb_cell_records::records::DatabaseEnd::Dropped, birth: None };
+                    assert_eq!(replayed.unwrap(), ended, "{case:?}: a fork that was born and dropped is told as that");
+                }
                 assert_eq!(heads.retired_unborn.lock().contains(&child), fenced, "{case:?}");
                 assert_eq!(*heads.unborn_disposals.lock(), if fenced { vec![child] } else { Vec::new() }, "{case:?}: one disposal");
             }

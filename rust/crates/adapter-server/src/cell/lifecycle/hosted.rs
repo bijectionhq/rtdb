@@ -307,6 +307,28 @@ impl LifecycleApi {
         }
     }
 
+    /// Whether the ended `child`, whose birth record is gone, was a fork of `parent`. Its signed birth says so while it can be
+    /// read, then the end that disposal kept, then the caller's own receipt. A fork of another parent is refused. When nothing
+    /// says whose fork it was, its end is not told, since the id could be another tenant's.
+    async fn ended_fork_of(&self, key: &ReceiptKey, (parent, child): (Db, Db), birth: Option<&[u8]>) -> Reply<bool> {
+        let source = if let Some(bytes) = birth {
+            let birth = SealedBirth::decode_with_replication(bytes, self.replication).map_err(|error| refusal(&error))?;
+            let forked = birth.forked(self.frame_facts).map_err(|error| refusal(&error))?;
+            Some(forked.and_then(|born| born.point()).map(|point| point.cut.basis.database.0))
+        } else {
+            self.desk.records().ended(self.desk.cell(), child).await.map_err(|error| refusal(&error))?
+                .map(|ended| ended.forked_from.map(|from| from.0.into_bytes()))
+        };
+        match source {
+            Some(source) if source == Some(parent.0.into_bytes()) => Ok(true),
+            Some(_) => Err(Reason::Forbidden(Empty {})),
+            None => Ok(matches!(
+                self.desk.outsider(&self.pool, key, OwnOrder::Fork { parent, child }).await.map_err(|error| refusal(&error))?,
+                OutsiderStep::Replay
+            )),
+        }
+    }
+
     /// What a reader of `db` is told of the `decision` that ended it. A lost database lives on in its successor, so it is
     /// never told as ended.
     async fn decided_end(&self, db: Db, decision: &TerminalDecision) -> Reason {
@@ -421,6 +443,15 @@ impl LifecycleApi {
                             Ok(Done::Forked(ForkedChild { child, scope: scope_proto(&scope), birth }))
                         }
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Reason::NoDecision(Empty {})),
+                        Ok(LifecycleReadAnswer::ForkEnded { end, birth }) => {
+                            let ours = capability.is_none() || recorded.is_some()
+                                || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await?;
+                            Err(match end {
+                                end if ours => told_end(child, &end),
+                                DatabaseEnd::Dropped | DatabaseEnd::Ended => Reason::ForkIdSpent(Empty {}),
+                                DatabaseEnd::Lost(_) => Reason::NoDecision(Empty {}),
+                            })
+                        }
                         Ok(_) => Err(unavailable()),
                         Err(error) => Err(refusal(&error)),
                     };

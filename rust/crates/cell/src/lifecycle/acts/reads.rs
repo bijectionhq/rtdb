@@ -34,6 +34,9 @@ impl LifecycleActs {
             LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
             LifecycleRead::ForkBirth { child, log_cut } => {
                 let birth = self.heads.fork_birth(child).await;
+                if let Some(end) = self.fork_end(child).await? {
+                    return Ok(LifecycleReadAnswer::ForkEnded { end, birth: birth.ok().flatten() });
+                }
                 if !matches!(birth, Ok(Some(_))) && self.heads.fork_id_spent(child).await? {
                     return Err(super::birth::fork_id_spent(child));
                 }
@@ -69,6 +72,19 @@ impl LifecycleActs {
                 LifecycleReadAnswer::Forks(self.forks(db, after).await?)
             }
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
+        })
+    }
+
+    /// How the fork `child` ended. A loss says what its successor shares, also before anybody recorded that.
+    async fn fork_end(&self, child: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
+        use rtdb_cell_records::records::DatabaseEnd;
+
+        Ok(match self.heads.database_end(child).await? {
+            Some(DatabaseEnd::Lost(mut loss)) => {
+                if loss.surviving.is_none() { loss.surviving = self.heads.surviving_cut(loss.successor).await?; }
+                Some(DatabaseEnd::Lost(loss))
+            }
+            end @ (Some(DatabaseEnd::Dropped | DatabaseEnd::Ended) | None) => end,
         })
     }
 
