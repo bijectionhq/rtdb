@@ -2590,7 +2590,16 @@ Read off the code: the walk of a distance read offers every fact within the radi
 | A read at the head, or a linearizable SQL statement, also under a scope | Every acknowledged commit. | Confirmed |
 | `adapter_changes`, `adapter_keyed_changes` and SQL changes (`admitted_change_head`) | The changes through the cut that the page names, and nothing about a later one. | Applied |
 | An exact read, or one at or above a cut | The rows at the cut that the answer names. | Applied |
-| A SQL statement that is not linearizable | The rows at the cut that the answer names. It can lag. | Applied |
+| A SQL statement as of a time | Every commit up to that time that was acknowledged before the request. | Applied if its last commit is at or after the time, else confirmed |
+| Any other SQL statement that is not linearizable | The rows at the cut that the answer names. It can lag. | Applied |
+
+`statement_head` chooses the head of a SQL statement, scoped or not.
+A head settles every time up to its last commit, because each later commit takes a later time (`rtdb_tx::system_time::settled`, Verus law `a_settled_time_gains_no_commit`). An answer as of such a time is final.
+As of a later time, the writer confirms its head first. A deposed one refuses `DATABASE_NOT_HELD`, so the reader moves to the successor.
+That answer is not final: a commit in progress can still take a time at or before the one asked. A reader that needs the same rows again reads exactly the cut that the answer names.
+A time that the writer's clock has not reached is refused `rtdb/basis-ahead`, and so is one past the head of a replica or of a cut view.
+Read off the code: `head.cut()` carries the time that the next commit is assigned after.
+`FOR SYSTEM_TIME` inside a statement selects versions among those of the statement's own cut, which the answer names. It says nothing about later commits.
 
 A live feed waits at a confirmed head on a seat (`feed_head`).
 So a feed without a writer epoch ends when its writer is deposed, and does not stay silent on a log that no longer grows there.

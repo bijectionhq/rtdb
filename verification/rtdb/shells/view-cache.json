@@ -152,7 +152,8 @@
       ],
       "require": {
         "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let head = if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*Arc::new\\(mirrored\\)\\s*\\}.*?read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;",
-        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?else if at\\.is_linearizable\\(\\) \\{\\s*Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\)\\s*\\} else \\{\\s*self\\.coalesced_head\\(\\)\\.await\\?\\s*\\};\\s*let admission = self\\.admit_replica_read\\(at\\.required_basis\\(\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let read = read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;\\s*admission\\.require_cut\\(read\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*Ok\\(read\\)\\s*\\}"
+        "a statement as of a time takes a head that settles it or that the writer confirmed": "pub async fn statement_head\\(&self, at: ReadSelector\\) -> Result<Arc<UnopenedHead>> \\{\\s*if at\\.is_linearizable\\(\\) \\{\\s*return Ok\\(Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\)\\);\\s*\\}\\s*let applied = self\\.coalesced_head\\(\\)\\.await\\?;\\s*let ReadPoint::AsOf\\(asked\\) = at\\.point else \\{ return Ok\\(applied\\) \\};\\s*let last = applied\\.cut\\(\\)\\.predecessor_time\\(\\)\\.map\\(\\|time\\| time\\.0\\);\\s*if rtdb_tx::system_time::settled\\(last, asked\\.0\\) \\{\\s*return Ok\\(applied\\);\\s*\\}\\s*if !self\\.is_seat\\(\\) \\|\\| self\\.wall\\.now\\(\\)\\.as_micros\\(\\) < asked\\.0 \\{\\s*return Err\\([^;]*basis_ahead\\(\\)\\);\\s*\\}\\s*Ok\\(Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\)\\)",
+        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?else \\{\\s*self\\.statement_head\\(at\\)\\.await\\?\\s*\\};\\s*let admission = self\\.admit_replica_read\\(at\\.required_basis\\(\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let read = read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;\\s*admission\\.require_cut\\(read\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*Ok\\(read\\)\\s*\\}"
       }
     },
     {
@@ -538,7 +539,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a scoped linearizable statement takes the confirmed head": "let head = if at\\.is_linearizable\\(\\) \\{\\s*placed\\.linearizable_head\\(\\)\\.await\\?\\.into_head\\(\\)\\s*\\} else \\{\\s*placed\\.applied_head\\(\\)\\.await\\?\\s*\\};"
+        "a scoped statement takes the head of an unscoped one": "placed\\.admit_statement_cut\\(cancellation, \\|\\| async \\{\\s*let head = placed\\.handle\\(\\)\\.statement_head\\(at\\)\\.await\\?;"
       }
     }
   ]

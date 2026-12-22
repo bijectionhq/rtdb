@@ -18,7 +18,8 @@ pub enum ReadPoint {
     Linearizable,
     /// One exact committed cut.
     Exact(Basis),
-    /// The greatest surviving version at or before a system time.
+    /// The greatest surviving version at or before a system time. The head it resolves against settles that time, or the
+    /// writer confirmed it for this statement (`DatabaseHandle::statement_head`).
     AsOf(Timestamp),
 }
 

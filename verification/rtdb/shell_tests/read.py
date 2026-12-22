@@ -285,8 +285,12 @@ class ReadShellTests(ShellCase):
             ("a feed waits at a confirmed head on a seat",
              "        if self.is_seat() {\n            return self.linearizable_head()",
              "        if self.follows() {\n            return self.linearizable_head()"),
-            ("a scoped linearizable statement takes the confirmed head",
-             "placed.linearizable_head().await?.into_head()", "placed.applied_head().await?"),
+            ("a scoped statement takes the head of an unscoped one",
+             "placed.handle().statement_head(at).await?", "placed.applied_head().await?"),
+            ("a statement as of a time takes a head that settles it or that the writer confirmed",
+             "if rtdb_tx::system_time::settled(last, asked.0) {", "if true {"),
+            ("a statement as of a time takes a head that settles it or that the writer confirmed",
+             "!self.is_seat() || self.wall.now().as_micros() < asked.0", "!self.is_seat()"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("view-cache", law, original, (mutant,))
@@ -326,6 +330,8 @@ class ReadShellTests(ShellCase):
             ("the mirror applies read admission to the same head that it returns",
              "            Arc::new(mirrored)\n",
              "            self.coalesced_head().await?\n"),
+            ("read admission resolves the cut on the same head",
+             "self.statement_head(at).await?", "self.coalesced_head().await?"),
             ("read admission resolves the cut on the same head",
              "read_capture::admit(&admission.mask(&head), storage, at).await?",
              "read_capture::admit(&admission.mask(&self.applied_head().await?), storage, at).await?"),

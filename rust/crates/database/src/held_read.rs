@@ -10,9 +10,9 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{
     DatabaseHandle,
-    read_capture,
+    read_capture::{self, UnopenedHead},
     read_files::DatabaseFiles,
-    read_selector::ReadSelector,
+    read_selector::{ReadPoint, ReadSelector},
 };
 
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one
@@ -82,21 +82,41 @@ impl EraseBasis for HeldRead {
 
 impl DatabaseHandle {
     /// The admitted cut an unscoped read is served from: the mirrored head's where it admits `at` as the confirmed
-    /// head would, the history floor of the mirror's own image included, otherwise the confirmed one's (the writer's
-    /// own for a linearizable read, the coalesced one otherwise). A floor raised past the mirror only makes a cut
+    /// head would, the history floor of the mirror's own image included, otherwise that of [`Self::statement_head`]. A floor raised past the mirror only makes a cut
     /// refusable from then on: the mirror's files still hold every version at it.
     pub async fn admit_read(&self, storage: &DatabaseFiles, at: ReadSelector) -> Result<AdmittedCut> {
         let head = if let Some(mirrored) = self.mirrored_head(at).await? {
             Arc::new(mirrored)
-        } else if at.is_linearizable() {
-            Arc::new(self.linearizable_head().await?.into_head())
         } else {
-            self.coalesced_head().await?
+            self.statement_head(at).await?
         };
         let admission = self.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
         admission.require_cut(read.cut().basis.position())?;
         Ok(read)
+    }
+
+    /// The head that a statement at `at` may read, scoped or not.
+    ///
+    /// A linearizable statement takes the confirmed head. One as of a time promises every commit up to that time, so it
+    /// takes the applied head only if that head settles the time ([`rtdb_tx::system_time::settled`]). Otherwise the
+    /// writer confirms its head, and a deposed one refuses `DATABASE_NOT_HELD`. A time that the clock has not reached, and
+    /// one past the head of a replica or a cut view, is refused `rtdb/basis-ahead`. Every other statement takes the applied
+    /// head and names its cut.
+    pub async fn statement_head(&self, at: ReadSelector) -> Result<Arc<UnopenedHead>> {
+        if at.is_linearizable() {
+            return Ok(Arc::new(self.linearizable_head().await?.into_head()));
+        }
+        let applied = self.coalesced_head().await?;
+        let ReadPoint::AsOf(asked) = at.point else { return Ok(applied) };
+        let last = applied.cut().predecessor_time().map(|time| time.0);
+        if rtdb_tx::system_time::settled(last, asked.0) {
+            return Ok(applied);
+        }
+        if !self.is_seat() || self.wall.now().as_micros() < asked.0 {
+            return Err(rtdb_fold_persisted::persisted::basis_ahead());
+        }
+        Ok(Arc::new(self.linearizable_head().await?.into_head()))
     }
 
     /// The admitted cut from this seated writer's locally published durable head, without a
@@ -116,7 +136,7 @@ impl DatabaseHandle {
         let Some(head) = self.writes.local_committed_head() else {
             return Ok(None);
         };
-        let head = read_capture::UnopenedHead::from(head);
+        let head = UnopenedHead::from(head);
         let head = match head.opened_alone() {
             Some(head) => head,
             None => head.opened(&self.observe_family_mask().await?),

@@ -946,6 +946,32 @@ async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
     }
 }
 
+/// A read as of a time says that it holds every commit up to that time. A deposed writer says so only for a time that its
+/// last commit settles.
+#[tokio::test]
+async fn a_read_as_of_a_time_is_never_served_short() {
+    let (cell, clock, writer, _seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
+    clock.advance_to(30);
+    let past = first.system_time;
+    let later = Timestamp(past.0 + 5);
+    let ahead = Timestamp(31);
+    // The writer confirms that nothing followed the last commit. No one can say so of a time to come.
+    for time in [past, later] {
+        let read = writer.query().admit(ReadSelector::as_of(time), clock.now(), &cancellation).await.unwrap();
+        assert_eq!(read.cut().basis, first.basis);
+    }
+    let refused = writer.query().admit(ReadSelector::as_of(ahead), clock.now(), &cancellation).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+
+    let _successor = Seat::new(cell.writer(Uuid::from_u128(1), 2).await);
+    let settled = writer.query().admit(ReadSelector::as_of(past), clock.now(), &cancellation).await.unwrap();
+    assert_eq!(settled.cut().basis, first.basis);
+    let refused = writer.query().admit(ReadSelector::as_of(later), clock.now(), &cancellation).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
+}
+
 fn single(key: u8, op: impl Into<Effects>) -> GuardedWrite {
     GuardedWrite { then: op.into(), ..write(key, "", None) }
 }

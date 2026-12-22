@@ -28,6 +28,22 @@ pub fn predecessor(bound: i64) -> Option<i64> {
     bound.checked_sub(1)
 }
 
+/// Whether a head whose last commit has the time `last` holds every commit at or before `asked`, now and later. Each later
+/// commit takes a time after `last` (`assign`), so nothing can be added at or before it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !after(last, asked)))]
+pub fn settled(last: Option<i64>, asked: i64) -> bool {
+    match last {
+        Some(last) => asked <= last,
+        None => false,
+    }
+}
+
+#[test]
+fn a_time_is_settled_up_to_the_last_commit() {
+    assert!(settled(Some(20), 20) && settled(Some(20), 19));
+    assert!(!settled(Some(20), 21) && !settled(None, i64::MIN));
+}
+
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 
 #[derive(Clone, Copy)]

@@ -1,4 +1,4 @@
-use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor};
+use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor, settled};
 use crate::{coord::{Cut, TimedCut, Version}, cursor, event_revision, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
@@ -73,6 +73,16 @@ pub fn every_automatic_assignment_advances(previous: i64, candidate: i64) {
     let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));
     if let Ok(time) = assigned {
         assert(previous < time);
+    }
+}
+
+// LAW TIME-SYSTEM-SETTLED. An answer as of `asked` from a head that settles it is final: no later commit, automatic or
+// hinted, takes a time at or before `asked`.
+pub fn a_settled_time_gains_no_commit(last: Option<i64>, asked: i64, lead: Option<u64>, req: TimeReq) {
+    let held = settled(last, asked);
+    let later = assign(lead, last, req);
+    if let Ok(time) = later {
+        assert(held ==> asked < time);
     }
 }
 

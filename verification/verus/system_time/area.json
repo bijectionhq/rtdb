@@ -1,5 +1,5 @@
 {
-  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases. Recovery and archival compare exact ordinal sets and system time with the original checked notice.",
+  "summary": "Clock quotient, exact receipt and Submit frame order on typed database cuts from recovery, reservation and rebind through stage and readback. Replay consumes one canonical erasure identifier for each original erase ordinal under the checked receipt position. The ledger notice admits exactly this batch’s unique operation ordinals, and membership matches the selected erases. Recovery and archival compare exact ordinal sets and system time with the original checked notice. A head settles every time up to its last commit, so an answer as of such a time is final.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -97,6 +97,8 @@
     "proof::laws::an_advancing_clock_is_used_unchanged": "verification/verus/system_time/laws.rs",
     "proof::laws::every_automatic_assignment_advances": "verification/verus/system_time/laws.rs",
     "proof::laws::the_maximum_cannot_be_advanced": "verification/verus/system_time/laws.rs",
+    "proof::production::settled": "rust/crates/tx/src/system_time.rs",
+    "proof::laws::a_settled_time_gains_no_commit": "verification/verus/system_time/laws.rs",
     "proof::production::assign": "rust/crates/tx/src/system_time.rs",
     "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
     "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
@@ -168,6 +170,23 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "an_open_time_is_settled": {
+      "defect": "A head settles a time after its last commit, which the next commit can still take.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "        Some(last) => asked <= last,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_events_share_an_ordinal": {"defect": "The next write starts at the last ordinal given.", "mutate": [{"file": "rust/crates/fold-persisted/src/live/event_revision.rs", "find": "    Some(next + rows)", "replace": "    Some(next + rows.saturating_sub(1))"}], "expect": [{"file": "rust/crates/fold-persisted/src/live/event_revision.rs", "function": "claim", "category": "postcondition not satisfied"}]},
     "standing_time": {
       "defect": "A writer blesses an entry at a different admission time.",
