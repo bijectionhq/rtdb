@@ -111,6 +111,10 @@ impl SubmitSession {
                     fields::outcome_cut(validated.cut.as_ref(), &database)?;
                     Outcome::Validated(validated)
                 }
+                Ok(SubmitResult::AnswerErased(answer)) => {
+                    data::answer_erased(&answer, &database)?;
+                    Outcome::AnswerErased(answer)
+                }
                 Ok(SubmitResult::FenceNoop(applied)) => {
                     data::fence_noop(&applied, &database)?;
                     Outcome::Applied(applied)

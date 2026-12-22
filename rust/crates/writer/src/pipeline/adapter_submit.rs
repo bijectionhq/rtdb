@@ -175,10 +175,34 @@ impl WriteView<'_> {
     }
 
     /// `receipt` with its own frame and that frame's inclusion proof under the original seal of the batch holding it
-    /// ([`Self::adapter_exact_seal`]); no frame for an answer that recorded none.
+    /// ([`Self::adapter_exact_seal`]). A key whose answer was erased or undone has the frame at its position when the log or
+    /// its archive still holds one ([`Self::erased_decision`]). No frame for any other answer that recorded none.
     pub(super) async fn submit_seal(&self, receipt: Receipt) -> Result<(Receipt, Option<SealedFrame>)> {
-        let seal = Box::pin(self.adapter_exact_seal(&receipt)).await?;
+        let seal = match &receipt.adapter {
+            Some(adapter::Evidence::Unrecorded(adapter::Refusal::RetryUnverifiable { position })) =>
+                Box::pin(self.erased_decision(*position)).await,
+            _ => Box::pin(self.adapter_exact_seal(&receipt)).await?,
+        };
         Ok((receipt, seal))
+    }
+
+    /// The frame of the typed decision at `position`, whose receipt no longer says what it was. Its header still signs that a
+    /// decision was recorded there, under a commitment nobody can open once the salt went with the receipt.
+    /// The position alone is already the definite answer, so a frame that cannot be read is left out and never fails it. A
+    /// decision of an in-process caller signs no commitment and has nothing to show.
+    async fn erased_decision(&self, position: rtdb_value::coord::Version) -> Option<SealedFrame> {
+        let at = self.cut_lsn(position).ok()?;
+        let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0);
+        let found = async {
+            match self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await? {
+                Some(frame) if frame.signs_decision() => self.commit_shown(frame).await.map(Some),
+                _ => Ok(None),
+            }
+        }.await;
+        found.unwrap_or_else(|error: Anomaly| {
+            tracing::debug!(target: "rtdb::writer::commit", position = position.0, %error, "An erased answer goes out without its frame");
+            None
+        })
     }
 
     /// A caller-supplied receipt is a nomination. Only the durable Home row

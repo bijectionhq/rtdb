@@ -188,6 +188,10 @@ impl Adapter {
                             .collect(),
                     })
                 }
+                // The reference model names this answer by its cause: the key is decided there and its answer is gone.
+                Outcome::AnswerErased(answer) => Decision::Refused(Refusal::RetryUnverifiable {
+                    position: Version(answer.cut.ok_or("an erased answer lacks its position")?.position),
+                }),
                 Outcome::Decided(_) => return Err("Decided is not a terminal reply".into()),
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {

@@ -52,6 +52,17 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
     Ok(())
 }
 
+/// An erased answer names its position, and carries its frame, that frame's seal and the time they sign, or none of them.
+pub(crate) fn answer_erased(answer: &proto::AnswerErased, database: &[u8]) -> Result<(), Status> {
+    outcome_cut(answer.cut.as_ref(), database)?;
+    let timed = answer.cut.as_ref().filter(|cut| cut.position > 0).map(|cut| cut.time_micros.is_some());
+    let proved = answer.frame.is_some();
+    if timed != Some(proved) || answer.sealed.is_some() != proved || (answer.commit.is_some() && !proved) {
+        return Err(internal("an erased answer carries its position and all or none of its frame's proof"));
+    }
+    Ok(())
+}
+
 pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
     outcome_cut(Some(cut), database)?;
     if cut.position == 0 || cut.time_micros.is_none() {

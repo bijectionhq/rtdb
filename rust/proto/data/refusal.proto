@@ -78,7 +78,8 @@ message Refusal {
   reserved 55;
   reserved "pool_head_replay_history_lost";
   // The key's decision was recorded at position, and its answer was since erased
-  // or undone by a restore. It is final for the key: no retry gets the answer
+  // or undone by a restore. A Submit or Publish answers AnswerErased instead;
+  // a lookup by key gets this. It is final for the key: no retry gets the answer
   // back. The original may have applied its writes, so this is never evidence
   // that it did not, and never a reason to send the request under a new key.
   message RetryUnverifiable { uint64 position = 1; }
@@ -540,9 +541,9 @@ message Refusal {
     Empty leads_too_far = 9;
     AssertFailed assert_failed = 10;
     Empty key_conflict = 11;
-    // The retry key's original answer is no longer retained, or RTDB cannot
-    // tell whether an earlier attempt under it committed. Nothing was applied:
-    // the request is not run again under that key. An erase is idempotent in
+    // The retry key is past its horizon, so RTDB no longer says what an earlier
+    // send under it did: it may have applied (effect MAY_HAVE_APPLIED). This
+    // send applied nothing, and no send under the key ever will. An erase is idempotent in
     // effect, so its caller issues the same erase again under a new retry key.
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.

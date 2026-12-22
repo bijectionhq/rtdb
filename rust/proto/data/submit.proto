@@ -528,9 +528,9 @@ message Applied {
   // commit bound and signature can differ from the first reply's.
   // The receipt is retained for the shorter of 24 hours and the history window
   // after the decision, or until the horizon a bounded key names. A later retry
-  // is refused KeyExpired. If an erasure or a restore removed the answer first,
-  // the retry is refused RetryUnverifiable at its position. Both leave the
-  // effect MAY_HAVE_APPLIED, and neither says that nothing was applied.
+  // is refused KeyExpired with effect MAY_HAVE_APPLIED. If an erasure or a
+  // restore removed the answer first, the retry is answered AnswerErased.
+  // Neither says that nothing was applied.
   // A read at cut.position returns the rows there with the same frame
   // digest and Exact seal for as long as that cut is retained.
   SealEvidence sealed = 4;
@@ -633,6 +633,31 @@ message Decided {
   SpeculativeGeneration generation = 2;
 }
 
+// The retry key was decided at cut, as applied or as refused, and an erasure or
+// an in-place restore has since removed the answer. This is final for the key:
+// RTDB will never run a request under it and cannot say more about it. It is no
+// evidence that nothing was applied, and no reason to send the request under a
+// new key.
+//
+// RTDB can no longer compare the request with the one that was decided, so a
+// different request under the same key hears the same.
+//
+// The frame proves, when present, that a certified writer recorded some typed
+// decision at cut and, with the seal and commit, that the decision was
+// committed. The salt that tied it to this key, this request and an outcome was
+// erased with the answer, so that it is this key's decision is RTDB's word.
+// rtdb_adapter_api::evidence::reply::ReplyVerifier::erased checks it.
+message AnswerErased {
+  // Always names the position. The time is present exactly with the frame,
+  // whose header signs it.
+  Cut cut = 1;
+  // Absent when the log and its archive hold no frame of this database at cut,
+  // as for a decision that a fork inherited.
+  SealEvidence sealed = 2;
+  FrameEvidence frame = 3;
+  CommitEvidence commit = 4;
+}
+
 message SubmitReply {
   bytes database_id = 100;
   oneof outcome {
@@ -640,11 +665,12 @@ message SubmitReply {
     Validated validated = 2;
     Refusal refusal = 3;
     Decided decided = 5;
+    AnswerErased answer_erased = 7;
   }
   // On a conditional refusal, the list addressed by mutation_index:
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
   optional SubmitSite refusal_site = 4;
-  // Present with a recorded refusal when the request asked for an Exact seal.
+  // Present with every recorded refusal of a Submit or Publish.
   // rtdb_adapter_api::evidence::reply::ReplyVerifier::refused checks the refusal against it.
   RecordedRefusalEvidence refusal_evidence = 6;
 }

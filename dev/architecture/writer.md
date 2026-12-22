@@ -427,7 +427,10 @@ Every field of a retry's reply apart from its seal and frame is a function of th
 The ordinary history floor trails receipt retention, so only `RaiseFloor` can pass the cut of a retained receipt.
 The raise ends reads at that cut and not its retries: every frame reaches the seal archive before its segment's records go, below the floor as above it, and collection keeps a pack until 24 hours (`RECEIPT_RETENTION`) after its last frame (`Archive::evidence_bound`).
 A pack holds signed headers and salted commitments, so it keeps no plaintext, key or guessable digest of what a purge erased.
-A retry within its horizon therefore returns its original evidence, a retry of an erased or undone answer is refused `RetryUnverifiable` at its position, and a later retry is refused `KeyExpired`.
+A retry within its horizon therefore returns its original evidence, a retry of an erased or undone answer gets `AnswerErased` at its position, and a later retry is refused `KeyExpired`.
+`AnswerErased` is an outcome of its own and not a refusal: the key is decided, its answer is gone for good, and nothing about it says that the request was not applied.
+`WriteView::erased_decision` adds the frame at that position when it can be read, because its header still signs that a typed decision was recorded there.
+The salt that tied the decision to the key went with the receipt, so `ReplyVerifier::erased` returns the position as RTDB's word (`rtdb_says_decided_at`) and the signed decision (`SomeDecision`) as separate facts.
 `WriteView::adapter_exact_seal` answers `rtdb.adapter/cut-retired` only to a call that outlived the horizon of a receipt it had already read; Submit and Publish report it as `CutRetired` at the decision's cut with `MAY_HAVE_APPLIED`.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4) across three explicit in-process stage handoffs (`pipeline/writer/stages.rs`): `Resolve -> Log -> Apply`.

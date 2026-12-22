@@ -1398,6 +1398,10 @@ impl WriteCall {
                 let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
                 Ok(SubmitResult::Applied(proto::Applied { sealed: Some(sealed), frame: Some(frame), commit, ..applied }))
             }
+            // The position is the answer. A frame that cannot be read or shown leaves it as RTDB's word and takes nothing back.
+            SubmitResult::AnswerErased(answer) => Ok(SubmitResult::AnswerErased(
+                exact.and_then(|exact| erased_evidence(database, &answer, exact)).unwrap_or(answer),
+            )),
             SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _, appended_nothing: _ } => {
                 require_plain_cut()?;
                 // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
@@ -1762,6 +1766,20 @@ fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit(
 
 /// Why a write whose key may hold a decision got no answer. A retained receipt whose cut the history floor has passed
 /// names that cut, the one its decision committed at.
+/// `answer` with the frame at its position, whose header signs the cut's time.
+fn erased_evidence(
+    database: DatabaseId, answer: &proto::AnswerErased, exact: rtdb_log::sealed_frame::SealedFrame,
+) -> Option<proto::AnswerErased> {
+    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
+
+    let position = answer.cut.as_ref()?.position;
+    let opening = exact.require_home_cut(rtdb_value::coord::Cut::new(database.0, position), exact.position().ok()?, &AlignedFacts).ok()?;
+    let FrameClock::Batch(time) = AlignedFacts.clock(&opening).ok()? else { return None };
+    let cut = proto::Cut { time_micros: Some(time.0), ..answer.cut.clone()? };
+    let (sealed, frame, commit) = frame_sealed_exactly(Some(exact), &cut).ok()?;
+    Some(proto::AnswerErased { cut: Some(cut), sealed: Some(sealed), frame: Some(frame), commit })
+}
+
 fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
     if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())

@@ -222,6 +222,7 @@
     "proof::commit::advances": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs",
+    "proof::commit::attests": "rust/crates/history/src/writer_evidence/commit.rs",
     "proof::clock_envelope::join": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::joined_least": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::new": "rust/crates/log/src/clock_envelope.rs",
@@ -2727,6 +2728,40 @@
         {
           "file": "rust/crates/history/src/writer_evidence/commit.rs",
           "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_undecided": {
+      "defect": "An erased answer names a frame that commits to no decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "        None => None,\n        Some(_)",
+          "replace": "        None => Some(Standing::SignedOnly),\n        Some(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "attests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_overstated": {
+      "defect": "A decision without a signed commit is reported as committed after its answer was erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "find": "Some(_) => Some(if shown { Standing::Committed } else { Standing::SignedOnly }),",
+          "replace": "Some(_) => Some(Standing::Committed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "attests",
           "category": "postcondition not satisfied"
         }
       ]

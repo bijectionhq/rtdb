@@ -67,6 +67,19 @@ theorem shown_in_journal (inj : ChainInjective H) (reach : Reachable H d0 a) {S 
     have within : p ≤ sr.E := by omega
     exact .inl ((journal_head_iff inv p).mpr (.inl (Nat.le_trans within (inv.history_agree sealedAt).2)))
 
+/-- What the production `attests` answers for a frame whose decision commitment no longer opens: nothing when the header
+commits to no decision, else whether signatures show the frame committed. -/
+def attests {C : Type} (signed : Option C) (shown : Bool) : Option Bool :=
+  signed.map fun _ => shown
+
+/-- An erased answer is the same for every decision that could stand at its position, so it settles neither whose the
+decision was nor what it decided. That it was the caller's key's is RTDB's word. -/
+theorem attests_hides_the_decision {C : Type} (one other : C) (shown : Bool) :
+    attests (some one) shown = attests (some other) shown := rfl
+
+/-- Control: a frame that commits to no decision attests none, however well its commit is shown. -/
+theorem undecided_attests_nothing {C : Type} (shown : Bool) : attests (none : Option C) shown = none := rfl
+
 /-- Control: a batch whose only signed commit lies below it is not shown, however faithful its writer is. -/
 theorem signed_only_shows_nothing {p c : Nat} (below : c < p) : ¬ (Claims.mk [c] none).shown p := by
   intro shown

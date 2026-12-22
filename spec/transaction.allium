@@ -669,7 +669,7 @@ rule CommitTransaction {
 -- For a live comparable direct Submit, ReceiptReplay.stored_retry_iff relates the aligned StoredReceipt comparison to that judgment under separation of the two comparison inputs.
 -- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.
 -- An in-place restore leaves every receipt row in place, and the row's position against the restored intervals says whether the restore undid it (history.allium UndoneReceiptReadsAsRedacted).
--- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt, RetryUnverifiable at its recorded position with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
+-- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt at its recorded position: AnswerErased to an adapter Submit or Publish, and elsewhere RetryUnverifiable with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
 -- The undone receipt is evidence that the key was used, not that its effect survives, and it grants no fresh decision under that key: an APPLIED reported before the restore is answered MAY_HAVE_APPLIED and is never applied again under the same key.
 -- The first byte of a perpetual retry identity is zero and its payload has 16 to 63 bytes.
 -- A bounded identity sets the high bit of an eight-byte big-endian prefix whose remaining 63 bits are its horizon, followed by a nonce of 16 to 56 bytes.
@@ -1631,7 +1631,7 @@ rule JudgeTypedGuards {
     -- A missing read suspends the round before a slot is filled.
     -- In either selection order the publication binds the full prefetched seek as well as reads made by the chosen arm.
     -- Closing the sole subject of an ended nonmatching row in that seek hides even a guard-only publication's body.
-    -- While retained, the occupied key then answers RetryUnverifiable at the original position even for a changed intent.
+    -- While retained, the occupied key then answers AnswerErased at the original position even for a changed intent.
     -- Only a separate Unchanged certificate may narrow history, retaining the original since for basis and image checks.
     -- An empty membership result removes the data scan only.
     -- After basis, clearance and registry validation, both guards still reject ordering before the requested present at their original ordinal.
@@ -2064,7 +2064,11 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Every Submit and Publish reply that states a commit carries its frame, that frame's Exact seal and the salt of its signed decision; no request can ask for less.
 -- A retry opens the same frame in the same batch, and only the seal's commit bound and signature can come from a later signing.
 -- A history floor raised above the receipt's cut ends reads at that cut and not the retry: until the receipt's horizon a retry still opens the same frame.
--- A retry whose answer an erasure or a restore removed is refused RetryUnverifiable at the decision's position with an unsettled effect: it neither says that nothing was applied nor admits the request again.
+-- A Submit or Publish whose answer an erasure or a restore removed is answered AnswerErased at the decision's position: the key was decided there, as applied or as refused.
+-- AnswerErased is final for the key, never says that nothing was applied and never invites the request under a new key.
+-- It carries the frame at that position, its seal and commit when the log or its archive holds them, and the position alone otherwise.
+-- That frame proves that a certified writer recorded some typed decision there.
+-- That it is this key's decision is RTDB's word, because the salt that opened the header's commitment went with the receipt.
 -- A retry past the horizon is refused KeyExpired with an unsettled effect.
 -- Replayed status and request-local reservation guards do not identify the durable decision.
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.

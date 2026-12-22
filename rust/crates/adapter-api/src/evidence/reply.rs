@@ -8,7 +8,8 @@
 use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
-use rtdb_history::writer_evidence::{Standing, Unsettled, settle};
+pub use rtdb_history::writer_evidence::Standing;
+use rtdb_history::writer_evidence::{Unsettled, attests, settle};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
@@ -38,6 +39,28 @@ impl Commitment {
             Self::SignedOnly(_) => Err(Invalid::Downgrade.anomaly()),
         }
     }
+}
+
+/// A key whose answer an erasure or an in-place restore removed.
+///
+/// The two parts rest on different authority and are never one claim. `rtdb_says_decided_at` is RTDB's word: that the
+/// caller's key was decided, as applied or as refused, at this position. `signed` is what signatures prove, and it names no
+/// key, request or outcome.
+#[derive(Debug)]
+#[must_use]
+pub struct ErasedAnswer {
+    pub rtdb_says_decided_at: u64,
+    /// `None` when the reply carries no frame.
+    pub signed: Option<SomeDecision>,
+}
+
+/// A certified writer recorded a typed decision at `at`. Whose it was, and what it decided, is not shown: the salt that
+/// opened its commitment is gone.
+#[derive(Debug)]
+#[must_use]
+pub struct SomeDecision {
+    pub at: AppliedOpening,
+    pub standing: Standing,
 }
 
 /// The scope a caller verifies replies for.
@@ -133,6 +156,35 @@ impl<'a> ReplyVerifier<'a> {
             &Outcome::Refused(class),
         )?;
         Ok((class, opened))
+    }
+
+    /// Verifies a reply that says the answer under the caller's key was erased.
+    ///
+    /// The caller may settle its send as decided, with an outcome it will never learn: RTDB runs no request under that key
+    /// again. It must not settle it as not applied. That this key was decided is RTDB's word, and the signed part of the
+    /// answer cannot change that, because erasing the answer destroyed the salt that tied the decision to the key. A frame
+    /// that is not a certified writer's, not at the stated cut or commits to no decision is refused.
+    pub fn erased(&self, reply: &proto::SubmitReply) -> Result<ErasedAnswer> {
+        let malformed = || Invalid::Malformed.anomaly();
+        let Some(proto::submit_reply::Outcome::AnswerErased(answer)) = &reply.outcome else { return Err(malformed()) };
+        let cut = required(&answer.cut)?;
+        if reply.database_id.as_ref() != self.database || cut.database_id.as_ref() != self.database {
+            return Err(Invalid::Identity.anomaly());
+        }
+        if cut.position == 0 { return Err(malformed()); }
+        let signed = match (&answer.sealed, &answer.frame) {
+            (None, None) if answer.commit.is_none() && cut.time_micros.is_none() => None,
+            (Some(sealed), Some(frame)) => {
+                let (frame, at) = exact_frame_at(sealed, frame, cut, self.database)?;
+                self.admit_writer(&frame)?;
+                let proof = super::commit::from_wire(answer.commit.as_ref()).map_err(Invalid::anomaly)?;
+                let shown = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
+                let standing = attests(at.decision, shown).ok_or_else(|| Invalid::Ack.anomaly())?;
+                Some(SomeDecision { at, standing })
+            }
+            _ => return Err(malformed()),
+        };
+        Ok(ErasedAnswer { rtdb_says_decided_at: cut.position, signed })
     }
 
     /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` of `request`, sent by `principal`

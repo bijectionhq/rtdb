@@ -192,6 +192,13 @@ pub fn receipt_submit(
                 took_alternative: *branch == tx::Branch::Alternative,
             }))
         }
+        // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.
+        Some(tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position })) => {
+            Ok(SubmitResult::AnswerErased(proto::AnswerErased {
+                cut: Some(proto::Cut { database_id: to_wire(database), position: position.0, time_micros: None }),
+                ..Default::default()
+            }))
+        }
         Some(evidence @ tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
         Some(evidence) => {
             let mut result = evidence.recorded(applied).map(|recorded| complete_submit(database, recorded)).ok_or_else(unavailable)?;

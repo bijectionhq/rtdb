@@ -2123,6 +2123,9 @@ async fn a_conditional_erase_withholds_its_branch_from_every_retry() {
         let retried = submit(&mut writer, epoch, erase).await;
         if both_erase {
             assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: first.basis.version() })));
+            let (_, frame) = writer.write_view().submit_seal(retried).await.unwrap();
+            assert!(frame.as_ref().is_some_and(|frame| frame.signs_decision() && frame.shows_commit()));
+            frame_sealed_exactly(frame, first.basis.position());
         } else {
             assert_eq!((retried.basis, retried.adapter), (first.basis, first.adapter));
         }
@@ -2406,6 +2409,8 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
             let answer = submit(&mut writer, epoch, request.clone()).await;
             assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
                 "rewritten: {rewritten}");
+            let (_, frame) = writer.write_view().submit_seal(answer).await.unwrap();
+            frame_sealed_exactly(frame, recorded.basis.position());
         }
         let kept = submit(&mut writer, epoch, requests[0].clone()).await;
         assert!(kept.replayed);

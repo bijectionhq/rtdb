@@ -164,3 +164,21 @@ pub fn settle(signed: Option<Digest32>, stated: &Digest32, shown: bool, replayed
     if shown { return Ok(Standing::Committed); }
     if replayed { Ok(Standing::SignedOnly) } else { Err(Unsettled::Unshown) }
 }
+
+/// What a frame shows once the salt of its decision is gone. `signed` is the decision commitment in the authenticated frame,
+/// and `shown` what [`shown`] answered for that frame. A frame that commits to no decision shows none.
+///
+/// Nothing here names a key, a request or an outcome: the commitment no longer opens, so two decisions at one cut would
+/// give the same answer.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) == (signed is None),
+    (out matches Some(Standing::Committed)) == (signed is Some && shown),
+    (out matches Some(Standing::SignedOnly)) == (signed is Some && !shown),
+))]
+pub fn attests(signed: Option<Digest32>, shown: bool) -> Option<Standing> {
+    match signed {
+        None => None,
+        Some(_) => Some(if shown { Standing::Committed } else { Standing::SignedOnly }),
+    }
+}

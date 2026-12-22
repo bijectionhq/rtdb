@@ -503,6 +503,45 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
 }
 
 #[test]
+fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
+    use rtdb_adapter_api::evidence::reply::{ReplyVerifier, Standing};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = segment.db.db.0.to_be_bytes();
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database, &trust);
+    let cut = |time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 2, time_micros };
+    let reply = |answer: proto::AnswerErased| proto::SubmitReply {
+        database_id: Bytes::copy_from_slice(&database), outcome: Some(proto::submit_reply::Outcome::AnswerErased(answer)), ..Default::default()
+    };
+    let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some([8; 32]));
+    let proved = proto::AnswerErased { cut: Some(cut(Some(2))), sealed: Some(sealed), frame: Some(frame), commit: None };
+    let answer = verifier.erased(&reply(proved.clone())).unwrap();
+    let signed = answer.signed.unwrap();
+    assert_eq!((answer.rtdb_says_decided_at, signed.at.version, signed.standing), (2, 2, Standing::Committed));
+
+    let bare = verifier.erased(&reply(proto::AnswerErased { cut: Some(cut(None)), ..Default::default() })).unwrap();
+    assert_eq!(bare.rtdb_says_decided_at, 2);
+    assert!(bare.signed.is_none(), "a position without a frame is RTDB's word alone");
+
+    let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, 0);
+    let refused = [
+        ("a frame that commits to no decision", proto::AnswerErased { sealed: Some(sealed), frame: Some(frame), ..proved.clone() }),
+        ("a frame at another position", proto::AnswerErased { cut: Some(proto::Cut { position: 3, ..cut(Some(3)) }), ..proved.clone() }),
+        ("a time the frame does not sign", proto::AnswerErased { cut: Some(cut(Some(9))), ..proved.clone() }),
+        ("a time without its frame", proto::AnswerErased { cut: Some(cut(Some(2))), ..Default::default() }),
+        ("a frame without its seal", proto::AnswerErased { sealed: None, ..proved.clone() }),
+        ("no position", proto::AnswerErased::default()),
+    ];
+    for (part, answer) in refused {
+        assert!(verifier.erased(&reply(answer)).is_err(), "{part}");
+    }
+    assert!(ReplyVerifier::new("other", database, &trust).erased(&reply(proved)).is_err());
+    assert!(verifier.erased(&proto::SubmitReply { database_id: Bytes::copy_from_slice(&database), ..Default::default() }).is_err());
+}
+
+#[test]
 fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
     use rtdb_history::lineage::DatabaseClass;

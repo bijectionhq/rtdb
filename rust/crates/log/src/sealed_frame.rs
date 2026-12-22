@@ -159,6 +159,11 @@ impl SealedFrame {
             || self.commit.successor.is_some() || self.commit.links.iter().any(|link| link.commit >= at))
     }
 
+    /// Whether the header commits to a typed decision.
+    pub fn signs_decision(&self) -> bool {
+        matches!(&self.frame.opening.header, rtdb_history::frame_header::FrameHeader::Continuing(header) if header.decision_digest().is_some())
+    }
+
     pub fn home_version(&self, facts: &dyn FrameFacts) -> Result<Version> {
         facts.home_version(&self.frame.verify(&self.witness, self.position()?)?)
     }

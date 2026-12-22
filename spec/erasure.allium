@@ -519,7 +519,7 @@ entity RedactedReceipt {
     fingerprintless_body: Boolean
 
     invariant StillOccupied {
-        -- A redacted receipt is never absent: a retry under its key answers RetryUnverifiable at its recorded position, or KeyExpired once its retention lapsed.
+        -- A redacted receipt is never absent: a retry under its key answers AnswerErased at its recorded position, or KeyExpired once its retention lapsed.
         occupies_key and not retry_executes
     }
 
@@ -538,7 +538,7 @@ rule ReceiptsRedactWhatErasureCovers {
     -- The captured mask redacts a receipt row by its attachment exactly as an attached application put: the payload-free tombstone keeps its slot, position and system time.
     -- A receipt a restore undid keeps its row, which this mask and purge reach like any other, and reads as a redacted one (history.allium UndoneReceiptReadsAsRedacted).
     -- Physical purge searches rtdb$receipts files by attachment as it searches held copies, and patches each reached receipt version to a payload-free tombstone in its original slot.
-    -- Redaction keeps prior-use occupancy: a key whose receipt is redacted for a counted row is still occupied and answers RetryUnverifiable, never absent.
+    -- Redaction keeps prior-use occupancy: a key whose receipt is redacted for a counted row is still occupied and answers AnswerErased, never absent.
     -- Every erase searches the receipt ledger for the units it closed, for the subjects, aggregates and lineage-wide entry it closes among the receipts before it, and for its own withheld receipt (erasure ReceiptDependencies).
     -- The pass orders the erase on each line of the issuer's subtree at that line's own recorded reflection, or above every receipt of a line that has recorded none, so one pass reaches the same receipts the mask does (erasure SourceCuts ordering).
     -- An ancestor's receipts are reached through the prefix the issuer inherited and no further.
@@ -562,7 +562,7 @@ entity ReceiptOfAnErase {
 
     invariant AnswerOverErasedRowsIsWithheld {
         -- Any other answer folds rows the erase covered or tells which of two erasing arms they selected, so its receipt carries the withheld entry and is redacted from its own decision on.
-        -- A retry answers RetryUnverifiable at the commit position, where EraseStatus confirms each erase of the batch.
+        -- A retry answers AnswerErased at the commit position, where EraseStatus confirms each erase of the batch.
         -- The first reply, and a caller joined to it before its release, carry the whole answer: the decision was judged before the erase.
         -- For a request without an alternative or guards, that its answer was withheld shows one bit: the erase or its batch moved a deadline, a bound or an add.
         not acknowledgement_only implies not replays_answer

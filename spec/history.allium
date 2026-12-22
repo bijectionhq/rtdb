@@ -1212,7 +1212,7 @@ rule UndoneReceiptReadsAsRedacted {
     -- The checkpoint binds the restore prefix length and the birth suffix of its file caps.
     -- Materialization filters both parts at the same frontier and preserves every surviving cap's origin.
     -- One observable answer, in the persisted and the embedded host alike, for a retry key whose receipt an in-place restore undid: the answer of a redacted receipt at the receipt's recorded position and time.
-    -- Before its key expires or its retention lapses a retry is RetryUnverifiable at that position (MAY_HAVE_APPLIED); after, KeyExpired; never a replay of the recorded outcome and never a fresh decision under the key.
+    -- Before its key expires or its retention lapses a retry is answered AnswerErased at that position and a status RetryUnverifiable (MAY_HAVE_APPLIED); after, KeyExpired; never a replay of the recorded outcome and never a fresh decision under the key.
     -- Before comparing or redacting a stored body, its origin must name this database or a recorded ancestor through the minimum of all intervening birth cuts.
     -- A foreign or lost origin is invalid evidence even when the receiving line has reached or reused that position.
     -- The persisted host finds the row the restore left in place and judges its recorded position against the undone intervals of this history (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
