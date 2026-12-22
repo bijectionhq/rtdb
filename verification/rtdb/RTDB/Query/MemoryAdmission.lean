@@ -168,9 +168,9 @@ theorem ordinary_is_two_budgets (p c parent child bytes : Nat) :
       (Logkeeper.Budget.slots c).admit child bytes = true := by
   rw [ordinary_charge, Logkeeper.Budget.slots_admit_iff, Logkeeper.Budget.slots_admit_iff]
   by_cases fits : parent + bytes ≤ p ∧ child + bytes ≤ c
-  · rw [if_pos fits]
+  · rw [ite_eq_left fits]
     exact ⟨fun _ => fits, fun _ => rfl⟩
-  · rw [if_neg fits]
+  · rw [ite_eq_right fits]
     exact ⟨fun admitted => Bool.noConfusion admitted, fun admitted => absurd admitted fits⟩
 
 /-- **A prepaid region cannot overspend its payer** (`MemoryBudget::prepay`). The payer
