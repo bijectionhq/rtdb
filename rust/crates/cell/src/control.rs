@@ -4,6 +4,7 @@
 //! cell peer protocol).
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
+mod act_sends;
 mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
@@ -23,10 +24,12 @@ use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, Retry}};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+use act_sends::{ActSends, Next};
 
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
@@ -165,37 +168,23 @@ impl ActDispatcher for ControlDispatcher {
             }
         }
         let request = peer::Request::Act(act);
-        let mut failure = None;
+        let mut sends = ActSends::new();
         for target in targets.into_iter().take(CANDIDATES) {
-            if budget.expired() { return Err(dispatch_unavailable()); }
-            let answer = match self.request_target(&target, &request, budget).await {
-                Ok(answer) => answer,
-                Err(error) if error.prior_use_unknown() => return Err(error),
-                Err(error) => {
-                    failure = Some(error);
-                    continue;
-                }
-            };
-            match answer {
-                Answer::Acted(outcome) => return Ok(outcome),
-                Answer::Refused(refusal) => match refusal.retry() {
-                    rtdb_value::error::Retry::Never | rtdb_value::error::Retry::ResolveFirst => return Err(refusal),
-                    rtdb_value::error::Retry::Now => failure = Some(refusal),
-                    rtdb_value::error::Retry::Later => {
-                        if let Some(delay) = refusal.retry_after()
-                            && !budget.retry_after(delay).await
-                        {
-                            return Err(dispatch_unavailable());
-                        }
-                        failure = Some(refusal);
-                    }
-                },
-                _ => {
-                    failure = Some(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
-                }
+            if budget.expired() { return Err(sends.expired()); }
+            match sends.answered(self.request_target(&target, &request, budget).await) {
+                Next::Acted(outcome) => return Ok(outcome),
+                Next::End(error) => return Err(error),
+                Next::Ask => {}
+            }
+            // A node that names another candidate asks for no wait.
+            if let Some(error) = sends.last().filter(|error| error.kind.retry() == Retry::Later)
+                && let Some(delay) = error.retry_after()
+                && !budget.retry_after(delay).await
+            {
+                return Err(sends.expired());
             }
         }
-        Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
+        Err(if budget.expired() { sends.expired() } else { sends.exhausted() })
     }
 
     async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
@@ -206,7 +195,7 @@ impl ActDispatcher for ControlDispatcher {
             if budget.expired() { return Err(dispatch_unavailable()); }
             match self.request_target(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
-                Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
+                Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), Retry::Never) => {
                     return Err(refusal);
                 }
                 Ok(Answer::Refused(refusal)) => failure = Some(refusal),
@@ -587,7 +576,7 @@ impl ControlPlane {
             loop {
                 match self.desk.genesis_database(database).await {
                     Ok(()) => return Ok(()),
-                    Err(error) if error.retry() != rtdb_value::error::Retry::Never => {
+                    Err(error) if error.retry() != Retry::Never => {
                         tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
                             "Waiting to commission a genesis database");
                         tokio::time::sleep(error.retry_after().unwrap_or(Duration::from_secs(2)).min(ACT_TIMEOUT)).await;

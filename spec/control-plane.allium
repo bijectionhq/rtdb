@@ -4,6 +4,8 @@
 -- Re-arming an existing occurrence keeps its generation.
 -- A failed draw publishes no new identity or timer generation.
 -- A dispatch budget carries the issuing monotonic clock and an absolute cutoff across lookup, retry, fencing and peer exchange.
+-- Control offers an act to one node of the pool after another. Once one of them may have applied it, every later error of the call says so, a definite refusal by another node included.
+-- An answer that may have applied and gives no way to repeat it ends the call.
 -- An exact member read shortens that budget to its settlement interval and samples lease time separately at issue.
 -- Completion at the cutoff is unknown, even when a result becomes ready on the same turn.
 -- A simulation observing an attached writer samples its applied physical position only under a serving host and the checked active segment of the same held seat and scope.
