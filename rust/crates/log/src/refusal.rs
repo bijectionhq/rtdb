@@ -111,7 +111,8 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
-        | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
+        | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
+        Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
     };
     Anomaly::from_code(code, format!("{error:?}"))
@@ -175,7 +176,8 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Exists => Anomaly::from_code(crate::errors::DATABASE_EXISTS, "The database already has a head"),
         Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
         Refusal::Equivocated { .. } => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
-        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
+        Refusal::Exhausted => crate::segment_log::log_exhausted(),
+        Refusal::FormatUnsupported | Refusal::Corrupted => {
             Anomaly::from_code(crate::errors::LOG_FORMAT, "The log served a value this build cannot read")
         }
         Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),

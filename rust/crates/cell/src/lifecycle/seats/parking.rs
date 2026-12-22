@@ -48,10 +48,14 @@ impl Seats {
 
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
-        let reseated = match self.roll(db, no_reopening()).await? {
-            Rolled::Released => return Err(not_held(db)),
-            Rolled::Reseated(_) => true,
-            Rolled::Kept | Rolled::InPlace => false,
+        let reseated = match self.roll(db, no_reopening()).await {
+            Ok(Rolled::Released) => return Err(not_held(db)),
+            Ok(Rolled::Reseated(_)) => true,
+            Ok(Rolled::Kept | Rolled::InPlace) => false,
+            // Only the versions reserved for this Park and the End are left. The roll was refused before any fence and
+            // kept its writer, which parks on the segment it has.
+            Err(error) if error.code == rtdb_log::errors::LOG_EXHAUSTED && self.held(db).is_some() => false,
+            Err(error) => return Err(error),
         };
         let prepared: Result<_> = async {
             let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;

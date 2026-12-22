@@ -2014,7 +2014,7 @@ rust/crates/log/src/database_scope.rs	segment_collection	verus	keep	r-w3-reclaim
 rust/crates/log/src/head_annex.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/bounded.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
-rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control encoding and exclusive preparation for move, resume and terminal operations	design	active
+rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control encoding, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
 rust/crates/log/src/restorable_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/restorable_floor/release.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active

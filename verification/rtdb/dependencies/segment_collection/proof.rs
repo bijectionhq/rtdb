@@ -1199,7 +1199,7 @@ fn masking_witness<I>(
 /// For any legal predecessor, the next hot writer can still park
 /// either outcome at its only position. The version bound is tight.
 /// An empty writer can be replaced again exactly when that replacement
-/// would itself retain a parking version.
+/// would itself retain a parking and an ending version.
 fn private_writer(
     pending: &restore::PendingRestore<'_>, base: restore::Parked, version: u64, epoch: u64,
     hot: Option<(u64, u64)>, first: u64, masking: u64, working: &[u8],
@@ -1207,7 +1207,7 @@ fn private_writer(
     ensures
         out is Some <==> {
             &&& 0 < restore::prior(pending.base@) <= base.version && base.masking <= base.through
-            &&& version + 2 <= u64::MAX
+            &&& version + 3 <= u64::MAX
             &&& first == base.through + 1 && first < u64::MAX && masking == base.masking
             &&& match hot {
                 None => version == base.version && epoch == restore::prior(pending.base@)
@@ -1217,7 +1217,7 @@ fn private_writer(
             }
         },
         out matches Some((writer, again)) ==> writer == base.version + 1
-            && (again == (version + 3 <= u64::MAX)),
+            && (again == (version + 4 <= u64::MAX)),
 {
     let writer = restore::staging_epoch(pending, base, version, epoch, hot, None)?;
     if !restore::installed(base, None, true, first, masking) { return None; }
@@ -1243,7 +1243,7 @@ fn private_park(
 ) -> (out: Option<(Option<u64>, Option<u64>)>)
     ensures
         out is Some <==> {
-            &&& 0 < restore::prior(pending.base@) <= base.version < version < u64::MAX
+            &&& 0 < restore::prior(pending.base@) <= base.version < version && version + 2 <= u64::MAX
             &&& base.masking <= base.through && base.through + 1 == first && first < u64::MAX
             &&& epoch == base.version + 1 && masking == base.masking
             &&& through == first && (mask == masking || mask == first)
@@ -1270,7 +1270,7 @@ fn private_park(
 }
 
 /// Logkeeper reserves its final position. A successful wake also
-/// leaves one RTDB version for a later park. Admit exactly their
+/// leaves two RTDB versions, for a later park and the End. Admit exactly their
 /// intersection even at the last two values of either counter.
 fn private_start(
     pending: &restore::PendingRestore<'_>, base: restore::Parked, working: &[u8],
@@ -1279,16 +1279,16 @@ fn private_start(
         out is Some <==> {
             &&& 0 < restore::prior(pending.base@) <= base.version && pending.base@ == pending.working@
             &&& base.masking <= base.through && base.through + 1 < u64::MAX
-            &&& base.version + 2 <= u64::MAX
+            &&& base.version + 3 <= u64::MAX
         },
         out matches Some((writer, again)) ==> writer == base.version + 1
-            && (again == (base.version + 3 <= u64::MAX)),
+            && (again == (base.version + 4 <= u64::MAX)),
 {
     let room = restore::wake_room(base.version, base.through);
     let plan = head::transition(
         HeadShape::Cold { through: base.through }, head::NextShape::Hot { handover: None }, head::Recovered::NotRun,
     );
-    assert(room == (base.version + 2 <= u64::MAX && plan is Ok));
+    assert(room == (base.version + 3 <= u64::MAX && plan is Ok));
     let Ok(head::Transition::Install { base: first }) = plan else { return None; };
     private_writer(pending, base, base.version, restore::predecessor(pending)?, None, first, base.masking, working)
 }
@@ -1304,11 +1304,11 @@ fn private_replacement(
         out is Some <==> {
             &&& 0 < restore::prior(pending.base@) <= base.version < version
             &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
-            &&& epoch == base.version + 1 && version + 2 <= u64::MAX && hot.1 == base.masking
+            &&& epoch == base.version + 1 && version + 3 <= u64::MAX && hot.1 == base.masking
             &&& recovered.through == base.through && recovered_mask == hot.1
         },
         out is Some ==> recovered.through + 1 == hot.0,
-        out matches Some((writer, again)) ==> writer == epoch && (again == (version + 3 <= u64::MAX)),
+        out matches Some((writer, again)) ==> writer == epoch && (again == (version + 4 <= u64::MAX)),
 {
     let wake = head::NextShape::Hot { handover: None };
     let initial = head::transition(HeadShape::Hot, wake, head::Recovered::NotRun);
@@ -1331,7 +1331,7 @@ fn fenced_park(
 ) -> (out: Option<(Option<u64>, Option<u64>)>)
     ensures
         out is Some <==> {
-            &&& 0 < restore::prior(pending.base@) <= base.version < version < u64::MAX
+            &&& 0 < restore::prior(pending.base@) <= base.version < version && version + 2 <= u64::MAX
             &&& base.masking <= base.through && base.through + 1 == hot.0 && hot.0 < u64::MAX
             &&& epoch == base.version + 1 && hot.1 == base.masking
             &&& ask.through == hot.0 && recovered.through == hot.0 && ask.chain@ == recovered.chain@
@@ -1395,8 +1395,10 @@ fn control_roundtrip(kind: control::ControlKind) -> (value: u8)
 /// the sole control path compares its exposed fields before advancing.
 /// A pending resume on a parked head blocks a move. Its own conclusion
 /// can follow installation on the hot successor. Either edit must carry
-/// the earlier collection claim and floor exactly.
+/// the earlier collection claim and floor exactly. A selection is
+/// admitted only with the versions that conclude it and end the database.
 fn control_basis(
+    kind: control::ControlKind,
     shape: head::HeadShape, current: annex_step::ControlBasis, expected: annex_step::ControlBasis,
     stored: (u64, u64, u64), observed: (u64, u64, u64),
     same_pool: bool, same_head: bool, same_annex: bool, same_cut: bool,
@@ -1406,7 +1408,7 @@ fn control_basis(
         result is Some <==> (
             stored == observed && same_pool && same_head && same_annex && same_cut
             && current == expected && !(shape is End) && (shape is Cold || current is Resuming)
-            && stored.0 < u64::MAX && old == new
+            && stored.0 + 1 + control::kept(kind, current is Moving, shape is Cold) <= u64::MAX && old == new
         ),
         result matches Some(v) ==> v == observed.0 + 1,
 {
@@ -1426,7 +1428,9 @@ fn control_basis(
     if !authorized {
         return None;
     }
-    let next = stored.0.checked_add(1)?;
+    let next = control::next_version(
+        stored.0, kind, matches!(current, annex_step::ControlBasis::Moving(_)), matches!(shape, head::HeadShape::Cold { .. }),
+    )?;
     if !annex_step::sealed(Some(old), new) {
         return None;
     }

@@ -419,12 +419,12 @@
 -- Before wake a refusal releases only the captured claim. After wake the same working segment must be fenced empty.
 -- An unchanged retry reports the restored public base. A landed frame remains pending until it is exposed.
 -- A wake requires an untouched base or a private writer at the same starting position and masking base.
--- It needs two remaining head versions and a segment base below the reserved final position.
+-- It needs three remaining head versions, for the wake, the Park and the End, and a segment base below the reserved final position.
 -- A fresh claim reserves four physical revisions for claim, wake, Park and exposure. Recovery reuses a held claim.
 -- Every wake or replacement needs three physical revisions left. Park needs two, leaving one for exposure.
 -- A failed comparison costs no revision. Losing the response to an applied write does not refund its revision.
 -- The actual next writer must start there too, excluding a nonempty predecessor.
--- Only that private writer can park. Parking may use the last version. A parked private image cannot wake again.
+-- Only that private writer can park. Parking leaves one version for the End. A parked private image cannot wake again.
 -- A seal read at a later version remains available for settling the older request.
 -- The same turn authorizes a private birth under the working genesis and publication of its matched parked image.
 -- The scoped head and Park preparation share one cut prefix. Its descriptor is 128 plus the payload length in eight-byte words.
@@ -528,6 +528,9 @@ value SegmentGenesis {
 -- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
 -- A conditional head write judges the Move and Resume gates on the same register bytes and tag it compares and swaps.
 -- Scoped head evidence longer than its 32-bit length field is refused rather than written.
+-- Every head write leaves the versions the database needs to end: two after a hot head (Park, End) and one after a cold head (End).
+-- No End is admitted while a Move or a Resume is selected, so selecting a Move keeps three versions above it (adoption, finish, End) and selecting a Resume four (seat, completion, Park, End).
+-- Without them the selection is refused Exhausted before it writes, and the source of a Move checks before it stops its writer.
 -- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
 -- While the installed Resume remains the latest logical seal, its exact seal retry replays the original Hot outcome without issuing another writer capability.
 -- A fresh Resume seat against a Hot head receives the typed Resume refusal.

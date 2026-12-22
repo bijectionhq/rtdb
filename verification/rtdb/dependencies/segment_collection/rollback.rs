@@ -339,7 +339,7 @@ fn install(
 }
 
 /// Any route has claim, one or more writer installs, Park, then
-/// exposure. The caller supplies the payloads. Only the two external
+/// exposure, and leaves the version of the End. The caller supplies the payloads. Only the two external
 /// comparisons leave the working version unchanged.
 fn restore_budget(
     base: &[u8], version: u64, through: u64, drafts: &[Vec<u8>], Ghost(h): Ghost<History>,
@@ -351,7 +351,7 @@ fn restore_budget(
     ensures
         out is Some <==> {
             &&& revision::number(base@) + drafts@.len() <= u128::MAX
-            &&& version + drafts@.len() - 2 <= u64::MAX
+            &&& version + drafts@.len() - 1 <= u64::MAX
             &&& through + 1 < u64::MAX
         },
         out matches Some((raw, v, trace)) ==> {
@@ -379,8 +379,9 @@ fn restore_budget(
             revision::number(raw@) <= u128::MAX,
             v == version + (if i == 0 { 0int } else if i == n { i - 2 } else { i - 1 }),
             i > 0 ==> through + 1 < u64::MAX,
-            1 <= i <= n - 2 ==> v < u64::MAX && revision::number(raw@) + 2 <= u128::MAX,
+            1 <= i <= n - 2 ==> v + 2 <= u64::MAX && revision::number(raw@) + 2 <= u128::MAX,
             i == n - 1 ==> revision::number(raw@) < u128::MAX,
+            n - 1 <= i ==> v < u64::MAX,
             well_formed(trace@), trace@.len() == h.len() + i,
             replay(trace@, trace@.len() as int) == Some(raw@),
             replay(trace@, h.len() as int) == Some(base@),
@@ -830,7 +831,7 @@ fn cycle_round(
     requires
         admissible_base(raw, retry@), 0 <= k, 2 * k + 3 <= u128::MAX,
         base@ == cycle_image(raw, retry@, 2 * k),
-        0 < restore::prior(raw) <= version, version + 2 <= u64::MAX, through + 1 < u64::MAX,
+        0 < restore::prior(raw) <= version, version + 3 <= u64::MAX, through + 1 < u64::MAX,
     ensures
         out is Some <==> 2 * (k + 1) + 3 <= u128::MAX,
         out matches Some((claimed, released)) ==> {

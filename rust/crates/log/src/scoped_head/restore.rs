@@ -357,7 +357,7 @@ fn bounded_epoch(epoch: u64, version: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (
         raw@.len() >= 37 && revision::number(raw@) + 4 <= u128::MAX
-            && version + 2 <= u64::MAX && through + 1 < u64::MAX
+            && version + 3 <= u64::MAX && through + 1 < u64::MAX
     ),
 ))]
 pub(super) fn claim_room(raw: &[u8], version: u64, through: u64) -> bool {
@@ -377,13 +377,14 @@ pub(super) fn seal_room(raw: &[u8], park: Option<(u64, u64)>) -> bool {
 }
 
 /// A new segment must start strictly below Logkeeper's final position.
-/// A hot version and a later parking version must still be available.
-/// The final representable head version may be parked.
+/// The hot version, its Park and the database's End must still be
+/// available: Logkeeper refuses a wake or a Park that leaves the head
+/// open without the versions to end it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (version + 2 <= u64::MAX && through + 1 < u64::MAX),
+    ensures out == (version + 3 <= u64::MAX && through + 1 < u64::MAX),
 ))]
 pub(super) fn wake_room(version: u64, through: u64) -> bool {
-    version.checked_add(2).is_some() && through < u64::MAX - 1
+    version.checked_add(3).is_some() && through < u64::MAX - 1
 }
 
 #[cfg(verus_keep_ghost)]
@@ -394,7 +395,7 @@ pub(super) open spec fn can_stage(
 ) -> bool {
     &&& 0 < prior(pending.base@) <= base.version
     &&& base.masking <= base.through && base.through + 1 < u64::MAX
-    &&& version < u64::MAX
+    &&& version + 2 <= u64::MAX
     &&& match hot {
         None => {
             &&& pending.base@ == pending.working@
@@ -406,7 +407,7 @@ pub(super) open spec fn can_stage(
         },
     }
     &&& match park {
-        None => version + 2 <= u64::MAX,
+        None => version + 3 <= u64::MAX,
         Some((through, masking)) => {
             &&& hot is Some
             &&& through == base.through + 1
@@ -432,7 +433,7 @@ pub(super) fn staging_epoch(
     let at = base.through.checked_add(1)?;
     let prior = predecessor(pending)?;
     if !bounded_epoch(prior, base.version)
-        || base.masking > base.through || version == u64::MAX || at == u64::MAX
+        || base.masking > base.through || version > u64::MAX - 2 || at == u64::MAX
     {
         return None;
     }

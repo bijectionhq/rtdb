@@ -750,7 +750,9 @@ impl ScopedHeadRegisters {
         }
         annex.control = Bytes::new();
         annex.control_digest = Some(next);
-        record.version = HeadVersion(record.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        record.version = HeadVersion(control::next_version(
+            record.version.0, next.kind, matches!(actual, ControlBasis::Moving(_)), matches!(&record.head, Head::Cold(_)),
+        ).ok_or(Refusal::Exhausted)?);
         let encoded = self.encode_annex(db, &mut annex).await.map_err(read_error)?;
         Self::carried_annex(Some(&record.annex), &encoded).map_err(read_error)?;
         record.annex = encoded;
@@ -2466,6 +2468,53 @@ mod tests {
                 assert_eq!(answer, Err(Refusal::HeadMoved { current: Box::new(won) }.into()));
             } else {
                 assert_eq!(answer, Err(WriteError::unknown(UnknownCause::Register)));
+            }
+        }
+    }
+
+    /// Selecting a Move or a Resume keeps every version that concludes it and ends the database, and a restore claim
+    /// those of its wake, Park and End. One version fewer refuses the first write and leaves the head as it was.
+    #[tokio::test]
+    async fn a_selection_is_refused_before_it_spends_a_version_its_conclusion_needs() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let at = |version| {
+            let cold = HeadRecord {
+                db: db.clone(),
+                feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+                version: HeadVersion(version),
+                nonce: 1,
+                annex: HeadAnnex::default().encode().unwrap(),
+                head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+            };
+            encode_with_birth(1, RecordedCut::default(), &cold.bytes(), BirthEvidence::default(), HeadVersion(version)).unwrap()
+        };
+        for (kind, kept) in [(ControlKind::Move, 3), (ControlKind::Resume, 4)] {
+            for (version, admitted) in [(u64::MAX - kept - 1, true), (u64::MAX - kept, false)] {
+                let store = Arc::new(MemoryRegisters::new());
+                let registers = ScopedHeadRegisters::new(store.clone());
+                Objects::put_if(store.as_ref(), &key, at(version), Condition::Absent).await.unwrap();
+                registers.provision_annex(&db).await.unwrap();
+                let control = registers.prepare_control(&db, kind, Bytes::from_static(b"0123456789abcdef")).await.unwrap();
+                let before = registers.read(&db, None).await.unwrap();
+                let answer = registers.commit_exact_control(&db, &before, ControlBasis::Unfenced, control).await;
+                if admitted {
+                    assert_eq!(answer.unwrap().version, HeadVersion(version + 1), "{kind:?}");
+                } else {
+                    assert_eq!(answer, Err(Refusal::Exhausted.into()), "{kind:?}");
+                    assert_eq!(registers.read(&db, None).await.unwrap().head, before.head, "{kind:?}");
+                }
+            }
+        }
+        for (version, admitted) in [(u64::MAX - 3, true), (u64::MAX - 2, false)] {
+            let store = Arc::new(MemoryRegisters::new());
+            let registers = ScopedHeadRegisters::new(store.clone());
+            Objects::put_if(store.as_ref(), &key, at(version), Condition::Absent).await.unwrap();
+            let claim = registers.begin_restore(&db, HeadVersion(version), [7; 32], 1).await;
+            if admitted {
+                assert!(claim.is_ok());
+            } else {
+                assert_eq!(claim.err(), Some(Refusal::Exhausted));
             }
         }
     }

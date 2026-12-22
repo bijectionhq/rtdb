@@ -1726,6 +1726,7 @@ impl DatabaseLog {
                 Self::require_same_seal(&observed, version)?;
             }
             self.require_open_seal(&observed.head).await?;
+            if control.is_some() { Self::require_move_room(&observed.head)?; }
             let expected = observed.head.version;
             let mut envelope = self.seal_envelope(expected, next.clone());
             if let Some(registers) = &self.scoped_heads {
@@ -1831,6 +1832,12 @@ impl DatabaseLog {
             Some((id, _)) => Err(crate::scoped_head::move_refusal(id)),
             None => Ok(()),
         }
+    }
+
+    /// A Move may start on `head` only with room for its fence, adoption and finish and the End after them. The
+    /// source checks before it stops its writer or records anything; the fencing write decides again.
+    pub fn require_move_room(head: &Versioned<Head>) -> ReadResult<()> {
+        crate::head_annex::control::next_version(head.version.0, ControlKind::Move, false, true).map(|_| ()).ok_or(Refusal::Exhausted)
     }
 
     pub async fn fence_parked_for_move(

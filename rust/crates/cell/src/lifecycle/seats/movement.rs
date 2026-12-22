@@ -206,6 +206,7 @@ impl Seats {
         if matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) {
             return Err(log_error(Refusal::Busy));
         }
+        rtdb_log::DatabaseLog::require_move_room(&observed.head).map_err(log_error)?;
         let writer_epoch = observed.writer_epoch;
         let cut = match &observed.head.value {
             Head::Hot { .. } => {

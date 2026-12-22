@@ -2463,7 +2463,7 @@ pub fn next(lsn: Lsn) -> Result<Lsn> {
 }
 
 pub fn log_exhausted() -> Anomaly {
-    Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position")
+    Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position or head version")
 }
 
 pub fn cell_limits_unset() -> Anomaly {

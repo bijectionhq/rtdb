@@ -128,6 +128,7 @@
     "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::next_version": "rust/crates/log/src/head_annex/control.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_step::successor": "rust/crates/log/src/scoped_head/annex_step.rs",
@@ -1403,6 +1404,40 @@
         }
       ]
     },
+    "control_move_room": {
+      "defect": "Select a Move that keeps no version for the End after its finish.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "ControlKind::Move => if selected { 2 } else { 3 },\n        ControlKind::Resume => if cold { 4 } else { 3 },\n        ControlKind::Standing | ControlKind::Terminal => if cold { 1 } else { 2 },\n    };",
+          "replace": "ControlKind::Move => 2,\n        ControlKind::Resume => if cold { 4 } else { 3 },\n        ControlKind::Standing | ControlKind::Terminal => if cold { 1 } else { 2 },\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "next_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "control_resume_room": {
+      "defect": "Select a Resume that keeps no version for the End after its Park.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "ControlKind::Resume => if cold { 4 } else { 3 },\n        ControlKind::Standing | ControlKind::Terminal => if cold { 1 } else { 2 },\n    };",
+          "replace": "ControlKind::Resume => 3,\n        ControlKind::Standing | ControlKind::Terminal => if cold { 1 } else { 2 },\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "next_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "control_wire": {
       "defect": "Exchange move and resume octets on encoding.",
       "mutate": [
@@ -2546,12 +2581,12 @@
       ]
     },
     "stage_room": {
-      "defect": "Use the last head version for a new hot writer, leaving none for the park.",
+      "defect": "Wake with one version left after the hot writer, which its Park spends and leaves none for the End.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "version.checked_add(2).is_some()",
-          "replace": "version.checked_add(1).is_some()"
+          "find": "version.checked_add(3).is_some()",
+          "replace": "version.checked_add(2).is_some()"
         }
       ],
       "expect": [
@@ -2674,13 +2709,13 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "ensures out == (version + 2 <= u64::MAX && through + 1 < u64::MAX),",
-          "replace": "ensures out == (version + 2 <= u64::MAX && through + 1 <= u64::MAX),"
+          "find": "ensures out == (version + 3 <= u64::MAX && through + 1 < u64::MAX),",
+          "replace": "ensures out == (version + 3 <= u64::MAX && through + 1 <= u64::MAX),"
         },
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "version.checked_add(2).is_some() && through < u64::MAX - 1",
-          "replace": "version.checked_add(2).is_some() && through < u64::MAX"
+          "find": "version.checked_add(3).is_some() && through < u64::MAX - 1",
+          "replace": "version.checked_add(3).is_some() && through < u64::MAX"
         }
       ],
       "expect": [
