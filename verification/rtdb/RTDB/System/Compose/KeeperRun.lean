@@ -187,9 +187,28 @@ structure Execution (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) wh
         (floor (n + 1) = floor n ∨
           floor n ≤ floor (n + 1) ∧ CheckpointCovers H d0 (keeper n) (floor (n + 1))))
 
+/-- The ideal Logkeeper system as a `Machine`: a database born cold, and each move one `Step` of
+the keepers or a stutter, the floor moving under standing keepers. Its runs are relational runs in
+the form Bijection's `Spine.Simulates` takes, so the keepers' layer composes with the spine like
+RTDB's own machines. -/
+def ideal (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) :
+    Machine (Sys Nat W (Database.Slot V) X) Unit where
+  initial s := ∃ root log0, s = Sys.init root log0
+  next s _ t := Step H d0 s t ∨ t = s
+
 namespace Execution
 
 variable (r : Execution H d0 W X)
+
+/-- The keepers' states of an execution are a run of the ideal machine. -/
+def run : Run (ideal H d0 W X) where
+  state := r.keeper
+  action _ := ()
+  initial := r.born
+  next n := by
+    rcases r.next n with ⟨step, _, _⟩ | ⟨same, _⟩
+    · exact .inl step
+    · exact .inr same
 
 /-- The service state `c` is the execution's at time `n`. -/
 structure At (n : Nat) (c : Service W V X) : Prop where
