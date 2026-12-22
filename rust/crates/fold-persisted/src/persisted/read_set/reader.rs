@@ -526,7 +526,7 @@ impl<'a> Reader<'a> {
         self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let Some(id) = cells.get("_id") else { return Ok(()) };
-            let bytes = key_bytes(id);
+            let bytes = index_key(id);
             visit(event.iid, bytes)
         }).await
     }

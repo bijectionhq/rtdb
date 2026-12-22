@@ -81,7 +81,7 @@ impl CountRange {
 
     pub(super) fn matches(&self, cells: &StructFields<Value>) -> bool {
         match self {
-            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(key_bytes).is_some_and(|key| {
+            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(index_key).is_some_and(|key| {
                 lower.as_deref().is_none_or(|lower| key >= lower) && upper.as_deref().is_none_or(|upper| key < upper)
             }),
             Self::Present { columns, .. } => columns.iter().all(|column| {

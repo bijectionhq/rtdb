@@ -235,7 +235,7 @@ impl<'a> FeedReader<'a> {
                     let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
                     let iid = event.iid;
                     let id = cells.get("_id").ok_or_else(inconsistent_key)?;
-                    let key = match key_bytes(id) {
+                    let key = match index_key(id) {
                         Some(key) => key,
                         None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => &iid.0,
                         None => return Err(unordered_id(table)),
@@ -355,7 +355,7 @@ impl Nomination {
         for event in events {
             if let StoredOperation::Put(cells) = &event.operation {
                 let id = cells.get("_id").ok_or_else(inconsistent_key)?;
-                if key_bytes(id).unwrap_or(&iid.0) != self.key.as_slice() { return Err(inconsistent_key()); }
+                if index_key(id).unwrap_or(&iid.0) != self.key.as_slice() { return Err(inconsistent_key()); }
                 puts += 1;
             }
         }

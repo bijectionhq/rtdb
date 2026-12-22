@@ -65,7 +65,7 @@ pub(super) fn byte_range(lo: &[u8], hi: &[u8]) -> Result<TypedRange> {
     TypedRange::between(&EntityId::Binary(lo.to_vec()), end.as_ref())
 }
 
-/// The key bytes a seek's entry names its entity by, as [`key_bytes`] reads them off `_id`.
+/// The key bytes a seek's entry names its entity by, as [`index_key`] reads them off `_id`.
 pub(super) fn id_bytes(id: EntityId) -> Vec<u8> {
     match id {
         EntityId::Binary(bytes) => bytes,
@@ -74,20 +74,8 @@ pub(super) fn id_bytes(id: EntityId) -> Vec<u8> {
     }
 }
 
-pub(super) fn key_bytes(value: &Value) -> Option<&[u8]> {
-    match value {
-        Value::Binary(key) | Value::FixedSizeBinary(key) => Some(key),
-        Value::Utf8(key) => Some(key.as_bytes()),
-        _ => None,
-    }
-}
-
-pub(super) fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {
-    match value {
-        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Some(bytes),
-        _ => None,
-    }
-}
+// The key and binary cell readers are fold meta's: a read set and a fold count read a cell the same way.
+pub(super) use crate::meta::{binary_cell, index_key};
 
 pub(super) fn time_cell(value: Option<&Value>) -> Option<Timestamp> {
     match value? {

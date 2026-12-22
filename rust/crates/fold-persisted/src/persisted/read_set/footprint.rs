@@ -65,7 +65,7 @@ impl ReadFootprint {
                 let event = batch.view().read_event_with_put_columns(row, Some(&identity))?;
                 let key = match &event.operation {
                     StoredOperation::Put(cells) => match cells.get("_id") {
-                        Some(id) => match key_bytes(id) {
+                        Some(id) => match index_key(id) {
                             Some(key) => Some(key.to_vec()),
                             None => {
                                 touch.whole_ranges = true;
@@ -735,7 +735,7 @@ pub(super) fn bring_forward_range(
             let seek = KeySeek { range, reverse: false, wanted: None };
             seek.nominee(table, id, event.iid)?.map(|(key, _)| EntityId::from_handle_bytes(&key).map(id_bytes)).transpose()?
         } else {
-            match key_bytes(id) {
+            match index_key(id) {
                 Some(key) if key >= lo && (hi.is_empty() || key < hi) => Some(key.to_vec()),
                 Some(_) => None,
                 None if lo.is_empty() && hi.is_empty() => Some(event.iid.0.to_vec()),

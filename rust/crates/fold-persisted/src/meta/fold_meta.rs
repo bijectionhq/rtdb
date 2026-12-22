@@ -170,13 +170,16 @@ pub enum HistoryAccess {
     Archive,
 }
 
-fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {
+/// The bytes of a binary cell, or `None` for an absent or non-binary cell. The one owner: read sets and fold
+/// counts decide by it alike.
+pub(crate) fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {
     match value {
         Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Some(bytes),
         _ => None,
     }
 }
 
+/// The key bytes a binary or text cell names an entry by (`_id`, a keyed column), or `None` for any other cell.
 pub fn index_key(value: &Value) -> Option<&[u8]> {
     match value {
         Value::Binary(key) | Value::FixedSizeBinary(key) => Some(key),
