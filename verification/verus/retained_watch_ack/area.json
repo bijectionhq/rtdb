@@ -54,6 +54,8 @@
     "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::pipeline::on_line": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::publish_order::owned": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::promotes": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::publication_kind": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Released::offset": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::held::PacketsHeldNow::checked": "rust/crates/log/src/seat/held.rs",
     "proof::held::PacketsHeldNow::holds": "rust/crates/log/src/seat/held.rs",
@@ -3699,6 +3701,54 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "staged_publication",
         "category": "assertion failed"
+      }]
+    },
+    "publication_applied_in_part": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "} else if complete && witnessed_only {",
+        "replace": "} else if witnessed_only {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "publication_kind",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "publication_applied_unwitnessed": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "} else if complete && witnessed_only {",
+        "replace": "} else if complete {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "publication_kind",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotes_another_writers_speculation": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "serves && occupant.0 == group_epoch.0 && acknowledged.0 == head.0\n}",
+        "replace": "serves && acknowledged.0 == head.0\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "promotes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotes_a_speculation_off_the_head": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "find": "acknowledged.0 == head.0\n}",
+        "replace": "acknowledged.0 <= head.0\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+        "function": "promotes",
+        "category": "postcondition not satisfied"
       }]
     },
     "publish_owned_without_settlement": {

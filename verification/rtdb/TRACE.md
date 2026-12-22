@@ -3087,7 +3087,12 @@ on a running process (`serving_running`). The writer arm's session decisions sta
 **Still dischargeable by RTDB work** (rows below, in flagship order):
 1. Call sites bound by source patterns (`opening`, `bind_settled`, `install_committed`, `acknowledge`) and the
    remaining call-site readings of the linked decisions (offset passed to `version_line`, the five facts of
-   `roots::refused`, `namesRoot`, the `Ack` epoch): carve each async caller until the glue only forwards.
+   `roots::refused`, `namesRoot`, the `Ack` epoch): carve each async caller until the glue only forwards. Round 21
+   (unchecked): `publish_staged_with_evidence` takes its publication (`Reload`, `Applied`, `Anchored`) from the verified
+   `publish_order::publication_kind` (receipts are answered as applied only with one for every frame and every anchor
+   witnessed) and its promotion of the staged speculation from the verified `publish_order::promotes` (only the
+   occupant serving under the group's epoch at the applied head); `install_committed`'s progress notice is not a
+   correctness decision and stays as it is.
 2. Done: `Final` is linked (`ack_move` = `ackMove`, link area `acknowledged_end`).
 3. The run to the cut: `with_checkpoint_image` leaving the head's material equal. Done, unchecked (round 21): the
    catalog match is the `Admission` field `imageMatches` (`Admission.read` takes it as `CheckpointReadback.sameImage` of

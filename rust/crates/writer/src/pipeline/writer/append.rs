@@ -904,10 +904,11 @@ impl Writes<'_> {
         let allow_promotion = self.database.apply_fault.is_none();
         #[cfg(not(test))]
         let allow_promotion = true;
-        let promoted = if allow_promotion && witnessed_only
-            && let Some(live) = &occupant
-            && live.serves()
-            && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
+        let promoted = if let Some(live) = &occupant
+            && publish_order::promotes(
+                allow_promotion, witnessed_only, live.serves(), live.writer.writer_epoch.epoch, writer_epoch.epoch,
+                live.writer.acknowledged, state.head,
+            )
         {
             live.writer.pipeline.apply_staged_group(
                 &mut state, &self.database.db_log, &mut frames,
@@ -1022,17 +1023,19 @@ impl Writes<'_> {
         let confirmed = kept.confirmed(still_owned(self.database)?).ok_or_else(no_writer)?;
         let acknowledging = now();
         let state = self.database.require_prefix()?;
-        let publication = if reload {
-            Publication::Reload(self.database.write_view().new_pipeline()?)
-        } else if receipts.len() == group_size && witnessed_only {
-            let transactions = TransactState::captured(state)?;
-            if state.head != through {
-                return Err(order_error("The applied transaction group must end at the acknowledged head"));
+        let publication = match publish_order::publication_kind(reload, receipts.len() == group_size, witnessed_only) {
+            publish_order::PublicationKind::Reload => Publication::Reload(self.database.write_view().new_pipeline()?),
+            publish_order::PublicationKind::Applied => {
+                let transactions = TransactState::captured(state)?;
+                if state.head != through {
+                    return Err(order_error("The applied transaction group must end at the acknowledged head"));
+                }
+                Publication::Applied { transactions, receipts }
             }
-            Publication::Applied { transactions, receipts }
-        } else {
-            let folded = state.capture_basis(state.transactions.head().clone())?;
-            Publication::Anchored { anchors, folded }
+            publish_order::PublicationKind::Anchored => {
+                let folded = state.capture_basis(state.transactions.head().clone())?;
+                Publication::Anchored { anchors, folded }
+            }
         };
         let receipts = self.acknowledge_publication(confirmed, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =

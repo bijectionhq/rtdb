@@ -117,6 +117,54 @@ pub(crate) fn owned(group: &Settled, held: PacketsHeldNow) -> Option<OwnedNow> {
     if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }
 }
 
+/// Whether the seat's speculation may apply the group in place of a replay: only where promotion is allowed, every
+/// anchor of the group is a witnessed time, and the occupant serves under the group's own writer epoch with its
+/// acknowledged end at the applied head. A speculation of another writer, or one behind or ahead of the head, staged
+/// other frames than those that follow the installed prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> allowed && witnessed_only && serves,
+        out ==> occupant.0 == group_epoch.0 && acknowledged.0 == head.0,
+        allowed && witnessed_only && serves && occupant.0 == group_epoch.0 && acknowledged.0 == head.0 ==> out,
+))]
+pub(crate) fn promotes(
+    allowed: bool, witnessed_only: bool, serves: bool, occupant: WriterEpoch, group_epoch: WriterEpoch, acknowledged: Lsn,
+    head: Lsn,
+) -> bool {
+    allowed && witnessed_only && serves && occupant.0 == group_epoch.0 && acknowledged.0 == head.0
+}
+
+/// How an applied group's receipts reach the writer's pipeline.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Clone, Copy, PartialEq, Eq))]
+pub(crate) enum PublicationKind {
+    /// A frame reloads the writer's fold: the pipeline is rebuilt from the installed prefix.
+    Reload,
+    /// One receipt was applied for every frame and every anchor is a witnessed time: the receipts are answered as applied.
+    Applied,
+    /// Otherwise the group's anchors are folded into the pipeline again.
+    Anchored,
+}
+
+/// The publication of a group whose application gave a receipt for every frame exactly when `complete`. A reload carrier
+/// always reloads. Receipts are answered as applied only when the group is complete and every anchor is a witnessed
+/// time, so a group answered in part, or one whose anchors move the pipeline, is folded again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        reload ==> (out matches PublicationKind::Reload),
+        (out matches PublicationKind::Applied) ==> !reload && complete && witnessed_only,
+        !reload && complete && witnessed_only ==> (out matches PublicationKind::Applied),
+        (out matches PublicationKind::Anchored) ==> !reload && !(complete && witnessed_only),
+))]
+pub(crate) fn publication_kind(reload: bool, complete: bool, witnessed_only: bool) -> PublicationKind {
+    if reload {
+        PublicationKind::Reload
+    } else if complete && witnessed_only {
+        PublicationKind::Applied
+    } else {
+        PublicationKind::Anchored
+    }
+}
+
 impl OwnedNow {
     /// The only way to the installed stage: called once the owned group's prefix is installed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
