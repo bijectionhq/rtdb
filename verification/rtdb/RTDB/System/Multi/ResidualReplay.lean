@@ -207,14 +207,14 @@ theorem split_tail {frames : List (Core.Framed V)} (left right : List (Chunk V A
 
 /-- An empty application arm is still a receipt. A pin and an erase can
 also occupy a control slot without adding any application operations. -/
-theorem substituted (tx : Retained.Tx A) (unit : Core.Digest) (child cap : Nat)
+theorem substituted (tx : Retained.Tx A) (units : List Core.Digest) (child cap : Nat)
     (rest : Chunk V A) :
     let middle := fun item : Record.Item V A Command =>
       consume frontier version output
         (.control (frontier + 1) .noop :: item ::
          .control (frontier + 3) .noop :: .control (frontier + 4) .noop :: rest)
     middle (.tx tx []) = none ∧
-    middle (.control version (.erase unit (.catalog .noteErase))) = none ∧
+    middle (.control version (.erase units (.catalog .noteErase))) = none ∧
     middle (.control version (.material (.pin child cap))) = none :=
   ⟨rfl, rfl, rfl⟩
 

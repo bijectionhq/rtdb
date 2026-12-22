@@ -11,12 +11,13 @@ open RTDB.Core.Resolve
 
 /- One table's material projection. C is the catalog owner's instruction.
    A control can affect both redaction and material state, but it never
-   carries a transaction. Noop includes a Beacon with no owner section. -/
+   carries a transaction. Noop includes a Beacon with no owner section.
+   An erase closes every unit that its record names, as `FamilyErase` does. -/
 inductive Control (C : Type) where
   | noop
   | material (command : C)
   | floor (effective : Core.Time)
-  | erase (unit : Core.Digest) (command : C)
+  | erase (units : List Core.Digest) (command : C)
   | restore (after through : Nat)
   deriving DecidableEq
 
@@ -59,7 +60,7 @@ def Producer.orders (p : Producer V A) : Retained.Orders A :=
 def Item.events : Item V A C → List (Retained.Event A)
   | .tx t _ => [.tx t]
   | .control _ (.floor t) => [.floor t]
-  | .control _ (.erase unit _) => [.erase unit]
+  | .control _ (.erase units _) => units.map .erase
   | .control _ (.restore cap last) => [.restore cap last]
   | .control _ .noop | .control _ (.material _) => []
 
@@ -96,6 +97,42 @@ def Codec.read (codec : Codec V A C) (basis : StreamBasis) (f : Core.Framed V) :
 
 def Codec.events (codec : Codec V A C) (v : Nat) (f : Core.Framed V) :=
   (codec.interpret v f).map Item.events
+
+private theorem redact_twice (s : Retained.State A) (f g : Retained.Tx A → Bool) :
+    Retained.redact (Retained.redact s f) g = Retained.redact s (fun tx => f tx || g tx) := by
+  unfold Retained.redact
+  congr 1
+  funext k
+  show ((s.rows k).map _).map _ = (s.rows k).map _
+  cases s.rows k with
+  | none => rfl
+  | some row =>
+    obtain ⟨pos, time, body⟩ := row
+    cases body with
+    | none => rfl
+    | some tx => cases one : f tx <;> cases two : g tx <;> simp [Option.filter, one, two]
+
+/-- **An erase redacts the receipts of all its units**, and no other receipt. -/
+theorem erased_units (s : Retained.State A) (version : Nat) (units : List Core.Digest)
+    (command : C) :
+    (Item.events (.control version (.erase units command) : Item V A C)).foldl Retained.step s =
+      Retained.redact s (fun tx => units.any tx.units.contains) := by
+  show (units.map Retained.Event.erase).foldl Retained.step s = _
+  induction units generalizing s with
+  | nil =>
+    show s = Retained.redact s (fun _ => false)
+    obtain ⟨floor, rows, last⟩ := s
+    unfold Retained.redact
+    congr 1
+    funext k
+    show rows k = (rows k).map _
+    cases rows k with
+    | none => rfl
+    | some row =>
+      obtain ⟨pos, time, body⟩ := row
+      cases body <;> first | rfl | simp [Option.filter]
+  | cons unit rest ih =>
+    exact (ih (Retained.redact s fun tx => tx.units.contains unit)).trans (redact_twice s _ _)
 
 variable {codec : Codec V A C} {basis : StreamBasis} {f : Core.Framed V}
   {rs : List (Item V A C)} {p : Producer V A} {s : Retained.State A}
@@ -140,7 +177,15 @@ private theorem projected {r : Item V A C} (read : codec.read basis f = some r) 
     have emitted : codec.events v f = some r.events := by simp [Codec.events, ok]
     simp only [Option.bind_eq_bind, Option.bind_some, emitted]
     cases r with
-    | control _ c => cases c <;> rfl
+    | control _ c =>
+      cases c with
+      | erase units _ =>
+        exact if_pos (List.all_eq_true.mpr fun e member => by
+          have listed : e ∈ units.map (Retained.Event.erase (A := A)) := member
+          obtain ⟨_, _, same⟩ := List.mem_map.mp listed
+          subst same
+          rfl)
+      | _ => rfl
     | tx t writes =>
       have pos := (transaction read).1
       rw [h] at pos
@@ -236,6 +281,13 @@ theorem valid_append (producer : Producer V A) (prior : Retained.State A)
     rw [List.foldl_flatten, List.foldl_map]]
   exact Logkeeper.Fold.guarded_append _ _ prior xs ys
 
+/-- An erase asks nothing of the state that it meets. -/
+private theorem erases_serialized (orders : Retained.Orders A) (s : Retained.State A)
+    (units : List Core.Digest) : Retained.Serialized orders s (units.map .erase) := by
+  induction units generalizing s with
+  | nil => trivial
+  | cons unit rest ih => exact And.intro trivial (ih (Retained.step s (.erase unit)))
+
 theorem Valid.serialized (valid : Valid p s rs) :
     Retained.Serialized p.orders s (rs.map Item.events).flatten := by
   induction rs generalizing s with
@@ -245,7 +297,10 @@ theorem Valid.serialized (valid : Valid p s rs) :
     rw [List.map_cons, List.flatten_cons, Retained.serialized_append]
     refine ⟨?_, ih valid.2⟩
     cases r with
-    | control _ c => cases c <;> simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk]
+    | control _ c =>
+      cases c with
+      | erase units _ => exact erases_serialized p.orders s units
+      | _ => simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk]
     | tx t effects =>
       have agree := valid.1
       cases h : p.input t.pos with
@@ -272,6 +327,12 @@ def operationsAt (k : Retained.Slot) : Item V A C → Option (List (Core.Op V))
 def writesAt (k : Retained.Slot) (items : List (Item V A C)) :=
   (items.filterMap (operationsAt k)).flatten
 
+private theorem erases_silent (k : Retained.Slot) (units : List Core.Digest) :
+    Retained.decisionsAt k (units.map (Retained.Event.erase (A := A))) = [] := by
+  induction units with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
 private theorem count (k : Retained.Slot) (items : List (Item V A C)) :
     (items.filterMap (operationsAt k)).length =
       (Retained.decisionsAt k (items.map Item.events).flatten).length := by
@@ -281,7 +342,13 @@ private theorem count (k : Retained.Slot) (items : List (Item V A C)) :
     unfold Retained.decisionsAt at ih ⊢
     rw [List.map_cons, List.flatten_cons, List.filterMap_append, List.length_append, ← ih]
     cases r with
-    | control _ c => cases c <;> exact (Nat.zero_add _).symm
+    | control _ c =>
+      cases c with
+      | erase units _ =>
+        have silent := congrArg List.length (erases_silent (A := A) k units)
+        exact (Nat.zero_add _).symm.trans
+          (congrArg (fun n => n + (items.filterMap (operationsAt k)).length) silent.symm)
+      | _ => exact (Nat.zero_add _).symm
     | tx t effects =>
       by_cases same : t.request.slot = k
       · simp [operationsAt, Item.events, same, Nat.add_comm]
@@ -857,6 +924,25 @@ theorem Valid.reserve_step (valid : Valid p root (xs ++ .tx tx ops :: ys))
     rw [opened, select_opening, current] at ran
     exact ⟨Option.some.inj (decision.symm.trans ran.1), selected.symm.trans ran.2⟩
 
+/-- Events without a transaction lie before the first transaction. -/
+private theorem behind_tx {es flat before after : List (Retained.Event (Option Int64))}
+    (quiet : ∀ t, Retained.Event.tx t ∉ es) (split : es ++ flat = before ++ .tx tx :: after) :
+    ∃ more, es ++ more = before ∧ flat = more ++ .tx tx :: after := by
+  induction es generalizing before with
+  | nil => exact ⟨before, rfl, split⟩
+  | cons e es ih =>
+    cases before with
+    | nil =>
+      rw [List.cons_append, List.nil_append] at split
+      rw [(List.cons.inj split).1] at quiet
+      exact absurd (List.mem_cons_self ..) (quiet tx)
+    | cons first tail =>
+      rw [List.cons_append, List.cons_append] at split
+      obtain ⟨same, rest⟩ := List.cons.inj split
+      obtain ⟨more, front, back⟩ := ih (fun t member => quiet t (List.mem_cons_of_mem e member)) rest
+      refine ⟨more, ?_, back⟩
+      rw [List.cons_append, front, same]
+
 /-- Recover an item split from an event split without identifying the
     event index with a physical slot. In particular a noop emits nothing. -/
 private theorem locate_tx {before after : List (Retained.Event (Option Int64))}
@@ -896,7 +982,17 @@ private theorem locate_tx {before after : List (Retained.Event (Option Int64))}
       cases c with
       | noop | material => exact skip rfl
       | floor t => exact one (.floor t) rfl (by intro eq; cases eq)
-      | erase u _ => exact one (.erase u) rfl (by intro eq; cases eq)
+      | erase units command =>
+        have parts : units.map Retained.Event.erase ++ (rest.map Item.events).flatten =
+            before ++ .tx tx :: after := split
+        obtain ⟨more, front, back⟩ := behind_tx (fun t member => by
+          obtain ⟨_, _, other⟩ := List.mem_map.mp member
+          cases other) parts
+        obtain ⟨l, w, r, found, pre⟩ := ih back
+        refine ⟨.control v (.erase units command) :: l, w, r, congrArg (List.cons _) found, ?_⟩
+        show units.map Retained.Event.erase ++ (l.map Item.events).flatten = before
+        rw [pre]
+        exact front
       | restore a b => exact one (.restore a b) rfl (by intro eq; cases eq)
 
 theorem Valid.reserve_history (valid : Valid p root rs)

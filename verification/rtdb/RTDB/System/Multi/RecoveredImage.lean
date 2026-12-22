@@ -3134,7 +3134,10 @@ theorem controls_lastTx (s : Retained.State A) (tail : Chunk V A)
     obtain ⟨v, c, rfl⟩ := controls item (List.mem_cons_self ..)
     rw [List.map_cons, List.flatten_cons, List.foldl_append,
       ih _ (fun x hx => controls x (List.mem_cons_of_mem _ hx))]
-    cases c <;> rfl
+    cases c with
+    | erase units command =>
+      exact congrArg Retained.State.lastTx (Multi.Record.erased_units (V := V) s v units command)
+    | _ => rfl
 
 /-- Serialized freshness makes the final keyed item decisive even with zero writes. -/
 theorem Run.latest_decision (run : Run line src i n xs) {pre tail : Chunk V A}
