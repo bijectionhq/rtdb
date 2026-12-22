@@ -1878,3 +1878,106 @@ async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
     assert!(installed[..2].contains(&segment), "it waits for a segment that the lost one hides");
     assert!(!silent.is_empty() && silent.iter().all(|member| kept.contains(member)));
 }
+
+/// Registers whose writes of the armed key all fail before they land, as if the process ended there.
+#[derive(Default)]
+struct CutBeforeWrite {
+    inner: MemoryRegisters,
+    armed: std::sync::Mutex<Option<String>>,
+}
+
+impl Objects for CutBeforeWrite {
+    fn get<'a>(&'a self, key: &'a str)
+        -> logkeeper_contract::BoxFuture<'a, Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+    {
+        Objects::get(&self.inner, key)
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
+        -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>>
+    {
+        if self.armed.lock().unwrap().as_deref() == Some(key) {
+            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the process ended here".into()))));
+        }
+        Objects::put_if(&self.inner, key, bytes, condition)
+    }
+}
+
+/// The segments that `log` hands to a ledger that stores every row.
+async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
+    let rows = std::sync::Mutex::new(BTreeSet::new());
+    log.hand_over_installed(None, |kept| {
+        assert!(!kept.members.is_empty(), "a row names whom to ask");
+        rows.lock().unwrap().insert(kept.segment.0);
+        std::future::ready(Ok(()))
+    }).await.unwrap();
+    assert!(log.installed_keepers().await.unwrap().is_empty(), "a stored row takes over its entry");
+    rows.into_inner().unwrap()
+}
+
+/// A process that ends between the record of a segment's keepers and the head swap leaves the head as it was and a
+/// segment on record that no head installed. Its keepers are asked like any other, and the next seal goes on.
+#[tokio::test(start_paused = true)]
+async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off_the_record() {
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let store = Arc::new(CutBeforeWrite::default());
+    let tier = LogTier::new(
+        super::KeeperBoundary::standard(
+            keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
+        ),
+        store.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
+    ).unwrap();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(71));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+
+    *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
+    assert!(log.seal_hot_decided(&cold).await.is_err());
+    assert_eq!(log.head().await.unwrap(), cold, "the swap never landed");
+    let recorded = log.installed_keepers().await.unwrap();
+    assert!(!recorded.is_empty(), "the record came first");
+    *store.armed.lock().unwrap() = None;
+
+    let Sealed::Hot { head, .. } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
+    let installed = head.value.segment().unwrap().id.0;
+    let rows = handed_over(&log).await;
+    assert!(rows.contains(&installed) && recorded.iter().all(|kept| rows.contains(&kept.segment.0)), "{rows:?}");
+}
+
+/// A log of three segments ends, and then no keeper answers. The walk of its predecessors stops at the second segment, so it
+/// never names the first one, whose key still lives. The record names all three.
+#[tokio::test(start_paused = true)]
+async fn an_ended_log_owes_an_older_segment_that_its_unreachable_successor_hides() {
+    use crate::database_scope::{HistoryGivenUp, TerminalSegments};
+    use logkeeper_contract::{Ending, Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(72));
+    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let mut installed = Vec::new();
+    for position in 1..=3 {
+        let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        installed.push(writer.segment().id.0);
+        writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
+        head = hot;
+    }
+    let end = Lsn(3);
+    let evidence = serde_json::json!({ "predecessor": head.version.0 }).to_string();
+    log.seal_terminal_at(head.version, Next::End(Ending::Terminal { expected_end: end, memo: Bytes::new() }), evidence.into())
+        .await.unwrap();
+    for member in keepers.members() { keepers.stop(member.keeper); }
+
+    let TerminalSegments::Local { segments, .. } =
+        log.terminal_segments(&HistoryGivenUp::fixture(log.database(), end)).await.unwrap() else { panic!("a local chain") };
+    let walked: Vec<_> = segments.iter().map(|segment| segment.id().0).collect();
+    assert_eq!(walked, [installed[2], installed[1]], "no keeper describes the second segment, so the walk ends there");
+    assert_eq!(handed_over(&log).await, installed.into_iter().collect());
+}
