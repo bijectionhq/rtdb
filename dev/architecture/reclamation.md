@@ -214,6 +214,18 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 | The same root | A fork, a fork's birth, a registered root, a pending upload | Four holds, any one of which is enough | The same function, `independent_kept`, `fork_kept` |
 | A page, a file or a catalog object | Any reader that opens a kept root, a fork that shares the object, a pending upload | Reach from every kept root of every sharing database, and the claim of the upload. Unknown generations keep everything. | `removal_step` and `reach_step` (area `reclaim_kernel_step`), `Reclaim.Safety.reach_disjoint_granted`, `Reclaim.SharedReach` |
 
+What each row rests on, in the order of the table. A contract is Verus on the function that decides. In every row, that the caller hands that function the true lists is read in the source.
+
+* **Contract, five rows:** the records and the key of a segment, a root object for a recovery, a pin or cursor taken later, the checkpoint of a head, and a root for a fork, a birth or an upload.
+* **Contract with one part read, three rows.**
+  * Records that a receipt reads: the pack at a position comes from the segment that was installed there.
+  * A restore point, a pin or a hold: the floor never passes a hold.
+  * A page, a file or a catalog object: a whole walk returned every name of its root, and `walk_closure`, which answers for a lineage too large for `reach`, has no contract.
+* **Read, one row:** a pack of the archive. `whole_prefix` and `answering` have contracts. `evidence_bound`, which joins them to the packs and their last times, has none.
+* **Nothing:** no row.
+
+`System.KeptImage.a_presented_image_stays` joins the rows for roots and files over a whole run: if each deletion carries what this section says, a published root with all its files answers for a presented image at every later instant.
+
 An explicit floor raise is the one case in which the fallback root and the anchor go: the pruned root must then be the checked recovery basis, and the floor's seal must be archived.
 That the floor never passes a hold rests on `project_floor`, `floor_clamp` and the comparison of the head in `compare_hot_retention`. Shell gates `floor-raise` and `pin-floor` check their source, and no contract states it.
 A root alone does not let a log record go, because it holds rows and no frame.

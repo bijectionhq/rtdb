@@ -30,6 +30,7 @@ import RTDB.System.Execution.Storage
 import RTDB.System.LogCalls
 import RTDB.System.LostReply
 import RTDB.System.CommittedRead
+import RTDB.System.KeptImage
 import RTDB.System.KeptOutcome
 import RTDB.System.OneDecision
 import RTDB.System.OpenedHead
