@@ -1073,6 +1073,7 @@ rule DestroyDisposedGenerationSeries {
     -- If a relative lives, every uncertified position is opened now or proven unreadable for good. An opened position may owe no unpublished erase.
     -- Without one, only the positions of the last segment are asked about. In both cases a last segment that opens keeps the database for the next pass, so an outage never becomes a recorded loss.
     -- A range is unreadable for good only if its segment's key is tombstoned, or every store that the genesis named signs itself that it stores nothing of it. A store that replaced it under the same keeper is silence of the named one. A quorum, a silent member, a trim, a lapsed lease or an outage proves nothing.
+    -- A lost segment held the only link to the older ones and proves nothing about them. Each older segment on the installed-keepers record is opened or proven unreadable itself, and otherwise the drop waits.
     -- An operator's record that one exact keeper store is destroyed stands in for that silent member. A member that answers outranks the record.
     -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
     -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.

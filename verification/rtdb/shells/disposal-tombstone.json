@@ -144,6 +144,7 @@
       "require": {
         "a member that answers is never excused by a destroyed-store statement": "fn settled_members\\([\\s\\S]*?match statement \\{\\s*_ if answered => answering\\.push\\(member\\),\\s*Some\\(statement\\) => destroyed\\.push\\(DestroyedStore \\{ member, statement \\}\\),\\s*None => silent\\.push\\(member\\),\\s*\\}\\s*\\}\\s*if silent\\.is_empty\\(\\) && answering\\.is_empty\\(\\) \\{\\s*Ok\\(UnreadableEvidence::StoredNowhere \\{ segment, destroyed \\}\\)",
         "an opened last segment is reported as readable and never as lost": "history\\.last_segment_opens \\|= last_from == Some\\(segment\\.genesis\\.base\\.0\\)\\s*&& history\\.unreadable\\.get\\(proven\\)\\.is_none_or\\(\\|rest\\| rest\\.from > at\\);",
+        "a position below a lost segment is written off only once every other recorded segment is itself proven lost": "Recorded::KeyRetired => closed\\.push\\(\\(kept, true\\)\\),\\s*Recorded::Closed => closed\\.push\\(\\(kept, false\\)\\),[\\s\\S]*?for \\(kept, retired\\) in closed \\{\\s*evidence\\.push\\(if retired \\{\\s*UnreadableEvidence::KeyRetired \\{ segment: kept\\.segment \\}\\s*\\} else \\{[\\s\\S]*?self\\.stored_nowhere\\(&named, at\\.0, destroyed\\)\\.await\\?\\s*\\}\\);\\s*\\}",
         "a quorum, a trim, a lapse or an outage never proves that a range is lost": "Ok\\(HistoryRead::Released\\(HistoryRelease::Dropped \\{ \\.\\. \\}\\)\\) => Answer::KeyRetired,\\s*Ok\\(HistoryRead::Released\\(_\\) \\| HistoryRead::Uncommitted \\| HistoryRead::Lost\\(_\\)\\) \\| Err\\(_\\) => Answer::Undecided,"
       }
     },

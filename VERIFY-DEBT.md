@@ -2841,3 +2841,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `header_commitment` (`names_what_its_body_reads`).
 - fix(typed)!: a user predicate follows SQL on null. A comparison, membership, prefix or containment test beside a null is unknown, `Not` keeps it unknown, and only `IsNull` asks for a null, in typed filters (row and column evaluators), guards, feeds and joined tuple predicates. Keys, groups, partitions and orders are unchanged. `Read.Visibility.decided_iff_truth` states the evaluators' rule as `Query.Relational` truth.
   Owes the build and tests of `rtdb-typed`, `rtdb-typed-memory`, `rtdb-host` (`guard_vectors`) and `lake build RTDB.Read.Visibility`. Nothing was compiled, proved or run.
+- fix(log)!: a lost segment no longer writes off the older ones it hides. `DatabaseLog::below_lost` opens each older recorded segment or asks its own keepers. Nothing was compiled, proved or run.
+  Owes `lake build RTDB.Reclaim.UnreadDisposal` (new `Chain`), the shell gate `disposal-tombstone` with its new mutant, and `cargo test --locked -p rtdb-log unread` with `a_lost_segment_does_not_write_off_the_older_ones_it_hides`.
+  No test opens an older segment past a lost one: `latest_seal` of a fenced segment is relied on for its end.

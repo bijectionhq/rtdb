@@ -1339,6 +1339,8 @@ class ReclamationShellTests(ShellCase):
             ("an opened last segment is reported as readable and never as lost",
              "history.last_segment_opens |= last_from == Some(segment.genesis.base.0)",
              "history.last_segment_opens |= false && last_from == Some(segment.genesis.base.0)"),
+            ("a position below a lost segment is written off only once every other recorded segment is itself proven lost",
+             "Recorded::Closed => closed.push((kept, false)),", "Recorded::Closed => {}"),
             ("a last segment that opens keeps the database, with or without a reader",
              "Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,", ""),
             ("only a stored order that decided over a list of holds clears an unread range",

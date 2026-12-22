@@ -468,6 +468,8 @@ It needs all of these:
 - `DisposedUnread` is stored, after a copy for each living relative where part of the range is lost.
 
 A range is lost for good if the segment's key is tombstoned, or if every store that the segment's genesis named says itself that it stores nothing.
+A lost segment held the chain's only link to the older ones, and proves nothing about them.
+The installed-keepers record names their members, so each older segment is opened, or proven lost itself, or the disposal waits for it.
 That answer is a `SignedDrop`, which names the store.
 A keeper that restarted on another volume runs another store, so its answer leaves the lost store silent.
 A silent keeper keeps the disposal waiting, because it can come back with the frames.

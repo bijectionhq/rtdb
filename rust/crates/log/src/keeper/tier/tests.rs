@@ -1817,3 +1817,64 @@ async fn a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here() {
     foreign.genesis.db.db = DbId(63);
     assert_eq!(log.quorum_fence(&foreign).await, Err(Refusal::Corrupted), "another database's segment is never this one's proof");
 }
+
+/// The operator's record that some keepers' stores are destroyed.
+struct Shredded(Vec<logkeeper_contract::Member>);
+
+impl crate::unread::DestroyedStores for Shredded {
+    fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
+    {
+        Box::pin(std::future::ready(Ok(self.0.contains(member).then(|| "shredded".to_owned()))))
+    }
+}
+
+/// Three segments, the newest on keepers of its own. No keeper answers, and the stores of the newest are recorded as
+/// destroyed. That proves the newest segment lost, and it held the only link to the first two. Their own keepers are only silent, so
+/// nothing about them is decided.
+#[tokio::test(start_paused = true)]
+async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
+    use crate::{ended::{EndWitness, LogEnded}, unread::{Accounting, Asked, UndecidedOn, UndecidedSegment}};
+    use logkeeper_contract::{Ending, Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
+    let members = keepers.members();
+    let (kept, shredded) = members.split_at(3);
+    let on = |members: &[logkeeper_contract::Member]| {
+        let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(port.clone(), Placement::Static(members.to_vec())),
+            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
+            Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
+            cell: cell.clone(), pool: pool.clone(),
+        }).with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(73))
+    };
+    let (log, other) = (on(kept), on(shredded));
+    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let mut installed = Vec::new();
+    for position in 1..=3 {
+        let sealer = if position == 3 { &other } else { &log };
+        let Sealed::Hot { head: hot, writer } = sealer.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        installed.push(writer.segment().id);
+        writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
+        head = hot;
+    }
+    let evidence = serde_json::json!({ "predecessor": head.version.0 }).to_string();
+    log.seal_terminal_at(head.version, Next::End(Ending::Terminal { expected_end: Lsn(3), memo: Bytes::new() }), evidence.into())
+        .await.unwrap();
+    for member in &members { keepers.stop(member.keeper); }
+
+    let ended = LogEnded::checked(log.database(), EndWitness::Drop(&log.head().await.unwrap().value)).unwrap();
+    let stated = Shredded(shredded.to_vec());
+    let accounting = log.account_uncovered(ended, &[(1, 2)], Asked::Every, None, &stated).await.unwrap();
+    let Accounting::Undecided(UndecidedSegment { segment, from: 1, waits: UndecidedOn::Members { silent, .. } }) = accounting else {
+        panic!("a silent keeper can still hold the first two records: {accounting:?}");
+    };
+    assert!(installed[..2].contains(&segment), "it waits for a segment that the lost one hides");
+    assert!(!silent.is_empty() && silent.iter().all(|member| kept.contains(member)));
+}

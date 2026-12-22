@@ -8,8 +8,8 @@ When a dropped database may be destroyed although nothing certifies part of its 
 `Kernel.unreadStep` is `kernel_step::unread_step`, and `Kernel.verdict` is the one decision that destroys anything.
 This file proves what an exemption needs, and gives a history for each condition in which leaving it out loses data.
 The storage reads that supply the observations are premises. `ClosedMark` covers `MaskingMarkRegisters::close`,
-`Keepers` covers the `StoredNowhere` answer of `DatabaseLog::account_uncovered`, `Orders` covers the hold decision an
-order carries, and `Records` covers `DisposedUnread::record`.
+`Keepers` covers the `StoredNowhere` answer of `DatabaseLog::account_uncovered`, `Chain` covers its descent past a lost
+segment, `Orders` covers the hold decision an order carries, and `Records` covers `DisposedUnread::record`.
 -/
 
 namespace RTDB.Reclaim.UnreadDisposal
@@ -293,6 +293,61 @@ theorem a_replaced_store_proves_nothing :
   decide
 
 end Keepers
+
+/-! ## A lost segment says nothing about the older ones it hides -/
+
+namespace Chain
+
+/-- What one pass established about a segment itself. -/
+inductive Standing where
+  | opens
+  | lost
+  | silent
+  deriving DecidableEq
+
+/-- One segment on record, with the positions it holds. Only a segment that opens shows them. -/
+structure Segment where
+  first : Nat
+  last : Nat
+  standing : Standing
+  deriving DecidableEq
+
+def Segment.holds (s : Segment) (position : Nat) : Prop := s.first ≤ position ∧ position ≤ s.last
+
+/-- Whether `s` leaves `position` to be written off: it is lost itself, or it opens and does not hold the position. -/
+def clears (s : Segment) (position : Nat) : Bool :=
+  match s.standing with
+  | .lost => true
+  | .silent => false
+  | .opens => !decide (s.first ≤ position ∧ position ≤ s.last)
+
+/-- `DatabaseLog::below_lost`, over the segments that `installed_keepers` names. -/
+def writtenOff (record : List Segment) (position : Nat) : Bool := record.all (clears · position)
+
+/-- A position is written off only if the segment that holds it is itself proven lost. The premise is that every segment
+which ever held a record is on record. `SegmentCustody` proves it for the head swap. -/
+theorem written_off_is_lost {record : List Segment} {position : Nat} (off : writtenOff record position = true)
+    {s : Segment} (mem : s ∈ record) (held : s.holds position) : s.standing = .lost := by
+  have clear : clears s position = true := List.all_eq_true.mp off s mem
+  unfold clears at clear
+  split at clear
+  · assumption
+  · cases clear
+  · rw [decide_eq_true held] at clear
+    cases clear
+
+/-- The rule this replaces: the lost segment held the only link downwards, so everything below it is lost too. -/
+def writtenOffByTheLink (newest : Segment) (position : Nat) : Bool := decide (position ≤ newest.last)
+
+/-- The third segment is lost, and the first is only silent. By the link its first record is written off, and the keeper
+that returns still has it. -/
+theorem a_lost_link_writes_off_a_silent_segment :
+    let first : Segment := ⟨1, 2, .silent⟩
+    let third : Segment := ⟨5, 6, .lost⟩
+    writtenOffByTheLink third 1 = true ∧ writtenOff [first, ⟨3, 4, .opens⟩, third] 1 = false := by
+  decide
+
+end Chain
 
 /-! ## The incident is stored last -/
 
