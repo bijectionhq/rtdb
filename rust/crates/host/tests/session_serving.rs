@@ -773,7 +773,7 @@ async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
 
 #[tokio::test]
 async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drains() {
-    use rtdb_database::delivery::{RegionServed, ReleaseHold, egress::StreamEgress};
+    use rtdb_database::delivery::{RegionServed, ReleaseHold, UnjudgedGrant, egress::StreamEgress};
     use rtdb_query::{Observation, QueryDeliveryGuard, QueryHost, ReadSettings};
     use rtdb_tx::floor::FloorHolder;
 
@@ -836,7 +836,8 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     assert_eq!(page.through, second.basis);
     assert_eq!(page.groups.len(), 1);
     let egress = StreamEgress::default();
-    egress.admit(delivery.grant().await.unwrap().into(), rtdb_auth::AnswerRelease::for_configured_read(), None).unwrap();
+    let grant = UnjudgedGrant::new(delivery.grant().await.unwrap()).judged().unwrap();
+    egress.admit(grant, rtdb_auth::AnswerRelease::for_configured_read(), None).unwrap();
     clock.advance_to(4_000_000);
     let raised = writer.raise_floor(second.basis.position()).await.unwrap();
     assert_eq!(raised.raised_to, second.basis.position());
