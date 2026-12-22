@@ -907,7 +907,7 @@ impl VersionedRetractions {
                 .ok_or_else(|| invalid("VersionedRetractions delta version truncated"))?;
             *input = rest;
             let ver = Version(u64::from_le_bytes(*ver_bytes));
-            if prev_ver.is_some_and(|prev| ver <= prev) {
+            if !retraction_cut::follows(prev_ver, ver) {
                 return Err(invalid("VersionedRetractions deltas must be strictly ascending by Version"));
             }
             let bm = decode_roaring(input)?;

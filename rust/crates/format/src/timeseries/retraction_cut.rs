@@ -145,6 +145,38 @@ pub fn slot_at<T>(deltas: &[(Version, T)], committed_at: Version) -> DeltaSlot {
     DeltaSlot { seen, merge: None }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// Appending a delta newer than the last keeps the deltas ascending.
+    pub proof fn pushed_ascends<T>(deltas: Seq<(Version, T)>, delta: (Version, T))
+        requires ascending(deltas), deltas.len() == 0 || deltas.last().0.0 < delta.0.0,
+        ensures ascending(deltas.push(delta)),
+    {
+        let out = deltas.push(delta);
+        assert forall |a: int, b: int| 0 <= a < b < out.len() implies (#[trigger] out[a]).0.0 < (#[trigger] out[b]).0.0 by {
+            assert(out[a] == deltas[a]);
+            if b < deltas.len() {
+                assert(out[b] == deltas[b]);
+            } else if a < deltas.len() - 1 {
+                assert(deltas[a].0.0 < deltas[deltas.len() - 1].0.0);
+            }
+        }
+    }
+}
+
+/// Whether a decoded delta at `version` may follow the one decoded before it (`previous`): the deltas ascend
+/// strictly, so it must be newer. Every accepted sequence is `ascending` (`pushed_ascends`), the invariant every
+/// other rule here requires.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is None || previous->Some_0.0 < version.0),
+))]
+pub fn follows(previous: Option<Version>, version: Version) -> bool {
+    match previous {
+        Some(previous) => previous.0 < version.0,
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::seen_at;
