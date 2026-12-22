@@ -1,0 +1,296 @@
+import RTDB.Query.Relational
+
+/-!
+# Binary64 on its bits
+
+`Relational` states the two binary64 relations over an abstract carrier, `Extended α` with a finite order `key` and a
+numeric form `num`. This module instantiates them on the 64 bits Rust stores and proves that the carrier's relations
+are the orders of the bit-level words RTDB compares.
+
+* `decode` reads bits as a value of the carrier: a NaN (a magnitude above infinity's), an infinity (infinity's
+  magnitude, by sign), or a finite value carrying its bits.
+* `word` is the order word (Rust `float_bits::key`, Verus spec `key_of`, arithmetic form `word_of`), and `numeric`
+  the numeric form that identifies the zeros (Rust `float_bits::numeric`, `number_of`). Link area `float_bits` proves
+  the Verus arithmetic specs equal to these definitions, and Verus `float_bits::arithmetic` proves them equal to the
+  bitwise specs the production functions ensure.
+* `keyRelation_decode`: the key relation of the decoded values is the order of their words, so Rust
+  `scalar_order::floats` (the order of two `key` words, link `scalar_order`'s `int_order`) is `keyRelation`.
+* `predicateRelation_decode`: the predicate relation is unordered beside a NaN and otherwise the order of the words of
+  the numeric forms, which is Rust `scalar_order::ieee`.
+* `numeric_adjacent`: the premise of `Relational.predicate_coarsens_key` holds on the bits, because the numeric form
+  moves negative zero's word to positive zero's, its successor, and no other word (`word_numeric_lift`).
+  `bits_predicate_coarsens_key` is the law on the bits with no premise left.
+* `zeros_apart_as_keys` and `zeros_equal_as_predicates` show the two relations differ on the zeros, so neither law is
+  vacuous.
+-/
+
+namespace RTDB.Query.Binary64
+
+open RTDB.Query.Relational
+
+/-- The bits without the sign bit (bit 63). Rust `float_bits::magnitude_of`. -/
+def magnitude (bits : Nat) : Nat :=
+  if bits < 9223372036854775808 then bits else bits - 9223372036854775808
+
+/-- A NaN: a magnitude above infinity's, `0x7ff0_0000_0000_0000`. Rust `float_bits::not_number`. -/
+def isNan (bits : Nat) : Prop := magnitude bits > 9218868437227405312
+
+instance (bits : Nat) : Decidable (isNan bits) :=
+  inferInstanceAs (Decidable (magnitude bits > 9218868437227405312))
+
+/-- The order word: every NaN the greatest word, a sign-clear value above every sign-set one, sign-set values in
+reverse. Rust `float_bits::word_of`. -/
+def word (bits : Nat) : Nat :=
+  if isNan bits then 18446744073709551615
+  else if bits < 9223372036854775808 then bits + 9223372036854775808
+  else 18446744073709551615 - bits
+
+/-- The numeric form: negative zero (`0x8000_0000_0000_0000`) is zero, and every NaN the quiet NaN.
+Rust `float_bits::number_of`. -/
+def numeric (bits : Nat) : Nat :=
+  if isNan bits then 9221120237041090560 else if bits = 9223372036854775808 then 0 else bits
+
+/-- What bits denote in the carrier of `Relational`: a NaN, an infinity by its sign, or a finite value. -/
+def decode (bits : Nat) : Extended Nat :=
+  if isNan bits then .nan
+  else if magnitude bits = 9218868437227405312 then (if bits < 9223372036854775808 then .posInf else .negInf)
+  else .finite bits
+
+/-- The finite order: two values by their words. -/
+def key (a b : Nat) : Ordering := byValue (word a) (word b)
+
+/-- Identifying the zeros on words: negative zero's word moves up to positive zero's, its successor. -/
+def lift (w : Nat) : Nat := if w = 9223372036854775807 then 9223372036854775808 else w
+
+theorem compare_is_byValue (m n : Nat) : compare m n = byValue m n := by
+  unfold byValue
+  by_cases h : m < n
+  · rw [if_pos h]
+    exact Nat.compare_eq_lt.mpr h
+  · rw [if_neg h]
+    by_cases g : n < m
+    · rw [if_pos g]
+      exact Nat.compare_eq_gt.mpr g
+    · rw [if_neg g]
+      exact Nat.compare_eq_eq.mpr (by omega)
+
+theorem magnitude_low {a : Nat} (low : a < 9223372036854775808) : magnitude a = a := if_pos low
+
+theorem magnitude_high {a : Nat} (high : ¬ a < 9223372036854775808) :
+    magnitude a = a - 9223372036854775808 := if_neg high
+
+theorem word_nan {a : Nat} (n : isNan a) : word a = 18446744073709551615 := by
+  unfold word
+  rw [if_pos n]
+
+theorem word_low {a : Nat} (n : ¬ isNan a) (low : a < 9223372036854775808) :
+    word a = a + 9223372036854775808 := by
+  unfold word
+  rw [if_neg n, if_pos low]
+
+theorem word_high {a : Nat} (n : ¬ isNan a) (high : ¬ a < 9223372036854775808) :
+    word a = 18446744073709551615 - a := by
+  unfold word
+  rw [if_neg n, if_neg high]
+
+theorem decode_nan {a : Nat} (n : isNan a) : decode a = .nan := by
+  unfold decode
+  rw [if_pos n]
+
+theorem decode_inf {a : Nat} (n : ¬ isNan a) (inf : magnitude a = 9218868437227405312) :
+    decode a = if a < 9223372036854775808 then .posInf else .negInf := by
+  unfold decode
+  rw [if_neg n, if_pos inf]
+
+theorem decode_finite {a : Nat} (n : ¬ isNan a) (fin : ¬ magnitude a = 9218868437227405312) :
+    decode a = .finite a := by
+  unfold decode
+  rw [if_neg n, if_neg fin]
+
+theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
+  unfold isNan magnitude
+  decide
+
+theorem zero_is_number : ¬ isNan 0 := by
+  unfold isNan magnitude
+  decide
+
+theorem quiet_is_nan : isNan 9221120237041090560 := by
+  unfold isNan magnitude
+  decide
+
+theorem word_zero : word 0 = 9223372036854775808 := by
+  rw [word_low zero_is_number (by decide)]
+
+/-- The word of a numeric form: positive zero's for negative zero, else the value's own. -/
+theorem word_numeric (a : Nat) :
+    word (numeric a) = if a = 9223372036854775808 then 9223372036854775808 else word a := by
+  by_cases n : isNan a
+  · have z : ¬ a = 9223372036854775808 := by
+      intro z
+      subst z
+      exact minus_zero_is_number n
+    rw [if_neg z, word_nan n]
+    unfold numeric
+    rw [if_pos n]
+    exact word_nan quiet_is_nan
+  · have form : numeric a = if a = 9223372036854775808 then 0 else a := by
+      unfold numeric
+      rw [if_neg n]
+    rw [form]
+    by_cases z : a = 9223372036854775808
+    · rw [if_pos z, if_pos z, word_zero]
+    · rw [if_neg z, if_neg z]
+
+/-- Only negative zero has the word just below positive zero's. -/
+theorem word_minus_zero (a : Nat) : word a = 9223372036854775807 ↔ a = 9223372036854775808 := by
+  by_cases n : isNan a
+  · rw [word_nan n]
+    constructor
+    · intro h
+      omega
+    · intro z
+      subst z
+      exact absurd n minus_zero_is_number
+  · have small : ¬ magnitude a > 9218868437227405312 := n
+    by_cases low : a < 9223372036854775808
+    · rw [word_low n low]
+      constructor <;> intro h <;> omega
+    · have m := magnitude_high low
+      rw [word_high n low]
+      constructor <;> intro h <;> omega
+
+/-- The numeric form acts on words as `lift`. -/
+theorem word_numeric_lift (a : Nat) : word (numeric a) = lift (word a) := by
+  rw [word_numeric a]
+  unfold lift
+  by_cases z : a = 9223372036854775808
+  · rw [if_pos z, if_pos ((word_minus_zero a).mpr z)]
+  · rw [if_neg z, if_neg (fun e => z ((word_minus_zero a).mp e))]
+
+/-- The class of the decoded value fixes its word, or the band of finite words, and the same of its numeric form. -/
+theorem decode_cases (a : Nat) :
+    (isNan a ∧ decode a = .nan ∧ word a = 18446744073709551615) ∨
+    (¬ isNan a ∧ decode a = .posInf ∧ word a = 18442240474082181120 ∧
+      word (numeric a) = 18442240474082181120) ∨
+    (¬ isNan a ∧ decode a = .negInf ∧ word a = 4503599627370495 ∧ word (numeric a) = 4503599627370495) ∨
+    (¬ isNan a ∧ decode a = .finite a ∧ 4503599627370495 < word a ∧ word a < 18442240474082181120 ∧
+      4503599627370495 < word (numeric a) ∧ word (numeric a) < 18442240474082181120) := by
+  by_cases n : isNan a
+  · exact Or.inl ⟨n, decode_nan n, word_nan n⟩
+  · have small : ¬ magnitude a > 9218868437227405312 := n
+    have wn := word_numeric a
+    by_cases low : a < 9223372036854775808
+    · have m := magnitude_low low
+      have w := word_low n low
+      have z : ¬ a = 9223372036854775808 := by omega
+      rw [if_neg z] at wn
+      by_cases inf : magnitude a = 9218868437227405312
+      · refine Or.inr (Or.inl ⟨n, ?_, ?_, ?_⟩)
+        · rw [decode_inf n inf, if_pos low]
+        · omega
+        · omega
+      · refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
+    · have m := magnitude_high low
+      have w := word_high n low
+      by_cases inf : magnitude a = 9218868437227405312
+      · have z : ¬ a = 9223372036854775808 := by omega
+        rw [if_neg z] at wn
+        refine Or.inr (Or.inr (Or.inl ⟨n, ?_, ?_, ?_⟩))
+        · rw [decode_inf n inf, if_neg low]
+        · omega
+        · omega
+      · by_cases z : a = 9223372036854775808
+        · rw [if_pos z] at wn
+          refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
+        · rw [if_neg z] at wn
+          refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
+
+/-- The key relation of decoded bits is the order of their words: Rust `scalar_order::floats`. -/
+theorem keyRelation_decode (a b : Nat) :
+    keyRelation key (decode a) (decode b) = byValue (word a) (word b) := by
+  rcases decode_cases a with ⟨_, da, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _, _, _⟩ <;>
+  rcases decode_cases b with ⟨_, db, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _, _, _⟩ <;>
+  rw [da, db] <;>
+  first
+  | rfl
+  | (show compare _ _ = _
+     rw [compare_is_byValue]
+     unfold byValue
+     by_cases h1 : word a < word b <;> by_cases h2 : word b < word a <;>
+       simp [h1, h2, Extended.rank] <;> omega)
+
+/-- The predicate relation of decoded bits: unordered beside a NaN, else the order of the words of the numeric
+forms. Rust `scalar_order::ieee`. -/
+theorem predicateRelation_decode (a b : Nat) :
+    predicateRelation key numeric (decode a) (decode b) =
+      if isNan a ∨ isNan b then none else some (byValue (word (numeric a)) (word (numeric b))) := by
+  rcases decode_cases a with ⟨_, da, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _⟩ | ⟨_, da, _, _, _, _⟩ <;>
+  rcases decode_cases b with ⟨_, db, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _, _, _⟩ <;>
+  rw [da, db] <;>
+  first
+  | (rw [if_pos (Or.inl ‹isNan a›)]; rfl)
+  | (rw [if_pos (Or.inr ‹isNan b›)]; rfl)
+  | (rw [if_neg (fun h => h.elim ‹¬ isNan a› ‹¬ isNan b›)]
+     first
+     | rfl
+     | (show some (compare _ _) = _
+        rw [compare_is_byValue]
+        unfold byValue
+        by_cases h1 : word (numeric a) < word (numeric b) <;>
+          by_cases h2 : word (numeric b) < word (numeric a) <;>
+          simp [h1, h2, Extended.rank] <;> omega))
+
+theorem lift_cases (w : Nat) :
+    (w = 9223372036854775807 ∧ lift w = 9223372036854775808) ∨ (w ≠ 9223372036854775807 ∧ lift w = w) := by
+  unfold lift
+  by_cases e : w = 9223372036854775807
+  · exact Or.inl ⟨e, if_pos e⟩
+  · exact Or.inr ⟨e, if_neg e⟩
+
+/-- Moving one word up to its successor changes no strict decision. -/
+theorem lift_adjacent (x y : Nat) (strict : byValue (lift x) (lift y) ≠ .eq) :
+    byValue x y = byValue (lift x) (lift y) := by
+  have hx := lift_cases x
+  have hy := lift_cases y
+  unfold byValue at strict ⊢
+  by_cases h1 : x < y <;> by_cases h2 : y < x <;> by_cases h3 : lift x < lift y <;>
+    by_cases h4 : lift y < lift x <;> simp [h1, h2, h3, h4] at strict ⊢ <;> omega
+
+/-- The premise of `Relational.predicate_coarsens_key` holds on the bits. -/
+theorem numeric_adjacent : NumericAdjacent key numeric := by
+  intro a b strict
+  show byValue (word a) (word b) = byValue (word (numeric a)) (word (numeric b))
+  have strict' : byValue (word (numeric a)) (word (numeric b)) ≠ .eq := strict
+  rw [word_numeric_lift a, word_numeric_lift b] at strict' ⊢
+  exact lift_adjacent (word a) (word b) strict'
+
+/-- The law relating the two relations on the bits, with no premise: a strict predicate decision is the key
+relation's. -/
+theorem bits_predicate_coarsens_key (a b : Nat) (o : Ordering)
+    (decided : predicateRelation key numeric (decode a) (decode b) = some o) (strict : o ≠ .eq) :
+    keyRelation key (decode a) (decode b) = o :=
+  predicate_coarsens_key key numeric numeric_adjacent (decode a) (decode b) o decided strict
+
+/-- Non-vacuity: negative zero precedes positive zero as a key. -/
+theorem zeros_apart_as_keys : keyRelation key (decode 9223372036854775808) (decode 0) = .lt := by
+  rw [keyRelation_decode]
+  decide
+
+/-- Non-vacuity: the zeros are equal as predicates. -/
+theorem zeros_equal_as_predicates :
+    predicateRelation key numeric (decode 9223372036854775808) (decode 0) = some .eq := by
+  rw [predicateRelation_decode]
+  decide
+
+/-- Non-vacuity: a NaN is one greatest key and unordered as a predicate. -/
+theorem nan_greatest_key_unordered_predicate :
+    keyRelation key (decode 0) (decode 9221120237041090560) = .lt ∧
+      predicateRelation key numeric (decode 0) (decode 9221120237041090560) = none := by
+  refine ⟨?_, ?_⟩
+  · rw [keyRelation_decode]
+    decide
+  · rw [predicateRelation_decode]
+    decide
+
+end RTDB.Query.Binary64

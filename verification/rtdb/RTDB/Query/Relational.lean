@@ -446,7 +446,8 @@ relation orders them the same way, because identifying the zeros moves no strict
 (`zeros_predicate_equal`), and NaN, unordered as a predicate (`nan_equals_nothing`), which no total order allows
 (`ieee_equality_is_no_order`).
 Rust: `rtdb_value::scalar_order::{floats, ieee}` over `float_bits::{key, numeric}` (Verus area `scalar_order`,
-`predicate_coarsens_key`); `float_order::{cmp_f64, ieee_f64}` and `order::TotalF64` call them. -/
+`predicate_coarsens_key`); `float_order::{cmp_f64, ieee_f64}` and `order::TotalF64` call them.
+`RTDB.Query.Binary64` instantiates both relations on the 64 bits and discharges `NumericAdjacent` there. -/
 
 /-- Whether an order, or no order (`none`: unordered operands), satisfies a comparison. Unordered operands satisfy
 only `<>`. -/

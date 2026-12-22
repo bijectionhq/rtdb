@@ -2808,3 +2808,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `unresolved_issuer`, `resume_archive` and `reviewed` then take the settled disposal of S as the end of the erase.
 - verify(compose): `RTDB.System.Compose.RecoveryStore` reads the recovery store off the deployment object store (`Reading.store`, `State.recoveryStore`, `stored_root`, `stored_pages`, `root_other_key`). Nothing was elaborated or proved.
   Owes the Lean build of `RTDB.System.Compose.RecoveryStore` (risk: `Option.bind_eq_some_iff` name, `cases step` on the put constructors) and the inventory check.
+- verify(value): binary64 bit-level specs linked to Lean. New Lean `RTDB.Query.Binary64` (decode, word, numeric, keyRelation_decode, predicateRelation_decode, numeric_adjacent, bits_predicate_coarsens_key, non-vacuity zeros/NaN), Verus `float_bits::arithmetic` with arithmetic specs, link area `float_bits` (4 theorems, 3 controls). Nothing was compiled, proved or run.
+  Owes `lake build RTDB.Query.Binary64 RTDB.Query.All`, link `--area float_bits` (3 controls), Verus `scalar_order` (bit_vector facts with `(bits + s) as u64` in `arithmetic`).

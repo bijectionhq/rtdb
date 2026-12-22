@@ -3,6 +3,9 @@
 //! `key` is the key relation's word: the binary64 total order, negative zero before positive zero and every NaN one
 //! value after positive infinity. `numeric` is the value SQL and the IEEE predicate relation read: both zeros are one
 //! zero. The two keys of the zeros are adjacent, so identifying them changes no strict comparison (`numeric_key`).
+//! `arithmetic` reads the bitwise specs as numbers (`not_number`, `word_of`, `number_of`), which link area
+//! `float_bits` proves equal to Lean `RTDB.Query.Binary64`; there `keyRelation_decode` and `predicateRelation_decode`
+//! show the two relations of `RTDB.Query.Relational`, on decoded bits, are the orders of these words.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -29,6 +32,49 @@ verus! {
     /// The numeric value: the two zeros are one zero, and every NaN is the quiet NaN.
     pub open spec fn numeric_of(bits: u64) -> u64 {
         if nan(bits) { 0x7ff8_0000_0000_0000 } else if bits == 0x8000_0000_0000_0000 { 0 } else { bits }
+    }
+
+    /// The bits without the sign bit, as a number.
+    pub open spec fn magnitude_of(bits: u64) -> nat {
+        if bits < 9223372036854775808 { bits as nat } else { (bits - 9223372036854775808) as nat }
+    }
+
+    /// A NaN, read arithmetically: a magnitude above infinity's (`0x7ff0_0000_0000_0000`).
+    pub open spec fn not_number(bits: u64) -> bool {
+        magnitude_of(bits) > 9218868437227405312
+    }
+
+    /// The order word, read arithmetically: every NaN the greatest word, a sign-clear value above every sign-set
+    /// one, sign-set values in reverse. Lean `RTDB.Query.Binary64.word` (link area `float_bits`).
+    pub open spec fn word_of(bits: u64) -> nat {
+        if not_number(bits) {
+            18446744073709551615
+        } else if bits < 9223372036854775808 {
+            bits as nat + 9223372036854775808
+        } else {
+            (18446744073709551615 - bits) as nat
+        }
+    }
+
+    /// The numeric form, read arithmetically. Lean `RTDB.Query.Binary64.numeric` (link area `float_bits`).
+    pub open spec fn number_of(bits: u64) -> nat {
+        if not_number(bits) { 9221120237041090560 } else if bits == 9223372036854775808 { 0 } else { bits as nat }
+    }
+
+    /// The bitwise specs the functions below ensure are the arithmetic ones Lean reads: `key` computes `word_of`,
+    /// `numeric` computes `number_of` and `is_nan` decides `not_number`.
+    pub proof fn arithmetic(bits: u64)
+        ensures
+            nan(bits) == not_number(bits),
+            key_of(bits) as nat == word_of(bits),
+            numeric_of(bits) as nat == number_of(bits),
+    {
+        let (s, m) = (0x8000_0000_0000_0000u64, 0x7fff_ffff_ffff_ffffu64);
+        assert(bits < s ==> bits & m == bits && bits & s == 0 && bits ^ s == (bits + s) as u64) by (bit_vector)
+            requires s == 0x8000_0000_0000_0000u64, m == 0x7fff_ffff_ffff_ffffu64;
+        assert(bits >= s ==> bits & m == (bits - s) as u64 && bits & s != 0 && !bits == (u64::MAX - bits) as u64)
+            by (bit_vector)
+            requires s == 0x8000_0000_0000_0000u64, m == 0x7fff_ffff_ffff_ffffu64;
     }
 
     /// Identifying the zeros moves negative zero's key up to positive zero's, its successor, and no other key.
