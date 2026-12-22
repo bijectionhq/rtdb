@@ -1173,6 +1173,13 @@ fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
     empty.root.next_page = full - 3;
     let ready = empty.step(Version(2), &publish).unwrap();
     assert_eq!(ready.root.next_page, full);
+    let mut earlier = empty.clone();
+    earlier.root.next_page -= 3;
+    let prepared = earlier.step(Version(2), &publish).unwrap();
+    let moved = prepared.with_shifted_fresh_pages(earlier.next_page(), 3)?;
+    assert_eq!(moved.write_delta(&earlier, Lsn(1))?, ready.write_delta(&empty, Lsn(1))?);
+    assert_eq!(prepared.with_shifted_fresh_pages(earlier.next_page(), 4).unwrap_err().code, crate::errors::PAGE_NUMBERS);
+    assert_eq!(prepared.with_shifted_fresh_pages(full, 0).unwrap_err().code, crate::errors::DELTA_BASE);
     let delta = ready.write_delta(&empty, Lsn(1))?;
     let mut issued: Vec<_> = delta.pages.iter().filter(|(name, _)| !is_top(name)).map(|(name, _)| name.seq).collect();
     issued.sort_unstable();
@@ -1983,6 +1990,12 @@ async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stor
         "the replica folds no register it could not read");
     assert!(writer.top_digest(rtdb_value::coord::Lsn(0)).is_err() && follower.top_digest(rtdb_value::coord::Lsn(0)).is_err(), "no replica knows an unstored page's digest");
     let root = written(&writer, &base, &store).await;
+    let punctured_writer = punctured(&writer.with_adopted_sketches(root).await.unwrap());
+    let retained = punctured_writer.with_shifted_fresh_pages(writer.next_page(), 1).unwrap();
+    assert_eq!(retained.sketches.page(oid(&table())), punctured_writer.sketches.page(oid(&table())));
+    let moved = punctured_writer.with_shifted_fresh_pages(base.next_page(), 1).unwrap();
+    assert!(moved.sketches_pending());
+    assert_eq!(moved.with_sealed_sketches(&store).await.unwrap_err().code, crate::errors::SKETCH_UNREADABLE);
     for (replica, what) in [(&writer, "the writer"), (&reader, "a replica that reads the sketches"), (&follower, "one that cannot")] {
         let adopted = replica.with_adopted_sketches(root).await.unwrap();
         assert_eq!(adopted.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest, "{what} reaches the root's digest");

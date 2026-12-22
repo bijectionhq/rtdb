@@ -135,9 +135,47 @@
     "proof::pagination::follow": "verification/verus/page_reach/pagination.rs",
     "proof::names::consume": "verification/verus/page_reach/names.rs",
     "proof::pagination::extend": "verification/verus/page_reach/pagination.rs",
-    "proof::pagination::fresh": "verification/verus/page_reach/pagination.rs"
+    "proof::pagination::fresh": "verification/verus/page_reach/pagination.rs",
+    "proof::readback::shifted": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::relocate": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::names::full_shift": "verification/verus/page_reach/names.rs",
+    "proof::names::shift": "verification/verus/page_reach/names.rs"
   },
   "controls": {
+    "exclusive_count": {
+      "defect": "Forbid moving a child into the final slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if valid_count(end) { Some(end) } else { None }",
+          "replace": "if representable(end) { Some(end) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_shift": {
+      "defect": "Move a foreign reference in the same interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "if fresh(seq, local, base, next) { Some(seq + shift) }",
+          "replace": "if fresh(seq, true, base, next) { Some(seq + shift) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "relocate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partial_listing": {
       "defect": "Expose a provisional cursor after a prefix with no final page.",
       "mutate": [

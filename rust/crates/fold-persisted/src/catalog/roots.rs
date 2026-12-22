@@ -1024,7 +1024,7 @@ mod tests {
         );
         let parent = parent_meta();
         let registry = rtdb_catalog::TableCatalog::default().with_entries_for([table()]).unwrap();
-        let unshifted_head = before.with_table_catalog(Arc::new(registry));
+        let unshifted_head = before.with_table_catalog(Arc::new(registry)).unwrap();
         let image = catalogs.checkpoint(&unshifted_head, &parent).unwrap();
         let through = Lsn(7);
 

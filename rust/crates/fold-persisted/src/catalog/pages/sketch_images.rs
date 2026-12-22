@@ -153,6 +153,9 @@ impl SketchImages {
                 SketchImage::Held { page, bytes } if is_fresh(&page.name) => {
                     SketchImage::Unsealed { name: shift_name(page.name)?, bytes: Some(bytes.clone()) }
                 }
+                SketchImage::Punctured(page) if is_fresh(&page.name) => {
+                    SketchImage::Unsealed { name: shift_name(page.name)?, bytes: None }
+                }
                 _ => image.clone(),
             };
             next.insert(oid, shifted);

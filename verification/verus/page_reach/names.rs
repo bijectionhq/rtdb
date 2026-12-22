@@ -307,4 +307,37 @@ fn partition(seq: u64, local: bool, base: u64, middle: u64, next: u64)
     assert(both == (first || second));
     assert(!(first && second));
 }
+
+// The last representable child can move exactly to the final ordinal.
+// A further increment is refused for the entire interval.
+fn full_shift() {
+    let limit = 0x4000_0000_0000_0000u64;
+    let end = readback::shifted(limit - 2, 2);
+    let last = readback::relocate(0xbfff_ffff_ffff_fffdu64, true, limit - 3, limit - 2, 2);
+    let beyond = readback::relocate(0xbfff_ffff_ffff_fffdu64, true, limit - 3, limit - 2, 3);
+    assert(end == Some(limit) && last == Some(0xbfff_ffff_ffff_ffffu64) && beyond.is_none());
+}
+
+// Renaming preserves every strict dependency between local children.
+// Neither a prior local child nor a foreign page is shifted.
+fn shift(base: u64, next: u64, amount: u64, child: u64, directory: u64, local: bool)
+    requires base <= next,
+{
+    let end = readback::shifted(next, amount);
+    let a = readback::relocate(child, local, base, next, amount);
+    let b = readback::relocate(directory, true, base, next, amount);
+    assert(end.is_some() == a.is_some() && end.is_some() == b.is_some());
+    let Some(limit) = end else { return; };
+    let before = readback::fresh(child, local, base, next);
+    let later = readback::fresh(a.unwrap(), local, base + amount, limit);
+    let was_child = readback::child(child, local, next);
+    let is_child = readback::child(a.unwrap(), local, limit);
+    assert(!before ==> a == Some(child));
+    assert(was_child ==> is_child && before == later);
+    let prior = readback::nested(directory, local, child);
+    let moved = readback::nested(b.unwrap(), local, a.unwrap());
+    let issued = readback::child(directory, true, next);
+    assert(issued && was_child ==> (prior == moved));
+    assert(issued ==> b.unwrap() < 0xc000_0000_0000_0000u64);
+}
 }

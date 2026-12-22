@@ -506,33 +506,26 @@ impl BoundedCatalog {
     /// The catalog's next page sequence number in the `LEAF_PAGE_SEQ` subspace.
     pub fn next_page(&self) -> u64 { self.root.next_page }
 
-    /// Shifts every fresh catalog page allocated at or above `since_next_page` (and `next_page` itself) by `shift`,
-    /// preserving all page plaintexts while allocating fresh physical object names and updating parent digests.
+    /// Move only local children in the prepared interval [since_next_page, next_page).
+    /// Rebuild parent references and their digests after moving the children.
     pub fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
-        const MAX_LEAF_SEQ: u64 = 1u64 << 62;
-        if shift == 0 {
-            return Ok(self.clone());
-        }
-        if since_next_page > self.root.next_page {
+        use crate::catalog::readback;
+        let end = self.root.next_page;
+        if since_next_page > end {
             return Err(Anomaly::from_code(
                 crate::errors::DELTA_BASE,
                 "A catalog page shift must start at or below this catalog's next page",
             ));
         }
-        let next_page = self.root.next_page.checked_add(shift).filter(|&v| v < MAX_LEAF_SEQ)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "Catalog page sequence overflow"))?;
+        let next_page = readback::shifted(end, shift).ok_or(PageLimit)?;
+        if shift == 0 {
+            return Ok(self.clone());
+        }
         let own = ObjectSpace::from(self.root.database_id);
-        let is_fresh = |name: &ObjectName| -> bool {
-            name.space == own && (name.seq & !LEAF_PAGE_SEQ) >= since_next_page
-        };
+        let is_fresh = |name: &ObjectName| readback::fresh(name.seq, name.space == own, since_next_page, end);
         let shift_name = |name: ObjectName| -> Result<ObjectName> {
-            if !is_fresh(&name) {
-                return Ok(name);
-            }
-            let raw = name.seq & !LEAF_PAGE_SEQ;
-            let shifted = raw.checked_add(shift).filter(|&v| v < MAX_LEAF_SEQ)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "Catalog page sequence overflow"))?;
-            Ok(ObjectName { space: name.space, seq: LEAF_PAGE_SEQ | shifted })
+            let seq = readback::relocate(name.seq, name.space == own, since_next_page, end, shift).ok_or(PageLimit)?;
+            Ok(ObjectName { seq, ..name })
         };
         let shift_ref = |page: PageRef| -> Result<PageRef> {
             Ok(PageRef { name: shift_name(page.name)?, digest: page.digest })

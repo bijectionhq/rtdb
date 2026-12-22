@@ -86,6 +86,34 @@ pub(super) fn fresh(seq: u64, local: bool, base: u64, next: u64) -> bool {
     local && child(seq, true, next) && seq - LEAF_PAGE_SEQ >= base
 }
 
+/// The counter is one past the last child. A shift may consume all
+/// remaining slots while the resulting catalog remains readable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (next as int + shift as int <= 0x4000_0000_0000_0000u64),
+        out matches Some(end) ==> end as int == next as int + shift as int,
+))]
+pub(super) fn shifted(next: u64, shift: u64) -> Option<u64> {
+    let end = next.checked_add(shift)?;
+    if valid_count(end) { Some(end) } else { None }
+}
+
+/// Only a child in the local delta changes its address. Check the
+/// whole interval before translating any member of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (next as int + shift as int <= 0x4000_0000_0000_0000u64),
+        out matches Some(moved) ==> moved as int ==
+            if local && 0x8000_0000_0000_0000u64 + base as int <= (seq as int)
+                    < 0x8000_0000_0000_0000u64 + next as int {
+                seq as int + shift as int
+            } else { seq as int },
+))]
+pub(super) fn relocate(seq: u64, local: bool, base: u64, next: u64, shift: u64) -> Option<u64> {
+    shifted(next, shift)?;
+    if fresh(seq, local, base, next) { Some(seq + shift) } else { Some(seq) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= 0xc000_0000_0000_0000u64,

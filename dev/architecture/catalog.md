@@ -122,6 +122,11 @@ The partition makes it possible to rename a child on a fork and regenerate the e
 A catalog page name carries a 62-bit ordinal under tag `10`.
 The tag `11` is reserved for the top page at a publication cut.
 The top page's local counter counts allocated names, so a full namespace has a legal count of 2^62.
+Moving a prepared delta advances that counter and every local child in the delta by the same amount.
+The move preserves earlier local references, foreign addresses and the order of every local dependency.
+A moved sketch needs a new seal.
+A replica without its plaintext may adopt the new seal from a matching root but cannot publish it.
+A move can fill the namespace exactly but fails before changing any page if the new count exceeds capacity.
 Both writing and decoding the top check that every direct child has a leaf name, strictly below this counter if local.
 Pages retained from the parent of a fork keep their own space.
 Reincarnation resets the counter only on a distinct child identity.
