@@ -706,7 +706,8 @@ The proof-runs follow-up runs `lake build RTDB rtdb-oracle` and `python3 RTDB/Sy
 ## System guarantees
 
 [spec/README.md](../../spec/README.md) maps each subsystem spec to its proofs.
-No `RTDB.System.Guarantee_<Name>` theorem is stated yet, and no `RTDB.Env` structure carries the premises as parameters.
+Only `RTDB.System.Guarantee_RetentionSafety` ([source](RTDB/System/RetentionSafety.lean)) states part of a guarantee under its name; the other nineteen have no such theorem, and no `RTDB.Env` structure carries the premises as parameters.
+What may be assumed is the Premise ledger in [spec/rtdb.allium](../../spec/rtdb.allium). A premise about our own code (X-12, X-23) is owed there, not assumed.
 The Premises column copies each guarantee's `premises:` line in `spec/rtdb.allium`, whose premise invariants become `RTDB.Env` parameters (PROOF-TASKS "System constitution C1–C7 over RTDB.Env").
 Rows citing `Multi/*` shard models cite statements PROOF-TASKS "Retire the N > 1 Multi models (M28)" retires or rebinds.
 This table names the theorems, Verus areas and shell rules that discharge each guarantee in `spec/rtdb.allium` today.
