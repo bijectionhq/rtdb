@@ -2061,3 +2061,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(lean): LogkeeperWitness head_observed / head_covers / reach18 (the lost-ack inquiry reply is observed and covers both appends).
   Owes Lean `RTDB.System.Compose.LogkeeperWitness` (risks: `rw [journalFor_home rfl]`, `show` through `states c 18`, `List.Mem` paths into
   `(k18 c).facts`, `decide` on keeper times).
+- feat(adapter-api): an Exact applied reply opens its signed decision and `ReplyVerifier::applied` checks every stated part. Unbuilt.
+  Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-database -p rtdb-typed`, including `an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome`.

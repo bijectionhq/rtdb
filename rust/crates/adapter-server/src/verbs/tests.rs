@@ -402,6 +402,7 @@ impl SealedSubmits {
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(sealed),
+            decision: frame.as_ref().map(|_| crate::protocol::seal_evidence::tests::opening()),
             frame,
             adds: vec![],
             condition_adds: vec![],
@@ -477,6 +478,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
         frame: None,
+        decision: None,
         adds: vec![],
         condition_adds: vec![],
         row_deadlines: vec![],
@@ -513,6 +515,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(sealed),
         frame: Some(frame),
+        decision: Some(crate::protocol::seal_evidence::tests::opening()),
         adds: vec![],
         condition_adds: vec![],
         row_deadlines: vec![],
@@ -556,6 +559,9 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     let mut unproven = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
     unproven.frame = None;
     assert!(data::applied(&unproven, &DATABASE).is_err(), "an Exact seal never comes without its frame's proof");
+    let mut unopened = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
+    unopened.decision = None;
+    assert!(data::applied(&unopened, &DATABASE).is_err(), "an Exact reply always opens its signed decision");
     let mut covering = applied(timed(3, 3), sealed_frame(signer, genesis, 0, 3, 3, 0));
     let chain = logkeeper_contract::chain_base(genesis.id());
     covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
@@ -1133,13 +1139,13 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             basis: Cut::new(BOUND.0, 7),
             system_time: Timestamp(10),
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
-            reservation_guard: None, extension: None, admission: None,
+            reservation_guard: None, extension: None, admission: None, decision_salt: None,
         };
         let request = submit(52);
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = session.submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
-                outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
+                outcome: crate::protocol::receipt_submit(BOUND, &[3; 32], &receipt), work: None,
             })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
@@ -1158,6 +1164,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: None,
         frame: None,
+        decision: None,
         adds: vec![],
         condition_adds: vec![],
         row_deadlines: vec![],
@@ -4199,7 +4206,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, extension: None, admission: None,
+        reservation_guard: None, extension: None, admission: None, decision_salt: None,
     };
     let stale = rtdb_tx::transact::reservation_order_refusal(
         rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
@@ -4210,9 +4217,9 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         (Ok(indeterminate_submit(undone.clone())), undone.clone(), Effect::MayHaveApplied),
         (Ok(indeterminate_submit(Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }))),
             Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }), Effect::MayHaveApplied),
-        (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
+        (receipt_submit(database, &[3; 32], &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
             Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
-        (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
+        (receipt_submit(database, &[3; 32], &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
             Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }),
             Effect::NotApplied),
     ];
@@ -4288,10 +4295,10 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
     let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
     let receipt = tx::AdapterReceipt {
-        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None,
+        basis: cut, system_time: time, reservation_guard: None, extension: None, admission: None, decision_salt: None,
         adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
     };
-    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
+    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &[3; 32], &receipt) else { panic!("fence no-op") };
     assert_eq!(answer.cut.as_ref().unwrap().position, 12);
     assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
     assert!(super::data::applied(&answer, &database.0).is_err());

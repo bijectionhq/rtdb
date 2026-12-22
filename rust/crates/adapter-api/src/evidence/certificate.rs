@@ -61,21 +61,30 @@ pub struct AppliedOpening {
     pub version: u64,
     pub time: i64,
     pub owner: u32,
+    /// The signed commitment to the outcome recorded at this cut. [`super::reply::ReplyVerifier::applied`] opens it.
+    pub decision: Option<[u8; 32]>,
 }
 
 /// Opens the frame of an Exact Applied reply and verifies that it names the cut.
 pub fn exact_applied_frame(
     applied: &proto::Applied, database: [u8; 16],
 ) -> Result<AppliedOpening> {
+    if applied.batch_digest.len() != 32 { return Err(Invalid::Ack.anomaly()); }
+    exact_frame_at(required(&applied.sealed)?, required(&applied.frame)?, required(&applied.cut)?, database).map(|(_, opening)| opening)
+}
+
+/// Opens `frame` under its Exact seal and verifies that it is the frame of `database` at `cut`, taken at the cut's time.
+/// The segment's own key proves this. Whether the cell certified that key's writer is [`super::reply::ReplyVerifier`]'s check.
+pub(super) fn exact_frame_at(
+    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, cut: &proto::Cut, database: [u8; 16],
+) -> Result<(SealedFrame, AppliedOpening)> {
     use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
+    use rtdb_history::frame_header::FrameHeader;
 
     let invalid = || Invalid::Ack.anomaly();
-    let cut = required(&applied.cut)?;
     let time = cut.time_micros.ok_or_else(invalid)?;
-    if cut.database_id.as_ref() != database || cut.position == 0 || applied.batch_digest.len() != 32 {
-        return Err(invalid());
-    }
-    let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?;
+    if cut.database_id.as_ref() != database || cut.position == 0 { return Err(invalid()); }
+    let frame = sealed_frame(sealed, frame)?;
     let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
     if opening.opening().header.requires_extension() {
         return Err(unsupported_extension());
@@ -86,7 +95,12 @@ pub fn exact_applied_frame(
     {
         return Err(invalid());
     }
-    Ok(AppliedOpening { header_digest: opening.opening().header.digest(), version: cut.position, time, owner: 0 })
+    let decision = match &opening.opening().header {
+        FrameHeader::Continuing(header) => header.decision_digest(),
+        FrameHeader::Genesis { .. } | FrameHeader::Extension { .. } => None,
+    };
+    let opened = AppliedOpening { header_digest: opening.opening().header.digest(), version: cut.position, time, owner: 0, decision };
+    Ok((frame, opened))
 }
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate

@@ -25,6 +25,7 @@ pub mod rows;
 pub mod changes;
 pub mod duty;
 pub mod fences;
+pub mod outcome;
 pub mod purge;
 pub mod work;
 mod retention;

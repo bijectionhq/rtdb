@@ -567,6 +567,19 @@ message Applied {
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
   repeated bytes erasures = 7;
+  // Opens the commitment to this outcome in frame.header. Always present with an Exact seal.
+  // rtdb_adapter_api::evidence::reply::ReplyVerifier::applied checks the outcome against it.
+  DecisionEvidence decision = 16;
+}
+
+// The opening of a typed decision's signed commitment. The frame header signs
+// SHA-256 of a salt, the receipt key and the recorded outcome.
+message DecisionEvidence {
+  // 32 random bytes. Whoever holds them can test guesses of the outcome after an erasure.
+  bytes salt = 1;
+  // The 32-byte receipt namespace of the submitting principal. The receipt key is
+  // SHA-256 of a domain, this namespace and the request's retry key.
+  bytes principal = 2;
 }
 
 message AddResult {

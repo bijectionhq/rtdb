@@ -8,9 +8,10 @@
 use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
-use rtdb_value::error::Result;
+use rtdb_typed::submit::decision::{Outcome, commitment};
+use rtdb_value::{coord::DatabaseId, error::Result, retry_identity::RetryIdentity};
 
-use super::certificate::required;
+use super::certificate::{AppliedOpening, exact_frame_at, required};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
 
@@ -61,6 +62,39 @@ impl<'a> ReplyVerifier<'a> {
         let birth = frame.birth(&AlignedFacts)?;
         if birth.created().is_some() != created { return Err(Invalid::Malformed.anomaly()); }
         Ok(birth)
+    }
+
+    /// Verifies that the decision recorded under `retry_key` has exactly the outcome `applied` states.
+    ///
+    /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,
+    /// the add results, the deadlines, the erasure ids, the fit denials, the fences and the write admission. Changing,
+    /// adding or dropping any of them is refused. A reply without an Exact seal, its frame or its decision opening is refused.
+    ///
+    /// Two statements remain RTDB's own: that the recorded decision was of the request the caller sent under this key, and
+    /// that the principal digest in the opening is the caller's.
+    pub fn applied(&self, applied: &proto::Applied, retry_key: &RetryIdentity) -> Result<AppliedOpening> {
+        let malformed = |_| Invalid::Malformed.anomaly();
+        let evidence = crate::typed::outcome::applied(DatabaseId(self.database), applied).map_err(malformed)?;
+        let admission = applied.write_admission.as_ref().map(prost::Message::encode_to_vec);
+        self.decision(
+            &applied.sealed, &applied.frame, &applied.cut, &applied.decision, retry_key,
+            &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
+        )
+    }
+
+    /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` under `retry_key`.
+    fn decision(
+        &self, sealed: &Option<proto::SealEvidence>, frame: &Option<proto::FrameEvidence>, cut: &Option<proto::Cut>,
+        opening: &Option<proto::DecisionEvidence>, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
+    ) -> Result<AppliedOpening> {
+        let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
+        self.admit_writer(&frame)?;
+        let opening = required(opening)?;
+        let digest = |bytes: &[u8]| <[u8; 32]>::try_from(bytes).map_err(|_| Invalid::Malformed.anomaly());
+        let key = rtdb_typed::submit::receipt_key(&digest(&opening.principal)?, retry_key);
+        let stated = commitment(&digest(&opening.salt)?, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        if opened.decision != Some(stated) { return Err(Invalid::Ack.anomaly()); }
+        Ok(opened)
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.

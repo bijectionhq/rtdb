@@ -33,7 +33,11 @@ pub(crate) fn applied(
         (Some(_), Some(_)) => {
             let database = database.try_into().map_err(|_| internal("adapter commit has an invalid database"))?;
             rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database)
-                .map(|_| ()).map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))
+                .map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))?;
+            match &applied.decision {
+                Some(decision) if decision.salt.len() == 32 && decision.principal.len() == 32 => Ok(()),
+                _ => Err(internal("an Exact reply carries the opening of its signed decision")),
+            }
         }
         (None, None) => sealed(applied.sealed.as_ref(), cut.position),
         _ => Err(internal(
@@ -50,7 +54,7 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
     if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
         || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
         || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
-        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty()
+        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.decision.is_some()
     {
         return Err(internal("a fence no-op must carry only the committed cut and fence values"));
     }

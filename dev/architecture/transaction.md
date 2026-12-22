@@ -64,6 +64,9 @@ The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
 The salt lives only in the record's `DecisionSalt` section and the receipt row's `decision_salt` column, and redacting the row removes it.
 Replay recomputes the commitment from the opened record, and `agrees_with_header` refuses a header that differs from it, that lacks it or that carries one for another transaction.
+An Exact reply returns the opening in `Applied.decision`: the salt, and the principal digest that scopes the receipt key.
+`rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
+A stated part that differs from the recorded one, an added part and a missing part are all refused.
 The commitment does not cover the request fingerprint or the details of a recorded refusal beyond its class.
 Whether the decision under a key answered the exact request sent is the writer's comparison, which the caller trusts.
 

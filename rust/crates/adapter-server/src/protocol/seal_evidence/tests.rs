@@ -53,7 +53,19 @@ pub fn seal(
 pub fn sealed_frame(
     signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64,
 ) -> (proto::SealEvidence, proto::FrameEvidence) {
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+    decided_frame(signer, genesis, previous_last, last, at, offset, None)
+}
+
+/// A decision opening of the right shape. It opens no commitment.
+pub fn opening() -> proto::DecisionEvidence {
+    proto::DecisionEvidence { salt: Bytes::from_static(&[4; 32]), principal: Bytes::from_static(&[3; 32]) }
+}
+
+/// [`sealed_frame`] of a batch whose every frame commits to `decision`.
+pub fn decided_frame(
+    signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64, decision: Option<[u8; 32]>,
+) -> (proto::SealEvidence, proto::FrameEvidence) {
+    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment};
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
     let openings = (previous_last + 1..=last).map(|lsn| FrameOpening {
@@ -61,7 +73,7 @@ pub fn sealed_frame(
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
             digest: [lsn as u8; 32],
-            commitment: None,
+            commitment: decision.map(HeaderCommitment::Decision),
         }),
         record_leaf: [lsn as u8; 32],
     }).collect::<Vec<_>>();
@@ -327,6 +339,70 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
+}
+
+#[test]
+fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
+    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+    use rtdb_typed::submit::{self as tx, decision};
+    use rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = DatabaseId(segment.db.db.0.to_be_bytes());
+    let retry = RetryIdentity::perpetual([5; 16]).unwrap();
+    let (salt, principal) = ([4; 32], [3; 32]);
+    let cut = Cut::new(database.0, 2);
+    let evidence = tx::Evidence::Applied {
+        head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
+        branch: tx::Branch::Primary, batch_digest: [9; 32],
+        adds: vec![tx::AddResult { mutation_ordinal: 0, effective_delta: 5 }], condition_adds: vec![],
+        row_deadlines: vec![tx::RowDeadlineEdited {
+            mutation_ordinal: 1,
+            address: tx::RowDeadlineAddress {
+                key: tx::Key { table: rtdb_value::id::TableRef::new("app", "jobs"), bytes: Bytes::from_static(b"job") }, role: "wake".into(),
+            },
+            armed: Some(rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(1) }),
+            minimum_arm: Some(tx::DeadlineMinimumArm::Absolute),
+        }],
+        cancelled: vec![], erasures: vec![[6; 16]], fit_denials: vec![], fences: vec![],
+    };
+    let signed = decision::commitment(
+        &salt, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },
+    ).unwrap();
+    let receipt = tx::AdapterReceipt {
+        basis: cut, system_time: Timestamp(2), adapter: Some(evidence),
+        reservation_guard: None, extension: None, admission: None, decision_salt: Some(salt),
+    };
+    let Ok(crate::protocol::SubmitResult::Applied(mut honest)) = crate::protocol::receipt_submit(database, &principal, &receipt)
+        else { panic!("an applied receipt") };
+    let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some(signed));
+    (honest.sealed, honest.frame) = (Some(sealed), Some(frame));
+
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database.0, &trust);
+    assert_eq!(verifier.applied(&honest, &retry).unwrap().version, 2);
+    assert!(verifier.applied(&honest, &RetryIdentity::perpetual([8; 16]).unwrap()).is_err(), "another request's reply");
+    assert!(ReplyVerifier::new("other", database.0, &trust).applied(&honest, &retry).is_err());
+    let edits: [(&str, fn(&mut proto::Applied)); 9] = [
+        ("arm", |applied| applied.took_alternative = true),
+        ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
+        ("add", |applied| applied.adds[0].effective_delta = 6),
+        ("deadline", |applied| applied.row_deadlines.clear()),
+        ("erasure", |applied| applied.erasures.clear()),
+        ("admission", |applied| applied.write_admission = Some(Default::default())),
+        ("time", |applied| applied.cut.as_mut().unwrap().time_micros = Some(3)),
+        ("salt", |applied| applied.decision.as_mut().unwrap().salt = Bytes::from_static(&[5; 32])),
+        ("opening", |applied| applied.decision = None),
+    ];
+    for (part, edit) in edits {
+        let mut forged = honest.clone();
+        edit(&mut forged);
+        assert!(verifier.applied(&forged, &retry).is_err(), "{part}");
+    }
+    let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, 0);
+    let unsigned = proto::Applied { sealed: Some(sealed), frame: Some(frame), ..honest };
+    assert!(verifier.applied(&unsigned, &retry).is_err(), "a frame that commits to no decision");
 }
 
 #[test]

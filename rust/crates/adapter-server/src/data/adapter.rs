@@ -1375,7 +1375,7 @@ impl WriteCall {
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
-        match receipt_submit(database, receipt)? {
+        match receipt_submit(database, &self.receipt_principal(), receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 if receipt.extension.is_some() {

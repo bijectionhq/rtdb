@@ -106,6 +106,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             ..
         } => SubmitResult::Applied(proto::Applied {
             write_admission: None,
+            decision: None,
             cut: Some(submit_cut_to_wire(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
@@ -156,8 +157,10 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 
 /// The reply to a submission the ordered transaction pipeline answered or recorded, from the receipt it returned.
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
+/// `principal` is the submitter's receipt namespace, which scopes the receipt key the decision opening is checked under.
 pub fn receipt_submit(
     database: DatabaseId,
+    principal: &[u8; 32],
     receipt: &rtdb_typed::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
     use rtdb_value::coord::LogCut;
@@ -195,6 +198,9 @@ pub fn receipt_submit(
             if let SubmitResult::Applied(applied) = &mut result {
                 applied.write_admission = receipt.admission.as_deref()
                     .map(rtdb_wire::admission::decode_write_admission).transpose().map_err(|_| unavailable())?;
+                applied.decision = receipt.decision_salt.as_ref().map(|salt| proto::DecisionEvidence {
+                    salt: Bytes::copy_from_slice(salt), principal: Bytes::copy_from_slice(principal),
+                });
             }
             Ok(result)
         }
@@ -1128,14 +1134,14 @@ mod tests {
             };
             let mut receipt = tx::AdapterReceipt {
                 basis: rtdb_value::coord::Cut::new(database.0, 2), system_time: Timestamp(200),
-                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None,
+                adapter: Some(recorded.into()), reservation_guard: None, extension: None, admission: None, decision_salt: None,
             };
-            let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &receipt) else { panic!("expected an applied receipt") };
+            let Ok(SubmitResult::Applied(applied)) = receipt_submit(database, &[3; 32], &receipt) else { panic!("expected an applied receipt") };
             receipt.system_time = Timestamp(201);
-            assert!(receipt_submit(database, &receipt).is_err());
+            assert!(receipt_submit(database, &[3; 32], &receipt).is_err());
             receipt.system_time = Timestamp(200);
             receipt.basis = rtdb_value::coord::Cut::new(database.0, 3);
-            assert!(receipt_submit(database, &receipt).is_err());
+            assert!(receipt_submit(database, &[3; 32], &receipt).is_err());
             let [edited] = applied.row_deadlines.as_slice() else { panic!("expected one deadline edit") };
             assert_eq!(edited.minimum_arm, Some(expected as i32));
             let Some(Outcome::Armed(armed)) = &edited.outcome else { panic!("expected an armed deadline") };

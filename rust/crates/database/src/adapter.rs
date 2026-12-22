@@ -22,6 +22,7 @@ fn adapter_answer(receipt: Receipt) -> AdapterReceipt {
     AdapterReceipt {
         basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
         extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
+        decision_salt: receipt.decision_salt,
     }
 }
 

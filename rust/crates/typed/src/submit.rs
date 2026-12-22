@@ -106,6 +106,8 @@ pub struct AdapterReceipt {
     /// The encoded `rtdb.admission.v1.WriteAdmission` the writer committed with this decision's events, present only
     /// on the reply of the decision that committed them.
     pub admission: Option<Vec<u8>>,
+    /// Opens the commitment the decision's frame header signed ([`decision::commitment`]).
+    pub decision_salt: Option<[u8; 32]>,
 }
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
