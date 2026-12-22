@@ -1,4 +1,5 @@
 import Std
+import RTDB.Repr.Layout.LiveRowAddress
 
 /-!
 | Port source | Theorem mapping |
@@ -210,5 +211,68 @@ theorem regrouping_preserves_observations (iidOf : Row → Iid) (route : Iid →
 #print axioms addAll_preserves_rows
 #print axioms matching_routed
 #print axioms lookup_addAll
+
+/-! ### The live build reads IIDs through chunk addresses
+
+In production the trie holds row ordinals of the live relation, and the build reads each ordinal's IID through its
+chunk address (`live/state/table.rs` `FlatIids::iid`, which calls the verified
+`row_address::last_started_chunk`, Verus `live_row_address`): the last chunk starting at or before the row, and the
+row's offset in it. `Located` is that search's contract. With it, the IID the build reads for an ordinal is the flat
+history's (`LiveRowAddress.last_start_reads_the_requested_row`), so a lookup on the live trie answers the rows of the
+flat history whose IID is the target. -/
+
+section LiveBuild
+
+variable {R I : Type} [DecidableEq I]
+
+/-- The IID the build reads for a row ordinal through its chunk address. -/
+def chunkIid (chunks : List (List R)) (iid : R → I) (address : Nat → Option (Nat × Nat)) (row : Nat) : Option I :=
+  match address row with
+  | some (index, offset) => (chunks[index]?.bind (·[offset]?)).map iid
+  | none => none
+
+/-- The IID of a row ordinal in the flat history. -/
+def flatIid (chunks : List (List R)) (iid : R → I) (row : Nat) : Option I :=
+  (chunks.flatten[row]?).map iid
+
+/-- The contract of the chunk search: every row of the table is addressed by the last chunk starting at or before it. -/
+def Located (chunks : List (List R)) (address : Nat → Option (Nat × Nat)) : Prop :=
+  ∀ row, row < chunks.flatten.length → ∃ index offset, address row = some (index, offset) ∧
+    ∃ present : index < chunks.length, LiveRowAddress.chunkStart chunks index + offset = row ∧
+      ∀ next, index < next → next < chunks.length → row < LiveRowAddress.chunkStart chunks next
+
+/-- The IID read through a located chunk address is the flat history's. -/
+theorem chunk_iid_is_flat (chunks : List (List R)) (iid : R → I) {address : Nat → Option (Nat × Nat)}
+    (located : Located chunks address) (row : Nat) (inTable : row < chunks.flatten.length) :
+    chunkIid chunks iid address row = flatIid chunks iid row := by
+  obtain ⟨index, offset, addressed, present, relative, last⟩ := located row inTable
+  obtain ⟨value, inChunk, inFlat⟩ :=
+    LiveRowAddress.last_start_reads_the_requested_row chunks row index offset inTable present relative last
+  have chunk : chunks[index]? = some chunks[index] := List.getElem?_eq_getElem present
+  unfold chunkIid flatIid
+  rw [addressed, inFlat]
+  simp only [chunk, Option.bind, inChunk, Option.map]
+
+/-- A lookup on the live trie, built with the IIDs read through chunk addresses, answers the rows added to it whose
+flat-history IID is the target. -/
+theorem live_lookup_reads_the_flat_history (chunks : List (List R)) (iid : R → I)
+    {address : Nat → Option (Nat × Nat)} (located : Located chunks address)
+    (route : Option I → Nat → Bucket) (split : Nat → List Nat → Bool) (target : Option I)
+    (maxDepth depth : Nat) (trie : Trie Nat) (rows : List Nat)
+    (inTable : ∀ row ∈ rows, row < chunks.flatten.length) :
+    lookup (chunkIid chunks iid address) route target depth
+        (addAll (fun row => route (chunkIid chunks iid address row)) split maxDepth depth trie rows) =
+      lookup (chunkIid chunks iid address) route target depth trie ++ matching (flatIid chunks iid) target rows := by
+  rw [lookup_addAll]
+  congr 1
+  unfold matching
+  apply List.filter_congr
+  intro row member
+  simp only [chunk_iid_is_flat chunks iid located row (inTable row member)]
+
+end LiveBuild
+
+#print axioms chunk_iid_is_flat
+#print axioms live_lookup_reads_the_flat_history
 
 end RTDB.Repr.Layout.MemoryTrie
