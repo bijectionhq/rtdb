@@ -1,5 +1,5 @@
 {
-  "summary": "The exact order of two decimals with i128 coefficients: decimals compares the signs, then the coefficients at the larger scale (multiplying by ten once per scale step, None when that leaves i128), against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (decimalOrder_rescale: trailing zeros never move a decimal).",
+  "summary": "The exact order of two decimals at every coefficient size: decimals compares the signs, then the coefficients at the larger scale within i128 (None when that leaves i128), and numerals decides the same order over coefficients written as numerals (the big-integer path of order.rs compare_decimals): the signs, the places of the leading digits, then the digits padded with zeros to one length (padded_value: rescaling is padding; digit_order_value: equal-length digits order by value lexicographically). Both are proved against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (text_value is numeralText).",
   "caller_sources": [
     "rust/crates/value/src/order.rs"
   ],
@@ -11,7 +11,21 @@
   "required_functions": {
     "proof::production::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
     "proof::production::sign_kept": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::decimals": "rust/crates/value/src/decimal_order.rs"
+    "proof::production::decimals": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::ten_to_add": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::ten_to_monotone": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::all_digits_rest": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::numeral_bounds": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::zeros_value": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::padded_value": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::padded_digits": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::digit_order_value": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::places_separate": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::places_tie": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::decimal_order_negated": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::read_numeral": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::magnitudes": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::numerals": "rust/crates/value/src/decimal_order.rs"
   },
   "controls": {
     "signs_reversed": {
@@ -61,6 +75,74 @@
         {
           "file": "rust/crates/value/src/decimal_order.rs",
           "function": "decimals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "places_reversed": {
+      "defect": "Leading digits at different places order reversed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "        return scalar_order::integers(left_place, right_place);",
+          "replace": "        return scalar_order::integers(right_place, left_place);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "magnitudes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "padding_not_zero": {
+      "defect": "The shorter digit string is padded with a byte below every digit, so 1.0 orders above 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "        let r: u8 = if at < right_length { right[right_first + at] } else { 48 };",
+          "replace": "        let r: u8 = if at < right_length { right[right_first + at] } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "magnitudes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negatives_not_reversed": {
+      "defect": "Two negative decimals order as their magnitudes do, so -2 lies above -1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "    Some(if left_negative { scalar_order::reversed(magnitude) } else { magnitude })",
+          "replace": "    Some(magnitude)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "numerals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leading_zeros_kept": {
+      "defect": "Leading zeros are not skipped, so 012 is read as a number with three integer digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "    while first < text.len() && text[first] == 48 {",
+          "replace": "    while false && first < text.len() && text[first] == 48 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "function": "read_numeral",
           "category": "postcondition not satisfied"
         }
       ]

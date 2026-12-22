@@ -29,4 +29,32 @@ theorem link_decimal_order (left leftScale right rightScale : Int) :
 
 #print axioms link_decimal_order
 
+/-- `decimal_order::numeral_value`, the value `numerals` reads from digits, is `Relational.numeralValue`. -/
+theorem link_numeral_value : ∀ digits : List UInt8,
+    RTDB.Link.decimal_order.numeral_value digits = RTDB.Query.Relational.numeralValue digits
+  | [] => by
+    rw [RTDB.Link.decimal_order.numeral_value]
+    simp [RTDB.Query.Relational.numeralValue]
+  | digit :: rest => by
+    have ih := link_numeral_value rest
+    rw [RTDB.Link.decimal_order.numeral_value]
+    simp [seqIndex, RTDB.Query.Relational.numeralValue, ih, ten_to_pow, asNatural_of_nonneg]
+
+/-- `decimal_order::text_value`, the integer the contract of `numerals` reads from a numeral, is
+`Relational.numeralText`, so that contract is `Relational.decimalOrder` of `numeralText` (`numeralOrder_value`). -/
+theorem link_text_value (text : List UInt8) :
+    RTDB.Link.decimal_order.text_value text = RTDB.Query.Relational.numeralText text := by
+  cases text with
+  | nil =>
+    unfold RTDB.Link.decimal_order.text_value
+    simp [RTDB.Query.Relational.numeralText, link_numeral_value, RTDB.Query.Relational.numeralValue]
+  | cons first rest =>
+    unfold RTDB.Link.decimal_order.text_value
+    by_cases minus : first = 45
+    · simp [seqIndex, RTDB.Query.Relational.numeralText, minus, link_numeral_value]
+    · simp [seqIndex, RTDB.Query.Relational.numeralText, minus, link_numeral_value]
+
+#print axioms link_numeral_value
+#print axioms link_text_value
+
 end RTDB.Link.decimal_order

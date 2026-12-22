@@ -1076,6 +1076,58 @@ theorem little_endian_misorders : bytesBefore [0, 1] [1, 0] ∧ chunkWord 0 1 < 
     first | done | exact Or.inl (by decide)
   · decide
 
+/-! ### Decimals of any size
+
+A coefficient beyond `i128` is compared through its numeral: an optional `-` (byte 45), then ASCII digits, most
+significant first (`numeralValue`, `numeralText`). Rescaling a coefficient is padding its digits with zeros
+(`numeralValue_append_zeros`), so the big-integer path compares the places of the leading digits, then the padded
+digits lexicographically, and never builds a power of ten. Its contract is `decimalOrder` of the numerals' values, so
+it is the value order too (`numeralOrder_value`), while comparing the unpadded digits would misorder
+(`unpadded_digits_misorder`). Rust refinement: `rtdb_value::decimal_order::numerals` (Verus area `decimal_order`,
+link area `decimal_order`: `link_numeral_value`, `link_text_value`), called by `order.rs` `compare_bigint_decimals`
+over `num-bigint`'s radix-10 text (trusted to be a numeral writing the integer). -/
+
+/-- The value of ASCII decimal digits, most significant first. -/
+def numeralValue : List UInt8 → Int
+  | [] => 0
+  | digit :: rest => ((digit.toNat : Int) - 48) * 10 ^ rest.length + numeralValue rest
+
+/-- The integer a numeral writes: digits, negated after a leading `-` (byte 45). -/
+def numeralText : List UInt8 → Int
+  | [] => 0
+  | first :: rest => if first = 45 then - numeralValue rest else numeralValue (first :: rest)
+
+theorem numeralValue_zeros : ∀ count : Nat, numeralValue (List.replicate count 48) = 0
+  | 0 => rfl
+  | count + 1 => by
+    rw [List.replicate_succ, numeralValue, numeralValue_zeros count]
+    have zero : ((48 : UInt8).toNat : Int) - 48 = 0 := by decide
+    rw [zero, Int.zero_mul, Int.add_zero]
+
+/-- Appending zero digits multiplies a numeral's value by a power of ten: rescaling is padding. -/
+theorem numeralValue_append_zeros (digits : List UInt8) (count : Nat) :
+    numeralValue (digits ++ List.replicate count 48) = numeralValue digits * 10 ^ count := by
+  induction digits with
+  | nil => rw [List.nil_append, numeralValue_zeros, numeralValue, Int.zero_mul]
+  | cons digit rest ih =>
+    rw [List.cons_append, numeralValue, numeralValue, ih, List.length_append, List.length_replicate, Int.pow_add,
+      Int.add_mul, Int.mul_assoc]
+
+/-- The big-integer path decides the value order: its contract is `decimalOrder` of the numerals' values, which
+`decimalOrder_value` makes the order of `left / 10^leftScale` and `right / 10^rightScale`. -/
+theorem numeralOrder_value (left right : List UInt8) (leftScale rightScale : Nat) :
+    decimalOrder (numeralText left) leftScale (numeralText right) rightScale =
+      byValue (numeralText left * 10 ^ rightScale) (numeralText right * 10 ^ leftScale) :=
+  decimalOrder_value _ _ _ _
+
+/-- Control: unpadded, digits misorder. `"9"` lies below `"10"`, yet it comes after it byte by byte. -/
+theorem unpadded_digits_misorder :
+    decimalOrder (numeralText [57]) 0 (numeralText [49, 48]) 0 = .lt ∧ bytesBefore [49, 48] [57] := by
+  constructor
+  · decide
+  · simp only [bytesBefore]
+    first | done | exact Or.inl (by decide)
+
 /-! ## Products and joins -/
 
 section Join

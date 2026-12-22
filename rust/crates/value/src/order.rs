@@ -16,7 +16,7 @@ use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
 use num_bigint::{BigInt, BigUint, Sign};
-use num_traits::{Signed, Zero};
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{CivilDate, CivilDateTime};
@@ -806,8 +806,9 @@ fn compare_day_instant(day: i64, instant: Instant) -> Ordering {
     ).into()
 }
 
-/// Decimals order by value: verified `decimal_order::decimals` within `i128` (Lean `Relational.decimalOrder`), and as
-/// big integers when a rescaled coefficient leaves `i128`.
+/// Decimals order by value: verified `decimal_order::decimals` within `i128`, and verified `decimal_order::numerals`
+/// over big integers when a coefficient or a rescaled one leaves `i128`; both decide `decimal_order` (Lean
+/// `Relational.decimalOrder`).
 fn compare_decimals(a: &DecimalCoeff<'_>, scale_a: i32, b: &DecimalCoeff<'_>, scale_b: i32) -> Ordering {
     if let (Some(av), Some(bv)) = (a.as_i128(), b.as_i128())
         && let Some(order) = crate::decimal_order::decimals(av, scale_a, bv, scale_b)
@@ -821,37 +822,12 @@ fn compare_int_decimal(int_val: i128, dec_coeff: &DecimalCoeff<'_>, dec_scale: i
     compare_decimals(&DecimalCoeff::I128(int_val), 0, dec_coeff, dec_scale)
 }
 
-/// Exact comparison of `a * 10^(-scale_a)` vs `b * 10^(-scale_b)` without constructing huge powers
-/// of 10 when decimal orders of magnitude already separate the two values.
+/// Big decimals order by the verified `decimal_order::numerals` over their coefficients' radix-10 numerals, the same
+/// `decimal_order` as the `i128` path. Trusted: `num-bigint` writes a big integer's value as a numeral.
 fn compare_bigint_decimals(a: &BigInt, scale_a: i64, b: &BigInt, scale_b: i64) -> Ordering {
-    let sign_ord = a.sign().cmp(&b.sign());
-    if sign_ord != Ordering::Equal || a.is_zero() {
-        return sign_ord;
-    }
-    if scale_a == scale_b {
-        return a.cmp(b);
-    }
-
-    let neg = a.is_negative();
-    let a_digits = decimal_digit_len(a.magnitude());
-    let b_digits = decimal_digit_len(b.magnitude());
-    // Floor(log10(|x|)) = digits - 1 - scale.
-    let mag_a = i128::from(a_digits as i64) - 1 - i128::from(scale_a);
-    let mag_b = i128::from(b_digits as i64) - 1 - i128::from(scale_b);
-    if mag_a != mag_b {
-        let ord = mag_a.cmp(&mag_b);
-        return if neg { ord.reverse() } else { ord };
-    }
-
-    // Equal order of magnitude: |scale_a - scale_b| <= max(a_digits, b_digits), so scaling is tiny.
-    let diff = scale_a - scale_b;
-    if diff > 0 {
-        let scaled_b = b * BigInt::from(10u8).pow(diff as u32);
-        a.cmp(&scaled_b)
-    } else {
-        let scaled_a = a * BigInt::from(10u8).pow((-diff) as u32);
-        scaled_a.cmp(b)
-    }
+    crate::decimal_order::numerals(a.to_str_radix(10).as_bytes(), scale_a, b.to_str_radix(10).as_bytes(), scale_b)
+        .expect("a big integer's radix-10 text is a numeral")
+        .into()
 }
 
 fn decimal_digit_len(n: &BigUint) -> usize {

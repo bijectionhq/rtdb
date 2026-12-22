@@ -849,7 +849,9 @@
     "rust/crates/value/src/decimal_order.rs": {
       "ten_to": null,
       "by_value": null,
-      "decimal_order": "RTDB.Query.Relational.decimalOrder"
+      "decimal_order": "RTDB.Query.Relational.decimalOrder",
+      "numeral_value": "RTDB.Query.Relational.numeralValue",
+      "text_value": "RTDB.Query.Relational.numeralText"
     }
   },
   "period_relation": {
