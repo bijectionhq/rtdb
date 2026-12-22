@@ -38,6 +38,14 @@ use std::mem::{size_of, size_of_val};
 /// state.
 pub const MAX_SERIES_BUCKETS: usize = 8192;
 
+/// Delivered algebra properties for a native series bucket fold. Bijection's `store::port::series_buckets` re-exports it.
+pub const fn bucket_properties(
+    disclosure: crate::algebra::Disclosure,
+    max_buckets: Option<u64>,
+) -> crate::algebra::Properties {
+    crate::algebra::Properties::series_window(disclosure, max_buckets)
+}
+
 /// One measure of a bucket. Every measure but `Count` names a numeric field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SeriesMeasure {

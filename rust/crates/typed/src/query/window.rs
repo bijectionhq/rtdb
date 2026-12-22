@@ -1092,6 +1092,12 @@ pub fn plan_window_with_receipt(inputs: WindowSeekInputs<'_>) -> PlanChoice<Wind
     }
 }
 
+/// Choose the physical strategy for a partitioned window purely from declarations. Bijection's `store::port::planning`
+/// re-exports it.
+pub fn plan_window(inputs: WindowSeekInputs<'_>) -> WindowSeekPlan {
+    plan_window_with_receipt(inputs).plan
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

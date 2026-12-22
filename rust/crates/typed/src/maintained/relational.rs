@@ -1646,6 +1646,12 @@ impl MaintainedTree {
     }
 }
 
+/// Conservative heap size helper for a single relation row in callers' budgets. Bijection's `store::port::maintained`
+/// re-exports it.
+pub fn relation_row_bytes(row: &JoinedRow) -> u64 {
+    joined_row_bytes(row)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
