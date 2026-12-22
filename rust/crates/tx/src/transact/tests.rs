@@ -425,7 +425,6 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     assert!(std::ptr::eq(key, stored_key.as_slice()));
     let Some(Value::Binary(encoded)) = cells.get(RECEIPT_BODY) else { panic!("missing body") };
     assert!(std::ptr::eq(body, encoded.as_slice()));
-    assert_eq!(ReceiptRow::from_cells(&cells).unwrap().units, units);
 }
 
 #[test]

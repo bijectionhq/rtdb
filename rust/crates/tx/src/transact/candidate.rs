@@ -1283,13 +1283,16 @@ mod registration_tests {
     }
 
     #[test]
-    fn a_native_arm_cannot_write_or_redeclare_legal_hold_storage() {
+    fn a_native_arm_cannot_write_or_redeclare_legal_hold_or_receipt_storage() {
         let head = head();
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let held = rtdb_typed::model::legal_hold_definition().table;
-        for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
+        for table in [
+            held.table_ref(), rtdb_typed::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
+            rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
+        ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
                 id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),
             }], if_absent: false }]);

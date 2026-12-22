@@ -295,6 +295,7 @@ mod tests {
         assert_eq!(error.code.name, "rtdb.tx/forbidden-table");
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: information_schema/columns"));
         assert_eq!(error.context["table"], table_ref_context(&table));
+        assert!(check_table(&TableRef::new("rtdb", "receipts")).is_err(), "no statement removes or forges a receipt");
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
     }
 

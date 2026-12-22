@@ -32,7 +32,7 @@ use rtdb_typed::{
 };
 use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, receipt_anchor, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
@@ -785,10 +785,10 @@ fn stage_over(
         {
             continue;
         }
+        // A record writes one row of the receipts, its own, which is appended after its effects.
+        if effect.written_table().is_some_and(is_receipts_table) { return Err(crate::errors::invalid_record()); }
         let typed_put = typed_puts.and_then(|rows| rows.get(&index));
         match effect {
-            // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
-            Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,
             Effect::Put { table, valid, cells } => {
                 // A unit's marker is an erase by unit's closure: the record owes an erase ledger entry naming the unit,
                 // so its erase has a legal deadline even where it reached no version.
@@ -1096,7 +1096,6 @@ fn taken_rows<'a, S: TransactionBase>(
     use super::ended_labels::Ended;
     let staged = |table: &TableRef| buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record);
     Ok(match effect {
-        Effect::Put { table, .. } if *table == receipts_table() => None,
         Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => {
             let header = staged(table)?;
             Some((table, header.iid, Ended::Slice(header.valid_time)))
@@ -1293,7 +1292,7 @@ impl ReceiptRow {
     /// Borrow both binary columns. The reader compares the key against
     /// a canonical request. Only the writer needs to decode an owned key.
     pub(super) fn columns(cells: &StructFields<Value>) -> Result<(Place, Option<[u8; 32]>, &[u8], &[u8])> {
-        let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
+        let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt row lacks its namespace, key or body");
         let namespace = match cells.get(RECEIPT_NAMESPACE) {
             Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
             Some(Value::Null) | None => None,
@@ -1326,15 +1325,6 @@ impl ReceiptRow {
             Some(Value::Null) | None => Ok(None),
             Some(_) => Err(invalid()),
         }
-    }
-
-    pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
-        let (anchor, namespace, key, body) = Self::columns(cells)?;
-        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key)
-            .map_err(|_| Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect has an invalid retry key"))?;
-        let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
-        let admission = Self::admission(cells)?.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
-        Ok(Self { namespace, key, encoded: body.to_vec(), anchor, units, admission, decision: Self::decision(cells)? })
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {

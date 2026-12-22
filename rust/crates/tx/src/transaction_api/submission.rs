@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
+/// The schemas no transaction writes. `rtdb` holds the retry receipts and the batch times, and `store` the counts of the
+/// constraints: a write there would let a key decide twice, or a constraint count rows it does not have.
 pub fn is_reserved_write_schema(schema: &str) -> bool {
-    matches!(schema, "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
+    matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
 }
 
 pub enum MetadataErasureUnit {
