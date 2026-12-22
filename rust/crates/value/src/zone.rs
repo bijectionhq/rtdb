@@ -207,7 +207,7 @@ impl ZoneId {
         let resolved = local_second.checked_sub(i64::from(offset.0)).ok_or_else(overflow)?;
         if self.offset_at(resolved)? == offset { return Ok((offset, None)); }
         let year = CivilDate::from_epoch_day(local_second.div_euclid(86_400))?.year();
-        Ok((offset, Some(rules.gap_transition(local_second, year)?.ok_or_else(overflow)?)))
+        Ok((offset, rules.gap_transition(local_second, year)?))
     }
 
     /// One instant for every reading that a transition skipped: the transition itself. Any other instant stands for itself.
