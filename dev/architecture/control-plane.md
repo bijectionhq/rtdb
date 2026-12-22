@@ -191,6 +191,7 @@ If the lost head is at another version, the key declares nothing any more, and a
 A call that stops between the seal and the name record leaves the rest to any later caller, because the End selects the whole order (`LifecycleActs::finish_sealed_loss`).
 A repeat, a declaration under another key and the unbound timer of the successor all finish it, and a new key plans the sealed successor instead of a second one.
 A declared loss and a pool move end a restore that another caller left pending before they judge the head (`HeadAuthority::settle_standing_restore`).
+A terminal seal and a fork end it before they read the head, the fork for its parent. If the restore was committed, a cut that it undid is refused.
 A due that reads the head ends such a restore first, under the same turn (`NodeDueExecutor::classify_head`), so a restored deadline waits for no caller.
 A restore that cannot be ended yet fails the due, which waits longer each time.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.

@@ -153,6 +153,23 @@
       "require": {
         "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+      ],
+      "require": {
+        "a terminal seal ends a pending restore before it reads the head": "pub\\s+async\\s+fn\\s+seal_terminal\\([^{]*\\{\\s+self\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
+      ],
+      "require": {
+        "a fork ends a pending restore of its parent before the birth": "let\\s+forked\\s+=\\s+async\\s+\\{\\s+self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+self\\.fork_kept_by\\(parent,",
+        "a prepared fork ends a pending restore of its parent before it takes the turn of the child": "self\\.settle_hidden_restore\\(parent\\)\\.await\\?;\\s+let\\s+tenancy\\s+=\\s+self\\.residency\\.tenancy\\(child\\);\\s+let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+self\\.prepare_fork_under_turn\\("
+      }
     }
   ]
 }

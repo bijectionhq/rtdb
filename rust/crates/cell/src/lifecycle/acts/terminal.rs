@@ -128,8 +128,11 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::Dropped { database: db, end_position, record: record.clone() })
     }
 
-    /// Verifies the terminal seal and stages its evidence at the exact head version its End compares.
+    /// Verifies the terminal seal and stages its evidence at the exact head version its End compares. A restore that another
+    /// caller left pending is ended first. When its record was committed, the head moved, and a seal of the undone cut is
+    /// refused.
     pub async fn seal_terminal(&self, db: Db, mut evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
+        self.settle_hidden_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
         if let Standing::Ended(decision) = &current {

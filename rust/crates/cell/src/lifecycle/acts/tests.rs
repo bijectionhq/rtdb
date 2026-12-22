@@ -1807,6 +1807,42 @@ async fn a_move_and_a_declared_loss_settle_the_restore_another_caller_left() {
     }
 }
 
+/// A terminal seal and both kinds of fork read the head that a restore hides. Each ends the restore before that.
+#[tokio::test]
+async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
+    use rtdb_history::lineage::{Audience, BirthStatement};
+
+    let (db, child) = (Db(Uuid::from_u128(106)), Db(Uuid::from_u128(107)));
+    let statement = BirthStatement::new([0x5a; 32]).unwrap();
+    let hidden = async || {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        records.create_named(acts.cell(), db, &NamedRecord::new("orders", statement)).await.unwrap();
+        *trace.pending_restore.lock() = true;
+        (trace, acts)
+    };
+
+    let (trace, acts) = hidden().await;
+    let sealed = acts.seal_terminal(db, terminal_evidence(db)).await.unwrap();
+    assert!(matches!(sealed, LifecycleOutcome::TerminalSealed { database, .. } if database == db));
+    assert!(!*trace.pending_restore.lock());
+
+    let (trace, acts) = hidden().await;
+    acts.act(LifecycleAct::Fork {
+        custody_edep: None, child: name("orders-fork"), db: child, parent: db, cut_position: 6, filter: None, window: Duration::from_secs(60),
+    }).await.unwrap();
+    assert!(!*trace.pending_restore.lock() && trace.births.lock().iter().any(|(born, _)| *born == child));
+
+    let (trace, acts) = hidden().await;
+    *trace.lost_restore_keepers.lock() = vec![8, 9];
+    let prepared = || super::PreparedFork {
+        custody_edep: None, parent: db, cut: TerminalCut { position: 6, time_micros: None }, evidence: Vec::new(), filter: None,
+        feed_key: b"orders".to_vec(), terms: statement.over(Audience::Closed), window: Duration::from_secs(60), expires_at: 1,
+        purpose: super::ForkPurpose::Branch,
+    };
+    acts.prepare_fork(child, prepared()).await.unwrap_err();
+    assert!(*trace.pending_restore.lock() && trace.births.lock().is_empty(), "no fork is taken from a head that cannot be read");
+}
+
 /// The restore's own segment lost its keepers, so no act can end the restore. Only a declaration whose evidence names that
 /// segment gives it up, and it declares nothing: no successor is born, and the database wakes from the head under it.
 #[tokio::test]

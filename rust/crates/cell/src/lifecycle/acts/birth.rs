@@ -178,7 +178,8 @@ impl LifecycleActs {
     }
 
     /// Fork: births `child` `Cold{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
-    /// key ranges, and binds `name` with the fork source.
+    /// key ranges, and binds `name` with the fork source. A restore that another caller left pending on `parent` is ended
+    /// first. [`Self::fork_kept_by`] does not do that: a restore calls it under the turn of `parent`.
     pub async fn fork(
         &self,
         parent: Db,
@@ -189,7 +190,11 @@ impl LifecycleActs {
         window: Duration,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
-        match self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await {
+        let forked = async {
+            self.settle_hidden_restore(parent).await?;
+            self.fork_kept_by(parent, child, name, cut_position, filter, window, custody_edep, None).await
+        }.await;
+        match forked {
             Err(refused) => Err(self.refused_fork(child, parent, refused).await),
             forked => forked,
         }
@@ -274,6 +279,8 @@ impl LifecycleActs {
         let parent = fork.parent;
         let prepared = async {
             let source = self.records.require_rebuildable(&self.cell, parent).await?;
+            // Before the child's turn, because a restore of `parent` takes the turn of its kept fork under its own.
+            self.settle_hidden_restore(parent).await?;
             let tenancy = self.residency.tenancy(child);
             let _turn = tenancy.lock_turn().await;
             self.prepare_fork_under_turn(child, &tenancy, source, fork).await
