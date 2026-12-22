@@ -85,7 +85,7 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         if from == i64::MIN && to == i64::MAX { return None; }
         let edits = headers.iter().map(|header| (valid_time(header.valid_time), header.op == EventOp::Erase));
         if !rtdb_typed::changes::HistoryWindow::settles(self.window.clone(), edits) { return None; }
-        Some(rtdb_typed::changes::window_closure(&HeadersByValid(headers), from, to))
+        Some(rtdb_typed::changes::window_closure(&by_valid(headers), from, to))
     }
 
     /// After the live segments: a history the live versions leave unsettled over a window narrower than all of valid
@@ -170,40 +170,19 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
 /// the one the row starts after, so the versions read for the window alone do not decide the start. `None` when no such
 /// version is left to look for.
 pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<(i64, EventHeader)> {
-    let index = HeadersByValid(headers);
-    let (_, edges) = rtdb_typed::changes::window_edges(&index, from, to);
-    let edge = edges.iter().find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;
+    let index = by_valid(headers);
+    let edge = rtdb_typed::changes::window_edges(&index, from, to).find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;
     let shown = headers[edge.position];
     if shown.op != EventOp::Put { return None; }
-    let ended = edge.bound(&index).map(|position| edge.reach(HeadersByValid::valid_of(&headers[position])));
+    let ended = edge.bound(&index).map(|position| edge.reach(index.span(position)));
     start::undecided(edge.from, edge.to, ended).map(|start| (start, shown))
 }
 
-/// Headers newest first as a [`rtdb_typed::changes::ValidTimeIndex`]; an erase defines every instant.
-pub(super) struct HeadersByValid<'h>(pub(super) &'h [EventHeader]);
-
-impl HeadersByValid<'_> {
-    pub(super) fn valid_of(header: &EventHeader) -> rtdb_typed::model::ValidTime {
+/// The valid times of headers, newest first. An erase defines every instant.
+pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed::changes::ScannedVersions {
+    headers.iter().map(|header| {
         if header.op == EventOp::Erase { rtdb_typed::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
-    }
-
-    fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, rtdb_typed::model::ValidTime)> + '_ {
-        self.0.iter().take(than).map(Self::valid_of).enumerate()
-            .filter(move |(_, valid)| from < to && valid.from < to && valid.to.is_none_or(|end| end > from))
-    }
-}
-
-impl rtdb_typed::changes::ValidTimeIndex for HeadersByValid<'_> {
-    fn valid(&self, position: usize) -> rtdb_typed::model::ValidTime { Self::valid_of(&self.0[position]) }
-    fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
-        self.newest_first(usize::MAX, from, to).map(|(position, _)| position).collect()
-    }
-    fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize> {
-        self.newest_first(than, from, to).min_by_key(|(_, valid)| valid.from.max(from)).map(|(position, _)| position)
-    }
-    fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize> {
-        self.newest_first(than, from, to).max_by_key(|(_, valid)| valid.to.unwrap_or(i64::MAX).min(to)).map(|(position, _)| position)
-    }
+    }).collect()
 }
 
 /// A stored interval as the typed model spells it.

@@ -2265,9 +2265,15 @@ It is the per-key half of a point read and a row page.
 | `one_version_shows_an_instant` | No instant has two rows. | `Timeline::take` |
 | `a_closed_run_moves_no_start` | An archived run the reader leaves closed holds no standing version that could move a shown row's start. | `Reader::read_starts`, `matches_time_range_with_cap` |
 | `a_settled_read_keeps_the_newest` | A read that takes versions newest first, passes over those above its cut and stops once the window is settled keeps the newest version of each instant asked for. | `HistoryWindow::take` over `Timeline` |
+| `a_closure_decides_the_window` | The versions that meet the window, with the one that bounds each slice crossing an edge of it, decide every slice the window shows and its whole extent. | `window_closure`, `window_edges` over `window_step` |
+| `a_closure_keeps_the_newest` | So a closure read keeps the newest version of each instant asked for. | the same, with `visible::by_valid` |
 
-`RTDB.Read.VisibleWindow` states the same fold (`show_`), stop rule (`stop_sound`) and closure (`closure_sound`) in Lean. No mechanized link connects them.
-The caller must offer the versions newest first, and the choice of versions in `window_closure` is matched to `closure_sound` by reading.
+`RTDB.Read.VisibleWindow` states the same fold (`show_`), stop rule (`stop_sound`) and closure (`closure_sound`) in Lean.
+Both kinds of read conclude `keeps_newest`, which the link area `served_page` translates to `PageLaws.KeepsNewest`, and `kept_reads` is `closure_sound` for versions chosen by their place.
+The caller must offer the versions newest first.
+The hosted reader answers an index's three questions with verified scans (`window_step::{meeting, latest_end, earliest_start}`).
+The embedded store answers them from its own index, which a test compares with those scans.
+`WindowEdge::may_improve` proves that a page left unread holds no nearer bound; that the reader stops only when no page may improve one is by reading.
 The recorded recency of a run must bound that of each of its versions (`temporal`, `recency_step`).
 The harness and its controls have not been executed.
 
@@ -2281,9 +2287,9 @@ Bijection's `A-rtdb` stands for the running program realizing the modelled run, 
 | --- | --- | --- | --- |
 | The head | `confirm`, `leased`, `Inner::join`, `LeaseClock::holds` | Verus `fresh_cut`, Logkeeper `t2i_fresh_read_covers_acks`, Lean `held_lease_covers` | The code meets the premises of `Held`, `Ended` and `Source`, each named with its owner. |
 | The cut at the server | `peer_read_index`, `ReplicaRead::from_read_index`, `cut_view` selection | Verus `cut_view`, `RTDB.Read.CutView` | The relayed certificate is the writer's, from an authenticated peer. |
-| Which files and live rows | `inventory_whole`, `may_stand` | Verus `root_cover`, `visible_slices` | A merge keeps every version it does not elide. `TrieKey::may_hold_at` skips a dated file only below the floor. |
+| Which files and live rows | `inventory_whole`, `may_stand` | Verus `root_cover`, `visible_slices` | A merge keeps every version it does not elide. The date in a file's key passes its rows (see `dated_file`). |
 | Which keys | `key_walk`, `key_bound`, `primary_order` | Verus `primary_walk` | The shell does what each step says. A zone map and a membership block skip only pages without a wanted key. |
-| Which versions of a key | `window_closure`, `HistoryWindow`, `read_starts` | Verus `visible_slices`, Lean `closure_sound_at` | The closure in Rust is the one in Lean. |
+| Which versions of a key | `window_step`, `HistoryWindow`, `read_starts` | Verus `visible_slices`, link `served_page`, Lean `kept_reads` | The reader stops looking for a bound only when no page may improve it. |
 | Which row an instant shows | `Timeline::take` | Verus `visible_slices` | The versions arrive newest first. |
 | A receipt by key | `selection::select`, `selected_receipt`, `recorded` | Verus `receipt_visibility` | The receipt's stored key names its row. The history is the key's whole one, since a receipt holds over all valid time. |
 | An index page | `ordered_merge`, `page` | Verus `ordered_selection` | The index holds an entry for each visible slice. Hydration is one function of the cut and the candidate. |
@@ -2306,11 +2312,10 @@ The laws conclude statements of `verification/verus/primary_walk/page_statement.
 | `selects` | `reports_only` | `a_page_reports_its_keys`, `a_point_page_reports_its_key` |
 | `misses_nothing` | `reports_every` | the same two |
 | `misses_nothing` | `stores_every` | `every_written_key_is_stored` |
-| `resolves` | `keeps_newest` | `a_settled_read_keeps_the_newest` |
+| `resolves` | `keeps_newest` | `a_settled_read_keeps_the_newest`, `a_closure_keeps_the_newest` |
 
 `PageLaws.Seen` states what is still read off the code: a page's keys are the ones its walk reported, each key resolves to the versions its reader kept, and the versions a store still holds show what the log shows at the cut.
 The last is the law of the merges, and `merged_is_readable` gives it from `keeps_newest`.
-`keeps_newest` has a law for a read that stops at a settled window. A read through `window_closure` has none yet.
 
 `RTDB.Read.KeyLog` ties a key's versions to the journal.
 `sorted_versions_are_the_key_log` says that versions in order of precedence, when they are the journal's writes of the key, are its log.

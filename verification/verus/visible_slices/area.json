@@ -17,7 +17,18 @@
     "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
     "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
-    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
+    "proof::laws::a_settled_read_keeps_the_newest": "verification/verus/visible_slices/laws.rs",
+    "proof::window_step::WindowEdge::reach": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::WindowEdge::may_improve": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::within": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::meeting": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::first_holder": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::edges": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::latest_end": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::earliest_start": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::laws::a_closure_decides_the_window": "verification/verus/visible_slices/laws.rs",
+    "proof::laws::a_closure_keeps_the_newest": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
     "a_delete_covers_nothing": {
@@ -136,6 +147,57 @@
           "file": "verification/verus/visible_slices/laws.rs",
           "function": "a_settled_read_keeps_the_newest",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bound_after_the_window_is_dropped": {
+      "defect": "The version that ends a shown slice after the window is not kept, so the slice is reported too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "    if let Some(position) = end { out.push(position); }\n",
+          "replace": "    let _ = end;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "kept",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_that_could_bound_is_skipped": {
+      "defect": "A page is left unread although a version in it could stop the slice nearer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "EdgeSide::Before => found < (if upper < self.to { upper } else { self.to }),",
+          "replace": "EdgeSide::Before => upper < found,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "may_improve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_end_bounds_the_slice": {
+      "defect": "The bound before the window is the first end found, not the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "                    (if held < hi { held } else { hi }) <= (if span.1 < hi { span.1 } else { hi })\n",
+          "replace": "                    span.1 < held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "latest_end",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

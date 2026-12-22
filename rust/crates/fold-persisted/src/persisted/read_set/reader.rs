@@ -1454,11 +1454,10 @@ impl<'a> Reader<'a> {
             loop {
                 collected.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
                 let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
-                let index_of = visible::HeadersByValid(&headers);
-                let (_, edges) = rtdb_typed::changes::window_edges(&index_of, from, to);
+                let index_of = visible::by_valid(&headers);
                 let mut next = None;
-                for edge in &edges {
-                    let found = edge.bound(&index_of).map(|position| edge.reach(visible::HeadersByValid::valid_of(&headers[position])));
+                for edge in rtdb_typed::changes::window_edges(&index_of, from, to) {
+                    let found = edge.bound(&index_of).map(|position| edge.reach(index_of.span(position)));
                     let than = headers[edge.position].system_from;
                     let nearest = candidates.iter()
                         .filter(|(trie, page)| !read.contains(&(*trie, page.page)))
@@ -1482,7 +1481,7 @@ impl<'a> Reader<'a> {
             }
             // Keep, charge and hold only the closure, newest first.
             let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
-            let kept = rtdb_typed::changes::window_closure(&visible::HeadersByValid(&headers), from, to);
+            let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
             let mut events = Vec::with_capacity(kept.len());
             for (position, event) in collected.into_iter().enumerate() {
                 if !kept.contains(&position) { continue; }
@@ -1558,7 +1557,7 @@ impl<'a> Reader<'a> {
                 .collect();
             merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
             let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
-            let kept = rtdb_typed::changes::window_closure(&visible::HeadersByValid(&headers), from, to);
+            let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
             for (position, (event, held)) in merged.into_iter().enumerate() {
                 if !held {
                     if !kept.contains(&position) { continue; }

@@ -12,7 +12,9 @@
     "proof::dated_file::may_hold": "rust/crates/format/src/dated_file.rs",
     "proof::reach_step::a_shown_version_is_read": "rust/crates/format/src/trie/reach_step.rs",
     "proof::reach_step::may_show": "rust/crates/format/src/trie/reach_step.rs",
-    "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs"
+    "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
+    "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs"
   },
   "controls": {
     "an_undated_file_is_skipped": {
@@ -64,8 +66,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/reach_step.rs",
-          "find": "    stale || oldest_match <= newest\n}",
-          "replace": "    oldest_match <= newest\n}"
+          "find": "pub fn may_supersede(newest: i64, oldest_match: i64, stale: bool) -> bool {\n    stale || oldest_match <= newest\n}",
+          "replace": "pub fn may_supersede(newest: i64, oldest_match: i64, stale: bool) -> bool {\n    oldest_match <= newest\n}"
         }
       ],
       "expect": [
@@ -89,6 +91,23 @@
         {
           "file": "rust/crates/format/src/trie/reach_step.rs",
           "function": "may_show",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_is_read_in_milliseconds": {
+      "defect": "The date of a file is turned into a time a thousand times too early, so a file with current versions is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "find": "        Some(days) => days.checked_mul(DAY_MICROS),\n",
+          "replace": "        Some(days) => days.checked_mul(DAY_MICROS / 1000),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "function": "date_end",
           "category": "postcondition not satisfied"
         }
       ]

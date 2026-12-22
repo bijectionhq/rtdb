@@ -107,9 +107,10 @@ fn indexed_history_matches_scanned_windows_across_overwrites_and_gaps() {
     }
     times.reverse();
     let all: Vec<_> = data.visible(&events, |_| false).collect();
+    let scanned: ScannedVersions = times.iter().copied().collect();
     for from in (-55..155).step_by(3) {
         for to in [from + 1, from + 19, i64::MAX] {
-            assert_eq!(window_closure(&events, from, to), window_closure(&ScannedVersions(&times), from, to));
+            assert_eq!(window_closure(&events, from, to), window_closure(&scanned, from, to));
             let valid = ValidTime { from, to: (to != i64::MAX).then_some(to) };
             let actual: Vec<_> = data.overlapping(&events, valid, &BTreeSet::new()).collect();
             let expected = all.iter().filter(|(row, _)| row.valid.overlaps(&valid));

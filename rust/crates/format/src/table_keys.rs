@@ -243,7 +243,7 @@ impl TrieKey {
     }
     /// The instant from which no version in this file is current: its date, or the end of time where it has none.
     pub fn current_until(&self) -> Timestamp { self.date_micros().map_or(Timestamp::MAX, Timestamp) }
-    fn date_micros(&self) -> Option<i64> { self.recency.and_then(|date| date.epoch_day().checked_mul(86_400_000_000)) }
+    fn date_micros(&self) -> Option<i64> { crate::dated_file::date_end(self.recency.map(CivilDate::epoch_day)) }
     pub fn part(&self) -> &[u8] { &self.part }
     pub fn through(&self) -> Version { self.through }
 

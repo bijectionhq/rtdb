@@ -27,6 +27,7 @@ read is the kept prefix's read. Every newer version is kept, also one outside
 `closure_sound` generalizes it: a read may keep any versions, prefix or
 not, as long as it keeps the newest definer of every instant it reports.
 
+The Rust choice of versions is `changes/window_step.rs`, whose Verus laws conclude `RTDB.Read.PageLaws.KeepsNewest`.
 The Rust oracles are `the_needed_prefix_shows_what_the_whole_history_shows_in_the_window`
 and `the_window_closure_reports_what_the_whole_history_reports` in
 `rust/crates/typed/src/changes.rs`.

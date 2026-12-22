@@ -5,7 +5,7 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, op
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
-use rtdb_index::derive::{Edit, Timeline, ValidCoverage};
+use rtdb_index::derive::{Edit, Timeline};
 use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
 mod transition;
@@ -13,6 +13,8 @@ pub use transition::{ChangeTransition, transition_binding, transition_columns, t
 mod hash_range;
 pub use hash_range::KeyedSelection;
 mod after_erase;
+mod window_step;
+pub use window_step::{EdgeSide, WindowEdge};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 pub mod events;
@@ -582,31 +584,21 @@ pub trait ValidTimeIndex {
 /// window meets it; a slice that crosses an edge of the window extends past it until a newer version, or its own end, stops
 /// it, and that newer version is the one with the nearest end or start ([`ValidTimeIndex`]). Those versions, and no others,
 /// decide what the read reports, so a read charges only them, however long the row's history.
+///
+/// `window_step` decides which versions those are, given the index's answers.
 pub fn window_closure(index: &impl ValidTimeIndex, from: i64, to: i64) -> BTreeSet<usize> {
-    let (meeting, edges) = window_edges(index, from, to);
-    let mut kept: BTreeSet<usize> = meeting.into_iter().collect();
-    kept.extend(edges.iter().filter_map(|edge| edge.bound(index)));
-    kept
+    let meeting = meeting_spans(index, from, to);
+    let (before, after) = window_step::edges(&meeting, from, to);
+    let bound = |edge: Option<WindowEdge>| edge.and_then(|edge| edge.bound(index));
+    window_step::kept(&meeting, bound(before), bound(after), from, to).into_iter().collect()
 }
 
-/// Which edge of the window a slice crosses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EdgeSide {
-    /// The slice extends before the window: the newer version with the latest end in `[from, to)` bounds it.
-    Before,
-    /// The slice extends after the window: the newer version with the earliest start in `[from, to)` bounds it.
-    After,
+fn meeting_spans(index: &impl ValidTimeIndex, from: i64, to: i64) -> Vec<(usize, (i64, i64))> {
+    index.meeting(from, to).into_iter().map(|position| (position, span(index.valid(position)))).collect()
 }
 
-/// A slice of the version at `position` that crosses an edge of the window, and the range where a newer version
-/// would bound it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowEdge {
-    pub position: usize,
-    pub side: EdgeSide,
-    pub from: i64,
-    pub to: i64,
-}
+/// A valid time as `(start, end)`: one without an end ends at `i64::MAX`.
+fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl WindowEdge {
     /// The newer version that bounds the slice, as `index` answers it.
@@ -616,71 +608,42 @@ impl WindowEdge {
             EdgeSide::After => index.earliest_newer_start(self.position, self.from, self.to),
         }
     }
-
-    /// Where the bounding version found so far stops the slice: its end, or its start, clipped to the range.
-    pub fn reach(&self, valid: ValidTime) -> i64 {
-        match self.side {
-            EdgeSide::Before => valid.to.unwrap_or(i64::MAX).min(self.to),
-            EdgeSide::After => valid.from.max(self.from),
-        }
-    }
-
-    /// Whether a version within `[lower, upper)` could stop the slice nearer than `found`: a store reads a page of
-    /// versions only while one could.
-    pub fn may_improve(&self, lower: i64, upper: i64, found: Option<i64>) -> bool {
-        if lower >= self.to || upper <= self.from { return false; }
-        match (self.side, found) {
-            (_, None) => true,
-            (EdgeSide::Before, Some(found)) => upper.min(self.to) > found,
-            (EdgeSide::After, Some(found)) => lower.max(self.from) < found,
-        }
-    }
 }
 
-/// The versions meeting `[from, to)`, newest first, and the edges their slices cross ([`window_closure`]). Every
-/// version meeting the window must be in `index` for the edges to be exact.
-pub fn window_edges(index: &impl ValidTimeIndex, from: i64, to: i64) -> (Vec<usize>, Vec<WindowEdge>) {
-    let meeting = index.meeting(from, to);
-    let mut edges = Vec::new();
-    let mut covered = ValidCoverage::new();
-    for &position in &meeting {
-        let valid = index.valid(position);
-        let lo = valid.from.max(from);
-        let hi = valid.to.unwrap_or(i64::MAX).min(to);
-        if lo >= hi { continue; }
-        for (piece_from, piece_to) in covered.uncovered(lo, hi) {
-            if piece_from == from && valid.from < from {
-                edges.push(WindowEdge { position, side: EdgeSide::Before, from: valid.from, to: from });
-            }
-            if piece_to == to && valid.to.is_none_or(|end| end > to) {
-                edges.push(WindowEdge { position, side: EdgeSide::After, from: to, to: valid.to.unwrap_or(i64::MAX) });
-            }
-        }
-        covered.cover(lo, hi);
-    }
-    (meeting, edges)
+/// The edges of the window that the slices showing at it cross ([`window_closure`]), the earlier first. Every version
+/// meeting the window must be in `index` for the edges to be exact.
+pub fn window_edges<I: ValidTimeIndex>(index: &I, from: i64, to: i64) -> impl Iterator<Item = WindowEdge> + use<I> {
+    let (before, after) = window_step::edges(&meeting_spans(index, from, to), from, to);
+    before.into_iter().chain(after)
 }
 
-/// A row's versions newest first, answered by examining each: the reference a store's index must agree with.
-pub struct ScannedVersions<'v>(pub &'v [ValidTime]);
+/// A row's versions newest first, answered by examining each: a store that holds them all in memory reads them so, and
+/// an index of one must agree with it.
+pub struct ScannedVersions(Vec<(i64, i64)>);
 
-impl ScannedVersions<'_> {
-    pub fn meets(valid: ValidTime, from: i64, to: i64) -> bool {
-        valid.from < to && valid.to.is_none_or(|end| end > from) && from < to
-    }
+impl FromIterator<ValidTime> for ScannedVersions {
+    fn from_iter<I: IntoIterator<Item = ValidTime>>(versions: I) -> Self { Self(versions.into_iter().map(span).collect()) }
 }
 
-impl ValidTimeIndex for ScannedVersions<'_> {
-    fn valid(&self, position: usize) -> ValidTime { self.0[position] }
+impl ScannedVersions {
+    pub fn meets(valid: ValidTime, from: i64, to: i64) -> bool { window_step::within(span(valid), from, to) }
+    /// The valid time of the version at `position`, as `(start, end)`.
+    pub fn span(&self, position: usize) -> (i64, i64) { self.0[position] }
+}
+
+impl ValidTimeIndex for ScannedVersions {
+    fn valid(&self, position: usize) -> ValidTime {
+        let (from, to) = self.0[position];
+        ValidTime { from, to: (to != i64::MAX).then_some(to) }
+    }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
-        (0..self.0.len()).filter(|&at| Self::meets(self.0[at], from, to)).collect()
+        window_step::meeting(&self.0, from, to).into_iter().map(|(position, _)| position).collect()
     }
     fn earliest_newer_start(&self, than: usize, from: i64, to: i64) -> Option<usize> {
-        (0..than.min(self.0.len())).filter(|&at| Self::meets(self.0[at], from, to)).min_by_key(|&at| self.0[at].from.max(from))
+        window_step::earliest_start(&self.0, than, from, to)
     }
     fn latest_newer_end(&self, than: usize, from: i64, to: i64) -> Option<usize> {
-        (0..than.min(self.0.len())).filter(|&at| Self::meets(self.0[at], from, to))
-            .max_by_key(|&at| self.0[at].to.unwrap_or(i64::MAX).min(to))
+        window_step::latest_end(&self.0, than, from, to)
     }
 }
 
@@ -949,7 +912,7 @@ mod tests {
                 _ => { let from = next(120) as i64 - 60; ValidSelect::Overlaps(ValidTime { from, to: Some(from + 1 + next(20) as i64) }) }
             };
             let slice = select.section_window();
-            let kept = window_closure(&ScannedVersions(&history), slice.from, slice.to);
+            let kept = window_closure(&history.iter().copied().collect::<ScannedVersions>(), slice.from, slice.to);
             assert_eq!(
                 meeting(images(&history, &|at| kept.contains(&at)), slice.from, slice.to),
                 meeting(images(&history, &|_| true), slice.from, slice.to),
@@ -960,8 +923,9 @@ mod tests {
         // An hourly timeline over a base, newest first: a read at any hour examines a few versions.
         let mut timeline: Vec<_> = (0..50_000i64).rev().map(|hour| ValidTime { from: hour * 10, to: Some(hour * 10 + 5) }).collect();
         timeline.push(ValidTime::ALWAYS);
+        let timeline: ScannedVersions = timeline.into_iter().collect();
         for at in [7, 12_345, 499_993, 499_990, 600_000] {
-            let kept = window_closure(&ScannedVersions(&timeline), at, at + 1);
+            let kept = window_closure(&timeline, at, at + 1);
             assert!(kept.len() <= 3, "a read at {at} examines {kept:?}");
         }
     }

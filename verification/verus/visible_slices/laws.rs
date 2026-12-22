@@ -5,6 +5,7 @@ use super::page_statement::{defined_by, keeps_newest, newest};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
 use super::timeline::{shown, Edit, Timeline};
+use super::window_step::{self, bounded, closed, crossed, listed};
 use vstd::prelude::*;
 
 verus! {
@@ -168,6 +169,54 @@ fn a_settled_read_keeps_the_newest(versions: &[(i64, i64, bool, u64)], cut: u64,
         }
     }
     count
+}
+
+/// VISIBLE-SLICES-6: the closure of a window decides every slice the window shows, with its whole extent, whatever the
+/// versions left out hold. `window_closure` takes these steps over an index that answers as `latest_end` and
+/// `earliest_start` do.
+fn a_closure_decides_the_window(history: &[(i64, i64)], from: i64, to: i64) -> (out: Vec<usize>)
+    requires from < to,
+    ensures closed(history@, out@, from as int, to as int),
+{
+    let found = window_step::meeting(history, from, to);
+    let (before, after) = window_step::edges(&found, from, to);
+    let ghost sides = (before, after);
+    let start = match before {
+        Some(edge) => window_step::latest_end(history, edge.position, edge.from, edge.to),
+        None => None,
+    };
+    let end = match after {
+        Some(edge) => window_step::earliest_start(history, edge.position, edge.from, edge.to),
+        None => None,
+    };
+    proof {
+        assert(listed(found@, history@, from as int, to as int));
+        assert(crossed(history@, sides.0, sides.1, from as int, to as int));
+        assert(bounded(history@, start, end, from as int, to as int));
+    }
+    window_step::kept(&found, start, end, from, to)
+}
+
+/// VISIBLE-SLICES-7: so the versions of a closure read are the newest of every instant of the window, as a page says it.
+/// `spans` are the valid times the reader gives them (`by_valid`): an erase holds every instant.
+proof fn a_closure_keeps_the_newest(
+    versions: Seq<(i64, i64, bool, u64)>, spans: Seq<(i64, i64)>, cut: u64, kept: Seq<usize>, from: i64, to: i64,
+)
+    requires
+        spans.len() == versions.len(), versions.len() <= usize::MAX,
+        forall|i: int| 0 <= i < versions.len() ==> (#[trigger] versions[i]).3 <= cut
+            && spans[i] == (if versions[i].2 { (i64::MIN, i64::MAX) } else { (versions[i].0, versions[i].1) }),
+        closed(spans, kept, from as int, to as int),
+    ensures keeps_newest(versions, cut, |i: int| kept.contains(i as usize), from as int, to as int),
+{
+    assert forall|index: int, at: int| from <= at && at < to && #[trigger] newest(versions, cut, index, at)
+        implies kept.contains(index as usize) by {
+        assert(versions[index].3 <= cut);
+        assert forall|newer: int| 0 <= newer < index implies !window_step::holds(#[trigger] spans[newer], at) by {
+            assert(versions[newer].3 <= cut);
+        }
+        assert(window_step::newest(spans, (index as usize) as int, at));
+    }
 }
 
 }
