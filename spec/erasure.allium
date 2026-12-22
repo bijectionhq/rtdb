@@ -628,6 +628,8 @@ invariant DisposalKeepsOwedErases {
     -- An erase is owed by its issuer until it is published, and by a living relative until it is purged there: a relative can owe it only through the issuer's ledger and mark.
     -- A disposal that finishes counts as proof that its database owes nothing, whether its generations were certified or excused. So both paths meet this before the first destruction.
     -- The record names the erase or, where its frame can never be read, the range that may have held it, and each living relative carries it.
+    -- Certified coverage is no such record: a certified frame was opened as sealed, and nobody asked what it does. A Drop straight from Hot publishes nothing, so the disposal does.
+    -- Repaired by 9f964f4540 and d347098b81. VERIFY-DEBT.md has the history that blocks lifting the Bijection hold on a0822b0e0c and 91880d3255 before them.
     for disposal in Disposals:
         for erase in disposal.database.owed_erases:
             disposal.destroyed_nothing or erase.has_durable_record
