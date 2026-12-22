@@ -12,7 +12,9 @@ The versions of a key are the writes of the journal at that key.
 newest first. A read takes the versions a store holds and sorts them by precedence. `sorted_versions_are_the_key_log`
 says that a sorted list with the versions of the journal is `keyLog`, so its order carries nothing more.
 
-`key_log_of_writes` states it for a journal whose records write a key at most once, which is the shape a client uses.
+`key_log_of_writes` states it for a journal whose records write a key at most once, which is the shape a client uses,
+and `served_client_log` carries it through a served page: the page serves the client's log of each key from the
+statements the Verus laws conclude.
 
 The premises are what the fold and the writer do:
 
@@ -147,6 +149,32 @@ theorem key_log_of_writes [DecidableEq K] {E X : Type} (record : E → List (Wri
       logOf write version (n + 1) rest ++ (write entry).toList.map (version (n + 1))
     rw [later, single entry List.mem_cons_self (n + 1)]
 
+/-- **A page serves a client's log of each key** (Bijection B1, link gap 7, RTDB's half). Over a journal of a client's
+entries, each writing a key at most once (`single`), a page that fits the Verus laws as `PageLaws.Seen` says serves at
+each key the client's own log (`logOf`): the fields of `Served` come from the statements the laws conclude
+(`PageLaws.served_by`, over the generated ones in link area `served_page`) and the log is the journal's writes
+(`key_log_of_writes`). Bijection's `ServedRows.keyLog w lo hi log k` has the shape of
+`logOf (fun x => w x k) (versionOf lo hi) 0 log`, so its `Served` premise is this theorem's conclusion. -/
+theorem served_client_log [DecidableEq K] {E X : Type} (record : E → List (Write K V)) (write : K → E → Option X)
+    (version : K → Nat → X → Version V) (entries : List E)
+    (single : ∀ k, ∀ entry, entry ∈ entries → ∀ p,
+      recordLog p (record entry) k = (write k entry).toList.map (version k p))
+    {held : K → List (Version V)} {selected stored reported : K → Bool} {written : K → Nat → Bool}
+    {kept : K → Nat → Bool} {from_ to_ : Int} {page : RTDB.Read.ServedPage.Page K V}
+    (seen : PageLaws.Seen (keyLog 0 (entries.map record)) held reported written kept
+      (fun t => from_ ≤ t ∧ t < to_) page)
+    (only : PageLaws.ReportsOnly selected reported)
+    (every : PageLaws.ReportsEvery selected stored reported)
+    (stores : PageLaws.StoresEvery written stored page.cut)
+    (newest : ∀ k, k ∈ page.keys →
+      PageLaws.KeepsNewest ((held k).map PageLaws.spanOf) page.cut (kept k) from_ to_) :
+    RTDB.Read.ServedPage.Served (fun k => logOf (write k) (version k) 0 entries) (fun k => selected k = true)
+      (fun t => from_ ≤ t ∧ t < to_) page := by
+  have same : (fun k => logOf (write k) (version k) 0 entries) = keyLog 0 (entries.map record) :=
+    funext fun k => (key_log_of_writes record (write k) (version k) k entries 0 (single k)).symm
+  rw [same]
+  exact PageLaws.served_by seen only every stores newest
+
 /-! ## How much of the journal a page covers -/
 
 /-- At a position a page's cut covers, the journal through the cut holds the entry the whole journal holds. So a read of
@@ -179,6 +207,7 @@ theorem an_append_in_flight_leaves_the_cut_behind :
 
 #print axioms sorted_versions_are_the_key_log
 #print axioms key_log_of_writes
+#print axioms served_client_log
 #print axioms the_cut_is_the_head
 
 end RTDB.Read.KeyLog
