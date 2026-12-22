@@ -352,6 +352,7 @@ impl ControlPlane {
 
     async fn attach_placed(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
+        use rtdb_cell_records::records::ForkDisposition;
         let records = self.desk.records();
         let cell = self.desk.cell();
         let (audience, copy_permit) = match request.audience {
@@ -368,18 +369,15 @@ impl ControlPlane {
             .and_then(|birth| birth.value.fork_reservation_pool)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
         let placement = match records.fork_disposition(&pool, request.child).await?.map(|record| record.value) {
-            Some(rtdb_cell_records::records::ForkDisposition::Attached { pool, .. }) => pool,
-            _ => match records.birth_pool(cell, request.child).await? {
-                Some(pool) => pool,
-                None => {
-                    let class = records.pool_class(&pool).await?.ok_or_else(|| {
-                        Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
-                    })?;
-                    let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
-                        Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The fork's preparation pool has no storage domain")
-                    })?;
-                    self.choose_pool(&class, request.child, Some(&domain), None).await?
-                }
+            Some(ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. }) => binding.placement,
+            _ => {
+                let class = records.pool_class(&pool).await?.ok_or_else(|| {
+                    Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
+                })?;
+                let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
+                    Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The fork's preparation pool has no storage domain")
+                })?;
+                self.choose_pool(&class, request.child, Some(&domain), None).await?
             }
         };
         let order = ReceiptKey {

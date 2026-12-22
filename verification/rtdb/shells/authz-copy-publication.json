@@ -42,7 +42,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "the exact published Copy stores the evidence in the same disposition as its audience": "(?s)prepared != export\\.source \\|\\| source\\.birth\\.feed_key != export\\.birth_key.*?Some\\(copy\\.claim\\(&self\\.records, &self\\.cell\\)\\.await\\?\\).*?let binding = ForkPublication \\{\\s*name: route_name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),\\s*ceilings,\\s*owner: reservation_receipt\\.clone\\(\\),\\s*birth_bytes,\\s*export,\\s*\\};.*?put_fork_disposition\\(pool, child, None, &claim\\)"
+        "the exact published Copy stores the evidence in the same disposition as its audience": "(?s)prepared != export\\.source \\|\\| source\\.birth\\.feed_key != export\\.birth_key.*?Some\\(copy\\.claim\\(&self\\.records, &self\\.cell\\)\\.await\\?\\).*?let binding = ForkPublication \\{\\s*name: route_name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),\\s*ceilings,\\s*owner: reservation_receipt\\.clone\\(\\),\\s*placement: placement\\.clone\\(\\),\\s*birth_bytes,\\s*export,\\s*\\};.*?put_fork_disposition\\(pool, child, None, &claim\\)"
       }
     },
     {

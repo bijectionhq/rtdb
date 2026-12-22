@@ -254,7 +254,7 @@ async fn a_fork_binding_is_written_once() {
     let (records, _) = records();
     let (pool, child, other) = (Pool::new("reservation"), db(1), db(2));
     let binding = |subject: &str| ForkPublication {
-        name: None, birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: None, placement: Pool::new("destination"), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), subject, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
@@ -267,6 +267,8 @@ async fn a_fork_binding_is_written_once() {
     records.put_fork_disposition(&pool, child, None, &ForkDisposition::Attaching { binding: binding("owner") }).await.unwrap()
         .applied().unwrap();
     let claimed = records.fork_disposition(&pool, child).await.unwrap().unwrap();
+    let open = records.open_attaches_page(&pool, None).await.unwrap();
+    assert_eq!((open.next, open.attaching), (None, vec![(child, binding("owner"))]));
     refused(records.put_fork_disposition(&pool, child, Some(&claimed), &attached("stranger")).await);
     refused(records.put_fork_disposition(&pool, child, Some(&claimed), &ForkDisposition::Expired).await);
     records.put_fork_disposition(&pool, child, Some(&claimed), &attached("owner")).await.unwrap().applied().unwrap();
@@ -277,6 +279,7 @@ async fn a_fork_binding_is_written_once() {
     records.put_fork_disposition(&pool, other, None, &ForkDisposition::Expired).await.unwrap().applied().unwrap();
     let expired = records.fork_disposition(&pool, other).await.unwrap().unwrap();
     refused(records.put_fork_disposition(&pool, other, Some(&expired), &ForkDisposition::Attaching { binding: binding("owner") }).await);
+    assert!(records.open_attaches_page(&pool, None).await.unwrap().attaching.is_empty(), "a published or expired fork has no open attach");
 }
 
 /// The attach chose a pool and a name, the fork ended by its expiry, and nobody asks for the attach again.
@@ -286,7 +289,7 @@ async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
     let (records, cell) = records();
     let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
     let attaching = ForkDisposition::Attaching { binding: ForkPublication {
-        name: Some("fork".into()), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        name: Some("fork".into()), placement: pool.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
         owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
         audience: rtdb_domain::tenant::TenantSelectors::for_local(
             "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,

@@ -87,7 +87,7 @@ pub use routes::{
 };
 pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAppendAuthority, RouteAppender, RouteAppends};
 pub use names::RoutePublication;
-pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
+pub use routes::{AttachRecoveryPage, MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 pub use rtdb_writer::{ScopeRef, WriterAdmission};
 
 const OWNER: Owner = rtdb_store::register_owner!(persisted "rtdb-cell");
@@ -336,7 +336,7 @@ impl ControlFamily {
             Self::ReceiptSweep => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
-            Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 6),
+            Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 7),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
@@ -620,6 +620,9 @@ pub struct ForkPublication {
     #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
     pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
     pub owner: ReceiptKey,
+    /// The pool that the attach puts the fork in. It stands here before the attach changes anything, so whoever finds the
+    /// claim can finish it without the caller ([`ControlRecords::open_attaches_page`]).
+    pub placement: Pool,
     pub birth_bytes: Vec<u8>,
     pub export: Option<ExportedSource>,
 }

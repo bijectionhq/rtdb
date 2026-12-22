@@ -14,13 +14,14 @@ impl AccessAuthorizer for AllowAll {
 }
 
 #[tokio::test]
-async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
+async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_without_its_client() {
     struct ForkDispatcher {
         records: ControlRecords,
         cell: Cell,
         source: Pool,
         destination: Pool,
         calls: parking_lot::Mutex<Vec<&'static str>>,
+        stopped: std::sync::atomic::AtomicBool,
     }
 
     #[async_trait]
@@ -32,7 +33,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
             let db = act.db().unwrap();
             if !matches!(&act, LifecycleAct::MarkMoved { .. }) {
-                assert!(self.records.read_route(&self.cell, db).await?.is_none());
+                if !matches!(&act, LifecycleAct::Attach { .. }) { assert!(self.records.read_route(&self.cell, db).await?.is_none()); }
                 assert_eq!(self.records.birth_pool(&self.cell, db).await?.as_ref(), Some(&self.destination));
             }
             match act {
@@ -60,6 +61,10 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
                     assert_eq!(pool, &self.source);
                     assert_eq!(to_pool, self.destination);
                     assert_eq!(self.records.read_route(&self.cell, db).await?.unwrap().value.pool, self.destination);
+                    if !self.stopped.swap(true, Ordering::SeqCst) {
+                        self.calls.lock().push("the client stops");
+                        return Err(Anomaly::from_code(UNAVAILABLE, "the control process stopped before the mark"));
+                    }
                     self.calls.lock().push("retire source dues");
                     Ok(LifecycleOutcome::MoveMarked { database: db, to_pool })
                 }
@@ -91,7 +96,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     }).await.unwrap().unwrap();
     let dispatcher = Arc::new(ForkDispatcher {
         records: records.clone(), cell: cell.clone(), source: source.clone(), destination: destination.clone(),
-        calls: parking_lot::Mutex::default(),
+        calls: parking_lot::Mutex::default(), stopped: std::sync::atomic::AtomicBool::new(false),
     });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: owner.principal.clone() };
@@ -112,7 +117,14 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
         audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), ceilings: Default::default(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
+    assert_eq!(desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap_err().code, UNAVAILABLE);
+    let open = records.open_attaches_page(&source, None).await.unwrap().attaching;
+    assert_eq!(open.iter().map(|(db, claim)| (*db, &claim.placement)).collect::<Vec<_>>(), [(child, &destination)]);
+    let budget = DispatchBudget::standard(&rtdb_effects::system::monotonic());
+    let recovered = desk.complete_attach(&source, child, &budget).await.unwrap();
+    assert!(records.open_attaches_page(&source, None).await.unwrap().attaching.is_empty());
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
+    assert_eq!(outcome, recovered, "a client that comes back reads what the recovery finished");
     assert_eq!(outcome, LifecycleOutcome::Created { database: child, writer_epoch: 2, pool: destination.clone(), birth_bytes });
     assert_eq!(desk.admit(&caller, &retry, 1_002, request.clone()).await.unwrap(), outcome);
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
@@ -122,7 +134,9 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
     let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
     assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());
-    assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish", "retire source dues"]);
+    assert_eq!(*dispatcher.calls.lock(), [
+        "seal source", "adopt destination", "publish", "the client stops", "publish", "retire source dues",
+    ]);
 }
 
 struct DenyAll;

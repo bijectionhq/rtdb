@@ -1691,7 +1691,7 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
     for expired in [false, true] {
         let (trace, acts, records, _) = harness((4, 10, quarantined.clone()));
         let claim = ForkDisposition::Attaching { binding: ForkPublication {
-            name: Some("fork".into()), owner: owner.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+            name: Some("fork".into()), owner: owner.clone(), placement: to.clone(), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
             audience: rtdb_domain::tenant::TenantSelectors::for_local(
                 "c1".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(),

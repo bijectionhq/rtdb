@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
-use super::{ControlFamily, ControlRecords, ForkDisposition, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
 pub(crate) mod appender;
@@ -75,6 +75,15 @@ pub struct MoveRecoveryPage {
     /// Where the next page starts. `None` ends the scan.
     pub next: Option<String>,
     pub unfinished: Vec<UnfinishedMove>,
+}
+
+/// One page of a pool's fork dispositions that [`ControlRecords::open_attaches_page`] read.
+#[derive(Debug, Default)]
+pub struct AttachRecoveryPage {
+    /// Where the next page starts. `None` ends the scan.
+    pub next: Option<String>,
+    /// Each fork whose attach was claimed and not published to its end, and what the claim binds.
+    pub attaching: Vec<(Db, ForkPublication)>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -760,6 +769,32 @@ impl ControlRecords {
             return Ok(None);
         }
         Ok(Some(UnfinishedMove { source: source.route.clone(), to: to.clone(), receipt: retry.clone() }))
+    }
+
+    /// Answers the forks of the preparation pool `pool` whose attach has not ended. The claim binds everything that the attach
+    /// needs, so each of them can be finished without its caller.
+    pub async fn open_attaches_page(&self, pool: &Pool, after: Option<&str>) -> Result<AttachRecoveryPage> {
+        let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
+        let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
+        let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
+        let attaching = stream::iter(keys).map(|key| async move {
+            self.open_attach(pool, &key).await.unwrap_or_else(|error| {
+                tracing::warn!(code = %error.code, "Could not read a fork disposition");
+                None
+            })
+        }).buffer_unordered(ROUTE_READS).filter_map(std::future::ready).collect().await;
+        Ok(AttachRecoveryPage { next, attaching })
+    }
+
+    async fn open_attach(&self, pool: &Pool, key: &str) -> Result<Option<(Db, ForkPublication)>> {
+        let Some(ForkDisposition::Attaching { binding }) = self.listed::<ForkDisposition>(ControlFamily::ForkDisposition, key).await?
+            else { return Ok(None) };
+        let child = key.rsplit('/').next().and_then(|name| Uuid::parse_str(name).ok()).map(Db)
+            .ok_or_else(|| unavailable("Fork disposition key names no database"))?;
+        if self.fork_disposition_key(pool, child)?.as_str() != key {
+            return Err(unavailable("Fork disposition key names another database"));
+        }
+        Ok(Some((child, binding)))
     }
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {

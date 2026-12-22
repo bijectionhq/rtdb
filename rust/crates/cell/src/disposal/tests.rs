@@ -171,6 +171,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             }, None).unwrap(),
             ceilings: Default::default(),
             owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+            placement: pool.clone(),
             birth_bytes: Vec::new(),
             export: None,
         };

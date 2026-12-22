@@ -442,8 +442,8 @@ impl LifecycleDesk {
 
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, export, watermark).await?;
-                return self.complete_attach(pool_ref, placement, name.clone(), *child, budget).await;
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export, watermark).await?;
+                return self.complete_attach(pool_ref, *child, budget).await;
             }
             self.dispatch(pool_ref, act, budget).await
         }).await

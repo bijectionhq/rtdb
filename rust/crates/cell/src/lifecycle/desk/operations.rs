@@ -272,7 +272,8 @@ impl LifecycleDesk {
 
     /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
     /// `reservation_receipt` belongs to `caller`, has not expired past `watermark`, and admits
-    /// attaching `child`.
+    /// attaching `child`. The claim records `placement` before the attach changes anything. A retry that names another one
+    /// follows the recorded one.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn claim_attach(
         &self,
@@ -283,6 +284,7 @@ impl LifecycleDesk {
         reservation_receipt: &ReceiptKey,
         audience: &rtdb_domain::tenant::TenantSelectors,
         declared: &rtdb_domain::tenant::ExplicitCeilings,
+        placement: &Pool,
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
         watermark: i64,
     ) -> Result<()> {
@@ -298,6 +300,7 @@ impl LifecycleDesk {
                 if reservation_receipt.issued_at_millis <= watermark {
                     return Err(rtdb_cell_records::errors::receipt_expired());
                 }
+                self.require_fork_placement(pool, placement).await?;
                 let receipt = self
                     .records
                     .receipts()
@@ -355,6 +358,7 @@ impl LifecycleDesk {
                     audience: audience.clone(),
                     ceilings,
                     owner: reservation_receipt.clone(),
+                    placement: placement.clone(),
                     birth_bytes,
                     export,
                 };
@@ -385,15 +389,30 @@ impl LifecycleDesk {
         }
     }
 
-    /// Dispatches `LifecycleAct::Attach` when `ForkDisposition::Attaching` stands, then advances it to
-    /// `ForkDisposition::Attached`; an exact retry replays the original publication.
-    pub(super) async fn complete_attach(&self, pool: &Pool, placement: &Pool, name: Option<DatabaseName>, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+    /// Refuses a placement that the attach could not use, before the attach claims the fork: a recorded claim is never changed.
+    async fn require_fork_placement(&self, pool: &Pool, placement: &Pool) -> Result<()> {
+        self.records.require_open_route_pool(&self.cell, placement).await?;
+        if placement == pool { return Ok(()); }
+        let domain = self.records.pool_domain(pool).await?;
+        let class = self.records.pool_class(pool).await?;
+        if domain.is_none() || class.is_none() || self.records.pool_domain(placement).await? != domain
+            || self.records.pool_class(placement).await? != class
+        {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
+        }
+        Ok(())
+    }
+
+    /// Takes the claimed attach of `child` to its end: the move to its placement, the publication, the mark at the source and
+    /// `ForkDisposition::Attached`. The claim alone says what to do, so a client's retry and the recovery of an attach that no
+    /// client came back for take the same steps. Each of them repeats without effect or is decided by one compare-and-set, so
+    /// both may run at the same time.
+    pub(crate) async fn complete_attach(&self, pool: &Pool, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
         })?;
-        let name_ref = name.as_ref().map(DatabaseName::as_str);
         let binding = match prior.value {
-            ForkDisposition::Attached { binding, pool, writer_epoch } if binding.name.as_deref() == name_ref => {
+            ForkDisposition::Attached { binding, pool, writer_epoch } => {
                 return Ok(LifecycleOutcome::Created {
                     database: child,
                     writer_epoch,
@@ -401,41 +420,38 @@ impl LifecycleDesk {
                     birth_bytes: binding.birth_bytes,
                 });
             }
-            ForkDisposition::Attaching { binding } if binding.name.as_deref() == name_ref => binding,
+            ForkDisposition::Attaching { binding } => binding,
             ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
-            _ => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
-            }
         };
-        if *placement != *pool {
-            let domain = self.records.pool_domain(pool).await?;
-            let class = self.records.pool_class(pool).await?;
-            if domain.is_none() || class.is_none() || self.records.pool_domain(placement).await? != domain
-                || self.records.pool_class(placement).await? != class
-            {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
+        let name = binding.name.as_deref().map(DatabaseName::parse).transpose()?;
+        let destination = match self.records.reserve_birth_pool(&self.cell, &binding.placement, child).await {
+            // The placement closed after the claim and holds nothing of the fork, which then stays where it was prepared.
+            Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED && binding.placement != *pool => {
+                self.records.reserve_birth_pool(&self.cell, pool, child).await?
             }
-        }
-        let destination = self.records.reserve_birth_pool(&self.cell, placement, child).await?;
+            reserved => reserved?,
+        };
         if let Some(name) = name.as_ref() {
             self.records.reserve_create_name(&self.cell, &destination, name.as_str(), child).await?;
         }
         let authority = MoveAuthority::PreparedFork(binding.owner.clone());
         if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
-            let moved = match self.execute_admitted_pool_move(
+            match self.execute_admitted_pool_move(
                 pool, None, child, destination.clone(), authority.clone(), budget,
             ).await {
+                Ok(LifecycleOutcome::PoolMoved { .. }) => {}
+                Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted")),
                 Err(error) if error.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED => {
                     // The source ended the quarantined fork. A retry answers the same until the fork's disposal.
-                    self.records.release_fork_placement(&self.cell, child, name.as_ref().map(DatabaseName::as_str)).await?;
+                    self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
                     return Err(error);
                 }
-                moved => moved?,
-            };
-            if !matches!(moved, LifecycleOutcome::PoolMoved { .. }) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted"));
+                Err(error) => {
+                    // Whoever finishes the same attach at this time may have adopted and published the fork since.
+                    if self.records.read_route(&self.cell, child).await?.is_none() { return Err(error); }
+                }
             }
         }
         let outcome = self.dispatcher.dispatch(&destination, LifecycleAct::Attach { name, db: child }, budget).await?;
@@ -445,8 +461,15 @@ impl LifecycleDesk {
         if database != child || created_pool != destination {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
         }
-        if destination != *pool {
-            self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name: None, db: child, to_pool: destination, authority }, budget).await?;
+        if destination != *pool
+            && let Err(error) = self.dispatcher.dispatch(
+                pool, LifecycleAct::MarkMoved { name: None, db: child, to_pool: destination, authority }, budget,
+            ).await
+        {
+            // `Attached` follows the mark and ends its authority, so the mark is done where it stands.
+            let done = self.records.fork_disposition(pool, child).await?
+                .is_some_and(|record| matches!(record.value, ForkDisposition::Attached { .. }));
+            if !done { return Err(error); }
         }
         let birth_bytes = binding.birth_bytes.clone();
         let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {

@@ -2,7 +2,7 @@
 
 mod pressure;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rtdb_store::register::{Register, Tagged};
@@ -10,34 +10,45 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use rtdb_cell_records::records::{ControlFamily, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
+use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 
 use pressure::{JournalWindow, PoolPressure};
 
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
-/// The lifecycle Moves that one control process finishes at a time.
+/// The lifecycle Moves that one control process finishes at a time, and the pools whose attaches it reads at a time.
 const RECOVERED_MOVES: usize = 8;
 
-/// The unfinished lifecycle Moves of the scan before this one and of this one so far. A Move that two scans in a row find is
-/// taken up. One scan alone also finds the Moves that a control process is making just now.
-#[derive(Debug, Default)]
-struct WaitingMoves {
-    before: BTreeMap<Db, UnfinishedMove>,
-    now: BTreeMap<Db, UnfinishedMove>,
+/// The unfinished work of the scan before this one and of this one so far, by database. What two scans in a row find is taken
+/// up. One scan alone also finds the work that a control process is doing just now.
+#[derive(Debug)]
+struct Waiting<T> {
+    before: BTreeMap<Db, T>,
+    now: BTreeMap<Db, T>,
 }
 
-impl WaitingMoves {
-    /// Takes one page and answers its Moves that the scan before also found. `ended` says that the page is the scan's last.
-    fn observe(&mut self, page: Vec<UnfinishedMove>, ended: bool) -> Vec<UnfinishedMove> {
+impl<T> Default for Waiting<T> {
+    fn default() -> Self { Self { before: BTreeMap::new(), now: BTreeMap::new() } }
+}
+
+impl<T: Clone + PartialEq> Waiting<T> {
+    /// Takes one page and answers the part of it that the scan before also found. `ended` says that the page is the scan's
+    /// last.
+    fn observe(&mut self, page: impl IntoIterator<Item = (Db, T)>, ended: bool) -> Vec<(Db, T)> {
         let mut again = Vec::new();
-        for found in page {
-            let db = found.source.database;
-            if self.before.get(&db) == Some(&found) { again.push(found.clone()); }
+        for (db, found) in page {
+            if self.before.get(&db) == Some(&found) { again.push((db, found.clone())); }
             self.now.insert(db, found);
         }
         if ended { self.before = std::mem::take(&mut self.now); }
         again
     }
+}
+
+/// Where the scan of one pool's fork attaches stands.
+#[derive(Debug, Default)]
+struct AttachScan {
+    after: Option<String>,
+    waiting: Waiting<ForkPublication>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,13 +78,14 @@ struct BalanceMove {
 }
 
 impl ControlPlane {
-    /// Active Object driven by published membership and the due time for Move recovery. The two run beside each other: a slow
-    /// recovered Move delays no balance step.
+    /// Active Object driven by published membership and the due time for the recovery of Moves and of fork attaches. They run
+    /// beside each other: a slow recovered Move delays no balance step.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
         cancellation.run_until_cancelled(async {
             tokio::select! {
                 () = self.balance_on_membership() => {}
                 () = self.recover_moves() => {}
+                () = self.recover_attaches() => {}
             }
         }).await;
     }
@@ -95,7 +107,7 @@ impl ControlPlane {
         let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
         recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut after = None;
-        let mut waiting = WaitingMoves::default();
+        let mut waiting = Waiting::<UnfinishedMove>::default();
         loop {
             recovery.tick().await;
             let page = match self.desk.records().recover_moves_page(self.desk.cell(), after.as_deref()).await {
@@ -105,9 +117,10 @@ impl ControlPlane {
                     continue;
                 }
             };
-            let stopped = waiting.observe(page.unfinished, page.next.is_none());
+            let found = page.unfinished.into_iter().map(|found| (found.source.database, found));
+            let stopped = waiting.observe(found, page.next.is_none());
             after = page.next;
-            stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |found| async move {
+            stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |(_, found)| async move {
                 let budget = &DispatchBudget::standard(self.dialer.monotonic());
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 match self.desk.resume_recorded_move(&found, now, budget).await {
@@ -116,6 +129,42 @@ impl ControlPlane {
                 }
             }).await;
         }
+    }
+
+    /// Finishes the fork attaches whose control process or client stopped. A claimed attach can neither expire nor be discarded,
+    /// and a head that it moved takes no End until the source is marked, so without this one stopped client would keep the
+    /// fork's rows and every erase that reaches them. Every control process does this, and the steps are safe side by side.
+    /// A pool with no live member is read again once it has one, because its node has to take the mark.
+    async fn recover_attaches(&self) {
+        let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
+        recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut scans = BTreeMap::<Pool, AttachScan>::new();
+        loop {
+            recovery.tick().await;
+            let pools: BTreeSet<Pool> = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
+            scans.retain(|pool, _| pools.contains(pool));
+            for pool in pools { scans.entry(pool).or_default(); }
+            stream::iter(&mut scans).for_each_concurrent(RECOVERED_MOVES, |(pool, scan)| async move {
+                if let Err(error) = self.recover_pool_attaches(pool, scan).await {
+                    tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
+                }
+            }).await;
+        }
+    }
+
+    async fn recover_pool_attaches(&self, pool: &Pool, scan: &mut AttachScan) -> Result<()> {
+        let page = self.desk.records().open_attaches_page(pool, scan.after.as_deref()).await?;
+        let stopped = scan.waiting.observe(page.attaching, page.next.is_none());
+        scan.after = page.next;
+        for (child, _) in stopped {
+            let budget = &DispatchBudget::standard(self.dialer.monotonic());
+            match self.desk.complete_attach(pool, child, budget).await {
+                Ok(LifecycleOutcome::Created { .. }) => tracing::info!(database = %child, "Finished a fork attach that its client left"),
+                Ok(_) => tracing::warn!(database = %child, "A stopped fork attach was not published"),
+                Err(error) => tracing::warn!(database = %child, code = %error.code, "Could not finish a stopped fork attach yet"),
+            }
+        }
+        Ok(())
     }
 
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
@@ -343,20 +392,20 @@ mod tests {
     use rtdb_cell_records::records::RoutePosition;
     use rtdb_cell_records::standing::ReceiptKey;
 
-    fn found(db: u128, key: &str) -> UnfinishedMove {
-        UnfinishedMove {
+    fn found(db: u128, key: &str) -> (Db, UnfinishedMove) {
+        (Db(Uuid::from_u128(db)), UnfinishedMove {
             source: RouteRecord {
                 pool: Pool::new("a"), database: Db(Uuid::from_u128(db)), incarnation: Uuid::from_u128(9),
                 generation: RouteGeneration::FIRST, position: RoutePosition(1),
             },
             to: Pool::new("b"),
             receipt: ReceiptKey { issued_at_millis: 1, principal: "p".into(), key: key.into() },
-        }
+        })
     }
 
     #[test]
     fn only_a_move_that_two_scans_in_a_row_find_is_taken_up() {
-        let mut waiting = WaitingMoves::default();
+        let mut waiting = Waiting::default();
         assert!(waiting.observe(vec![found(1, "k")], false).is_empty());
         assert!(waiting.observe(vec![found(2, "k")], true).is_empty(), "two pages are one scan");
         assert_eq!(waiting.observe(vec![found(1, "k"), found(2, "later")], true), [found(1, "k")]);

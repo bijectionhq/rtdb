@@ -481,6 +481,8 @@ impl LifecycleActs {
 
     /// The fork timer is armed before Named exists. Serialize expiry with Attach and
     /// Discard in the reservation pool even if preparation stopped before writing Named.
+    /// A claimed attach no longer expires. Every control process finishes one that its client left, from what the claim
+    /// records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
     pub async fn expire_fork(&self, db: Db) -> Result<bool> {
         match self.records.put_fork_disposition(&self.pool, db, None, &ForkDisposition::Expired).await? {
             CasOutcome::Applied(_) => {}

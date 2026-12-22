@@ -2041,13 +2041,16 @@ rule AttachPublishesAReservedFork {
     -- A fork whose parent opens no fork edge any more fences the child's head slot before it answers so, unless the child's birth image stands, which a retry adopts, or the id is planned for another birth.
     -- An attempt that still runs competes for the same slot. If it won, the child is born and the reply is the refusal of the one attempt.
     -- Until then the reply says only what refused that attempt, and the same request may still succeed. A dropped parent opens edges until its disposal closes it.
-    -- Fork disposition format 6 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
+    -- Fork disposition format 7 serializes Attach, explicit discard and Expired by create-only CAS in the reservation pool.
     -- Expired bars publication while the expiry owner retires an unborn slot or drops an installed head.
     -- Discarding and Discarded retain the exact order and target, including the filter and birth feed key.
     -- A staging or expiry due observing Discarding resumes the same discard under the child turn.
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.
     -- Attach claims the fork's original principal and retry key against discard.
+    -- The claim records the publication pool before the attach changes anything, and only a pool that is open and shares the preparation pool's class and storage domain is recorded. A retry that names another pool follows the recorded one.
+    -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
+    -- A claimed attach neither expires nor is discarded. Every control process lists the claims of each pool with a live member and finishes an attach that two scans in a row find, from the claim alone, so no selected move of a prepared fork waits for its client (RTDB.System.Multi.ForkPlacement).
     -- A named fork records the effective tenant access of its parent as its birth access.
     -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.
     -- The prepared child stays hidden until Attach publishes its route.
