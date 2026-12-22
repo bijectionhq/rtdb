@@ -17,15 +17,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/row_address.rs",
-          "find": "if chunks[middle].0 <= row {",
-          "replace": "if chunks[middle].0 < row {"
+          "find": "{ chunk.0 <= row }",
+          "replace": "{ chunk.0 < row }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/row_address.rs",
           "function": "last_started_chunk",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

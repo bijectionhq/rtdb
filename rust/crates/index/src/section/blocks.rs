@@ -6,6 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -218,21 +219,14 @@ pub(super) fn prefixes<T>(deltas: &[(u64, T)]) -> Vec<(u64, usize)> {
         forall|i: int| 0 <= i < prefixes@.len() ==> ((#[trigger] prefixes@[i]).0 <= cut) == (i < out),
 ))]
 pub(super) fn standing<T>(prefixes: &[(u64, T)], cut: u64) -> usize {
-    let mut low = 0;
-    let mut high = prefixes.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            ordered(prefixes@),
-            low <= high <= prefixes@.len(),
-            forall|i: int| 0 <= i < low ==> (#[trigger] prefixes@[i]).0 <= cut,
-            forall|i: int| high <= i < prefixes@.len() ==> (#[trigger] prefixes@[i]).0 > cut,
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if prefixes[middle].0 <= cut { low = middle + 1; } else { high = middle; }
-    }
-    low
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (prefix.0 <= cut)))]
+        |prefix: &(u64, T)| -> bool { prefix.0 <= cut }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|prefix: (u64, T)| prefix.0 <= cut) }
+    let standing = cut::partition_point(prefixes, test);
+    standing
 }
 
 #[cfg(test)]

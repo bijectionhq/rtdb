@@ -187,8 +187,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "find": "Some((low - 1, row - starts[low - 1]))",
-          "replace": "Some((low - 1, 0))"
+          "find": "Some((started - 1, row - starts[started - 1]))",
+          "replace": "Some((started - 1, 0))"
         }
       ],
       "expect": [

@@ -1,0 +1,239 @@
+//! The one bisection: where a test stops holding along a slice.
+//!
+//! Every ordered lookup here is a cut. A lookup by version, address, start or identity asks how many leading items
+//! still pass a test, and an ordered slice passes it on a prefix. [`partition_point`] finds that prefix.
+//!
+//! The search needs no order to be safe. It always ends beside a boundary: the item before it passes and the item at it
+//! fails. On items that [`descends`] admits there is one boundary (`one_cut`), and that is the whole answer. A reader of
+//! untrusted bytes can therefore search first and check the one interval it found.
+//!
+//! Lean `RTDB.Algebra.Cut` states the same laws.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What a test decides about an item.
+pub type Test<T> = spec_fn(T) -> bool;
+
+/// An item that passes has only passing items before it.
+pub open spec fn descends<T>(items: Seq<T>, passes: Test<T>, from: int, to: int) -> bool {
+    forall|i: int, j: int| from <= i < j < to && passes(#[trigger] items[j]) ==> passes(#[trigger] items[i])
+}
+
+/// The item before `at` passes and the item at `at` does not.
+pub open spec fn boundary<T>(items: Seq<T>, passes: Test<T>, from: int, at: int, to: int) -> bool {
+    &&& from <= at <= to
+    &&& from < at ==> passes(items[at - 1])
+    &&& at < to ==> !passes(items[at])
+}
+
+/// Exactly the items before `at` pass.
+pub open spec fn cut<T>(items: Seq<T>, passes: Test<T>, from: int, at: int, to: int) -> bool {
+    &&& from <= at <= to
+    &&& forall|i: int| from <= i < at ==> passes(#[trigger] items[i])
+    &&& forall|i: int| at <= i < to ==> !passes(#[trigger] items[i])
+}
+
+/// On ordered items a boundary is the cut.
+pub proof fn boundary_cuts<T>(items: Seq<T>, passes: Test<T>, from: int, at: int, to: int)
+    requires descends(items, passes, from, to), boundary(items, passes, from, at, to),
+    ensures cut(items, passes, from, at, to),
+{
+    assert forall|i: int| from <= i < at implies passes(#[trigger] items[i]) by {
+        if i < at - 1 { assert(passes(items[at - 1])); }
+    }
+    assert forall|i: int| at <= i < to implies !passes(#[trigger] items[i]) by {
+        if at < i && passes(items[i]) { assert(passes(items[at])); }
+    }
+}
+
+/// There is one cut, so the way it was searched decides nothing.
+pub proof fn one_cut<T>(items: Seq<T>, passes: Test<T>, from: int, a: int, b: int, to: int)
+    requires cut(items, passes, from, a, to), cut(items, passes, from, b, to),
+    ensures a == b,
+{
+    if a < b { assert(passes(items[a])); }
+    if b < a { assert(passes(items[b])); }
+}
+
+/// A slice that a test cuts is ordered for it.
+pub proof fn a_cut_descends<T>(items: Seq<T>, passes: Test<T>, from: int, at: int, to: int)
+    requires cut(items, passes, from, at, to),
+    ensures descends(items, passes, from, to),
+{
+}
+
+/// A weaker test passes at least as far: a cut never falls when its bound rises.
+pub proof fn cuts_rise<T>(items: Seq<T>, narrow: Test<T>, wide: Test<T>, from: int, a: int, b: int, to: int)
+    requires
+        cut(items, narrow, from, a, to), cut(items, wide, from, b, to),
+        forall|item: T| #[trigger] narrow(item) ==> wide(item),
+    ensures a <= b,
+{
+    if b < a { assert(narrow(items[b])); }
+}
+
+/// A page that stops at a cut and the page that starts there hold every item once.
+pub proof fn pages_join<T>(items: Seq<T>, passes: Test<T>, at: int)
+    requires cut(items, passes, 0, at, items.len() as int),
+    ensures
+        items.take(at) + items.skip(at) == items,
+        items.filter(passes) == items.take(at),
+    decreases items.len(),
+{
+    assert(items.take(at) + items.skip(at) =~= items);
+    reveal(Seq::filter);
+    if items.len() > 0 {
+        let rest = items.drop_last();
+        let last = items.len() - 1;
+        if at == items.len() {
+            assert(passes(items[last]));
+            pages_join(rest, passes, last);
+            assert(rest.take(last) =~= rest);
+            assert(items.take(at) =~= rest.push(items[last]));
+        } else {
+            assert(!passes(items[last]));
+            pages_join(rest, passes, at);
+            assert(rest.take(at) =~= items.take(at));
+        }
+    } else {
+        assert(items.filter(passes) =~= items.take(at));
+    }
+}
+
+}
+
+/// The boundary of `test` in `items[from..to]`: how far it passes, on items that [`descends`] admits.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(at =>
+    with Ghost(passes): Ghost<Test<T>>
+    requires
+        from <= to <= items@.len(),
+        forall|item: &T| #[trigger] call_requires(test, (item,)),
+        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
+    ensures
+        boundary(items@, passes, from as int, at as int, to as int),
+        descends(items@, passes, from as int, to as int) ==> cut(items@, passes, from as int, at as int, to as int),
+))]
+pub fn partition_within<T, P: Fn(&T) -> bool>(items: &[T], from: usize, to: usize, test: P) -> usize {
+    let mut low = from;
+    let mut high = to;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            from <= low <= high <= to <= items@.len(),
+            forall|item: &T| #[trigger] call_requires(test, (item,)),
+            forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
+            from < low ==> passes(items@[low - 1]),
+            high < to ==> !passes(items@[high as int]),
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if test(&items[middle]) { low = middle + 1; } else { high = middle; }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if descends(items@, passes, from as int, to as int) {
+            boundary_cuts(items@, passes, from as int, low as int, to as int);
+        }
+    }
+    low
+}
+
+/// [`partition_within`] the whole slice.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(at =>
+    with Ghost(passes): Ghost<Test<T>>
+    requires
+        forall|item: &T| #[trigger] call_requires(test, (item,)),
+        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
+    ensures
+        boundary(items@, passes, 0, at as int, items@.len() as int),
+        descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int),
+))]
+pub fn partition_point<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(passes) }
+    let at = partition_within(items, 0, items.len(), test);
+    at
+}
+
+/// [`partition_point`] of a test that reads its item from somewhere that can fail. The first failure ends the search.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(passes): Ghost<Test<T>>
+    requires
+        forall|item: &T| #[trigger] call_requires(test, (item,)),
+        forall|item: &T, held: Result<bool, E>| #[trigger] call_ensures(test, (item,), held) && held is Ok
+            ==> held->Ok_0 == passes(*item),
+    ensures out matches Ok(at) ==> {
+        &&& boundary(items@, passes, 0, at as int, items@.len() as int)
+        &&& descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int)
+    },
+))]
+pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test: P) -> Result<usize, E> {
+    let mut low = 0;
+    let mut high = items.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            low <= high <= items@.len(),
+            forall|item: &T| #[trigger] call_requires(test, (item,)),
+            forall|item: &T, held: Result<bool, E>| #[trigger] call_ensures(test, (item,), held) && held is Ok
+                ==> held->Ok_0 == passes(*item),
+            0 < low ==> passes(items@[low - 1]),
+            high < items@.len() ==> !passes(items@[high as int]),
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let held = match test(&items[middle]) { Ok(held) => held, Err(error) => return Err(error) };
+        if held { low = middle + 1; } else { high = middle; }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if descends(items@, passes, 0, items@.len() as int) {
+            boundary_cuts(items@, passes, 0, low as int, items@.len() as int);
+        }
+    }
+    Ok(low)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_counts_the_items_that_pass() {
+        for length in 0..9usize {
+            let items: Vec<usize> = (0..length).map(|i| i / 2).collect();
+            for bound in 0..6 {
+                let expected = items.iter().filter(|item| **item < bound).count();
+                assert_eq!(partition_point(&items, |item| *item < bound), expected);
+                assert_eq!(try_partition_point(&items, |item| Ok::<_, ()>(*item < bound)), Ok(expected));
+                for from in 0..=length {
+                    assert_eq!(partition_within(&items, from, length, |item| *item < bound), expected.max(from));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_of_unordered_items_ends_beside_a_boundary() {
+        for bits in 0..256u32 {
+            let items: Vec<bool> = (0..8).map(|i| bits >> i & 1 == 1).collect();
+            let at = partition_point(&items, |item| *item);
+            assert!(at == 0 || items[at - 1]);
+            assert!(at == items.len() || !items[at]);
+        }
+    }
+
+    #[test]
+    fn a_failed_read_ends_the_search() {
+        assert_eq!(try_partition_point(&[1, 2, 3], |item| if *item == 2 { Err("unread") } else { Ok(true) }), Err("unread"));
+    }
+}

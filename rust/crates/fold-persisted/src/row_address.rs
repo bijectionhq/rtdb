@@ -1,5 +1,6 @@
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -70,28 +71,17 @@ verus! {
     },
 ))]
 pub(crate) fn last_started_chunk<T>(chunks: &[(u32, T)], row: u32) -> Option<(usize, u32)> {
-    let mut low = 0;
-    let mut high = chunks.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            low <= high <= chunks@.len(),
-            ordered_starts(chunks@),
-            forall |i: int| 0 <= i < low ==> (#[trigger] chunks@[i]).0 <= row,
-            forall |i: int| high <= i < chunks@.len() ==> row < (#[trigger] chunks@[i]).0,
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if chunks[middle].0 <= row {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    if low == 0 {
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (chunk.0 <= row)))]
+        |chunk: &(u32, T)| -> bool { chunk.0 <= row }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|chunk: (u32, T)| chunk.0 <= row) }
+    let started = cut::partition_point(chunks, test);
+    if started == 0 {
         return None;
     }
-    let index = low - 1;
+    let index = started - 1;
     Some((index, row - chunks[index].0))
 }
 

@@ -101,15 +101,15 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/iid_block.rs",
-          "find": "if less(&spans[middle].1.0, &first.0) {",
-          "replace": "if less(&spans[middle].0.0, &first.0) {"
+          "find": "{ less(&span.1.0, &first.0) }",
+          "replace": "{ less(&span.0.0, &first.0) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "intervals_meet",
-          "category": "precondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     }

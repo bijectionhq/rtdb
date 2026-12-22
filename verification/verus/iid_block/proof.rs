@@ -18,4 +18,8 @@ pub mod iid_block;
 
 mod laws;
 
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::algebra_cut as cut; }
+
 fn main() {}

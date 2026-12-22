@@ -4,6 +4,7 @@
 //! position. Compute offsets relative to the run, including its append
 //! point, without ever constructing a successor of the last LSN.
 
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -567,58 +568,31 @@ impl Index {
         Backfill::Continue(at)
     }
 
-    /// Partition at the first run strictly after `p`. The usual ordered
-    /// append considers only the last run.
+    /// Partition at the first run strictly after `p`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
         ensures split(self.runs@, p, out as int),
     ))]
     fn pivot(&self, p: u64) -> usize {
-        let mut hi = self.runs.len();
-        if hi != 0 && self.runs[hi - 1].base <= p {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall |i: int| 0 <= i < hi implies #[trigger] self.runs@[i].base <= p by {
-                    if i < hi - 1 {
-                        assert(self.runs@[i].valid());
-                        assert(self.runs@[i].end() <= self.runs@[hi - 1].base);
-                    }
-                }
-            }
-            return hi;
-        }
-        let mut lo = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                self.valid(),
-                lo <= hi <= self.runs@.len(),
-                forall |i: int| 0 <= i < lo ==> #[trigger] self.runs@[i].base <= p,
-                forall |i: int| hi <= i < self.runs@.len() ==> #[trigger] self.runs@[i].base > p,
-            decreases hi - lo,
-        ))]
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if self.runs[mid].base <= p {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert forall |i: int| 0 <= i < mid implies #[trigger] self.runs@[i].base <= p by {
-                        assert(self.runs@[i].valid());
-                        assert(self.runs@[i].end() <= self.runs@[mid as int].base);
-                    }
-                }
-                lo = mid + 1;
-            } else {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(self.runs@[mid as int].valid());
-                    assert forall |i: int| mid < i < self.runs@.len() implies #[trigger] self.runs@[i].base > p by {
-                        assert(self.runs@[mid as int].end() <= self.runs@[i].base);
-                    }
-                }
-                hi = mid;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall |i: int, j: int| 0 <= i < j < self.runs@.len()
+                implies (#[trigger] self.runs@[i]).base <= (#[trigger] self.runs@[j]).base by {
+                assert(self.runs@[i].valid());
+                assert(self.runs@[i].end() <= self.runs@[j].base);
             }
         }
-        lo
+        let runs = self.runs.len();
+        // The usual ordered append considers only the last run.
+        let from = if runs != 0 && self.runs[runs - 1].base <= p { runs } else { 0 };
+        let test = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (run.base <= p)))]
+            |run: &Run| -> bool { run.base <= p }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(|run: Run| run.base <= p) }
+        let at = cut::partition_within(self.runs.as_slice(), from, runs, test);
+        at
     }
 }
 

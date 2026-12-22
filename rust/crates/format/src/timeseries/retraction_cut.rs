@@ -14,7 +14,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::Version;
+use rtdb_value::{algebra::cut, coord::Version};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -34,25 +34,14 @@ verus! {
         forall |i: int| seen <= i < deltas@.len() ==> cut.0 < (#[trigger] deltas@[i]).0.0,
 ))]
 pub fn seen_at<T>(deltas: &[(Version, T)], cut: Version) -> usize {
-    let mut low = 0;
-    let mut high = deltas.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            low <= high <= deltas@.len(),
-            ascending(deltas@),
-            forall |i: int| 0 <= i < low ==> (#[trigger] deltas@[i]).0.0 <= cut.0,
-            forall |i: int| high <= i < deltas@.len() ==> cut.0 < (#[trigger] deltas@[i]).0.0,
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if deltas[middle].0.0 <= cut.0 {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    low
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (delta.0.0 <= cut.0)))]
+        |delta: &(Version, T)| -> bool { delta.0.0 <= cut.0 }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|delta: (Version, T)| delta.0.0 <= cut.0) }
+    let seen = cut::partition_point(deltas, test);
+    seen
 }
 
 /// Where `VersionedRetractions::record_delta` puts a delta committed at a version: the seen prefix it strips

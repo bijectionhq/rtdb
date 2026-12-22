@@ -1,5 +1,6 @@
 import RTDB.Bits.Refute
 import RTDB.Bits.Gates
+import RTDB.Algebra.Cut
 import RTDB.Core.FoldMetaDispatch
 import RTDB.Core.FoldMetaLaws
 import RTDB.Core.History

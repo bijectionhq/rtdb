@@ -1,5 +1,7 @@
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
+
 use crate::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -72,26 +74,14 @@ verus! {
         forall|i: int| out <= i < bounds@.len() ==> !before(#[trigger] bounds@[i], at, inclusive),
 ))]
 fn boundary_index(bounds: &[Timestamp], at: Timestamp, inclusive: bool) -> usize {
-    let mut lower = 0;
-    let mut upper = bounds.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            increasing(bounds@),
-            lower <= upper <= bounds@.len(),
-            forall|i: int| 0 <= i < lower ==> before(#[trigger] bounds@[i], at, inclusive),
-            forall|i: int| upper <= i < bounds@.len() ==> !before(#[trigger] bounds@[i], at, inclusive),
-        decreases upper - lower,
-    ))]
-    while lower < upper {
-        let middle = lower + (upper - lower) / 2;
-        let bound = bounds[middle];
-        if bound.0 < at.0 || (inclusive && bound.0 == at.0) {
-            lower = middle + 1;
-        } else {
-            upper = middle;
-        }
-    }
-    lower
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == before(*bound, at, inclusive)))]
+        |bound: &Timestamp| -> bool { bound.0 < at.0 || (inclusive && bound.0 == at.0) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|bound: Timestamp| before(bound, at, inclusive)) }
+    let index = cut::partition_point(bounds, test);
+    index
 }
 
 /// The first and last cells needed for the view. An empty interval still uses one cell.

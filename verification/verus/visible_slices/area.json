@@ -308,15 +308,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
-          "find": "if newer(offer, held) { high = middle; } else { low = middle + 1; }",
-          "replace": "if newer(offer, held) { low = middle + 1; } else { high = middle; }"
+          "find": "{ !newer(offer, project(event)) }",
+          "replace": "{ newer(offer, project(event)) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "place",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

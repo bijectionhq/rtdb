@@ -1999,15 +1999,15 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/seal_pack/cuts.rs",
-          "find": "if read32(&words[mid]) <= target",
-          "replace": "if read32(&words[mid]) < target"
+          "find": "{ read32(word) <= target }",
+          "replace": "{ read32(word) < target }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/seal_pack/cuts.rs",
           "function": "locate",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

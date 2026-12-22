@@ -115,15 +115,15 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/section/blocks.rs",
-          "find": "if prefixes[middle].0 <= cut {",
-          "replace": "if prefixes[middle].0 < cut || cut < prefixes[middle].0 {"
+          "find": "{ prefix.0 <= cut }",
+          "replace": "{ prefix.0 < cut || cut < prefix.0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/index/src/section/blocks.rs",
           "function": "standing",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     }

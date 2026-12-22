@@ -1,6 +1,7 @@
 //! The first ordered debit of one group that its opening exposure cannot carry.
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -318,21 +319,13 @@ impl<S> Prefix<S> {
             }
         }
         if !is_storable { return None; }
-        let mut low = 0;
-        let mut high = self.candidates.len();
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                low <= high <= self.candidates@.len(),
-                self.tightens() ==> {
-                    &&& forall|k: int| 0 <= k < low ==> exposure <= (#[trigger] self.candidates@[k]).ceiling
-                    &&& forall|k: int| high <= k < self.candidates@.len() ==> exposure > (#[trigger] self.candidates@[k]).ceiling
-                },
-            decreases high - low,
-        ))]
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if exposure <= self.candidates[middle].ceiling { low = middle + 1; } else { high = middle; }
-        }
+        let test = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (exposure <= candidate.ceiling)))]
+            |candidate: &Candidate<S>| -> bool { exposure <= candidate.ceiling }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(|candidate: Candidate<S>| exposure <= candidate.ceiling) }
+        let low = cut::partition_point(self.candidates.as_slice(), test);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|steps: Seq<Step<S>>| #[trigger] self.summarizes(steps) implies {

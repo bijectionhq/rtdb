@@ -1,5 +1,6 @@
 //! Passive values, time, numeric text, and errors.
 
+pub mod algebra;
 pub mod aligned;
 pub mod big_endian;
 pub mod budget;

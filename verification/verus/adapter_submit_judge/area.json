@@ -1060,15 +1060,15 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
-          "find": "if exposure <= self.candidates[middle].ceiling",
-          "replace": "if exposure < self.candidates[middle].ceiling"
+          "find": "{ exposure <= candidate.ceiling }",
+          "replace": "{ exposure < candidate.ceiling }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
           "function": "first",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

@@ -33,4 +33,9 @@ mod page_statement;
 
 mod laws;
 
+extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/algebra/cut.rs"]
+pub mod algebra_cut;
+pub mod algebra { pub use crate::algebra_cut as cut; }
+
 fn main() {}

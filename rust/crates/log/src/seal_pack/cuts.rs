@@ -5,6 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_law::big_endian::{bytes32, read32};
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use {logkeeper_law::big_endian, vstd::prelude::*};
 
@@ -129,23 +130,14 @@ impl Cuts {
         if self.count == 0 || target >= self.total || words.len() != (self.count - 1) as usize {
             return None;
         }
-        let mut lo = 0;
-        let mut hi = words.len();
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                lo <= hi <= words@.len(),
-                words@.len() + 1 == self.count,
-                target < self.total,
-                lo > 0 ==> big_endian::value32(words@[lo - 1]@) <= target,
-                hi < words@.len() ==> target < big_endian::value32(words@[hi as int]@),
-            decreases hi - lo,
-        ))]
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if read32(&words[mid]) <= target { lo = mid + 1; }
-            else { hi = mid; }
-        }
-        let block = lo as u32;
+        let test = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (big_endian::value32(word@) <= target)))]
+            |word: &[u8; 4]| -> bool { read32(word) <= target }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(|word: [u8; 4]| big_endian::value32(word@) <= target) }
+        let ended = cut::partition_point(words, test);
+        let block = ended as u32;
         let (a, b) = self.interval(words, 0, block)?;
         Some((block, a, b))
     }

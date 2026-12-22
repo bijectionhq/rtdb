@@ -6,6 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_index::derive::{Edit, Timeline};
+use rtdb_value::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -60,8 +61,11 @@ pub(super) open spec fn gathers(held: Seq<Offer>, offer: Offer, next: Seq<Offer>
     &&& forall|seen: Offer| (seen == offer || #[trigger] held.contains(seen)) ==> next.contains(seen) || spare(next, settled, seen)
 }
 
+/// The offer an event makes.
+pub(super) type View<E> = spec_fn(E) -> Offer;
+
 /// `project` reads each event as `view` says.
-pub(super) open spec fn reads<E, Project: Fn(&E) -> Offer>(project: Project, view: spec_fn(E) -> Offer) -> bool {
+pub(super) open spec fn reads<E, Project: Fn(&E) -> Offer>(project: Project, view: View<E>) -> bool {
     &&& forall|event: &E| #[trigger] project.requires((event,))
     &&& forall|event: &E, found: Offer| #[trigger] project.ensures((event,), found) ==> found == view(*event)
 }
@@ -101,7 +105,7 @@ pub(crate) fn page_may_add(last: Option<i64>, newest: Option<i64>) -> bool {
 
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(view): Ghost<spec_fn(E) -> Offer>
+    with Ghost(view): Ghost<View<E>>
     requires reads(project, view), descends(events@.map_values(view)),
     ensures
         out <= events@.len(),
@@ -109,35 +113,26 @@ pub(crate) fn page_may_add(last: Option<i64>, newest: Option<i64>) -> bool {
         forall|i: int| out <= i < events@.len() ==> offer.newer(view(#[trigger] events@[i])),
 ))]
 fn place<E, Project: Fn(&E) -> Offer>(events: &[E], offer: Offer, project: Project) -> usize {
-    let mut low: usize = 0;
-    let mut high: usize = events.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            low <= high <= events@.len(),
-            reads(project, view), descends(events@.map_values(view)),
-            forall|i: int| 0 <= i < low ==> !offer.newer(view(#[trigger] events@[i])),
-            forall|i: int| high <= i < events@.len() ==> offer.newer(view(#[trigger] events@[i])),
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        let held = project(&events[middle]);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            let all = events@.map_values(view);
-            assert(held == view(events@[middle as int]));
-            assert forall|i: int| 0 <= i < middle implies !all[middle as int].newer(#[trigger] all[i]) by {}
-            assert forall|i: int| middle < i < events@.len() implies !(#[trigger] all[i]).newer(all[middle as int]) by {}
-            assert forall|i: int| 0 <= i < events@.len() implies all[i] == view(#[trigger] events@[i]) by {}
-        }
-        if newer(offer, held) { high = middle; } else { low = middle + 1; }
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == !offer.newer(view(*event))))]
+        |event: &E| -> bool { !newer(offer, project(event)) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let all = events@.map_values(view);
+        assert forall|i: int| 0 <= i < events@.len() implies all[i] == view(#[trigger] events@[i]) by {}
+        assert forall|i: int, j: int| 0 <= i < j < events@.len() && !offer.newer(view(#[trigger] events@[j]))
+            implies !offer.newer(view(#[trigger] events@[i])) by { assert(!all[j].newer(all[i])); }
     }
-    low
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|event: E| !offer.newer(view(event))) }
+    let place = cut::partition_point(events, test);
+    place
 }
 
 /// How many of the versions, newest first, settle the window. `None` when they leave an instant of it undefined.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(view): Ghost<spec_fn(E) -> Offer>
+    with Ghost(view): Ghost<View<E>>
     requires reads(project, view),
     ensures
         out matches Some(count) ==> 0 < count <= events@.len()
@@ -197,7 +192,7 @@ fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, projec
 /// Puts `event` among the versions held and drops each one that newer versions leave spare. Answers whether the window
 /// `[from, to)` is settled.
 #[cfg_attr(verus_keep_ghost, verus_spec(settled =>
-    with Ghost(view): Ghost<spec_fn(E) -> Offer>
+    with Ghost(view): Ghost<View<E>>
     requires reads(project, view), descends(old(events)@.map_values(view)),
     ensures gathers(old(events)@.map_values(view), view(event), final(events)@.map_values(view), settled, from as int, to as int),
 ))]

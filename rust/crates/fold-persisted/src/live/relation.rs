@@ -10,6 +10,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
+
 use super::install::laid;
 #[cfg(verus_keep_ghost)]
 use super::install::{follows, holding, rows};
@@ -639,21 +641,15 @@ pub(super) fn append<
     },
 ))]
 pub(super) fn locate(starts: &[u32], row: u32) -> Option<(usize, u32)> {
-    let mut low = 0usize;
-    let mut high = starts.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            low <= high <= starts@.len(),
-            low > 0 ==> starts@[low - 1] <= row,
-            high < starts@.len() ==> row < starts@[high as int],
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if starts[middle] <= row { low = middle + 1; } else { high = middle; }
-    }
-    if low == 0 { return None; }
-    Some((low - 1, row - starts[low - 1]))
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (*start <= row)))]
+        |start: &u32| -> bool { *start <= row }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|start: u32| start <= row) }
+    let started = cut::partition_point(starts, test);
+    if started == 0 { return None; }
+    Some((started - 1, row - starts[started - 1]))
 }
 
 #[cfg(verus_keep_ghost)]

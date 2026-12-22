@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -100,31 +101,19 @@ impl ValidCoverage {
             forall|i: int| out <= i < self.runs@.len() ==> (#[trigger] self.runs@[i]).0 > at,
     ))]
     fn begun(&self, at: i64) -> usize {
-        let mut low = 0;
-        let mut high = self.runs.len();
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                self.wf(),
-                low <= high <= self.runs@.len(),
-                forall|i: int| 0 <= i < low ==> (#[trigger] self.runs@[i]).0 <= at,
-                forall|i: int| high <= i < self.runs@.len() ==> (#[trigger] self.runs@[i]).0 > at,
-            decreases high - low,
-        ))]
-        while low < high {
-            let middle = low + (high - low) / 2;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| 0 <= i <= middle implies (#[trigger] self.runs@[i]).0 <= self.runs@[middle as int].0 by {
-                    ascend(self.runs@, i, middle as int);
-                }
-                assert forall|i: int| middle <= i < self.runs@.len()
-                    implies (#[trigger] self.runs@[i]).0 >= self.runs@[middle as int].0 by {
-                    ascend(self.runs@, middle as int, i);
-                }
-            }
-            if self.runs[middle].0 <= at { low = middle + 1; } else { high = middle; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int, j: int| 0 <= i < j < self.runs@.len()
+                implies (#[trigger] self.runs@[i]).0 <= (#[trigger] self.runs@[j]).0 by { ascend(self.runs@, i, j); }
         }
-        low
+        let test = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (run.0 <= at)))]
+            |run: &(i64, i64)| -> bool { run.0 <= at }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(|run: (i64, i64)| run.0 <= at) }
+        let begun = cut::partition_point(self.runs.as_slice(), test);
+        begun
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

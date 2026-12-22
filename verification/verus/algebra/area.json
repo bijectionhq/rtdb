@@ -1,0 +1,88 @@
+{
+  "summary": "One bisection finds where a test stops passing along a slice. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cut::boundary_cuts": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::one_cut": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::cuts_rise": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::pages_join": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::partition_within": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::partition_point": "rust/crates/value/src/algebra/cut.rs",
+    "proof::cut::try_partition_point": "rust/crates/value/src/algebra/cut.rs"
+  },
+  "controls": {
+    "the_search_takes_the_wrong_half": {
+      "defect": "The search moves toward the items that fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "if test(&items[middle]) { low = middle + 1; } else { high = middle; }",
+          "replace": "if test(&items[middle]) { high = middle; } else { low = middle + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "partition_within",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_fallible_search_takes_the_wrong_half": {
+      "defect": "The search over a fallible read moves toward the items that fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "if held { low = middle + 1; } else { high = middle; }",
+          "replace": "if held { high = middle; } else { low = middle + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "try_partition_point",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_search_answers_its_start": {
+      "defect": "The search answers where it began.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "    low\n}",
+          "replace": "    from\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "partition_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_ignores_the_failing_item": {
+      "defect": "A boundary asks nothing of the item at it, so any passing item would do.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "    &&& at < to ==> !passes(items[at])\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "function": "boundary_cuts",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

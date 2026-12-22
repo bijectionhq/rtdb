@@ -29,15 +29,15 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
-          "find": "        if deltas[middle].0.0 <= cut.0 {",
-          "replace": "        if deltas[middle].0.0 < cut.0 {"
+          "find": "{ delta.0.0 <= cut.0 }",
+          "replace": "{ delta.0.0 < cut.0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "seen_at",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },
@@ -46,7 +46,7 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
-          "find": "    low\n}",
+          "find": "    seen\n}",
           "replace": "    deltas.len()\n}"
         }
       ],
@@ -55,23 +55,6 @@
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "seen_at",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_newest_seen_delta_is_dropped": {
-      "defect": "The search stops one delta short, so the newest delta at or before the cut is ignored.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
-          "find": "            low = middle + 1;",
-          "replace": "            low = middle;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
-          "function": "seen_at",
-          "category": "decreases not satisfied at end of loop"
         }
       ]
     },

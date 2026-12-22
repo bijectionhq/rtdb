@@ -10,7 +10,7 @@
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::id::Iid;
+use rtdb_value::{algebra::cut, id::Iid};
 
 use crate::iid_native;
 
@@ -119,8 +119,7 @@ pub(crate) fn in_order(keys: &[[u8; 16]]) -> bool {
 fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
     // Two lists with close neighbours step one key at a time.
     let near = from < keys.len() && !less(&keys[from], key);
-    let mut low = from;
-    let mut high = if near { from } else { keys.len() };
+    let to = if near { from } else { keys.len() };
     #[cfg(verus_keep_ghost)]
     proof! {
         if near {
@@ -129,35 +128,21 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
             }
         }
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            ascending(keys@),
-            from <= low <= high <= keys@.len(),
-            forall|i: int| from <= i < low ==> lex::before(#[trigger] keys@[i]@, key@),
-            forall|i: int| high <= i < keys@.len() ==> !lex::before(#[trigger] keys@[i]@, key@),
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if less(&keys[middle], key) {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| from <= i < middle + 1 implies lex::before(#[trigger] keys@[i]@, key@) by {
-                    trails(keys@[i]@, keys@[middle as int]@, key@);
-                }
-            }
-            low = middle + 1;
-        } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| middle <= i < keys@.len() implies !lex::before(#[trigger] keys@[i]@, key@) by {
-                    chained(key@, keys@[middle as int]@, keys@[i]@);
-                }
-            }
-            high = middle;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| from <= i < j < to && lex::before(#[trigger] keys@[j]@, key@)
+            implies lex::before(#[trigger] keys@[i]@, key@) by {
+            trails(keys@[i]@, keys@[j]@, key@);
         }
     }
-    low
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(item@, key@)))]
+        |item: &[u8; 16]| -> bool { less(item, key) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|item: [u8; 16]| lex::before(item@, key@)) }
+    let at = cut::partition_within(keys, from, to, test);
+    at
 }
 
 /// [`seek`] in a selection.
@@ -171,8 +156,7 @@ fn seek(keys: &[[u8; 16]], from: usize, key: &[u8; 16]) -> usize {
 ))]
 fn seek_probe(probes: &[Iid], from: usize, key: &[u8; 16]) -> usize {
     let near = from < probes.len() && !less(&probes[from].0, key);
-    let mut low = from;
-    let mut high = if near { from } else { probes.len() };
+    let to = if near { from } else { probes.len() };
     #[cfg(verus_keep_ghost)]
     proof! {
         if near {
@@ -181,35 +165,21 @@ fn seek_probe(probes: &[Iid], from: usize, key: &[u8; 16]) -> usize {
             }
         }
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            selected(probes@),
-            from <= low <= high <= probes@.len(),
-            forall|i: int| from <= i < low ==> lex::before(#[trigger] probes@[i].0@, key@),
-            forall|i: int| high <= i < probes@.len() ==> !lex::before(#[trigger] probes@[i].0@, key@),
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if less(&probes[middle].0, key) {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| from <= i < middle + 1 implies lex::before(#[trigger] probes@[i].0@, key@) by {
-                    trails(probes@[i].0@, probes@[middle as int].0@, key@);
-                }
-            }
-            low = middle + 1;
-        } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| middle <= i < probes@.len() implies !lex::before(#[trigger] probes@[i].0@, key@) by {
-                    chained(key@, probes@[middle as int].0@, probes@[i].0@);
-                }
-            }
-            high = middle;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| from <= i < j < to && lex::before(#[trigger] probes@[j].0@, key@)
+            implies lex::before(#[trigger] probes@[i].0@, key@) by {
+            trails(probes@[i].0@, probes@[j].0@, key@);
         }
     }
-    low
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(item.0@, key@)))]
+        |item: &Iid| -> bool { less(&item.0, key) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|item: Iid| lex::before(item.0@, key@)) }
+    let at = cut::partition_within(probes, from, to, test);
+    at
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -347,44 +317,21 @@ pub fn selection_meets(probes: &[Iid], first: &Iid, last: &Iid) -> bool {
         && !lex::before((#[trigger] spans@[i]).1.0@, first.0@) && !lex::before(last.0@, spans@[i].0.0@),
 ))]
 pub fn intervals_meet(spans: &[(Iid, Iid)], first: &Iid, last: &Iid) -> bool {
-    let mut low = 0usize;
-    let mut high = spans.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            disjoint(spans@),
-            low <= high <= spans@.len(),
-            forall|i: int| 0 <= i < low ==> lex::before((#[trigger] spans@[i]).1.0@, first.0@),
-            forall|i: int| high <= i < spans@.len() ==> !lex::before((#[trigger] spans@[i]).1.0@, first.0@),
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if less(&spans[middle].1.0, &first.0) {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let m = middle as int;
-                assert forall|i: int| 0 <= i < middle + 1 implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
-                    if i < m {
-                        leads(spans@[i].1.0@, spans@[m].0.0@, spans@[m].1.0@);
-                        lex::transitive(spans@[i].1.0@, spans@[m].1.0@, first.0@);
-                    }
-                }
-            }
-            low = middle + 1;
-        } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let m = middle as int;
-                assert forall|i: int| middle <= i < spans@.len() implies !lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
-                    if i > m && lex::before(spans@[i].1.0@, first.0@) {
-                        leads(spans@[m].1.0@, spans@[i].0.0@, spans@[i].1.0@);
-                        lex::transitive(spans@[m].1.0@, spans@[i].1.0@, first.0@);
-                    }
-                }
-            }
-            high = middle;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < spans@.len() && lex::before((#[trigger] spans@[j]).1.0@, first.0@)
+            implies lex::before((#[trigger] spans@[i]).1.0@, first.0@) by {
+            leads(spans@[i].1.0@, spans@[j].0.0@, spans@[j].1.0@);
+            lex::transitive(spans@[i].1.0@, spans@[j].1.0@, first.0@);
         }
     }
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(span.1.0@, first.0@)))]
+        |span: &(Iid, Iid)| -> bool { less(&span.1.0, &first.0) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|span: (Iid, Iid)| lex::before(span.1.0@, first.0@)) }
+    let low = cut::partition_point(spans, test);
     let found = low < spans.len() && !less(&last.0, &spans[low].0.0);
     #[cfg(verus_keep_ghost)]
     proof! {

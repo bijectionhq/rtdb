@@ -4,8 +4,10 @@
 
 use std::cmp::Ordering;
 
+use rtdb_value::algebra::cut;
+
 use super::leaf_merge_step::compare_row_keys;
-use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
+use super::leaf_sort_step::{self, KeyedRow};
 
 #[cfg(verus_keep_ghost)]
 use super::laws::{rank_is_unsigned_iid_then_descending_index, row_rank};
@@ -66,46 +68,33 @@ fn first_candidate<F, E>(stored: &[u32], iid: &[u8; 16], read_iid: F) -> Result<
 where
     F: Copy + Fn(u32) -> Result<[u8; 16], E>,
 {
-    let mut low: usize = 0;
-    let mut high: usize = stored.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            low <= high <= stored@.len(),
-            ordered(stored@, iid_rank(iid_at)),
-            forall|i: int| 0 <= i < low ==> iid_rank(iid_at)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX),
-            forall|i: int| high <= i < stored@.len() ==> iid_rank(iid_at)(#[trigger] stored@[i]) >= row_rank(iid@, u32::MAX),
-            forall |row: u32| #[trigger] read_iid.requires((row,)),
-            forall |row: u32, found: Result<[u8; 16], E>|
-                #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
-        decreases high - low,
-    ))]
-    while low < high {
-        let middle = low + (high - low) / 2;
-        let row = stored[middle];
-        let found = match read_iid(row) { Ok(found) => found, Err(error) => return Err(error) };
-        #[cfg(verus_keep_ghost)]
-        proof! { iid_rank_exposes_the_row_key(iid_at, row); }
-        if matches!(compare_row_keys(&found, row, iid, u32::MAX), Ordering::Less) {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| 0 <= i <= middle implies
-                    iid_rank(iid_at)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX) by {
-                    if i < middle { assert(iid_rank(iid_at)(stored@[i]) <= iid_rank(iid_at)(stored@[middle as int])); }
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held =>
+            ensures held matches Ok(held) ==> held == (iid_rank(iid_at)(*row) < row_rank(iid@, u32::MAX)),
+        ))]
+        |row: &u32| -> Result<bool, E> {
+            match read_iid(*row) {
+                Ok(found) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { iid_rank_exposes_the_row_key(iid_at, *row); }
+                    Ok(matches!(compare_row_keys(&found, *row, iid, u32::MAX), Ordering::Less))
                 }
+                Err(error) => Err(error),
             }
-            low = middle + 1;
-        } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|i: int| middle <= i < stored@.len() implies
-                    iid_rank(iid_at)(#[trigger] stored@[i]) >= row_rank(iid@, u32::MAX) by {
-                    if middle < i { assert(iid_rank(iid_at)(stored@[middle as int]) <= iid_rank(iid_at)(stored@[i])); }
-                }
-            }
-            high = middle;
+        }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < stored@.len()
+            && iid_rank(iid_at)(#[trigger] stored@[j]) < row_rank(iid@, u32::MAX)
+            implies iid_rank(iid_at)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX) by {
+            assert(iid_rank(iid_at)(stored@[i]) <= iid_rank(iid_at)(stored@[j]));
         }
     }
-    Ok(low)
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|row: u32| iid_rank(iid_at)(row) < row_rank(iid@, u32::MAX)) }
+    let first = cut::try_partition_point(stored, test);
+    first
 }
 
 /// The rows of `iid` in a leaf, newest first: exactly the leaf's rows that have it.
@@ -247,7 +236,7 @@ where
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(added), Ghost(ours) }
-    let merged = merge_pending_rows(&run, logged.into_iter(), same);
+    let merged = leaf_sort_step::merge_pending_rows(&run, logged.into_iter(), same);
     #[cfg(verus_keep_ghost)]
     proof! {
         if let Ok(rows) = merged {
