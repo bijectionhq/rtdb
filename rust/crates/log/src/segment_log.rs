@@ -1192,9 +1192,9 @@ impl SegmentLog {
                 };
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
-            HeaderInput::Continuing { time } => {
+            HeaderInput::Continuing { time, decision } => {
                 let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    time, coordinates, digest, commitment: None,
+                    time, coordinates, digest, commitment: decision.map(HeaderCommitment::Decision),
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
@@ -3632,14 +3632,14 @@ mod tests {
         // Entry 1 produces an unfolded pending witness at Lsn(1).
         let f1 = segment_log.frame(
             Lsn(1), FrameCoordinates::default(), epoch, b"first", true, false,
-            HeaderInput::Continuing { time: ContinuingTime::Untimed },
+            HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None },
         ).await.unwrap();
         segment_log.append(vec![(Lsn(1), f1.record)]).await.unwrap();
 
         // Entry 2 folds Lsn(1) into ordinary `framed.witnessed` and leaves Lsn(2) pending.
         let f2 = segment_log.frame(
             Lsn(2), FrameCoordinates::default(), epoch, b"second", true, false,
-            HeaderInput::Continuing { time: ContinuingTime::Untimed },
+            HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None },
         ).await.unwrap();
         segment_log.append(vec![(Lsn(2), f2.record)]).await.unwrap();
 
@@ -4764,7 +4764,7 @@ mod tests {
             w.set_time(70_000_000);
         }
         let plain3 = log
-            .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Continuing { time: ContinuingTime::Untimed })
+            .frame(Lsn(3), FrameCoordinates::default(), epoch, b"tx-70s", true, false, HeaderInput::Continuing { time: ContinuingTime::Untimed, decision: None })
             .await
             .unwrap();
         log.append(vec![(Lsn(3), plain3.record)]).await.unwrap();

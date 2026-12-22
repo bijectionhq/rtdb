@@ -242,6 +242,8 @@ pub fn capture_continuing(
 #[derive(Clone, Copy, Debug)]
 pub struct ContinuingHints {
     pub time: ContinuingTime,
+    /// The commitment to a typed decision's recorded outcome.
+    pub decision: Option<[u8; 32]>,
     pub masks: bool,
 }
 
@@ -257,6 +259,7 @@ fn committed_time(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) ->
 pub fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
     Ok(ContinuingHints {
         time: committed_time(tx, frame_basis)?,
+        decision: tx.decision_commitment()?,
         masks: tx.effects().iter().any(effect_masks),
     })
 }
@@ -306,13 +309,13 @@ fn continuing_body_with_hints(
         return Ok(ContinuingPayload {
             payload,
             masks: hints.masks,
-            header: HeaderInput::Continuing { time: hints.time },
+            header: HeaderInput::Continuing { time: hints.time, decision: hints.decision },
         });
     }
-    let time = match &entry.record {
+    let (time, decision) = match &entry.record {
         Record::Beacon | Record::Reservation(_) => {
             let basis = Basis::new(log.database.into_bytes(), coordinates.version(at)?.0);
-            sections_time(&entry.sections, log.record_facts(), basis)?
+            sections_facts(&entry.sections, log.record_facts(), basis)?
         }
         Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
     };
@@ -320,7 +323,7 @@ fn continuing_body_with_hints(
     let masks = masking(&entry.record, &AlignedRecordFacts)? || sections_masking(&entry.sections, &AlignedRecordFacts)?;
     let header = match restored_control_fields(at, coordinates, &entry.sections)? {
         Some(fields) => HeaderInput::Restored { fields },
-        None => HeaderInput::Continuing { time },
+        None => HeaderInput::Continuing { time, decision },
     };
     Ok(ContinuingPayload { payload, masks, header })
 }
@@ -358,11 +361,19 @@ fn invalid_idle_witness() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "An idle Beacon must open its folded keeper lower bound")
 }
 
-pub(crate) fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis) -> Result<ContinuingTime> {
+/// What a continuing header states of the transaction its sections carry: its time and its decision commitment.
+pub(crate) fn sections_facts(
+    sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis,
+) -> Result<(ContinuingTime, Option<[u8; 32]>)> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
-        return committed_time(&tx, frame_basis);
+        return Ok((committed_time(&tx, frame_basis)?, tx.decision_commitment()?));
     }
-    Ok(ContinuingTime::Untimed)
+    Ok((ContinuingTime::Untimed, None))
+}
+
+/// Whether the header's commitment is exactly the recorded decision's, and absent without one.
+fn commits_decision(header: &ContinuingHeader, decision: Option<[u8; 32]>) -> bool {
+    header.decision_digest() == decision && (decision.is_some() || header.commitment.is_none())
 }
 
 pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(WriterEpoch, OpenedBody)> {
@@ -502,15 +513,17 @@ pub fn agrees_with_header(
                 return Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none());
             }
             let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
-            if next.time != sections_time(sections, &AlignedRecordFacts, basis)? { return Ok(false); }
+            let (time, decision) = sections_facts(sections, &AlignedRecordFacts, basis)?;
+            if next.time != time { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
                 return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
             }
-            Ok(next.commitment.is_none())
+            Ok(commits_decision(next, decision))
         }
         (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) => {
             let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
-            Ok(next.time == sections_time(sections, &AlignedRecordFacts, basis)? && next.commitment.is_none())
+            let (time, decision) = sections_facts(sections, &AlignedRecordFacts, basis)?;
+            Ok(next.time == time && commits_decision(next, decision))
         }
         _ => Ok(false),
     }
@@ -1034,7 +1047,7 @@ mod tests {
         use rtdb_log::segment_log::commitment::frame_digest;
 
         let beacon = Record::Beacon;
-        let time = sections_time(&HistoryEntry::default(), &AlignedRecordFacts, Basis::new([1; 16], 1)).unwrap();
+        let time = sections_facts(&HistoryEntry::default(), &AlignedRecordFacts, Basis::new([1; 16], 1)).unwrap().0;
         let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();

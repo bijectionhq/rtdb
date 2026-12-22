@@ -305,6 +305,11 @@
    "schema_id": "proto:b83ef8d512236ce6a1b251fe2f99a6d382eb2275a2299557cfc4af50effc68c3",
    "proto_scope": "rtdb.fold.TxBatch"
   },
+  "rtdb.format.DecisionSalt": {
+   "crate": "rtdb-format",
+   "type": "DecisionSalt",
+   "schema_id": "bytes:00344d4dcf8e16c92834b8fd13b244b007d91721036abae9fef799bc842e873f"
+  },
   "rtdb.format.ShardOperation": {
    "crate": "rtdb-format",
    "type": "Record",

@@ -260,7 +260,7 @@ impl StagedBatch {
 
     fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
         use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
-        use rtdb_format::event::EventAdmission;
+        use rtdb_format::event::{DecisionSalt, EventAdmission};
         use rtdb_value::schema::Schema;
 
         // TransactionRecord emits owner sections in canonical order before the batch.
@@ -280,6 +280,8 @@ impl StagedBatch {
                 2
             } else if section.family() == EventAdmission::NAME && section.schema() == EventAdmission::ID {
                 3
+            } else if section.family() == DecisionSalt::NAME && section.schema() == DecisionSalt::ID {
+                4
             } else {
                 return None;
             };
@@ -1970,6 +1972,7 @@ impl Committed {
                 | <rtdb_fold_persisted::history::InstantSeriesDelta as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME
                 | <rtdb_format::event::EventAdmission as rtdb_value::schema::Schema>::NAME
+                | <rtdb_format::event::DecisionSalt as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ReactionRetirements as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {

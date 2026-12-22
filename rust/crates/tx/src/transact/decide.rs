@@ -130,7 +130,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
-        adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
     };
     if answer_only {
         return Ok(Decision::Answer(receipt));

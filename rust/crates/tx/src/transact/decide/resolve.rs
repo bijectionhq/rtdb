@@ -74,7 +74,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         replayed: false,
         erasure: Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?),
         adapter: None,
-        reservation_guard: None, extension: None, admission: None,
+        reservation_guard: None, extension: None, admission: None, decision_salt: None,
         cancelled_deadlines: Vec::new(),
     };
     let request = canonical_resolution(resolution, dependency);
@@ -131,7 +131,7 @@ mod tests {
             receipt: Receipt {
                 key: key.key, basis: Basis::new([2; 16], 7), system_time: Timestamp(30),
                 outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+                reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
             },
             fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]] }],

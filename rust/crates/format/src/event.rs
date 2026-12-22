@@ -240,6 +240,31 @@ impl std::fmt::Debug for EventAdmission {
     }
 }
 
+/// The random salt of a decision's signed commitment (`rtdb_typed::submit::decision`). The frame header keeps the commitment
+/// after the record is erased, so the salt lives only where erasure reaches: the record and its receipt row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DecisionSalt(pub [u8; 32]);
+
+impl DecisionSalt {
+    pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
+        bytes.try_into().map(Self).map_err(|_| invalid("A decision salt is 32 bytes"))
+    }
+}
+
+impl Schema for DecisionSalt {
+    const NAME: &'static str = "rtdb.format.DecisionSalt";
+    // SHA-256 of `rtdb.format.DecisionSalt/v1\0salt32`.
+    const ID: SchemaId = SchemaId(*b"\x00\x34\x4d\x4d\xcf\x8e\x16\xc9\x28\x34\xb8\xfd\x13\xb2\x44\xb0\x07\xd9\x17\x21\x03\x6a\xba\xe9\xfe\xf7\x99\xbc\x84\x2e\x87\x3f");
+
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.to_vec()) }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::from_encoded(bytes) }
+}
+
+impl std::fmt::Debug for DecisionSalt {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("DecisionSalt") }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredEvent {
     pub admission: Option<EventAdmission>,

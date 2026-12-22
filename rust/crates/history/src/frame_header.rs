@@ -16,7 +16,8 @@ pub enum HeaderInput<'a> {
         rounds: Vec<IdleRound>,
         tail: BTreeMap<SegmentId, SegmentHeader>,
     },
-    Continuing { time: ContinuingTime },
+    /// `decision` commits a typed decision's recorded outcome ([`HeaderCommitment::Decision`]).
+    Continuing { time: ContinuingTime, decision: Option<[u8; 32]> },
     Restored { fields: RestoredControlFields },
 }
 
@@ -230,8 +231,8 @@ const HEADER_VERSION: u8 = 10;
 
 /// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
 /// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
-/// epoch (4 + 8 + 8), an ordinal (4), and a restore or control commitment (1 + 32;
-/// the latter two never coexist, and a control
+/// epoch (4 + 8 + 8), an ordinal (4), and a restore, decision or control commitment (1 + 32;
+/// no two coexist, and a control
 /// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it.
 const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 16 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
 /// Genesis uses the same fixed prefix and coordinates, with a canonical birth in place of time and restore or control commitment.
@@ -252,6 +253,7 @@ const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
 const IDLE_BEACON: u8 = 0x40;
 const HEADER_RESTORE: u8 = 2;
+const HEADER_DECISION: u8 = 4;
 /// R79 §3.1: `HEADER_CONTROL`, variant 3 of the commitment that follows the coordinates. Its low nibble is 3, and its high
 /// nibble names the control kind, so a control commitment is as long as a restore commitment.
 const HEADER_CONTROL: u8 = 3;
@@ -324,6 +326,8 @@ pub enum HeaderCommitment {
     Restore([u8; 32]),
     /// The widening floor and membership headers for earlier segments whose rounds the idle Beacon folds.
     IdleTail(IdleEvidence),
+    /// `HEADER_DECISION`: the salted commitment to the outcome a typed decision recorded at this frame's cut. Committed only.
+    Decision([u8; 32]),
 }
 
 impl HeaderCommitment {
@@ -348,7 +352,15 @@ impl ContinuingHeader {
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
         match &self.commitment {
             Some(HeaderCommitment::Restore(digest)) => Some(*digest),
-            Some(HeaderCommitment::IdleTail(_)) | None => None,
+            Some(HeaderCommitment::IdleTail(_) | HeaderCommitment::Decision(_)) | None => None,
+        }
+    }
+
+    /// The decision commitment, where the frame records a typed decision.
+    pub fn decision_digest(&self) -> Option<[u8; 32]> {
+        match &self.commitment {
+            Some(HeaderCommitment::Decision(digest)) => Some(*digest),
+            Some(HeaderCommitment::IdleTail(_) | HeaderCommitment::Restore(_)) | None => None,
         }
     }
 
@@ -658,6 +670,14 @@ impl FrameHeader {
                 bytes.extend_from_slice(digest);
                 return Ok(bytes);
             }
+            Some(HeaderCommitment::Decision(digest)) => {
+                if !matches!(time, ContinuingTime::Committed(_)) {
+                    return Err(malformed());
+                }
+                bytes.push(HEADER_DECISION);
+                bytes.extend_from_slice(digest);
+                return Ok(bytes);
+            }
             Some(HeaderCommitment::IdleTail(_)) => return Err(malformed()),
         }
         if let Some(birth) = self.birth() {
@@ -728,6 +748,8 @@ impl FrameHeader {
             None => None,
             Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>
                 Some(HeaderCommitment::Restore(digest.try_into().map_err(|_| malformed())?)),
+            Some((&HEADER_DECISION, digest)) if matches!(time, ContinuingTime::Committed(_)) =>
+                Some(HeaderCommitment::Decision(digest.try_into().map_err(|_| malformed())?)),
             Some((&CONTROL_MARK, _)) | Some((&CONTROL_XACT, _)) => return Self::opaque(encoded, digest),
             _ => return Err(malformed()),
         };

@@ -57,6 +57,16 @@ This path takes the basis from the receipt without imposing the direct adapter e
 `sample_erased` separates two admissible sample values for one projected decision, as in `distinct_native_admission_samples_can_encode_the_same_receipt_row`.
 It makes no claim that the full guard evaluation is independent of the sample.
 
+The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
+The [commitment](../../rust/crates/typed/src/submit/decision.rs) covers the receipt key and either the applied outcome or the class of the recorded refusal.
+An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fit denials, fences and write admission.
+The cut and its time are header fields of their own.
+The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
+The salt lives only in the record's `DecisionSalt` section and the receipt row's `decision_salt` column, and redacting the row removes it.
+Replay recomputes the commitment from the opened record, and `agrees_with_header` refuses a header that differs from it, that lacks it or that carries one for another transaction.
+The commitment does not cover the request fingerprint or the details of a recorded refusal beyond its class.
+Whether the decision under a key answered the exact request sent is the writer's comparison, which the caller trusts.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.

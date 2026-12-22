@@ -458,6 +458,7 @@ impl WriterCore {
             .with_client_admission_tag(client_admission_tag)
             .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(generation_lease)
+            .with_decision_salt(crate::pipeline::decision_salt(self.buffers.object_store().keys().entropy().as_ref())?)
             .with_binding_adoption(adoption)
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, true).await

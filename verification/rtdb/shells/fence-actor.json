@@ -51,7 +51,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "the ordered submit binds the authenticated fence actor to its request": "\\.with_generation_lease\\(options\\.generation_lease\\.take\\(\\)\\)\\s*\\.with_fence_actor\\(options\\.fence_actor\\.take\\(\\)\\)"
+        "the ordered submit binds the authenticated fence actor to its request": "\\.with_generation_lease\\(options\\.generation_lease\\.take\\(\\)\\)\\s*\\.with_decision_salt\\([^\\n]*\\)\\s*\\.with_fence_actor\\(options\\.fence_actor\\.take\\(\\)\\)"
       }
     },
     {

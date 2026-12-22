@@ -1056,6 +1056,14 @@ pub struct FollowerSeed {
     pub services: Arc<FollowedServices>,
 }
 
+/// A fresh salt for the commitment a typed decision signs. Whoever knows the salt can test guesses of an erased outcome, so
+/// it is drawn at random and never derived from the request.
+fn decision_salt(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<[u8; 32]> {
+    let mut salt = [0; 32];
+    entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+    Ok(salt)
+}
+
 fn missing_receipt() -> Anomaly {
     Anomaly::from_code(
         crate::errors::MISSING_RECEIPT,

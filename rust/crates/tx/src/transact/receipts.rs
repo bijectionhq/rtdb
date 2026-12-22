@@ -87,6 +87,7 @@ impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
         Ok(ReceiptRow {
             namespace: self.receipt_namespace, key: receipt.key.clone(), encoded: self.encode()?,
             anchor: self.anchor, units: units.clone(), admission: receipt.admission.clone(),
+            decision_salt: receipt.decision_salt,
         })
     }
 }
@@ -167,10 +168,11 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
             "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|((body, admission), position, system_time)| {
+    let retained = row.try_map(|((body, admission, decision_salt), position, system_time)| {
         let mut stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
         // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
         stored.receipt.admission = admission.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
+        stored.receipt.decision_salt = decision_salt;
         if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)
         {
@@ -521,6 +523,6 @@ impl Receipt {
         self.key == other.key && self.basis == other.basis && self.system_time == other.system_time
             && self.outcome == other.outcome && self.adapter == other.adapter
             && self.erasure == other.erasure && self.extension == other.extension
-            && self.cancelled_deadlines == other.cancelled_deadlines
+            && self.cancelled_deadlines == other.cancelled_deadlines && self.decision_salt == other.decision_salt
     }
 }

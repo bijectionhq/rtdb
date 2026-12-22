@@ -153,7 +153,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
-            reservation_guard: None, extension: None, admission: None,
+            reservation_guard: None, extension: None, admission: None, decision_salt: None,
             cancelled_deadlines: Vec::new(),
         }
     }

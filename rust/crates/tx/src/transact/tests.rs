@@ -25,7 +25,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+        adapter: None, reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
     }
 }
 
@@ -271,10 +271,10 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let basis = record.receipt().basis;
     assert!(record.dated_units().is_empty());
     assert_eq!(crate::log_entry::tx_continuing_hints(&record, basis)?.time,
-        crate::log_entry::sections_time(&entry, facts, basis)?);
+        crate::log_entry::sections_facts(&entry, facts, basis)?.0);
     for other in [Basis::new([5; 16], basis.position()), Basis::new(basis.database_id(), basis.position() + 1)] {
         assert!(crate::log_entry::tx_continuing_hints(&record, other).is_err());
-        assert!(crate::log_entry::sections_time(&entry, facts, other).is_err());
+        assert!(crate::log_entry::sections_facts(&entry, facts, other).is_err());
     }
     let staged = state.apply_staged(1, TransactionRecord::Tx(record))?.staged.unwrap();
     assert_eq!(staged.tables()[&table].batch().unwrap().view().read_event(0)?.admission.as_ref(), Some(&admission));
@@ -455,7 +455,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None };
+    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None, decision_salt: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -490,7 +490,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     }
 
     let key = test_key(b"attempt");
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None };
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None, decision_salt: None };
     let home = row(Place::Home);
     let anchored = row(anchor);
     assert_eq!(home.id(), receipt_id(Some([1; 32]), key.as_bytes()));
@@ -579,7 +579,7 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
     assert_eq!(EntryBatch::read(&wrong, &AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     assert!(matches!(EntryBatch::read(&entry, &AlignedRecordFacts)?, Some(EntryBatch::Trust(observed)) if observed == edit));
     assert!(is_trust_only_entry(&entry)?);
-    assert!(matches!(crate::log_entry::sections_time(&entry, &AlignedRecordFacts, Basis::new([1; 16], 1))?, ContinuingTime::Untimed));
+    assert!(matches!(crate::log_entry::sections_facts(&entry, &AlignedRecordFacts, Basis::new([1; 16], 1))?.0, ContinuingTime::Untimed));
 
     let extra = Entry::single(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })?;
     let mixed = Entry::new(entry.sections().iter().chain(extra.sections()).cloned().collect())?;
@@ -700,7 +700,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision_salt: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -2762,7 +2762,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 adapter: None,
                 reservation_guard: None,
                 extension: None,
-                admission: None,
+                admission: None, decision_salt: None,
                 cancelled_deadlines: Vec::new(),
             },
             fingerprint,

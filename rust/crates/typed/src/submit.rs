@@ -2,6 +2,7 @@
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
 pub mod columnar;
+pub mod decision;
 mod fit;
 pub mod global_changes;
 pub mod reaction;

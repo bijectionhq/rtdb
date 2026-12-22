@@ -12,7 +12,7 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
     };
     Receipt {
         key: key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+        erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
     }
 }
 
@@ -305,7 +305,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure,
-        adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
+        adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, decision_salt: None, cancelled_deadlines: Vec::new(),
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let fingerprint = *batch.fingerprint();
@@ -354,7 +354,7 @@ fn sources_retired(
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, replayed: false,
         outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
-        erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None,
+        erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None, decision_salt: None,
         cancelled_deadlines: Vec::new(),
     };
     Ok(Decision::Append {

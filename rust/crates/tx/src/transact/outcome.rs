@@ -291,7 +291,7 @@ pub(super) fn receipt_of(bytes: &[u8], opening: Option<&[u8]>, facts: &dyn Recor
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
-        extension, admission: None,
+        extension, admission: None, decision_salt: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter()
             .map(|bytes| cancelled_deadline_of(family::decode(bytes)?)).collect::<Result<_>>()?,
     };
@@ -864,7 +864,7 @@ mod tests {
             receipt: Receipt {
                 key: test_key(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, extension: None, admission: None,
+                reservation_guard: None, extension: None, admission: None, decision_salt: None,
                 cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),

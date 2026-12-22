@@ -32,7 +32,7 @@ use rtdb_typed::{
 };
 use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, receipt_anchor, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION_SALT, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
@@ -404,10 +404,10 @@ impl<'a> Reads<'a> {
 
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
-    /// The receipt row at `(anchor, namespace, key)`: its body and the write admission it holds beside the body.
+    /// The receipt row at `(anchor, namespace, key)`: its body, and the write admission and decision salt it holds beside it.
     pub(crate) fn receipt_at(
         &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity,
-    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>), u64, Timestamp)>>> {
+    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>, Option<[u8; 32]>), u64, Timestamp)>>> {
         let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
         let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
         super::receipts::from_read(row, |cells| {
@@ -415,7 +415,7 @@ impl<'a> Reads<'a> {
             if !super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
             }
-            Ok((body, ReceiptRow::admission(cells)?))
+            Ok((body, ReceiptRow::admission(cells)?, ReceiptRow::decision_salt(cells)?))
         })
     }
 
@@ -1218,6 +1218,7 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 /// an application row's: it registers no unit, owes no erase ledger entry and is never checked against closed units.
 /// Its `admission` column holds the write admission its decision committed with its application events: a receipt
 /// answer, the admission it discloses included, is a function of the row alone, and a redaction removes both.
+/// Its `decision_salt` column opens the commitment the decision's frame signed, and a redaction removes it too.
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
@@ -1226,6 +1227,7 @@ pub(crate) struct ReceiptRow {
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
     pub(crate) admission: Option<rtdb_format::event::EventAdmission>,
+    pub(crate) decision_salt: Option<[u8; 32]>,
 }
 
 impl ReceiptRow {
@@ -1266,13 +1268,23 @@ impl ReceiptRow {
         }
     }
 
+    /// The row's decision salt column: absent or null for a decision that signed no commitment.
+    pub(super) fn decision_salt(cells: &StructFields<Value>) -> Result<Option<[u8; 32]>> {
+        let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt row's decision salt is not 32 bytes");
+        match cells.get(RECEIPT_DECISION_SALT) {
+            Some(Value::FixedSizeBinary(bytes)) => bytes.as_slice().try_into().map(Some).map_err(|_| invalid()),
+            Some(Value::Null) | None => Ok(None),
+            Some(_) => Err(invalid()),
+        }
+    }
+
     pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let (anchor, namespace, key, body) = Self::columns(cells)?;
         let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key)
             .map_err(|_| Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect has an invalid retry key"))?;
         let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
         let admission = Self::admission(cells)?.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
-        Ok(Self { namespace, key, encoded: body.to_vec(), anchor, units, admission })
+        Ok(Self { namespace, key, encoded: body.to_vec(), anchor, units, admission, decision_salt: Self::decision_salt(cells)? })
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {
@@ -1283,6 +1295,7 @@ impl ReceiptRow {
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
             (RECEIPT_UNITS.into(), Value::list(self.units.into_iter().map(Value::Binary).collect())),
             (RECEIPT_ADMISSION.into(), self.admission.map_or(Value::Null, |admission| Value::Binary(admission.encoded().to_vec()))),
+            (RECEIPT_DECISION_SALT.into(), self.decision_salt.map_or(Value::Null, |salt| Value::FixedSizeBinary(salt.to_vec()))),
         ])
     }
 
