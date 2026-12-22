@@ -1010,6 +1010,23 @@
         }
       ]
     },
+    "prune_projection": {
+      "defect": "Compare the cap only to the signed marker while pruning older intervals.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "|mark: &RestoreMark| -> UndoneSpan { mark.span() }\n    };\n    let keep = UndoneSpan::retained_prefix(",
+          "replace": "|mark: &RestoreMark| -> UndoneSpan { last.span() }\n    };\n    let keep = UndoneSpan::retained_prefix("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "prune",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
     "prune_equal": {
       "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
       "mutate": [
