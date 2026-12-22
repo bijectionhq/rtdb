@@ -22,6 +22,7 @@ pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity"
 pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 mod ledger;
+mod receipt;
 mod slot;
 pub use slot::same_slot;
 pub use ledger::{
@@ -146,6 +147,11 @@ impl RetryIdentity {
     /// Derives a ledger identity from `digest` preserving this identity's lifetime class and horizon.
     pub fn derived(&self, digest: [u8; 32]) -> Result<Self> {
         self.derive_key(&digest).map_err(invalid)
+    }
+
+    /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
+    pub fn receipt(&self, domain: &[u8], principal: &crate::hash::Digest) -> Result<Self> {
+        receipt::derived(self, domain, principal).map_err(invalid)
     }
 
     /// Decodes canonical ledger bytes and returns their horizon (`None` for perpetual, `Some(h)` for bounded).
@@ -315,6 +321,20 @@ mod tests {
         assert_eq!(derived_perpetual.lifetime(), RetryLifetime::Perpetual);
         assert_eq!(derived_perpetual.horizon(), None);
         assert_eq!(&derived_perpetual.as_bytes()[1..], [0xff; 32].as_slice());
+    }
+
+    #[test]
+    fn a_receipt_key_hashes_the_principal_and_the_whole_original() {
+        use sha2::{Digest as _, Sha256};
+        let (domain, principal) = (b"test/receipt\0".as_slice(), [3; 32]);
+        for (key, kept) in [
+            (RetryIdentity::bounded(Timestamp(42), [7; 24]).unwrap(), HORIZON_BYTES), (RetryIdentity::perpetual([7; 16]).unwrap(), 1),
+        ] {
+            let receipt = key.receipt(domain, &principal).unwrap();
+            let digest = Sha256::new_with_prefix(domain).chain_update(principal).chain_update([0]).chain_update(key.as_bytes()).finalize();
+            assert_eq!(receipt.as_bytes(), [&key.as_bytes()[..kept], &digest].concat());
+            assert_ne!(receipt, key.receipt(domain, &[4; 32]).unwrap(), "another principal's receipt");
+        }
     }
 
     #[test]

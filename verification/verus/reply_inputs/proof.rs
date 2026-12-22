@@ -1,0 +1,42 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+mod big_endian;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+
+mod hash { pub type Digest = [u8; 32]; }
+mod hashing;
+
+#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+mod ledger;
+
+#[path = "../../../rust/crates/value/src/retry_identity/receipt.rs"]
+mod receipt;
+
+use vstd::prelude::*;
+
+verus! {
+
+/// Two principals or two keys of one receipt key are one, unless the hash collides on the two inputs that were hashed.
+proof fn receipt_binds(domain: Seq<u8>, p: Seq<u8>, k: Seq<u8>, q: Seq<u8>, l: Seq<u8>)
+    requires
+        p.len() == 32, q.len() == 32,
+        receipt::receipt_layout(domain, p, k) == receipt::receipt_layout(domain, q, l),
+    ensures p == q, k == l,
+{
+    let left = receipt::receipt_layout(domain, p, k);
+    let right = receipt::receipt_layout(domain, q, l);
+    let n = domain.len() as int;
+    assert(left.subrange(n, n + 32) =~= p);
+    assert(right.subrange(n, n + 32) =~= q);
+    assert(left.skip(n + 33) =~= k);
+    assert(right.skip(n + 33) =~= l);
+}
+
+}
+
+fn main() {}

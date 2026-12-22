@@ -16,17 +16,17 @@
     "rust/crates/history/src/row_deadline.rs"
   ],
   "required_functions": {
-    "proof::framing::count_word": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::half_binds": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::framed_ends": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::new": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::fixed": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::tag": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::word": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::half": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::count": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::bytes": "rust/crates/typed/src/submit/decision/framing.rs",
-    "proof::framing::Framing::into_bytes": "rust/crates/typed/src/submit/decision/framing.rs",
+    "proof::framing::count_word": "rust/crates/value/src/framing.rs",
+    "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
+    "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::new": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::fixed": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::tag": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::word": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::half": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::count": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
+    "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
     "proof::layout::joined_push": "rust/crates/typed/src/submit/decision/layout.rs",
     "proof::layout::each_push": "rust/crates/typed/src/submit/decision/layout.rs",
     "proof::layout::items_len": "rust/crates/typed/src/submit/decision/layout.rs",
@@ -159,14 +159,14 @@
       "defect": "A part of variable length is hashed without its length, so two decisions share a commitment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/framing.rs",
+          "file": "rust/crates/value/src/framing.rs",
           "find": "        self.count(part.len());\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/framing.rs",
+          "file": "rust/crates/value/src/framing.rs",
           "function": "bytes",
           "category": "assertion failed"
         }
@@ -176,14 +176,14 @@
       "defect": "The tag that says which outcome follows is not hashed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/framing.rs",
+          "file": "rust/crates/value/src/framing.rs",
           "find": "        self.0.push(tag);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/framing.rs",
+          "file": "rust/crates/value/src/framing.rs",
           "function": "tag",
           "category": "assertion failed"
         }

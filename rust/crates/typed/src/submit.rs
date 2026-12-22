@@ -1983,14 +1983,9 @@ impl From<Recorded> for Evidence {
 }
 
 /// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its
-/// own, in the class and under the horizon of `retry_key` ([`rtdb_value::retry_identity::RetryIdentity`]).
+/// own, in the class and under the horizon of `retry_key` ([`RetryIdentity::receipt`]).
 pub fn receipt_key(principal: &Digest, retry_key: &RetryIdentity) -> RetryIdentity {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1.submit\0");
-    digest.update(principal);
-    digest.update(b"\0");
-    digest.update(retry_key.as_bytes());
-    retry_key.derived(digest.finalize().into()).expect("SHA-256 digest is non-zero")
+    retry_key.receipt(b"rtdb.adapter.v1.submit\0", principal).expect("SHA-256 digest is non-zero")
 }
 
 /// The digest an applied receipt names its batch by: SHA-256 of the submit frame its record carries.

@@ -1,0 +1,53 @@
+//! The key under which a principal's request leaves its receipt.
+//!
+//! The receipt of one retry key is one per principal, and lives as long as that key names. So the derived key keeps the
+//! first bytes of the original, which say its class and horizon, and hashes the principal with the whole original after
+//! them. The layouts are those of Lean `RTDB.Transaction.ReplyHashes`. The Verus area is `reply_inputs`.
+
+#![allow(unexpected_cfgs)]
+
+use crate::{hash::Digest, hashing::Hashing};
+use super::ledger::{Invalid, RetryIdentity};
+
+#[cfg(verus_keep_ghost)]
+use crate::hashing::sha256;
+#[cfg(verus_keep_ghost)]
+use super::ledger::{nonzero, opens_prefix};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The hashed input. A principal has 32 bytes, so where it ends is known.
+pub open spec fn receipt_layout(domain: Seq<u8>, principal: Seq<u8>, key: Seq<u8>) -> Seq<u8> {
+    domain + (principal + (seq![0u8] + key))
+}
+
+/// What a derived key keeps of the original: the tagged horizon of a bounded key, the tag of a perpetual one.
+pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
+    if key.len() >= 8 && key[0] >= 128u8 { key.take(8) } else { seq![0u8] }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key.valid(),
+    ensures
+        out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, key.wire()))),
+        out matches Ok(receipt) ==> receipt.valid()
+            && receipt.wire() == lead(key.wire()) + sha256(receipt_layout(domain@, principal@, key.wire())),
+))]
+pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {
+    let mut input = Hashing::new(domain);
+    input.part(principal);
+    input.part(&[0u8]);
+    input.part(key.as_bytes());
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(input@ =~= receipt_layout(domain@, principal@, key.wire()));
+        if let RetryIdentity::Bounded(_) = *key { opens_prefix(key.wire()); }
+    }
+    let digest = input.finish();
+    key.derive_key(&digest)
+}

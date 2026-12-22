@@ -15,10 +15,10 @@ use crate::submit::{
     AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
 };
 use rtdb_history::row_deadline::Armed;
-use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, id::TableRef};
-use super::{framing::Framing, leaf};
+use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, id::TableRef};
+use super::leaf;
 #[cfg(verus_keep_ghost)]
-use super::framing::{count_layout, framed_layout, half, half_binds, word};
+use rtdb_value::framing::{count_layout, framed_layout, half, half_binds, option_layout, tagged_layout, word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -79,10 +79,6 @@ pub open spec fn kind_layout(kind: ValueKind) -> u8 {
     }
 }
 
-pub open spec fn tagged_layout(tag: u8, rest: Seq<u8>) -> Seq<u8> {
-    seq![tag] + rest
-}
-
 pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
     decreases items.len(),
 {
@@ -95,13 +91,6 @@ pub open spec fn joined_layout(items: Seq<Seq<u8>>) -> Seq<u8>
 
 pub open spec fn many_layout(items: Seq<Seq<u8>>) -> Seq<u8> {
     count_layout(items.len()) + joined_layout(items)
-}
-
-pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
-    match item {
-        None => tagged_layout(0u8, Seq::empty()),
-        Some(item) => tagged_layout(1u8, item),
-    }
 }
 
 pub open spec fn field_layout(name: Seq<u8>, value: Seq<u8>) -> Seq<u8> {

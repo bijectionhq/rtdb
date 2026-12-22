@@ -1,11 +1,13 @@
 import RTDB.Link.Generated
 import RTDB.Transaction.DecisionEncoding
+import RTDB.Transaction.ReplyHashes
 
 set_option linter.unusedSimpArgs false
 
 /-! The byte layout of a decision commitment. `submit/decision/layout.rs` states which bytes `encoding` writes, and Verus
 checks that production writes them. Each `*_layout` below is that statement, and each theorem equates it with the grammar
-of `RTDB.Transaction.DecisionEncoding`, whose `encoding_binds` says that one encoding is one statement. -/
+of `RTDB.Transaction.DecisionEncoding`, whose `encoding_binds` says that one encoding is one statement. The other inputs
+that are hashed for a reply follow, with the byte strings of `RTDB.Transaction.ReplyHashes`. -/
 
 namespace RTDB.Link.decision_encoding
 
@@ -216,10 +218,41 @@ theorem production_binds (binding binding' key key' : List Byte) (o o')
   rw [link_statement_layout, link_statement_layout] at same
   exact encoding_binds ok ok' (lift_inj same)
 
+/-! ## The other inputs of a reply -/
+
+theorem link_receipt_layout (domain principal key : List Byte) :
+    receipt_layout (lift domain) (lift principal) (lift key) =
+      lift (RTDB.Transaction.ReplyHashes.receiptBytes domain principal key) := by
+  simp [receipt_layout, RTDB.Transaction.ReplyHashes.receiptBytes, lift, byte]
+
+theorem byte_value (b : Byte) : (byte b).toNat = b.val := by
+  have small : b.val < 2 ^ 8 := b.isLt
+  simp only [byte, UInt8.toNat_ofNat', Nat.mod_eq_of_lt small]
+
+theorem link_lead (key : List Byte) : lead (lift key) = lift (RTDB.Transaction.ReplyHashes.lead key) := by
+  cases key with
+  | nil => simp [lead, RTDB.Transaction.ReplyHashes.lead, lift, byte]
+  | cons t rest =>
+    have size : (lift (t :: rest)).length = rest.length + 1 := by simp [lift]
+    have first : seqIndex (lift (t :: rest)) 0 = byte t := by simp [seqIndex, lift]
+    by_cases bounded : 128 ≤ t.val ∧ 7 ≤ rest.length
+    · have here : (8 : Int) ≤ ((lift (t :: rest)).length : Int) := by omega
+      have kept : seqTake (lift (t :: rest)) 8 = lift (t :: rest.take 7) := by
+        rw [seqTake, seqSubrange, ite_eq_left ⟨by omega, by omega, here⟩]
+        simp [lift, List.map_take]
+      rw [RTDB.Transaction.ReplyHashes.lead, ite_eq_left bounded, ← kept]
+      simp only [lead, first, byte_value, size]
+      exact ite_eq_left (by omega)
+    · rw [RTDB.Transaction.ReplyHashes.lead, ite_eq_right bounded]
+      simp only [lead, first, byte_value, size]
+      exact (ite_eq_right (by omega)).trans (by simp [lift, byte])
+
 #print axioms link_applied_layout
 #print axioms link_statement_layout
 #print axioms list_value
 #print axioms record_value
 #print axioms production_binds
+#print axioms link_receipt_layout
+#print axioms link_lead
 
 end RTDB.Link.decision_encoding

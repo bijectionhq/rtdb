@@ -10,7 +10,6 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Refusal, WindowSide};
 
-mod framing;
 mod layout;
 mod leaf;
 pub use layout::{Binding, Outcome, RefusalClass};

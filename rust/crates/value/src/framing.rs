@@ -1,15 +1,15 @@
-//! The byte string a decision commitment hashes, part by part.
+//! A byte string that a hash takes, part by part.
 //!
-//! A part of variable length follows its length, so no two decisions share a string. Lean
-//! `RTDB.Transaction.DecisionEncoding` proves that of the whole encoding, whose order `layout.rs` states.
+//! A part of variable length follows its length, so where it ends is known and two values never share a string. The
+//! `*_layout` functions are the codes of Lean `RTDB.Transaction.DecisionEncoding`.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::big_endian;
+use crate::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) struct Framing(Vec<u8>);
+pub struct Framing(Vec<u8>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -38,6 +38,18 @@ pub open spec fn count_layout(n: nat) -> Seq<u8> {
 /// Lean `framed`.
 pub open spec fn framed_layout(bytes: Seq<u8>) -> Seq<u8> {
     count_layout(bytes.len()) + bytes
+}
+
+pub open spec fn tagged_layout(tag: u8, rest: Seq<u8>) -> Seq<u8> {
+    seq![tag] + rest
+}
+
+/// Lean `Code.opt`.
+pub open spec fn option_layout(item: Option<Seq<u8>>) -> Seq<u8> {
+    match item {
+        None => tagged_layout(0u8, Seq::empty()),
+        Some(item) => tagged_layout(1u8, item),
+    }
 }
 
 pub proof fn count_word(n: u64)
@@ -89,7 +101,7 @@ pub proof fn framed_ends(a: Seq<u8>, b: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
 
 impl Framing {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == domain@))]
-    pub(super) fn new(domain: &[u8]) -> Self {
+    pub fn new(domain: &[u8]) -> Self {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(domain);
         #[cfg(verus_keep_ghost)]
@@ -99,26 +111,26 @@ impl Framing {
 
     /// A part whose length the parts before it, or its type, fix.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + part@))]
-    pub(super) fn fixed(&mut self, part: &[u8]) {
+    pub fn fixed(&mut self, part: &[u8]) {
         self.0.extend_from_slice(part);
         #[cfg(verus_keep_ghost)]
         proof! { assert(self@ =~= old(self)@ + part@); }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + seq![tag]))]
-    pub(super) fn tag(&mut self, tag: u8) {
+    pub fn tag(&mut self, tag: u8) {
         self.0.push(tag);
         #[cfg(verus_keep_ghost)]
         proof! { assert(self@ =~= old(self)@ + seq![tag]); }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + word(n)))]
-    pub(super) fn word(&mut self, n: u64) {
+    pub fn word(&mut self, n: u64) {
         self.fixed(&big_endian::encode(n));
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + half(n)))]
-    pub(super) fn half(&mut self, n: u32) {
+    pub fn half(&mut self, n: u32) {
         self.fixed(&[(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]);
         #[cfg(verus_keep_ghost)]
         proof! { assert(self@ =~= old(self)@ + half(n)); }
@@ -126,14 +138,14 @@ impl Framing {
 
     /// The number of items or bytes that follow.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + count_layout(count as nat)))]
-    pub(super) fn count(&mut self, count: usize) {
+    pub fn count(&mut self, count: usize) {
         #[cfg(verus_keep_ghost)]
         proof! { count_word(count as u64); }
         self.word(count as u64);
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self)@ == old(self)@ + framed_layout(part@)))]
-    pub(super) fn bytes(&mut self, part: &[u8]) {
+    pub fn bytes(&mut self, part: &[u8]) {
         self.count(part.len());
         self.fixed(part);
         #[cfg(verus_keep_ghost)]
@@ -141,5 +153,5 @@ impl Framing {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self@))]
-    pub(super) fn into_bytes(self) -> Vec<u8> { self.0 }
+    pub fn into_bytes(self) -> Vec<u8> { self.0 }
 }
