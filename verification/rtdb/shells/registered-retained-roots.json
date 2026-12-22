@@ -15,10 +15,9 @@
     {
       "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
       "require": {
-        "coverage evidence must be visible at the replay cut": "(?s)fn\\s+projection.*?let\\s+end\\s+=\\s+coverage::past\\(&self\\.covered,\\s+through\\);\\s+let\\s+prefix\\s+=\\s+&self\\.covered\\[\\.\\.end\\];\\s+let\\s+visible\\s+=\\s+\\|record:\\s+&&CoveredRoot\\|\\s+record\\.coverage_visible_at\\(through\\);.*?prefix\\.iter\\(\\)\\.rev\\(\\)\\.find\\(visible\\)",
         "checkpoint winners are unique and ordered before indexed reuse": "(?s)impl\\s+RootCheckpoint\\s+\\{\\s+pub\\s+fn\\s+resume\\(.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\)",
         "wake and takeover resume the installed predecessor after catch up": "(?s)pub\\s+fn\\s+observe_seal.*?let\\s+installed\\s+=\\s+crate::collection::sealed_root\\(database,\\s+root,\\s+seal\\)\\?;\\s+self\\.resume_seal\\(installed\\);",
-        "frozen and hot projections share the first winner at retained positions": "(?s)let\\s+covered\\s+=\\s+self\\.projection\\(through,\\s+required\\);.*?let\\s+publication\\s+=\\s+publication::latest\\(&self\\.publications,\\s+through\\);\\s+RootCheckpoint\\s+\\{\\s+covered,\\s+publication\\s+\\}.*?fn\\s+projection.*?let\\s+end\\s+=\\s+coverage::past\\(&self\\.covered,\\s+through\\);\\s+let\\s+prefix\\s+=\\s+&self\\.covered\\[\\.\\.end\\];\\s+let\\s+visible\\s+=\\s+\\|record:\\s+&&CoveredRoot\\|\\s+record\\.coverage_visible_at\\(through\\);.*?Self::retained\\(prefix\\.iter\\(\\)\\.filter\\(visible\\),\\s+required\\).*?prefix\\.iter\\(\\)\\.rev\\(\\)\\.find\\(visible\\).*?required\\.range\\(\\.\\.latest\\.root\\.0\\).*?coverage::find\\(&self\\.covered,\\s+at\\).*?\\.filter\\(visible\\)\\s+\\.chain\\(std::iter::once\\(latest\\)\\).*?fn\\s+retained.*?let\\s+latest\\s+=\\s+records\\.clone\\(\\)\\.map\\(\\|record\\|\\s+record\\.root\\.0\\)\\.max\\(\\);.*?\\(Some\\(at\\)\\s+==\\s+latest\\s+\\|\\|\\s+required\\.contains\\(&at\\)\\)\\s+&&\\s+selected\\.insert\\(at\\)",
+        "the register chooses the first winner at each retained position": "(?s)fn\\s+retained<'a>\\(.*?let\\s+latest\\s+=\\s+records\\.clone\\(\\)\\.map\\(\\|record\\|\\s+record\\.root\\.0\\)\\.max\\(\\);\\s+let\\s+mut\\s+selected\\s+=\\s+BTreeSet::new\\(\\);\\s+records\\.filter\\(\\|record\\|\\s+\\{\\s+let\\s+at\\s+=\\s+record\\.root\\.0;\\s+\\(Some\\(at\\)\\s+==\\s+latest\\s+\\|\\|\\s+required\\.contains\\(&at\\)\\)\\s+&&\\s+selected\\.insert\\(at\\)",
         "coverage needs the exact preceding publication": "(?s)pub\\s+fn\\s+cover\\(&mut\\s+self,\\s+at:\\s+u64,\\s+publication:\\s+u64,\\s+root:\\s+RegisteredRoot\\)\\s+->\\s+Result<\\(\\)>\\s+\\{.*?coverage::cover\\(&mut\\s+self\\.covered,\\s+&self\\.publications,\\s+at,\\s+publication,\\s+root\\)\\s+\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\)"
       }
     },
@@ -231,13 +230,19 @@
     {
       "paths": ["rust/crates/reclaim-ledger/src/root_history.rs"],
       "require": {
-        "the publication fold snapshots resumes and trims at the requested cuts": "(?s)impl\\s+RootCheckpoint.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\).*?let\\s+publication\\s+=\\s+publication::latest\\(&self\\.publications,\\s+through\\);\\s+RootCheckpoint\\s+\\{\\s+covered,\\s+publication\\s+\\}.*?publication::record\\(&mut\\s+self\\.publications,\\s+\\(at,\\s+root\\)\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?coverage::cover\\(&mut\\s+self\\.covered,\\s+&self\\.publications,\\s+at,\\s+publication,\\s+root\\)\\s+\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?publication::trim\\(&mut\\s+self\\.publications,\\s+floor\\);\\s+coverage::trim\\(&mut\\s+self\\.covered,\\s+floor\\);"
+        "the publication fold resumes and trims at the requested cuts": "(?s)impl\\s+RootCheckpoint.*?self\\.open\\(through\\)\\.ok_or_else\\(malformed\\).*?publication::record\\(&mut\\s+self\\.publications,\\s+\\(at,\\s+root\\)\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?coverage::cover\\(&mut\\s+self\\.covered,\\s+&self\\.publications,\\s+at,\\s+publication,\\s+root\\)\\s+\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(malformed\\).*?publication::trim\\(&mut\\s+self\\.publications,\\s+floor\\);\\s+coverage::trim\\(&mut\\s+self\\.covered,\\s+floor\\);"
       }
     },
     {
       "paths": ["rust/crates/writer/src/pipeline/seat.rs"],
       "require": {
         "a woken writer binds the installed seal to its own database before resuming the register": "(?s)fn\\s+restore_root_history\\(.*?let\\s+database\\s+=\\s+self\\.options\\.database;.*?if\\s+woken\\s+&&\\s+let\\s+RootBasis::Checkpoint\\(seal\\)\\s+=\\s+&image\\.basis\\s+\\{\\s+let\\s+root\\s+=\\s+image\\.parked_publication\\(database\\)\\?;\\s+state\\.root_history\\.observe_seal\\(database,\\s+root,\\s+seal\\)\\?;.*?fn\\s+resume_root_observations\\(.*?\\.read_root_register\\(self\\.options\\.database\\)\\.await\\?.*?register\\.resume_seals\\(&mut\\s+state\\.root_history\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
+      "require": {
+        "writer checkpoint and register share the requested floors and segment predecessors": "(?s)fn\\s+root_checkpoint\\(&self,\\s+through:\\s+Lsn\\).*?self\\.database\\.state\\(\\)\\.root_history\\.checkpoint\\(through\\.0,\\s+&self\\.required_roots\\(\\)\\).*?fn\\s+required_roots\\(&self\\)\\s+->\\s+BTreeSet<u64>\\s+\\{\\s+let\\s+state\\s+=\\s+self\\.database\\.state\\(\\);\\s+let\\s+mut\\s+required\\s+=\\s+BTreeSet::from\\(\\[state\\.log_floor\\.0\\.saturating_sub\\(1\\)\\]\\);\\s+if\\s+let\\s+Some\\(seat\\)\\s+=\\s+self\\.database\\.db_log\\.seat\\(\\)\\s+\\{\\s+let\\s+stand\\s+=\\s+seat\\.stand\\(\\);\\s+required\\.insert\\(stand\\.floor\\(\\)\\.0\\.saturating_sub\\(1\\)\\);\\s+required\\.extend\\(stand\\.tail\\.iter\\(\\)\\.skip\\(1\\)\\.chain\\(std::iter::once\\(&stand\\.segment\\)\\)\\s+\\.map\\(\\|segment\\|\\s+segment\\.genesis\\.predecessor_end\\(\\)\\.0\\)\\);\\s+\\}\\s+required.*?fn\\s+register_roots\\(.*?let\\s+required\\s+=\\s+self\\.required_roots\\(\\);\\s+let\\s+winner\\s+=\\s+CollectionRecords::new\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.register_writer_roots\\(.*?&state\\.root_history,\\s+newest,\\s+extra\\.map\\(registered\\),\\s+&required,"
       }
     }
   ]

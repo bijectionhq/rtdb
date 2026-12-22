@@ -3194,6 +3194,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - `segment_collection::publication_restart` checks the production publication list across trim, checkpoint selection and replay.
   At every image cut from the opening onward the same references pass the recovered publication guard.
   This also proves a unique shortest ordered list for those queries.
+- `segment_collection::checkpoint_projection` checks the production checkpoint constructor, reopening and refreezing at the same cut with fewer required positions.
+  Selection visits the earlier history entries or ordered request keys, whichever list is shorter. A later log control cannot contribute evidence at the cut.
+  Among ordered coverage lists answering the newest visible basis and every requested position with exact evidence, the projection is uniquely shortest by entry count.
+  `widening_witness` constructs two histories whose narrow checkpoints coincide while a new lookup at position one distinguishes their first catalogs.
+  The caller supplies well-formed ordered indexes and request sets. Deriving those sets from retained segments and the erasure ledger remains separate work.
 - `segment_collection::successor_coverage` checks frozen coverage and replays a competing control across an installed predecessor.
   It preserves the exact installed seal and every other covered position. Trimming retains every basis from the opening onward and at least the newest available one.
   The choice of required positions, authority for the installation and log delivery still require composition.

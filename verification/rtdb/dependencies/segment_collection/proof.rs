@@ -121,6 +121,9 @@ mod search;
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/coverage.rs"]
 mod coverage;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/root_history/projection.rs"]
+mod projection;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;
 
@@ -278,6 +281,149 @@ fn installed_checkpoint(
     let mut inspected = Ghost(0nat);
     let admitted = register.published_image(winner, &candidate, &mut inspected).is_some();
     Some((winner, admitted))
+}
+
+/// Freeze, lose the older journal, open the image and shrink the set
+/// of required positions. Compare with freezing directly from the
+/// original history and with any other proposed ordered checkpoint.
+fn checkpoint_projection(
+    history: &coverage::RootHistory, through: u64,
+    required: &std::collections::BTreeSet<u64>, keep: &std::collections::BTreeSet<u64>,
+    alternative: &[CoveredRoot],
+) -> (out: coverage::RootCheckpoint)
+    requires
+        coverage::ordered(history.covered@), publication::ordered(history.publications@),
+        vstd::std_specs::btree::btree_set_inv(required), vstd::std_specs::btree::btree_set_inv(keep),
+        keep@.subset_of(required@),
+    ensures
+        publication::stored(out.publication, through),
+        forall|p: Publication| #[trigger] publication::observes(history.publications@, through, p)
+            == (out.publication == Some(p)),
+        projection::answers(history.covered@, through, keep@, out.covered@),
+        projection::answers(history.covered@, through, keep@, alternative@) ==> {
+            &&& out.covered@.len() <= alternative@.len()
+            &&& out.covered@.len() == alternative@.len() ==> out.covered@ == alternative@
+        },
+{
+    proof {
+        history.checkpoint_input(required);
+        history.checkpoint_input(keep);
+    }
+    let full = history.checkpoint(through, required);
+    let direct = history.checkpoint(through, keep);
+    proof {
+        history.checkpoint_result(through, required, &full);
+        history.checkpoint_result(through, keep, &direct);
+        assert(full.publication == direct.publication) by {
+            if let Some(p) = full.publication { assert(publication::observes(history.publications@, through, p)); }
+            if let Some(p) = direct.publication { assert(publication::observes(history.publications@, through, p)); }
+        }
+    }
+    let opened = full.open(through).unwrap();
+    proof { opened.checkpoint_input(keep); }
+    let narrowed = opened.checkpoint(through, keep);
+    proof {
+        opened.checkpoint_result(through, keep, &narrowed);
+        projection::narrow(history.covered@, through, required@, full.covered@, keep@, narrowed.covered@);
+        assert forall|at: u64| #[trigger] coverage::lookup(narrowed.covered@, at)
+            == #[trigger] coverage::lookup(direct.covered@, at) by {}
+        coverage::extensional(narrowed.covered@, direct.covered@);
+        let publications = opened.publications@;
+        if let Some(p) = full.publication {
+            assert(publications.len() == 1 && publications[0] == p);
+            assert(publication::wins(publications, through, 0));
+            assert(publication::observes(publications, through, p));
+        } else if let Some(p) = narrowed.publication {
+            assert(publications.len() == 0);
+            assert(publication::observes(publications, through, p));
+        }
+        assert(narrowed.publication == direct.publication);
+        if projection::answers(history.covered@, through, keep@, alternative@) {
+            projection::least(history.covered@, through, keep@, narrowed.covered@, alternative@);
+        }
+    }
+    narrowed
+}
+
+spec fn early_basis(digest: [u8; 32]) -> CoveredRoot {
+    CoveredRoot { root: (1, digest), evidence: Coverage::Log { publication: 2, covered: 3 } }
+}
+
+spec fn common_basis() -> CoveredRoot {
+    CoveredRoot { root: (4, ZERO_DIGEST), evidence: Coverage::Log { publication: 5, covered: 6 } }
+}
+
+/// Two committed publication and coverage pairs. Keep the second
+/// basis fixed while varying the catalog of the first.
+fn two_bases(digest: [u8; 32]) -> (out: (coverage::RootCheckpoint, coverage::RootCheckpoint))
+    ensures
+        out.0.publication == Some((5, (4, ZERO_DIGEST))),
+        out.1.publication == out.0.publication,
+        coverage::ordered(out.0.covered@),
+        forall|p: u64| #[trigger] coverage::lookup(out.0.covered@, p)
+            == (if p == 4 { Some(common_basis()) } else { None }),
+        coverage::lookup(out.1.covered@, 1) == Some(early_basis(digest)),
+{
+    let mut history = coverage::RootHistory { covered: Vec::new(), publications: Vec::new() };
+    let older = (1u64, digest);
+    let newer = (4u64, ZERO_DIGEST);
+    let published = publication::record(&mut history.publications, (2, older));
+    let covered = coverage::cover(&mut history.covered, &history.publications, 3, 2, older);
+    assert(published && covered);
+    let ghost first = history.covered@;
+    let published = publication::record(&mut history.publications, (5, newer));
+    let covered = coverage::cover(&mut history.covered, &history.publications, 6, 5, newer);
+    assert(published && covered);
+    let none = std::collections::BTreeSet::<u64>::new();
+    let mut both = std::collections::BTreeSet::<u64>::new();
+    let ghost before = both;
+    let added = both.insert(1);
+    proof {
+        projection::key_order();
+        vstd::std_specs::btree::lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq(
+            &before, &both, 1, added);
+        history.checkpoint_input(&none);
+        history.checkpoint_input(&both);
+    }
+    let slim = history.checkpoint(6, &none);
+    let wide = history.checkpoint(6, &both);
+    proof {
+        history.checkpoint_result(6, &none, &slim);
+        history.checkpoint_result(6, &both, &wide);
+        assert(publication::wins(history.publications@, 6, 1));
+        assert(publication::observes(history.publications@, 6, (5, newer)));
+        assert(coverage::lookup(first, 4).is_none());
+        assert(coverage::lookup(history.covered@, 4) == Some(common_basis()));
+        assert(coverage::lookup(history.covered@, 1) == Some(early_basis(digest)));
+        assert forall|p: u64| p > 4 implies #[trigger] projection::visible(history.covered@, 6, p).is_none() by {
+            assert(coverage::lookup(first, p).is_none());
+            assert(coverage::lookup(history.covered@, p).is_none());
+        }
+        assert(projection::latest(history.covered@, 6, 4));
+        assert forall|p: u64| #[trigger] coverage::lookup(slim.covered@, p) ==
+            (if p == 4 { Some(common_basis()) } else { None }) by {
+            projection::unique_latest(history.covered@, 6, 4, p);
+        }
+    }
+    (slim, wide)
+}
+
+/// The subset condition is necessary. A wider request cannot be
+/// answered from the original checkpoint alone in general.
+fn widening_witness(left: [u8; 32], right: [u8; 32])
+    -> (out: (coverage::RootCheckpoint, coverage::RootCheckpoint,
+              coverage::RootCheckpoint, coverage::RootCheckpoint))
+    requires left != right,
+    ensures
+        out.0.publication == out.1.publication && out.0.covered@ == out.1.covered@,
+        out.2.publication == out.3.publication && out.2.covered@ != out.3.covered@,
+        coverage::lookup(out.2.covered@, 1) == Some(early_basis(left)),
+        coverage::lookup(out.3.covered@, 1) == Some(early_basis(right)),
+{
+    let (a, ax) = two_bases(left);
+    let (b, bx) = two_bases(right);
+    proof { coverage::extensional(a.covered@, b.covered@); }
+    (a, b, ax, bx)
 }
 
 /// An opening and its observed register may arrive from independent

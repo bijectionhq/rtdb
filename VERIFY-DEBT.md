@@ -1569,3 +1569,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native regression a_failed_control_after_a_witness_withdraws_only_the_writer
   and multi-replay caller controls remain unexecuted.
   The change to Publication::install and Writes::acknowledge_publication has source review only.
+- `refactor(recovery): verify minimal checkpoint selection and narrowing`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`
+  and `cargo test --locked -p rtdb-reclaim-ledger a_wider_request_can_distinguish_equal_checkpoints`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Direct Verus coverage replaces the old checkpoint selection patterns. The proof uses the pinned standard library specifications for ordered sets and their iterators.
+  The caller still owes the selection of required segment boundaries, clock and physical cut. The size result counts ordered entries, excluding encoding costs.

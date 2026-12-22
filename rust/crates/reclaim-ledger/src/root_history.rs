@@ -7,6 +7,7 @@ use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 
 mod coverage;
+mod projection;
 mod publication;
 mod search;
 pub use coverage::{RootCheckpoint, RootHistory};
@@ -18,31 +19,8 @@ impl RootCheckpoint {
 }
 
 impl RootHistory {
-    pub fn checkpoint(&self, through: u64, required: &BTreeSet<u64>) -> RootCheckpoint {
-        let covered = self.projection(through, required);
-        let publication = publication::latest(&self.publications, through);
-        RootCheckpoint { covered, publication }
-    }
-
-    /// A later control can cover an older cut. Search backwards for the
-    /// newest eligible basis, then seek only requested earlier positions.
-    pub(crate) fn projection(&self, through: u64, required: &BTreeSet<u64>) -> Vec<CoveredRoot> {
-        let end = coverage::past(&self.covered, through);
-        let prefix = &self.covered[..end];
-        let visible = |record: &&CoveredRoot| record.coverage_visible_at(through);
-        if required.len() >= end {
-            return Self::retained(prefix.iter().filter(visible), required);
-        }
-        let Some(latest) = prefix.iter().rev().find(visible) else { return Vec::new(); };
-        required.range(..latest.root.0)
-            .filter_map(|&at| coverage::find(&self.covered, at).ok().map(|index| &self.covered[index]))
-            .filter(visible)
-            .chain(std::iter::once(latest))
-            .copied().collect()
-    }
-
-    /// The same projection serves a frozen cut and an epoch-fenced register.
-    /// Installed seals precede hot observations when a takeover supplies both.
+    /// The register can interleave its own unsorted winners with the
+    /// projected hot history. Keep its first answer at each required cut.
     pub(crate) fn retained<'a>(
         records: impl Iterator<Item = &'a CoveredRoot> + Clone, required: &BTreeSet<u64>,
     ) -> Vec<CoveredRoot> {
@@ -121,7 +99,10 @@ mod tests {
             history.cover(publication + 1, publication, root).unwrap();
         }
         for through in [0, 7, 8, 9, 10, 11, 12, 13, 16, 17] {
-            for required in [BTreeSet::new(), BTreeSet::from([1]), BTreeSet::from([1, 4, 7, 15])] {
+            for required in [
+                BTreeSet::new(), BTreeSet::from([1]), BTreeSet::from([7]),
+                BTreeSet::from([0, 4]), BTreeSet::from([1, 4, 7, 15, u64::MAX]),
+            ] {
                 let full = history.covered.iter().filter(|record| {
                     matches!(record.evidence, Coverage::Log { covered, .. } if covered <= through)
                 });
@@ -129,6 +110,11 @@ mod tests {
                 assert_eq!(checkpoint.covered, RootHistory::retained(full, &required));
                 let resumed = checkpoint.resume(through).unwrap();
                 assert_eq!(resumed.checkpoint(through, &required), checkpoint);
+                for keep in [BTreeSet::new(), BTreeSet::from([1]), BTreeSet::from([4, 7])] {
+                    if keep.is_subset(&required) {
+                        assert_eq!(resumed.checkpoint(through, &keep), history.checkpoint(through, &keep));
+                    }
+                }
             }
         }
         let required = BTreeSet::from([1]);
@@ -141,6 +127,27 @@ mod tests {
         replacement.trim(16);
         assert_eq!(replacement.newest_covered(Some(14)), None);
         assert!(replacement.covers((15, [5; 32])));
+    }
+
+    #[test]
+    fn a_wider_request_can_distinguish_equal_checkpoints() {
+        let pair = |catalog| {
+            let mut history = RootHistory::default();
+            for (at, digest) in [(1, catalog), (4, 0)] {
+                let root = (at, [digest; 32]);
+                history.publish(at + 1, root).unwrap();
+                history.cover(at + 2, at + 1, root).unwrap();
+            }
+            (history.checkpoint(6, &BTreeSet::new()), history.checkpoint(6, &BTreeSet::from([1])))
+        };
+        let (a, ax) = pair(2);
+        let (b, bx) = pair(3);
+        assert_eq!(a, b);
+        assert_eq!(ax.publication, bx.publication);
+        assert_ne!(ax.covered, bx.covered);
+        assert!(ax.resume(6).unwrap().covers((1, [2; 32])));
+        assert!(bx.resume(6).unwrap().covers((1, [3; 32])));
+        assert_eq!(a.resume(6).unwrap().checkpoint(6, &BTreeSet::from([1])), a);
     }
 
     #[test]

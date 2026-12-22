@@ -301,7 +301,7 @@ pub(super) open spec fn lookup(s: Seq<CoveredRoot>, at: u64) -> Option<CoveredRo
     }
 }
 
-proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
+pub(super) proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
     requires ordered(s), holds(s, at, i),
     ensures lookup(s, at) == Some(s[i]),
 {
@@ -353,7 +353,7 @@ pub(super) open spec fn writes(s: Seq<CoveredRoot>, entry: CoveredRoot) -> bool 
     entry.evidence is Seal || lookup(s, entry.root.0) is None
 }
 
-proof fn inserted(s: Seq<CoveredRoot>, i: int, entry: CoveredRoot)
+pub(super) proof fn inserted(s: Seq<CoveredRoot>, i: int, entry: CoveredRoot)
     requires ordered(s), entry.well_formed(), gap(s, entry.root.0, i),
     ensures
         lookup(s, entry.root.0) is None,

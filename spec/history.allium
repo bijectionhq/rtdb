@@ -180,6 +180,8 @@
 -- A listed object alone supplies no observation.
 -- The epoch-fenced register projects the replay fold at the newest covered position and retained physical boundaries.
 -- Frozen checkpoints and hot projections use the same latest-or-required selection with the installed seal first at a contested position.
+-- For a fixed cut the checkpoint retains exactly the newest visible basis and each requested earlier visible basis.
+-- Reopening and reducing the requested set is equivalent to taking the smaller checkpoint directly at that cut. A newly requested position can need additional evidence.
 -- The hot required set also includes newest and staging positions, without converting those holds into observations.
 -- Within an epoch a projection retains already observed coverage at retained positions even on a delayed retry.
 -- A takeover takes log observations only from replay and reconciles sealed observations on its actual tagged predecessor.
