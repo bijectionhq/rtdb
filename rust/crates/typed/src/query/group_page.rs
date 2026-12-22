@@ -9,7 +9,8 @@
 //! identity, so a resumed page sees the same groups in the same order.
 use super::{
     Group,
-    tuple_expr::{compare_key, compare_values},
+    tuple_expr::compare_key,
+    window::window_nulls_last as nulls_last,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
@@ -59,16 +60,6 @@ fn term(group: &Group, term: GroupTerm) -> &Value {
     match term {
         GroupTerm::Key(at) => &group.key[at],
         GroupTerm::Measure(at) => &group.measures[at],
-    }
-}
-
-pub(super) fn nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
-    match (a.is_null(), b.is_null()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) if descending => compare_values(b, a),
-        (false, false) => compare_values(a, b),
     }
 }
 

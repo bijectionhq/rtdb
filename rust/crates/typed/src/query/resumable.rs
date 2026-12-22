@@ -19,8 +19,9 @@ pub mod equality;
 use super::{
     Group, NULL,
     equijoin::{JoinedRow, SIDE_LIMIT},
-    group_page::{GroupOrder, GroupTerm, nulls_last, sort_complete_groups},
+    group_page::{GroupOrder, GroupTerm, sort_complete_groups},
     tuple_expr::compare_values,
+    window::window_nulls_last as nulls_last,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
