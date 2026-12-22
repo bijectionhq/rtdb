@@ -61,11 +61,19 @@ impl Cutoff {
                 true
             }
             // Each keeps the suspend count of its own sample, so the one with less time left stays the earlier one.
-            (Self::Provider { monotonic, .. }, Self::Provider { monotonic: other_clock, .. })
-                if Arc::ptr_eq(monotonic, other_clock) =>
-            {
-                if other.remaining() < self.remaining() {
-                    *self = other.clone();
+            (
+                Self::Provider { deadline, since, monotonic },
+                Self::Provider {
+                    deadline: other_deadline,
+                    since: other_since,
+                    monotonic: other_clock,
+                },
+            ) if Arc::ptr_eq(monotonic, other_clock) => {
+                if provider_time_left(*other_deadline, *other_since, other_clock.as_ref()).0
+                    < provider_time_left(*deadline, *since, monotonic.as_ref()).0
+                {
+                    *deadline = *other_deadline;
+                    *since = *other_since;
                 }
                 true
             }

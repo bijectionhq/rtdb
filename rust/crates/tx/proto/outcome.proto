@@ -1423,7 +1423,7 @@ message Mutation {
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
     rtdb.fold.InstantSeriesEdit instant_series = 24;
-    ReclaimBounds reclaim_bounds = 25;
+    ReclaimBounds reclaim_bounds = 26;
   }
   repeated BoundDebit bound_debits = 23;
 }
