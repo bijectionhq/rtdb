@@ -16,10 +16,9 @@ pub(in crate::transact) fn check_record(
     let head = order.head();
     let meta = &view.meta;
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
-    let Some(frame_bytes) = &tx.adapter_frame else {
+    let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         if tx.receipt.sources_retired() {
-            let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode()?;
-            check_typed_identity(tx, &request, head)?;
+            check_typed_identity(tx, tx.decoded_request()?, head)?;
         }
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
@@ -27,8 +26,8 @@ pub(in crate::transact) fn check_record(
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
     };
-    let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
-    check_typed_identity(tx, &request, head)?;
+    let request = tx.decoded_request().map_err(|_| invalid_record())?;
+    check_typed_identity(tx, request, head)?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if matches!(tx.receipt.outcome, Outcome::Then)
@@ -37,7 +36,6 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     let manifest = adapter.publication_manifest;
-    let frame = SubmitFrame::decode(frame_bytes)?;
     frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
     let receipt = &tx.receipt;
     crate::transact::outcome::check_adapter_receipt(receipt)?;

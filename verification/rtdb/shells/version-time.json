@@ -30,7 +30,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut": "let frame = SubmitFrame::decode\\(frame_bytes\\)\\?;[\\s\\S]*?let local_predecessor = routed\\.is_none_or\\(\\|coordinator\\| tx\\.kept_owner == Some\\(coordinator\\)\\);\\s*if !frame\\.matches_order\\(&order, local_predecessor\\)"
+        "the decoded frame checks the coordinator's predecessor rule against the supplied receipt cut": "tx\\.submit_frame\\(\\)\\?, &tx\\.adapter_frame\\) else \\{[\\s\\S]*?let local_predecessor = routed\\.is_none_or\\(\\|coordinator\\| tx\\.kept_owner == Some\\(coordinator\\)\\);\\s*if !frame\\.matches_order\\(&order, local_predecessor\\)"
       }
     },
     {

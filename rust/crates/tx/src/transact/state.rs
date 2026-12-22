@@ -2433,7 +2433,7 @@ fn stage_record(
         settles: &tx.receipt,
     };
     stage(
-        base, tx.receipt.timed_cut(), tx.census_moment, record, row, floor, memory, tx.adapter_frame.as_deref(), histories,
+        base, tx.receipt.timed_cut(), tx.census_moment, record, row, floor, memory, tx.submit_frame()?, histories,
     )
 }
 

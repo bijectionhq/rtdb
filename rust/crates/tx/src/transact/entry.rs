@@ -590,6 +590,7 @@ impl ResolvedTransact {
             let mut frame = crate::adapter::SubmitFrame::decode(bytes)?;
             frame.set_metadata_digest(self.metadata.submit_digest()?);
             *bytes = frame.encode()?;
+            self.opened.reframe();
             self.receipt.adapter = Some(frame.evidence(rtdb_typed::submit::batch_digest(bytes)));
         }
         Ok(metadata)
@@ -683,7 +684,14 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     }
     let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
     entry.push(Framed::encode(&batch)?);
-    Entry::new(entry)
+    let entry = Entry::new(entry)?;
+    // An opening takes the metadata from these sections. A plain batch carries none, and each lookup finds nothing.
+    let mut read = MetadataSections::from_entry(&entry, &tx.metadata)?;
+    read.routed = sections.routed;
+    if read != *sections {
+        return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must read back as they were written"));
+    }
+    Ok(entry)
 }
 
 /// A batch carried by a continuing entry.
@@ -730,8 +738,8 @@ impl EntryBatch {
         }
         let sections = MetadataSections::from_entry(entry, &tx.metadata)?;
         tx.metadata = sections.metadata()?;
-        if let Some(bytes) = &tx.adapter_frame {
-            crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;
+        if let Some(frame) = tx.submit_frame()? {
+            frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();

@@ -13,9 +13,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/outcome.rs"],
+      "paths": ["rust/crates/tx/src/transact/opened.rs"],
       "require": {
-        "both record carriers derive raises from the applied branch": "let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*metadata\\.set_generation_floors\\(rtdb_typed::generation_floor::GenerationFloors::of_arm\\(ops\\)\\);"
+        "both record carriers derive raises from the applied branch": "let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(GenerationFloors::of_arm\\(ops\\)\\)"
       }
     },
     {

@@ -674,7 +674,7 @@ pub(super) fn admits_text_erase(head: &DbHead) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
-    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
+    memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let staged = stage_unsettled(base, cut, census_moment, record, receipt, floor, memory, adapter_frame, histories)?;
     Ok(Staged { meta: settled_pins(staged.meta, record.settles), ..staged })
@@ -693,7 +693,7 @@ fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Arc<DbHea
 #[allow(clippy::too_many_arguments)]
 fn stage_unsettled(
     base: &HeadState, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow, floor: Timestamp,
-    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
+    memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
@@ -718,7 +718,7 @@ fn stage_unsettled(
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
-    floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
+    floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, kept_owner, erase_by, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
@@ -931,8 +931,7 @@ fn stage_over(
     // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
     // stand (NoDeadlineOutlivesItsRow).
     let removals = row_removals(cut, metadata, effects);
-    let frame = adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()?;
-    let row_deadlines = match &frame {
+    let row_deadlines = match adapter_frame {
         Some(frame) => match frame.outcome() {
             rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
             rtdb_typed::judge::BatchOutcome::Refused(_) => Vec::new(),

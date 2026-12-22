@@ -1,0 +1,51 @@
+{
+  "summary": "How deeply a record's messages may nest. A `Room` exists only for a message no more than prost's recursion limit below the one a decoder opens, and each step down is counted, so a value measured with it before it is encoded is one the decoder reads back.",
+  "caller_sources": [
+    "rust/crates/tx/src/family.rs",
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/tx/src/transact/outcome.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::nesting::Room::at": "rust/crates/tx/src/family/nesting.rs",
+    "proof::nesting::Room::below": "rust/crates/tx/src/family/nesting.rs"
+  },
+  "controls": {
+    "one_level_too_deep": {
+      "defect": "A message one level past the limit is admitted, so its record is acknowledged and never read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "find": "if levels <= self.left {",
+          "replace": "if levels <= self.left + 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "function": "below",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "descent_is_not_counted": {
+      "defect": "A step down leaves the room unchanged, so any depth is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "find": "Some(Self { left: self.left - levels })",
+          "replace": "Some(Self { left: self.left })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,7 @@ pub(crate) mod proto {
 
 pub(crate) mod request;
 pub(crate) mod fences;
+pub(crate) mod nesting;
 pub(crate) mod refusal;
 pub(crate) mod typed;
 
@@ -253,6 +254,26 @@ pub(crate) fn value_of(value: &Value) -> proto::Value {
         Value::Struct(cells) => Kind::Struct(fields(cells)),
     };
     proto::Value { kind: Some(kind) }
+}
+
+/// Whether a decoder reads back the message [`value_of`] writes of `value` at `room`. Each step counts the messages
+/// between a value and the ones it holds.
+pub(crate) fn nests_within(value: &Value, room: nesting::Room) -> bool {
+    match value {
+        Value::List(items) | Value::FixedSizeList(items) =>
+            room.below(2).is_some_and(|room| items.iter().all(|item| nests_within(&*item, room))),
+        Value::Set(items) => room.below(2).is_some_and(|room| items.iter().all(|item| nests_within(item, room))),
+        Value::Map { entries, .. } => room.below(3)
+            .is_some_and(|room| entries.iter().all(|(key, value)| nests_within(key, room) && nests_within(value, room))),
+        Value::Struct(cells) => room.below(3).is_some_and(|room| cells.values().all(|value| nests_within(value, room))),
+        Value::Undefined | Value::Null | Value::Decimal(_) | Value::Date(_) | Value::Time { .. } | Value::Timestamp { .. }
+        | Value::Duration { .. } | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. }
+        | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange { .. } => room.below(1).is_some(),
+        Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::U8(_) | Value::U16(_)
+        | Value::U32(_) | Value::U64(_) | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Utf8(_) | Value::Binary(_)
+        | Value::FixedSizeBinary(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::IntervalYearMonth(_)
+        | Value::Keyword(_) | Value::Uuid(_) | Value::Uri(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => true,
+    }
 }
 
 /// The value [`value_of`] carried.

@@ -1329,6 +1329,8 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- Replay refuses a superseded batch identity as BehindSchema before decoding its payload.
     -- The hosted runtime supplies the readable schema inventory and frame decoder to replay.
     -- Replay refuses an authenticated admission of an unavailable required family before advancing its position or folding its keeper witness.
+    -- A decision is recorded only after the checks an opening makes of its record passed on it: its request and submit frame decode, the frame states the receipt's evidence and the metadata's digest, and the owner sections read back as they were written.
+    -- A cell nested more deeply than the family's decoder reads is refused before its request is decided, so an acknowledged record is never one its database cannot open.
     -- A record carries its canonical request, which binds its receipt's key and admission time, and no adapter evidence of its own: an adapter submission's evidence is restored from the submit frame the record carries.
     -- Receipt rows and record payloads begin each receipt with the same canonical origin.
     -- Its exact key, 16-byte issuer, unsigned position and signed system time precede the answer.

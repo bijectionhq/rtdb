@@ -53,6 +53,7 @@ mod extension;
 mod failed_guards;
 mod answer;
 mod answer_writer;
+mod opened;
 mod outcome;
 mod recorded;
 mod refusal_label;
@@ -346,6 +347,8 @@ pub struct ResolvedTransact {
     /// §3.4): set only by [`EntryBatch::read`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
     appended: Option<MetadataSections>,
+    /// The request and submit frame above, once decoded.
+    opened: opened::Opened,
 }
 
 impl ResolvedTransact {
@@ -457,6 +460,7 @@ impl ResolvedTransact {
             *head = outcome::evidence_head(cut);
         }
         self.adapter_frame = Some(encoded_frame);
+        self.opened.reframe();
         // Rebuild any row addresses from the rebound staged headers.
         self.appended = None;
         let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());

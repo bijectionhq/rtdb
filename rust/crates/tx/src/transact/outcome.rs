@@ -62,14 +62,11 @@ impl TransactionRecord {
         let request = CanonicalRequest(required(message.request, "a record's canonical request")?);
         // Both bare shares and entry batches carry the same source. Replay still checks
         // the request fingerprint, seat, frame and selected effects before adoption.
-        if let Some(Evidence::Applied { branch, erasures, .. }) = &receipt.adapter
-            && !erasures.is_empty()
-        {
-            let decoded = request.decode().map_err(|_| invalid_record())?;
-            let (_, submit) = decoded.adapter_submit().ok_or_else(invalid_record)?;
-            let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
-            metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
-        }
+        let decoded = std::cell::OnceCell::new();
+        metadata.set_generation_floors(super::opened::restored_floors(receipt.adapter.as_ref(), || {
+            let read = request.decode().map_err(|_| invalid_record())?;
+            Ok(decoded.get_or_init(|| read))
+        })?);
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         // One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
@@ -97,7 +94,7 @@ impl TransactionRecord {
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
             request: Some(request),
             adapter_frame: message.adapter_frame,
-            kept_owner: None,
+            kept_owner: None, opened: Default::default(),
             appended: None,
         };
         tx.validate_admission()?;
@@ -151,9 +148,8 @@ impl ResolvedTransact {
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
             let key = proto::RequestKey::decode(request.payload()?).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
-            let time_matches = match &self.adapter_frame {
-                Some(bytes) => {
-                    let frame = crate::adapter::SubmitFrame::decode(bytes)?;
+            let time_matches = match self.submit_frame()? {
+                Some(frame) => {
                     frame.observed() == self.admitted_at && frame.head().time == Some(self.receipt.system_time)
                 }
                 None => self.admitted_at <= self.receipt.system_time,
@@ -522,6 +518,29 @@ fn kept_event_of(
 
 
 
+impl ResolvedTransact {
+    /// Whether the decoder reads back each part of the record that it can refuse for a value its type admits. A put is
+    /// refused only for cells that nest too deeply, five messages below the record: effect, put, cells, cell and value. A
+    /// row effect without cells has no such value.
+    pub(super) fn check_carried(&self) -> Result<()> {
+        let room = family::nesting::Room::at(5).ok_or_else(invalid_record)?;
+        let opens = self.effects.iter().all(|carried| match carried {
+            Effect::Put { cells, .. } => cells.values().all(|value| family::nests_within(value, room)),
+            Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
+            | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
+            Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
+            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::CensusIndex { .. } => true,
+        }) && self.receipt.cancelled_deadlines.iter()
+            .all(|ended| cancelled_deadline_of(cancelled_deadline(ended)).is_ok_and(|read| read == *ended));
+        if !opens { return Err(invalid_record()); }
+        if let Outcome::Refused { error } = &self.receipt.outcome {
+            let (code, details) = encode_refusal(error)?;
+            decode_refusal(code, &details)?;
+        }
+        Ok(())
+    }
+}
+
 /// `effect` as the family carries it.
 pub(super) fn effect(effect: &Effect) -> proto::Effect {
     use proto::effect::{self as message, Kind};
@@ -874,7 +893,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, appended: None,
+            request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
         }
     }
 

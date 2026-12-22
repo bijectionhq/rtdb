@@ -230,7 +230,8 @@ impl Binding {
     }
 }
 
-/// A recorded decision with the body its frame carries, made only where a decision is staged or settled.
+/// A recorded decision with the body its frame carries, made only where a decision is staged or settled, and only of one
+/// that an opening of its record accepts (`ResolvedTransact::check_opens`).
 ///
 /// [`crate::log_entry::encode_decided`] takes from it both what the header states and what the body records. A `TxBatch`
 /// encoding and its binding digest may be left to that call, which runs off the writer actor.
@@ -283,6 +284,7 @@ impl StagedBatch {
         let (judged, sections) = prepared.into_parts();
         let judged = judged.held(|TransactionRecord::Tx(tx)| Arc::new(tx));
         let tx = Arc::clone(judged.record());
+        tx.check_opens()?;
         let binding = Binding::default();
         let held = if defers {
             decided::Decided::later(tx, sections)
@@ -307,6 +309,7 @@ impl StagedBatch {
         if !Arc::ptr_eq(self.shared(), decision.held.of()) { return Err(crate::errors::invalid_record()); }
         let mut tx = ResolvedTransact::clone(self.transaction());
         let metadata = tx.settle_erased_staging(entry, edit)?;
+        tx.check_opens()?;
         // An adapter settlement can rewrite receipt evidence after its row was staged.
         // Only a settlement that preserves that row keeps the staged rows and can renew the binding.
         let kept = tx.receipt() == self.transaction().receipt();

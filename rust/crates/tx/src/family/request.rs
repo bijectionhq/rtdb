@@ -546,6 +546,9 @@ impl GuardedWrite {
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
+        if !self.cells_open() {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
+        }
         let payload = guarded_write(self).encode_to_vec();
         let payload = match self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref().map(|name| (submission.fence_actor, name))) {
             Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
@@ -561,6 +564,19 @@ impl GuardedWrite {
             Place::Home => payload,
             Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
         }))
+    }
+
+    /// Whether a decoder reads back every cell the request writes. A cell lies six messages deep: branch, row effect, put,
+    /// row, cell and value.
+    fn cells_open(&self) -> bool {
+        let Some(room) = super::nesting::Room::at(6) else { return false };
+        self.then.rows.iter().chain(&self.otherwise.rows).all(|effect| match effect {
+            RowEffect::Put { rows, .. } => rows.iter().flat_map(|row| row.cells.values()).all(|cell| match cell {
+                Cell::Value(value) => super::nests_within(value, room),
+                Cell::TxTime | Cell::TxBasis => true,
+            }),
+            RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. } | RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => true,
+        })
     }
 
     /// Decode a request captured by an input log. The caller still resolves it
@@ -621,6 +637,25 @@ mod tests {
         retry_identity::RetryIdentity,
         value::Value,
     };
+
+    #[test]
+    fn a_request_holds_exactly_the_nesting_its_decoder_reads() {
+        let nested = |depth: usize| {
+            let value = (0..depth).fold(Value::I64(1), |inner, _| Value::Set(vec![inner]));
+            GuardedWrite {
+                key: RetryIdentity::perpetual([1; 16]).unwrap(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
+                then: Effects::rows(vec![RowEffect::Put {
+                    table: TableRef::new("public", "items"), if_absent: false,
+                    rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: StructFields::from([("a".into(), Cell::Value(value))]) }],
+                }]),
+                otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
+                client_admission_tag: None, write_admission: None, anchor: Place::Home,
+            }
+        };
+        assert!(nested(47).canonical_request().unwrap().decode().is_ok());
+        assert_eq!(nested(48).canonical_request().unwrap_err().code, crate::errors::TRANSACTION_ENCODING);
+        assert!(proto::GuardedWrite::decode(guarded_write(&nested(48)).encode_to_vec().as_slice()).is_err());
+    }
 
     #[test]
     fn standalone_request_and_receipt_round_trip_canonical_encoding() -> Result<()> {

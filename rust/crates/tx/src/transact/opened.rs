@@ -1,0 +1,80 @@
+//! What an opening of a recorded decision reads, taken from the record before it is sealed.
+//!
+//! An opening refuses a record whose request or submit frame does not decode, whose frame states another answer than its
+//! receipt, or whose owner sections disagree with its batch. Such a record would be acknowledged and its database could
+//! never open again. [`ResolvedTransact::check_opens`] asks the same questions of the decision itself, and a
+//! [`crate::replay::RecordedDecision`] is made only of one that passes. The request and frame decoded for it are the ones
+//! the acknowledged decision is folded with, so an append decodes them once.
+
+use std::sync::{Arc, OnceLock};
+
+use rtdb_typed::{generation_floor::GenerationFloors, submit::{Evidence, batch_digest}};
+use rtdb_value::error::Result;
+
+use super::{GuardedWrite, ResolvedTransact};
+use crate::{adapter::SubmitFrame, errors::invalid_record};
+
+/// The submit frame and the request a record carries, each decoded at most once.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Opened {
+    frame: OnceLock<Arc<SubmitFrame>>,
+    request: OnceLock<Arc<GuardedWrite>>,
+}
+
+impl Opened {
+    /// The record took another submit frame.
+    pub(super) fn reframe(&mut self) { self.frame = OnceLock::new(); }
+}
+
+fn once<T>(slot: &OnceLock<Arc<T>>, read: impl FnOnce() -> Result<T>) -> Result<&T> {
+    if slot.get().is_none() {
+        let _ = slot.set(Arc::new(read()?));
+    }
+    slot.get().map(Arc::as_ref).ok_or_else(invalid_record)
+}
+
+impl ResolvedTransact {
+    /// The submit frame the record carries, `None` for one without.
+    pub(super) fn submit_frame(&self) -> Result<Option<&SubmitFrame>> {
+        self.adapter_frame.as_deref().map(|bytes| once(&self.opened.frame, || SubmitFrame::decode(bytes))).transpose()
+    }
+
+    /// The request the record carries.
+    pub(super) fn decoded_request(&self) -> Result<&GuardedWrite> {
+        once(&self.opened.request, || self.request.as_ref().ok_or_else(invalid_record)?.decode())
+    }
+
+    /// The checks an opening makes of the record, on the decision it will record. `encode_tx_entry` makes the ones on the
+    /// owner sections.
+    pub(crate) fn check_opens(&self) -> Result<()> {
+        self.check_custody_edep()?;
+        self.check_custody_edep_binding()?;
+        self.validate_admission()?;
+        self.check_carried()?;
+        let restored = match (self.submit_frame()?, &self.adapter_frame) {
+            (Some(frame), Some(bytes)) => {
+                frame.check_metadata_digest(self.metadata.submit_digest()?)?;
+                Some(frame.evidence(batch_digest(bytes)))
+            }
+            _ => None,
+        };
+        if restored.is_some() || self.receipt.sources_retired() { self.decoded_request()?; }
+        let floors = restored_floors(restored.as_ref(), || self.decoded_request())?;
+        if self.receipt.adapter != restored || self.metadata.generation_floors() != (!floors.is_empty()).then_some(&floors) {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+}
+
+/// The generation floors a decoder restores of a record: no section carries them, and they follow from the erases of the
+/// arm its request applied.
+pub(super) fn restored_floors<'a>(
+    evidence: Option<&Evidence>, request: impl FnOnce() -> Result<&'a GuardedWrite>,
+) -> Result<GenerationFloors> {
+    let Some(Evidence::Applied { branch, erasures, .. }) = evidence else { return Ok(GenerationFloors::default()) };
+    if erasures.is_empty() { return Ok(GenerationFloors::default()); }
+    let (_, submit) = request()?.adapter_submit().ok_or_else(invalid_record)?;
+    let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+    Ok(GenerationFloors::of_arm(ops))
+}

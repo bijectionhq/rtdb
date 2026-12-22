@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "every transaction batch is framed under the current descriptor": "let batch = TxBatch \\{ payload: super::outcome::encode_for_entry\\(tx\\)\\?, objects: Vec::new\\(\\) \\};\\s*entry\\.push\\(Framed::encode\\(&batch\\)\\?\\);\\s*Entry::new\\(entry\\)"
+        "every transaction batch is framed under the current descriptor": "let batch = TxBatch \\{ payload: super::outcome::encode_for_entry\\(tx\\)\\?, objects: Vec::new\\(\\) \\};\\s*entry\\.push\\(Framed::encode\\(&batch\\)\\?\\);\\s*let entry = Entry::new\\(entry\\)\\?;"
       }
     }
   ]

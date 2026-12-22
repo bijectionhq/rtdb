@@ -323,7 +323,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(input.canonical_request),
-            adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None, appended: None,
+            adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
         },
         typed: Some(typed),
     })
@@ -365,7 +365,7 @@ fn sources_retired(
             census_moment,
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
             reaction_retirements: firing.retirements.clone(),
-            kept_owner: None, appended: None,
+            kept_owner: None, opened: Default::default(), appended: None,
         },
         typed: None,
     })
