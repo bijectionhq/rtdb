@@ -13,7 +13,7 @@
       "order": 76,
       "name": "lean-memory-admission-baseline",
       "expect": {
-        "axiom_reports": 14
+        "axiom_reports": 16
       }
     },
     {

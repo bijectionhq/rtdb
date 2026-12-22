@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Spending
 
 namespace RTDB.Query.MemoryAdmission
 
@@ -159,6 +160,27 @@ theorem ordinary_charge (p c parent child bytes : Nat) :
   unfold reserveOrdinary
   by_cases fits : parent + bytes ≤ p <;> simp [fits]
 
+/-- **The two levels are two budgets of the catalog.** A reservation is admitted exactly
+    when the parent and the child each admit it as `Logkeeper.Budget.slots` of their limit. -/
+theorem ordinary_is_two_budgets (p c parent child bytes : Nat) :
+    (reserveOrdinary p c parent child bytes).1 = true ↔
+      (Logkeeper.Budget.slots p).admit parent bytes = true ∧
+      (Logkeeper.Budget.slots c).admit child bytes = true := by
+  rw [ordinary_charge, Logkeeper.Budget.slots_admit_iff, Logkeeper.Budget.slots_admit_iff]
+  by_cases fits : parent + bytes ≤ p ∧ child + bytes ≤ c
+  · rw [if_pos fits]
+    exact ⟨fun _ => fits, fun _ => rfl⟩
+  · rw [if_neg fits]
+    exact ⟨fun admitted => Bool.noConfusion admitted, fun admitted => absurd admitted fits⟩
+
+/-- **A prepaid region cannot overspend its payer** (`MemoryBudget::prepay`). The payer
+    admitted `bytes` beside `rest`, and the region spends `used` of them. -/
+theorem prepaid_spends_within_payer (limit rest bytes used : Nat)
+    (paid : (Logkeeper.Budget.slots limit).admit rest bytes = true) (part : used ≤ bytes) :
+    (Logkeeper.Budget.slots limit).admit rest used = true :=
+  Logkeeper.Spending.carved_fits (Logkeeper.Budget.slots_laws limit) paid
+    ((Logkeeper.Budget.slots_le_iff limit used bytes).mpr part)
+
 /-- One measured nonempty scan opening, after the first CPU check and before any response.
     The deadline sample precedes the gate lock. An absent gate skips only capacity. -/
 inductive Opening where
@@ -187,6 +209,8 @@ theorem repeated_overtaking (attempts : Nat) :
 #print axioms residual_gap
 #print axioms final_poll_can_overshoot
 #print axioms ordinary_charge
+#print axioms ordinary_is_two_budgets
+#print axioms prepaid_spends_within_payer
 #print axioms single_sample
 #print axioms repeated_overtaking
 #print axioms rounded_up_covers_request
