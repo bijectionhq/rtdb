@@ -175,11 +175,17 @@ impl Seats {
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
     /// reaches every position a quorum sealed, recovered without a writer when none published it, unless `evidence` gives
     /// the segment before the lost one up too ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.
+    ///
+    /// The successor is born before the loss is sealed. So a database that has ended already was dropped, sealed or lost to
+    /// another order meanwhile, and nothing continues it from here.
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, evidence: &decide::LossEvidence, custody_edep: Option<u64>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(lost).await?.ok_or_else(no_head)?;
+        if matches!(&observed.head.value, Head::End { .. }) {
+            return Err(Anomaly::gone(format!("{lost} has ended")));
+        }
         let (durable, _) = self.loss_durable(lost, &observed, evidence).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);

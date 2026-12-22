@@ -10,16 +10,17 @@ Two orders decide it. A fork writes its edge in the parent's lineage register an
 ended. The list reads whether the parent is suspended or ended and then reads the register. So one of them sees the other.
 
 Production correspondence:
-- `Fork.edge`: `Seats::arm_fork_edge`. `Fork.judged`: the last `forkable_parent` of `Seats::prepare_fork`, and the
-  `require_fork_parent` of `Seats::fork_root` for a fork in one step. Both reads are linearizable register reads.
+- `Fork.edge`: `Seats::arm_fork_edge`. `Fork.judged`: the last `forkable_parent` of `Seats::prepare_fork`, the read of the
+  parent's head in `Seats::fork_root` for a fork in one step, and the one in `Seats::loss_successor_root`. Each of them is a
+  linearizable register read and refuses a parent that ended, except at a sealed cut that is still retained.
 - `Listing.judged`: the parent's head as `LifecycleActs::read` observes it for `LifecycleRead::Forks`. `Listing.registered`:
   `rtdb_lineage::lineage::recorded_forks`, which reads the edges and the pending link before the index of the children.
 - `stops t`: at `t` the parent's committed head is suspended at the epoch of the answer, or ended for good.
 - That an edge goes only after its birth is linked to the parent or refused for good is `RTDB.System.Compose.Lifecycle`
   with `settle_birth`, so every fork whose edge was written before the register was read is on the list or is never born.
 
-Two births are outside: the fork that a Restore keeps, which that same suspension admitted, and the successor of a declared
-loss, whose id the ended head names.
+One birth is outside: the fork that a Restore keeps, which that same suspension admitted. A Drop ends that exception, because
+`fork_root` then refuses it as any other.
 -/
 
 namespace RTDB.Cell.ForkList

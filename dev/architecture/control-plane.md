@@ -760,7 +760,11 @@ If the caller of a judged Drop never repeats it, the database stays stopped unti
 `ListForks` tells the one who deletes a database which copies of it live, because a fork that a Restore removed from the caller's own catalog is recorded nowhere else.
 It reads the lineage register, which names every direct child whatever restore came later, and each attempt that may still bear one.
 A child that is lost comes with its successor, and one whose disposal finished is not on the list.
-For forks of forks the caller suspends the fork and asks for it in turn.
+For forks of forks the caller asks for the fork in turn, and suspends it first if it lives.
+A fork that ended or was lost can have living forks of its own.
+It needs no Suspend, answers under any writer epoch, and keeps its records until the last fork of it is gone, because its disposal waits for them.
+`Forbidden` never says that no fork is left: a hosted caller also gets it once the disposal removed the birth record.
+A replacement that another Cell imported after the loss of a region is not on the list.
 A caller sees the forks of its own audience and those that nobody was given yet, and only the number of the others.
 
 | `ForksPage.more` | A fork that the pages do not name |
@@ -770,7 +774,8 @@ A caller sees the forks of its own audience and those that nobody was given yet,
 | `open` | can begin at any time, also from the retained cut of a sealed or split database |
 
 A fork opens its edge in the register before it is judged by the parent's standing for the last time, and the list reads the standing before the register, so one of the two sees the other (`RTDB.Cell.ForkList`).
-Two births follow a paused list all the same: the fork that a Restore keeps under that suspension, and the successor that a lost database names.
+One birth follows a paused list all the same: the fork that a Restore keeps under that suspension.
+Once the parent is dropped, that fork is refused too (`Seats::fork_root`), and so is the successor of a loss that was not yet recorded (`Seats::loss_successor_root`).
 So the caller reads the list once more after the Drop, and that answer is final.
 SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
 
@@ -781,6 +786,7 @@ A database that was resumed or replaced in between refuses the drop, and the ope
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
+`DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
 The issuer states that id where it decides, because an id copied from the order proves nothing.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.

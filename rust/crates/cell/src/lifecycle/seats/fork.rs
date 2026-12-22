@@ -821,12 +821,19 @@ impl Seats {
         custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, kept_by: Option<AdmittedRestore>,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(parent).await?.ok_or_else(no_head)?;
-        let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position), kept_by).await?;
-        let move_parent = moving.then_some(&observed);
+        let log = self.log(parent);
+        let moving = self.require_fork_parent(&log, &observed, Version(cut_position), kept_by).await?;
+        // The edge is open, so a list of the parent's forks that does not name this one saw an ended parent before this read
+        // (`RTDB.Cell.ForkList`). Only a sealed cut that is still retained is forked after the end.
+        let ended = !moving && matches!(&observed.head.value, Head::End { .. });
+        if ended && !self.retained_terminal_cut(&log, parent, &observed.head, Version(cut_position)).await? {
+            return Err(Anomaly::gone(format!("{parent} has ended")));
+        }
+        let fixed_parent = (moving || ended).then_some(&observed);
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                let time_micros = match move_parent {
+                let time_micros = match fixed_parent {
                     Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
                     None => self.cut_time(parent, Version(cut_position)).await?,
                 }.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
@@ -840,7 +847,7 @@ impl Seats {
         };
         let from = ForkFrom::Position(cut_position);
         self.write_fork_staging(child, |staging| async move {
-            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), move_parent, terms).await?;
+            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), fixed_parent, terms).await?;
             self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
         }).await
     }

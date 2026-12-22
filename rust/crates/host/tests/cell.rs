@@ -3079,6 +3079,62 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
     }
 }
 
+// A list of forks that says `never` is final, also for a birth that was ordered before the Drop and stopped before it judged
+// its parent. A Restore that keeps the undone head bears that fork in one step, and a declared loss bears its successor.
+// Setup: one parked parent. One attempt stops before it opens its edge, and one between its edge and its judgment.
+// Actions and assertions: the parent is dropped and listed, and each attempt then goes on. It is refused and bears nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_birth_that_stalled_over_the_drop_of_its_parent_bears_nothing() {
+    use rtdb_cell::lifecycle::{acts::{BirthAdmission, BirthPlan}, desk::LifecycleRead, fork_list_step::ForkGrowth};
+    use rtdb_lineage::lineage;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (position, _) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let source = node.registers().control_records().require_rebuildable(
+        &rtdb_cell_records::records::Cell::new(cell_support::CELL), parent,
+    ).await.unwrap();
+    let kept = BirthPlan::Forked { custody_edep: None, kept_by: None, parent: source.clone(), cut_position: position, filter: None, window: None };
+    let successor = BirthPlan::LossSuccessor {
+        lost: source, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, custody_edep: None,
+        evidence: LossEvidence {
+            keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-keeper-a".into()], statement: "terminated".into(), confirmed: true,
+        },
+    };
+    let mut attempts = Vec::new();
+    for plan in [kept, successor] {
+        for armed in [false, true] {
+            let child = Db(uuid::Uuid::new_v4());
+            if armed {
+                let (objects, attempt) = (cell.objects(), uuid::Uuid::new_v4());
+                if matches!(plan, BirthPlan::Forked { .. }) {
+                    lineage::open_birth_edge(&objects, parent.0, child.0, now_micros(), attempt, i64::MAX, None).await.unwrap();
+                } else {
+                    lineage::open_loss_edge(&objects, parent.0, child.0, now_micros(), attempt, i64::MAX).await.unwrap();
+                }
+            }
+            attempts.push((child, armed, plan.clone()));
+        }
+    }
+    assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
+    let LifecycleReadAnswer::Forks(Some(list)) = node.acts().read(LifecycleRead::Forks { db: parent, after: None }).await.unwrap()
+        else { panic!("a dropped database answers with its forks") };
+    assert_eq!(list.growth, ForkGrowth::Never);
+    let listed: std::collections::BTreeSet<_> = list.forks.iter().map(|fork| fork.child).collect();
+    assert_eq!(listed, attempts.iter().filter(|(_, armed, _)| *armed).map(|(child, ..)| *child).collect());
+
+    let terms = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+    for (child, _, plan) in attempts {
+        let refused = node.seats().birth(child, &plan, terms(), BirthAdmission::Replay).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::GONE, "{refused:?}");
+        assert!(matches!(node.log().database(child.0).head().await, Err(logkeeper_contract::Refusal::NotFound)));
+        assert!(!lineage::has_child(&cell.objects(), parent.0, child.0).await.unwrap());
+    }
+    node.kill().await;
+}
+
 // A fork whose parent was dropped, retried under one child id until the parent's disposal closes it, and after.
 // Setup: one cell, one parked parent, dropped, with an exact cut to fork. Another attempt under the same child id opened its
 //    edge before the disposal and stalled.

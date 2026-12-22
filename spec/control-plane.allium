@@ -1587,7 +1587,7 @@ rule ListTheForksOfADatabase {
     -- The list holds every database born of this one and every attempt that may still bear one, whatever restore the database had since. A child leaves it only by its certified disposal, or because its birth was refused for good.
     -- The parent's committed standing is read before its lineage register. A fork opens its edge in that register before the parent is judged for the last time, so a fork that is missing from the list is refused while that standing lasts.
     -- A suspension pauses further forks while it stands. A Drop, a declared loss and the closing of the register by the disposal end them for good. A sealed or a split parent can be forked while its cut is retained.
-    -- The fork that a Restore keeps under the suspension and the successor of a declared loss are the two births that may follow.
+    -- The fork that a Restore keeps under the suspension is the one birth that may follow. It is refused once the parent is dropped, as is the successor of a loss that was not yet recorded.
     -- A hosted caller is told only how many forks belong to another audience.
     when: ForksListed(desk, database)
 

@@ -22,7 +22,7 @@ pub enum ParentStands {
     Retained,
     /// A Drop ended it.
     Dropped,
-    /// It was declared lost. Its named successor alone can still be born of it.
+    /// It was declared lost. Its named successor was born before that.
     Lost,
 }
 
@@ -39,7 +39,7 @@ pub enum ForkGrowth {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// `prepare_fork` and `birth` refuse a parent that stands so for good, and an edge is refused by a closed register.
+/// `prepare_fork`, `fork_root` and `loss_successor_root` refuse a parent that stands so for good, and an edge is refused by a closed register.
 pub open spec fn refuses_for_good(parent: ParentStands, closed: bool) -> bool {
     closed || parent is Dropped || parent is Lost
 }

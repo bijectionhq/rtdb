@@ -350,7 +350,9 @@ message ForkReply {
 }
 
 // DiscardFork takes the original ForkRequest in ORDER mode, with its retry key. The discard has a receipt of its own.
-// The original scoped provisioning principal and immutable reservation authenticate disposal.
+// Any caller that may fork the parent can order it, not only the principal that ordered the fork. It has to name the
+// parent, the cut and the feed key that the fork was recorded with, and is refused if one differs. An attached fork is
+// never discarded: Drop ends it.
 // Each admitted staging attempt arms its own durable collection before writing any child storage.
 // After the named staging deadline, RTDB fences outstanding uploads and checks their digests against the provider.
 // The hidden object's physical publication precedes the signed birth. Public Attach controls name and grant visibility.
@@ -696,9 +698,19 @@ message ReadSuspensionReply {
 // disposal is finished. A scope is judged as ReadSuspension judges it, except that an ended database answers under any
 // epoch.
 //
-// The list is direct. Ask again for each fork, after a Suspend of it, to follow the forks of forks.
-// It is complete when the last page has no next and no page said open. Read it once more after the Drop, because a
+// The list is direct. To follow the forks of a fork, ask again with its id:
+//   - A living one first needs a Suspend, or its own list says open.
+//   - One that is ENDED or LOST can still have living forks of its own. It takes no Suspend and needs none. Ask for it
+//     under any writer epoch, such as 1. Its disposal waits for every fork of it, so it answers as long as one lives.
+//   - The successor of a LOST one has a list of its own.
+//   - One that is not attached is in no audience, so a hosted caller is refused Forbidden. Nobody can have forked it
+//     through this service. DiscardFork ends it.
+// The list is complete when the last page has no next and no page said open. Read it once more after the Drop, because a
 // Restore under the same suspension can still have kept one.
+//
+// Forbidden never means that no fork is left. It also answers for a database whose disposal removed the record of its
+// audience, and then the caller cannot tell the two apart. Only a page says what is left.
+// The list knows this cell alone. A replacement that another cell imported after the loss of a region is not in it.
 
 message ListForksRequest {
   rtdb.data.v1.ScopeRef scope = 1;
@@ -717,7 +729,9 @@ message ListForksReply {
 message ForksPage {
   // Whether a fork can begin that the pages do not name.
   oneof more {
-    // Not while this suspension stands. A fork begins only once it is lifted, and that retires its epoch.
+    // Not while this suspension stands. A fork begins only once it is lifted, and that retires its epoch. One is excepted:
+    // the fork that a Restore of this suspended database keeps. It can still be born while the suspension stands, so read
+    // the list again after the Drop.
     SuspensionReceipt suspended = 1;
     // Never. The database was dropped or declared lost, or its disposal closed it.
     rtdb.data.v1.Empty never = 2;
@@ -729,7 +743,7 @@ message ForksPage {
   uint64 withheld = 5;
   // Asks for the next page. Empty on the last one.
   bytes next = 6;
-  // The database that continues this one after a declared loss. It may not be born yet, also when more says never.
+  // The database that continues this one after a declared loss. It was born before the loss was recorded.
   bytes successor = 7;
 }
 
@@ -739,7 +753,7 @@ message ForkListing {
     // An attempt stands and may still make this database, or ends without it.
     STATE_BIRTH_UNDER_WAY = 1;
     STATE_LIVING = 2;
-    // A Drop, a terminal seal or a split ended it. Its disposal takes it off the list.
+    // A Drop, a terminal seal or a split ended it. Its disposal takes it off the list, and waits for the forks of it.
     STATE_ENDED = 3;
     // It was declared lost, and successor continues it.
     STATE_LOST = 4;
