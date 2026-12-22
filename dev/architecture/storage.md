@@ -122,6 +122,10 @@ A valid deeper component called `keys` must be checked again when removing a pro
 Joining valid names keeps the first component intact and checks the combined extent before appending.
 Stripping a directory starts after a whole slash code point, even when either side contains multibyte characters.
 At a fixed register mount and admission directory, qualification and stripping recover the same catalog page name and therefore the same issued number.
+The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final slash after qualification, with an explicit size check.
+A present name that lies outside that byte prefix is skipped.
+An in-range row must start with the entire configured provider base when one exists.
+Missing names, wrong bases and malformed public keys leave inventory coverage unknown.
 The provider still has to list the entire requested range.
 
 ## Home and serving accounts

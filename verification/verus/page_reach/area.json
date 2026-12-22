@@ -119,9 +119,219 @@
     "proof::mounted::hex_chars": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::hex_component": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::spelling": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::mounted": "verification/verus/page_reach/mounted.rs",
+    "proof::path::delimited": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::suffix": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
+    "proof::mounted::flat": "verification/verus/page_reach/mounted.rs",
+    "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
+    "private_root": {
+      "defect": "Permit a key whose first component belongs to the key home.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !allowed(raw, true) || reserved(raw) {",
+          "replace": "if !allowed(raw, true) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "validated",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "dot_component": {
+      "defect": "Permit a private provider component below the first slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "matches!(b, b'.' | b'/')",
+          "replace": "matches!(b, b'/')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "allowed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_component": {
+      "defect": "Accept an empty final path component.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": " || raw[raw.len() - 1] == b'/'",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_only": {
+      "defect": "Treat a textual prefix as a complete parent directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": " && raw[base.len()] == b'/'",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_itself": {
+      "defect": "Omit the directory itself from inclusive containment.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "same || Self::below(self.as_str().as_bytes(), directory)",
+          "replace": "Self::below(self.as_str().as_bytes(), directory)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "is_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_suffix": {
+      "defect": "Discard the original suffix when qualifying a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.push_str(other);",
+          "replace": "path.push_str(self.as_str());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "strip_reserved": {
+      "defect": "Return a newly exposed private root as an object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if reserved(rest.as_bytes()) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "strip_prefix",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "missing_name": {
+      "defect": "Drop an unnamed row as if outside the requested range.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let Some(raw) = input else { return Err(()); };",
+          "replace": "let Some(raw) = input else { return Ok(None); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outside_inventory": {
+      "defect": "Reject a disjoint row instead of skipping it.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !starts(raw.as_bytes(), prefix.as_bytes()) { return Ok(None); }",
+          "replace": "if !starts(raw.as_bytes(), prefix.as_bytes()) { return Err(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invalid_inventory": {
+      "defect": "Silently skip malformed names inside the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "if !allowed(bytes, true) { return Err(()); }",
+          "replace": "if !allowed(bytes, true) { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_base": {
+      "defect": "Treat a rejected provider base as an out-of-scope row.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let Some(name) = Self::suffix(raw, root) else { return Err(()); };",
+          "replace": "let Some(name) = Self::suffix(raw, root) else { return Ok(None); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_directory": {
+      "defect": "Drop the delimiter from the provider listing request.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "Some(delimited(self.0))",
+          "replace": "Some(self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "forget_source": {
       "defect": "Forget the source cursor before examining a destination listing.",
       "mutate": [
@@ -785,125 +995,6 @@
           "file": "verification/verus/page_reach/visits.rs",
           "function": "expand",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "private_root": {
-      "defect": "Permit a key whose first component belongs to the key home.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "if !allowed(raw, true) || reserved(raw) {",
-          "replace": "if !allowed(raw, true) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "validated",
-          "category": "constructed value may fail to meet its declared type invariant"
-        }
-      ]
-    },
-    "dot_component": {
-      "defect": "Permit a private provider component below the first slash.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "matches!(b, b'.' | b'/')",
-          "replace": "matches!(b, b'/')"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "allowed",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "empty_component": {
-      "defect": "Accept an empty final path component.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": " || raw[raw.len() - 1] == b'/'",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "prefix_only": {
-      "defect": "Treat a textual prefix as a complete parent directory.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": " && raw[base.len()] == b'/'",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "below",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "directory_itself": {
-      "defect": "Omit the directory itself from inclusive containment.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "same || self.below(directory)",
-          "replace": "self.below(directory)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "is_under",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "drop_suffix": {
-      "defect": "Discard the original suffix when qualifying a key.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "path.push_str(other);",
-          "replace": "path.push_str(self.as_str());"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "joined",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "strip_reserved": {
-      "defect": "Return a newly exposed private root as an object key.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "find": "if reserved(rest.as_bytes()) { return None; }",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/path.rs",
-          "function": "strip_prefix",
-          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     }

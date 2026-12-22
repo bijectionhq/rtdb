@@ -1543,6 +1543,12 @@ The [mounted address proof](../verus/page_reach/mounted.rs) derives path validit
 `under` and `disjoint` give the checked left inverse and injectivity at each directory.
 `mounted` runs the two qualifications for the admission directory and the provider mount, qualifies the listing prefix, strips both components, checks logical containment and feeds the actual bytes to `observe` before issuing a fresh number.
 The two prefixes must agree on write and listing, and their combined lengths plus 91 bytes must fit the addressable string budget.
+`flat` also covers an optional provider base outside those prefixes.
+With one, its length and one extra separator must fit as well.
+The production `listing` and `listed` methods round-trip the qualified row inside the requested directory before stripping begins.
+`sibling` shows that any present name outside that directory is skipped before interpreting the rest of the path.
+The [S3](../../rust/crates/s3/src/blob_store.rs), [GCS](../../rust/crates/gcs/src/blob_store.rs) and [Azure](../../rust/crates/azure/src/blob_store.rs) adapters use the shared [listing entry points](../../rust/crates/blob/src/key.rs).
+The wrappers' choice of request prefix, metadata validation and actual responses remain external.
 Space selection, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 A page of listings and the set of observed continuation tokens are retained, independently of the allocation counter.

@@ -146,10 +146,9 @@ impl ObjectKey {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == child(dir.raw(), self.raw()),
+        ensures out == child(dir.raw(), raw@), raw@.len() <= usize::MAX,
     ))]
-    fn below(&self, dir: &ObjectKey) -> bool {
-        let raw = self.as_str().as_bytes();
+    fn below(raw: &[u8], dir: &ObjectKey) -> bool {
         let base = dir.as_str().as_bytes();
         raw.len() > base.len() && raw[base.len()] == b'/' && starts(raw, base)
     }
@@ -161,7 +160,7 @@ impl ObjectKey {
         let same = self.as_str().as_bytes() == directory.as_str().as_bytes();
         #[cfg(verus_keep_ghost)]
         proof! { if same { assert(self.raw() =~= directory.raw()); } }
-        same || self.below(directory)
+        same || Self::below(self.as_str().as_bytes(), directory)
     }
 }
 
@@ -238,6 +237,25 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires utf8::encode_utf8(raw@).len() < isize::MAX,
+    ensures
+        out@ == raw@.push('/'),
+        utf8::encode_utf8(out@) == utf8::encode_utf8(raw@).push(47u8),
+))]
+fn delimited(raw: String) -> String {
+    let mut path = raw;
+    path.push('/');
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        utf8::encode_utf8_push(raw@, '/');
+        assert((47u32 & 0x7Fu32) == 47u32) by (compute_only);
+        assert(utf8::encode_scalar('/' as u32) =~= seq![47u8]);
+        assert(utf8::encode_utf8(path@) =~= utf8::encode_utf8(raw@).push(47u8));
+    }
+    path
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ObjectKey {
     /// Both operands have already been validated. Only the combined
@@ -251,19 +269,40 @@ impl ObjectKey {
         let other = suffix.as_str();
         let size = base.checked_add(1)?.checked_add(other.as_bytes().len())?;
         if size > isize::MAX as usize { return None; }
-        let mut path = self.0.clone();
-        path.push('/');
+        let mut path = delimited(self.0.clone());
         path.push_str(other);
         #[cfg(verus_keep_ghost)]
         proof! {
             combine(self.raw(), suffix.raw());
-            utf8::encode_utf8_push(self.0@, '/');
             utf8::encode_utf8_concat(self.0@.push('/'), other@);
-            assert((47u32 & 0x7Fu32) == 47u32) by (compute_only);
-            assert(utf8::encode_scalar('/' as u32) =~= seq![47u8]);
             assert(utf8::encode_utf8(path@) =~= self.raw().push(47u8) + suffix.raw());
         }
         Some(Self(path))
+    }
+
+    /// Slice only after a complete delimiter, including on an untrusted
+    /// listing string that has not passed the path grammar yet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_some() == child(base.raw(), utf8::encode_utf8(path@)),
+        out matches Some(rest) ==>
+            utf8::encode_utf8(rest@) == utf8::encode_utf8(path@).skip(base.raw().len() as int + 1) &&
+            utf8::encode_utf8(path@) == base.raw().push(47u8) + utf8::encode_utf8(rest@),
+    ))]
+    fn suffix<'a>(path: &'a str, base: &ObjectKey) -> Option<&'a str> {
+        if !Self::below(path.as_bytes(), base) { return None; }
+        let slash = base.as_str().as_bytes().len();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            utf8::encode_utf8_valid_utf8(path@);
+            after_separator(utf8::encode_utf8(path@), slash as int);
+        }
+        let rest = path.split_at(slash + 1).1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(utf8::encode_utf8(rest@) =~= utf8::encode_utf8(path@).skip(slash + 1));
+            assert(utf8::encode_utf8(path@) =~= base.raw().push(47u8) + utf8::encode_utf8(rest@));
+        }
+        Some(rest)
     }
 
     /// A valid nested name can expose the private root after a strip.
@@ -273,21 +312,81 @@ impl ObjectKey {
         out matches Some(k) ==> self.raw() == prefix.raw().push(47u8) + k.raw(),
     ))]
     pub fn strip_prefix(&self, prefix: &ObjectKey) -> Option<Self> {
-        if !self.below(prefix) { return None; }
-        let path = self.as_str();
-        let slash = prefix.as_str().as_bytes().len();
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            after_separator(self.raw(), slash as int);
-            relative(self.raw(), slash + 1);
-        }
-        let rest = path.split_at(slash + 1).1;
+        let rest = Self::suffix(self.as_str(), prefix)?;
         if reserved(rest.as_bytes()) { return None; }
         #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(utf8::encode_utf8(rest@) =~= self.raw().skip(slash + 1));
-            assert(self.raw() =~= prefix.raw().push(47u8) + utf8::encode_utf8(rest@));
-        }
+        proof! { relative(self.raw(), prefix.raw().len() as int + 1); }
         Some(Self(rest.to_owned()))
+    }
+
+    /// A provider directory ends with a slash. Consume the qualified
+    /// key so the delimiter can share its existing allocation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_some() == (self.raw().len() < isize::MAX),
+        out matches Some(text) ==> utf8::encode_utf8(text@) == self.raw().push(47u8),
+    ))]
+    pub(super) fn listing(self) -> Option<String> {
+        if self.as_str().as_bytes().len() >= isize::MAX as usize { return None; }
+        Some(delimited(self.0))
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn logical(path: Seq<u8>) -> Result<Option<Seq<u8>>, ()> {
+        if private_root(path) { Ok(None) }
+        else if normal(path, true) { Ok(Some(path)) }
+        else { Err(()) }
+    }
+
+    pub(super) open spec fn project(
+        input: Option<&str>, base: Option<&ObjectKey>, requested: Option<&str>,
+    ) -> Result<Option<Seq<u8>>, ()> {
+        if let Some(text) = input {
+            let b = utf8::encode_utf8(text@);
+            if requested matches Some(p) && {
+                let prefix = utf8::encode_utf8(p@);
+                prefix.len() > b.len() || b.take(prefix.len() as int) != prefix
+            } { Ok(None) }
+            else if let Some(root) = base {
+                if child(root.raw(), b) { logical(b.skip(root.raw().len() as int + 1)) }
+                else { Err(()) }
+            } else { logical(b) }
+        } else { Err(()) }
+    }
+
+    pub(super) open spec fn result(answer: Result<Option<ObjectKey>, ()>) -> Result<Option<Seq<u8>>, ()> {
+        match answer {
+            Ok(Some(key)) => Ok(Some(key.raw())),
+            Ok(None) => Ok(None),
+            Err(()) => Err(()),
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ObjectKey {
+    /// An outside row is skipped. A missing name, malformed in-scope
+    /// row or a wrong storage root makes the listing incomplete.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures result(out) == project(input, base, requested),
+    ))]
+    pub(super) fn listed(
+        input: Option<&str>, base: Option<&Self>, requested: Option<&str>,
+    ) -> Result<Option<Self>, ()> {
+        let Some(raw) = input else { return Err(()); };
+        if let Some(prefix) = requested {
+            if !starts(raw.as_bytes(), prefix.as_bytes()) { return Ok(None); }
+        }
+        let key = if let Some(root) = base {
+            let Some(name) = Self::suffix(raw, root) else { return Err(()); };
+            name
+        } else { raw };
+        let bytes = key.as_bytes();
+        if reserved(bytes) { return Ok(None); }
+        if !allowed(bytes, true) { return Err(()); }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(bytes.len() <= usize::MAX); }
+        Ok(Some(Self(key.to_owned())))
     }
 }

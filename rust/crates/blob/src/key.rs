@@ -19,31 +19,25 @@ impl ObjectKey {
 
     /// Builds the physical directory prefix used by flat provider listings.
     pub fn provider_directory_prefix(base: Option<&Self>, directory: Option<&Self>) -> Result<Option<String>> {
-        let prefix = match (base, directory) {
-            (Some(base), Some(directory)) => Some(format!("{}/", base.join(directory)?)),
-            (Some(key), None) | (None, Some(key)) => Some(format!("{key}/")),
-            (None, None) => None,
+        let key = match (base, directory) {
+            (Some(base), Some(directory)) => base.join(directory)?,
+            (Some(key), None) | (None, Some(key)) => key.clone(),
+            (None, None) => return Ok(None),
         };
-        Ok(prefix)
+        key.listing().map(Some).ok_or(Error::MessageTooLarge {
+            size: isize::MAX as usize + 1,
+            maximum: isize::MAX as usize,
+        })
     }
 
     /// Projects a provider's listing key within the requested physical range into the data namespace.
     pub fn from_provider_listing(
         raw: Option<&str>, base: Option<&Self>, physical_prefix: Option<&str>, request: &Self,
     ) -> Result<Option<Self>> {
-        let invalid = || Error::Remote { key: request.to_string(), message: "Invalid object name in storage inventory".into() };
-        let raw = raw.ok_or_else(invalid)?;
-        if physical_prefix.is_some_and(|prefix| !raw.starts_with(prefix)) {
-            return Ok(None);
-        }
-        let logical = match base {
-            Some(base) => raw.strip_prefix(base.as_str()).and_then(|rest| rest.strip_prefix('/')).ok_or_else(invalid)?,
-            None => raw,
-        };
-        if path::reserved(logical.as_bytes()) {
-            return Ok(None);
-        }
-        Self::new(logical).map(Some).map_err(|_| invalid())
+        Self::listed(raw, base, physical_prefix).map_err(|()| Error::Remote {
+            key: request.to_string(),
+            message: "Invalid object name in storage inventory".into(),
+        })
     }
 }
 
@@ -155,6 +149,25 @@ mod tests {
         assert!(ObjectKey::new("keys/private").is_err());
         assert!(ObjectKey::new("realm/é/keys/private").unwrap().strip_prefix(&mount).is_none());
         assert_eq!(ObjectKey::new("realm/é/keys2").unwrap().strip_prefix(&mount).unwrap().as_str(), "keys2");
+    }
+
+    #[test]
+    fn listing_at_a_unicode_mount_restores_only_the_requested_directory() {
+        let base = ObjectKey::new("realm/é").unwrap();
+        let directory = ObjectKey::new("collection/object-admission/catalog/λ").unwrap();
+        let leaf = ObjectKey::new("8000000000000000").unwrap();
+        let page = directory.join(&leaf).unwrap();
+        for root in [None, Some(&base)] {
+            let prefix = ObjectKey::provider_directory_prefix(root, Some(&directory)).unwrap().unwrap();
+            let read = |raw: &str| ObjectKey::from_provider_listing(Some(raw), root, Some(&prefix), &directory);
+            assert_eq!(read(&format!("{prefix}{leaf}")).unwrap().as_ref(), Some(&page));
+            assert_eq!(read(&format!("{}2/{leaf}", prefix.trim_end_matches('/'))).unwrap(), None);
+            assert!(read(&prefix).is_err());
+            assert!(read(&format!("{prefix}bad//name")).is_err());
+            assert!(read(&format!("{prefix}.private")).is_err());
+        }
+        assert_eq!(ObjectKey::provider_directory_prefix(None, None).unwrap(), None);
+        assert!(ObjectKey::from_provider_listing(Some("realm/other/key"), Some(&base), None, &directory).is_err());
     }
 
     #[test]

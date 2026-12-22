@@ -319,6 +319,10 @@ use "./history.allium" as history
 -- Stripping a directory requires a strict descendant and excludes a newly exposed private root.
 -- Joining two validated names only needs space for their bytes and one separator.
 -- An extent beyond the addressable string limit refuses before the append.
+-- A provider directory request ends with a complete slash delimiter.
+-- On a present row, range filtering precedes mount stripping and logical name validation.
+-- A disjoint row or an exposed key-home root is skipped.
+-- A missing name, mismatched base inside the request or invalid public name refuses the inventory.
 value ObjectKey {
     path: String
 }

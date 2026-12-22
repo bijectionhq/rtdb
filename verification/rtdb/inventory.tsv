@@ -1082,9 +1082,9 @@ verification/verus/page_reach/area.json	page_reach	verus	keep	r-w3-reclaim	Candi
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	page_reach	verus	keep	r-w3-reclaim	Quotient by ordered key equality, construction and protection under repeated visits	design	active
 rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	Caller supplies observed claims and live page walks before regional, lineage, seal and lease checks	design	active
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
-rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, component containment, qualification and exact stripping	design	active
+rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active
 verification/verus/page_reach/mounted.rs	-	verus	keep	r-w3-reclaim	Catalog admission through physical mount qualification and logical listing	design	active
-verification/verus/page_reach/mounted.rs	page_reach	verus	keep	r-w3-reclaim	Exact qualification, validated key separation and fresh issue after a relisted reservation	design	active
+verification/verus/page_reach/mounted.rs	page_reach	verus	keep	r-w3-reclaim	Optional provider root, exact qualification, validated key separation and fresh issue after a relisted reservation	design	active
 rust/crates/fold-persisted/src/catalog/pages/read.rs	page_reach	verus	keep	r-w3-reclaim	Caller enumerates pages protected by each live catalog root	design	active
 verification/verus/reclaim_kernel_step/area.json	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_complete_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active
 verification/verus/reclaim_kernel_step/area.json	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_complete_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active

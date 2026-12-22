@@ -92,11 +92,62 @@ proof fn spelling(space: Seq<u8>, id: u64)
     path::combine(address::directory(space), fixed::digits(id, 16));
 }
 
+// A provider may add another configured root before the mounted key.
+// The listing request ends at a component boundary in either case.
+fn flat(base: Option<&ObjectKey>, scope: ObjectKey, physical: &ObjectKey) -> (out: ObjectKey)
+    requires
+        path::child(scope.raw(), physical.raw()),
+        physical.raw().len() <= isize::MAX,
+        base matches Some(root) ==> root.raw().len() + 1 + physical.raw().len() <= isize::MAX,
+    ensures out.raw() == physical.raw(),
+{
+    let key = physical.as_str();
+    if let Some(root) = base {
+        let written = under(root, physical).unwrap();
+        let scoped = under(root, &scope).unwrap();
+        let prefix = scoped.listing().unwrap();
+        proof {
+            let n = root.raw().len() as int;
+            assert(written.raw().take(n) =~= root.raw());
+            assert(written.raw()[n] == 47);
+            assert(written.raw().skip(n + 1) =~= physical.raw());
+            assert(written.raw().take(scoped.raw().len() as int + 1) =~= scoped.raw().push(47u8));
+        }
+        let row = ObjectKey::listed(Some(written.as_str()), base, Some(prefix.as_str()));
+        row.ok().unwrap().unwrap()
+    } else {
+        let prefix = scope.listing().unwrap();
+        assert(physical.raw().take(scope.raw().len() as int + 1) =~= scope.raw().push(47u8));
+        let row = ObjectKey::listed(Some(key), None, Some(prefix.as_str()));
+        row.ok().unwrap().unwrap()
+    }
+}
+
+// A different component sharing the initial text of a directory is
+// outside the request. This decision precedes parsing the rest of the row.
+fn sibling(dir: ObjectKey, raw: &str)
+    requires dir.raw().len() < isize::MAX,
+        !path::child(dir.raw(), utf8::encode_utf8(raw@)),
+{
+    let scope = dir.listing().unwrap();
+    let result = ObjectKey::listed(Some(raw), None, Some(scope.as_str()));
+    proof {
+        let n = dir.raw().len() as int;
+        let bytes = utf8::encode_utf8(raw@);
+        if bytes.len() > n && bytes.take(n + 1) == dir.raw().push(47u8) {
+            assert(bytes.take(n + 1)[n] == 47);
+            assert(bytes[n] == 47);
+            assert(bytes.take(n) =~= dir.raw());
+        }
+    }
+    assert(result == Ok(None));
+}
+
 // Every earlier child observed at the physical register prefix is
 // reflected in the projected destination cursor. Neither a body nor
 // a surviving unit object is needed for this reservation.
 fn mounted(
-    mount: &ObjectKey, permanent: &ObjectKey, space: &[u8; 32], seq: u64,
+    provider: Option<&ObjectKey>, mount: &ObjectKey, permanent: &ObjectKey, space: &[u8; 32], seq: u64,
     directory: String, logical: String, base: u64,
 )
     requires
@@ -104,6 +155,7 @@ fn mounted(
         utf8::encode_utf8(directory@) == address::directory(space@),
         utf8::encode_utf8(logical@) == address::base(space@, seq),
         mount.raw().len() + permanent.raw().len() + 91 <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + permanent.raw().len() + 92 <= isize::MAX,
         base <= 0x4000_0000_0000_0000u64,
 {
     let given = address::key(space, seq, None);
@@ -125,6 +177,7 @@ fn mounted(
     }
     let in_scope = physical.is_under(&scope);
     assert(in_scope);
+    let returned = flat(provider, scope, &physical);
 
     let _ = record.as_str();
     proof {
@@ -133,7 +186,7 @@ fn mounted(
         assert(physical.raw()[n] == 47);
         assert(physical.raw().skip(n + 1) =~= record.raw());
     }
-    let row = physical.strip_prefix(mount).unwrap();
+    let row = returned.strip_prefix(mount).unwrap();
     proof {
         assert(row.raw() =~= record.raw());
         let n = permanent.raw().len() as int;
