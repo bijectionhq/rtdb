@@ -1,5 +1,6 @@
 import RTDB.Erase.Ledger
 import RTDB.Erase.Receipts
+import RTDB.Repr.Summary
 
 namespace RTDB.Erase.Physical
 
@@ -105,6 +106,56 @@ theorem published_predecessor_receipt_blocks_recovery
   · rintro name ⟨item, held, material⟩
     exact plaintextDrained name item held material
   · exact ⟨event, contained, erased⟩
+
+/-- The rows a stored page holds for `table`: one per row header with an authenticated position. -/
+def summarizedRows (table : Table) (headers : Unit → List RTDB.Repr.Summary.Header) (name : Unit)
+    (event : Scope.Event Table Int) : Prop :=
+  ∃ header ∈ headers name, ∃ position : Nat,
+    header.position = some (position : Int) ∧ event = ⟨table, header.iid, position⟩
+
+/-- The page summaries the format writes (`RTDB.Repr.Summary.summarize`, Verus area `page_summary`) cover every row
+their page holds, which is the `sound` premise of `published_predecessor_receipt_blocks_recovery`. -/
+theorem summarized_rows_covered {table : Table} {headers : Unit → List RTDB.Repr.Summary.Header}
+    {summaries : Unit → RTDB.Repr.Summary.Summary}
+    (summarized : ∀ name, RTDB.Repr.Summary.summarize (headers name) = some (summaries name)) :
+    ∀ name event, summarizedRows table headers name event →
+      (RTDB.Repr.Summary.eraseScope table (summaries name)).covers event := by
+  intro name event rows
+  obtain ⟨header, member, position, authenticated, rfl⟩ := rows
+  exact RTDB.Repr.Summary.summarized_erasure_scope_covers table (summarized name) member authenticated
+
+/-- `published_predecessor_receipt_blocks_recovery` over pages the format summarized: the summary premise is
+discharged by `summarized_rows_covered`, so an erased row in such a page is unrecoverable once the predecessor receipt
+is issued. -/
+theorem summarized_predecessor_receipt_blocks_recovery
+    {inventory : Inventory Unit RTDB.Core.KeyName} {live : RTDB.Core.KeyName → Prop}
+    {settled : RTDB.Core.KeyName → Bool} {plan issued : Receipts.ErasureReceipt RTDB.Core.KeyName}
+    {keys : List RTDB.Core.KeyName} {domain : RTDB.Core.Incarnation} {successor : Nat}
+    {table : Table} {headers : Unit → List RTDB.Repr.Summary.Header}
+    {summaries : Unit → RTDB.Repr.Summary.Summary} {erase : Scope.Erase Table Int} {tainted : Unit → Bool}
+    {before : List (Ledger.ManifestEntry Unit)}
+    {after : List (Nat × List (Ledger.ManifestEntry Unit))}
+    (scope : plan.destroyed = predecessor_scope keys domain successor)
+    (receipt : Receipts.issue_receipt plan settled = some issued)
+    (storedWrap : ∀ name key, inventory.stored name → inventory.wraps name key → key ∈ keys)
+    (wrapPublication : ∀ name key, inventory.wraps name key →
+      key.domain = domain ∧ ⟨name, key.generation⟩ ∈ before ++ after.flatMap Prod.snd)
+    (summarized : ∀ name, RTDB.Repr.Summary.summarize (headers name) = some (summaries name))
+    (taintSound : ∀ name,
+      (RTDB.Repr.Summary.eraseScope table (summaries name)).tainted erase → tainted name = true)
+    (previous : ∀ entry ∈ before, entry.generation < successor)
+    (subsequent : ∀ publication ∈ after, Ledger.admit_publish tainted publication.1 publication.2 = true)
+    (irreversible : ∀ key, settled key = true → ¬ live key)
+    (plaintextDrained : ∀ name event, summarizedRows table headers name event → erase.material event →
+      ¬ inventory.plaintext name)
+    {name : Unit} {event : Scope.Event Table Int}
+    (contained : summarizedRows table headers name event) (erased : erase.material event) :
+    ¬ inventory.recoverable live name :=
+  published_predecessor_receipt_blocks_recovery
+    (summary := fun name => RTDB.Repr.Summary.eraseScope table (summaries name))
+    (contents := summarizedRows table headers) scope receipt storedWrap wrapPublication
+    (summarized_rows_covered summarized) taintSound previous subsequent irreversible plaintextDrained
+    contained erased
 
 theorem deletion_only_incomplete {inventory : Inventory Unit Key} {live : Key → Prop}
     {name : Unit} {key : Key} (survivingCopy : inventory.stored name)

@@ -2,6 +2,7 @@ import RTDB.Core.FoldMetaLaws
 import RTDB.Core.Resolve
 import RTDB.Recovery.Readiness
 import RTDB.Read.Ack
+import RTDB.Read.WatchOpening
 
 namespace RTDB.Read.Fresh
 
@@ -31,6 +32,26 @@ theorem token_above_head_detected
     readiness token head true none token false = .regressed :=
   (readiness_regressed_iff_linearizable_below token head token true false none).2
     ⟨rfl, ahead⟩
+
+/-- A database subscription whose opening round is a fresh head observation reaches every acknowledged commit past
+its starting cut, in strictly increasing reports. `CoversAcks` discharges the commits acknowledged before the round
+was sent; `fedAfter` is the feed's premise for the rest: the round follows the feed sample, so a commit acknowledged
+once the round was sent reaches a feed entry after the sample (`WatchOpening.Sampled`). Without the round the feed
+alone misses a commit (`WatchOpening.feed_alone_misses_a_commit`). -/
+theorem subscription_reaches_acknowledged
+    {ackAt : Nat → Nat → Prop} {view : HeadObservation} {held : Nat} {entries : List Nat}
+    (covers : CoversAcks ackAt view)
+    (fedAfter : ∀ ackTime position, ackAt ackTime position → view.invoked ≤ ackTime →
+      ∃ entry ∈ entries, position ≤ entry) :
+    RTDB.Read.WatchOpening.Covers (fun position => ∃ ackTime, ackAt ackTime position) held
+        (RTDB.Read.WatchOpening.reports held view.head entries) ∧
+      (held :: RTDB.Read.WatchOpening.reports held view.head entries).Pairwise (· < ·) := by
+  refine ⟨RTDB.Read.WatchOpening.reports_cover ?_, RTDB.Read.WatchOpening.reports_increase held view.head entries⟩
+  intro position acknowledged
+  obtain ⟨ackTime, acked⟩ := acknowledged
+  by_cases before : ackTime < view.invoked
+  · exact Or.inl (covers ackTime position before acked)
+  · exact Or.inr (fedAfter ackTime position acked (Nat.le_of_not_lt before))
 
 theorem ack_in_every_recovery
     {atPosition durable applied installed : Nat} {readback : Bool}
