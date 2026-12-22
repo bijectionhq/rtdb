@@ -538,6 +538,120 @@ pub(crate) proof fn an_id_condition_is_its_key_condition(front: Seq<u8>, held: S
     }
 }
 
+/// One window of a unit's walk: the entries it reported, and the last of them unless the window came short.
+pub ghost struct UnitWindow { pub seen: Set<Seq<u8>>, pub last: Option<Seq<u8>> }
+
+pub open spec fn since(cursor: Option<Seq<u8>>, key: Seq<u8>) -> bool { cursor matches Some(at) ==> lex::before(at, key) }
+
+pub open spec fn until(last: Option<Seq<u8>>, key: Seq<u8>) -> bool { last matches Some(at) ==> !lex::before(at, key) }
+
+/// A window reports the stored entries of the range after its cursor and up to its last one, and no other.
+pub open spec fn reports_window(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, cursor: Option<Seq<u8>>, window: UnitWindow,
+) -> bool {
+    &&& forall|key: Seq<u8>| #[trigger] window.seen.contains(key)
+        == (stored(key) && holds(range, key) && since(cursor, key) && until(window.last, key))
+    &&& window.last matches Some(at) ==> window.seen.contains(at)
+}
+
+pub open spec fn cursor_of(start: Option<Seq<u8>>, windows: Seq<UnitWindow>, n: int) -> Option<Seq<u8>> {
+    if n <= 0 { start } else { windows[n - 1].last }
+}
+
+/// The windows of a finished walk: each starts after the last entry of the one before, and only the final one has none.
+pub open spec fn finished_walk(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, start: Option<Seq<u8>>, windows: Seq<UnitWindow>,
+) -> bool {
+    &&& windows.len() > 0
+    &&& forall|n: int| 0 <= n < windows.len() ==> reports_window(range, stored, cursor_of(start, windows, n), #[trigger] windows[n])
+    &&& forall|n: int| 0 <= n < windows.len() ==> ((#[trigger] windows[n]).last is None) == (n == windows.len() - 1)
+}
+
+proof fn a_later_window_reports(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, start: Option<Seq<u8>>, windows: Seq<UnitWindow>, from: int, key: Seq<u8>,
+) -> (n: int)
+    requires
+        finished_walk(range, stored, start, windows), 0 <= from < windows.len(),
+        stored(key), holds(range, key), since(cursor_of(start, windows, from), key),
+    ensures from <= n < windows.len(), windows[n].seen.contains(key),
+    decreases windows.len() - from,
+{
+    let window = windows[from];
+    assert(reports_window(range, stored, cursor_of(start, windows, from), window));
+    if until(window.last, key) {
+        assert(window.seen.contains(key));
+        from
+    } else {
+        assert(window.last is Some);
+        assert(cursor_of(start, windows, from + 1) == window.last);
+        a_later_window_reports(range, stored, start, windows, from + 1, key)
+    }
+}
+
+// LAW PRIMARY-WALK-20. The walk of a unit's entries misses none: some window reports each stored entry after its cursor.
+pub proof fn a_unit_walk_reports_every_entry(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, start: Option<Seq<u8>>, windows: Seq<UnitWindow>, key: Seq<u8>,
+) -> (n: int)
+    requires finished_walk(range, stored, start, windows), stored(key), holds(range, key), since(start, key),
+    ensures 0 <= n < windows.len(), windows[n].seen.contains(key),
+{
+    a_later_window_reports(range, stored, start, windows, 0, key)
+}
+
+proof fn last_entries_ascend(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, start: Option<Seq<u8>>, windows: Seq<UnitWindow>, m: int, n: int,
+)
+    requires finished_walk(range, stored, start, windows), 0 <= m <= n < windows.len() - 1,
+    ensures windows[m].last is Some, windows[n].last is Some, !lex::before(windows[n].last->Some_0, windows[m].last->Some_0),
+    decreases n - m,
+{
+    assert(windows[m].last is Some && windows[n].last is Some);
+    let (low, high) = (windows[m].last->Some_0, windows[n].last->Some_0);
+    lex::order(low, high);
+    if m < n {
+        last_entries_ascend(range, stored, start, windows, m, n - 1);
+        let mid = windows[n - 1].last->Some_0;
+        assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
+        assert(windows[n].seen.contains(high));
+        assert(lex::before(mid, high));
+        under(low, mid, high);
+        lex::order(high, low);
+    }
+}
+
+// LAW PRIMARY-WALK-21. And reports it once.
+pub proof fn no_two_windows_report_an_entry(
+    range: Range, stored: spec_fn(Seq<u8>) -> bool, start: Option<Seq<u8>>, windows: Seq<UnitWindow>, m: int, n: int, key: Seq<u8>,
+)
+    requires
+        finished_walk(range, stored, start, windows), 0 <= m < n < windows.len(),
+        windows[m].seen.contains(key), windows[n].seen.contains(key),
+    ensures false,
+{
+    assert(reports_window(range, stored, cursor_of(start, windows, m), windows[m]));
+    assert(reports_window(range, stored, cursor_of(start, windows, n), windows[n]));
+    last_entries_ascend(range, stored, start, windows, m, n - 1);
+    under(windows[m].last->Some_0, windows[n - 1].last->Some_0, key);
+}
+
+// LAW PRIMARY-WALK-22. An entry of the unit is in the unit's range and names its own row, and no entry is of two units.
+pub proof fn an_entry_names_one_unit_and_its_row(digest: Seq<u8>, other: Seq<u8>, key: Seq<u8>)
+    requires digest.len() == 32, other.len() == 32,
+    ensures
+        extends(digest + key, digest),
+        (digest + key).skip(32) == key,
+        extends(digest + key, other) ==> other == digest,
+{
+    let entry = digest + key;
+    assert forall|i: int| 0 <= i < 32 implies entry[i] == digest[i] by {}
+    assert(lex::shared(entry, digest, 32));
+    assert(entry.skip(32) =~= key);
+    if extends(entry, other) {
+        assert forall|i: int| 0 <= i < 32 implies other[i] == digest[i] by { assert(entry[i] == other[i]); }
+        assert(other =~= digest);
+    }
+}
+
 // LAW PRIMARY-WALK-16. A page without a continuation is the last: its walk observed every stored key of its selection.
 // `end` and `keys_left` are the verdicts of `key_walk::window_end` and `key_walk::leaves_keys`.
 pub(crate) proof fn a_page_without_a_continuation_is_the_last(

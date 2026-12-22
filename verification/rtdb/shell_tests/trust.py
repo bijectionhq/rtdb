@@ -1166,6 +1166,21 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
+    def test_unit_page_mutants(self):
+        for law, original, mutant in (
+            ('a unit page seeks after the last entry it read and ends only at a window that came short',
+             'let exhausted = keys.len() < wanted;', 'let exhausted = keys.len() <= wanted;'),
+            ('a unit page seeks after the last entry it read and ends only at a window that came short',
+             'unread = key_walk::after(false, unread, &index::units_key(unit, after), false);', 'unread = key_walk::after(false, unread, &index::units_key(unit, after), true);'),
+            ('a unit page seeks after the last entry it read and ends only at a window that came short',
+             'let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();', ''),
+            ('a unit seek counts the entries the reader keeps',
+             '.filter(|(_, history)| index == KeyIndex::Places || captured.visible(&table, history).is_some())', ''),
+            ('an ordered seek counts the histories visible at its cut',
+             'let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();', 'let counts = |_: &[StoredEvent]| true;'),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

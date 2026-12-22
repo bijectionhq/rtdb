@@ -51,6 +51,7 @@ use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
     filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect},
     index_projection::{ordered_slices, section_key},
+    key_walk,
     maintained::{RankedIndexVersion, TextCorpusMode},
     ordered_merge::{Candidate, OrderedMerge, order_slices, page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
@@ -529,21 +530,21 @@ async fn unit_page<S: SectionSource>(
     let Shape::UnitRows { project, limit, after } = &query.shape else { unreachable!() };
     let limit = effective_limit(*limit);
     let wanted = limit + 1;
-    let (mut lower, upper) = index::unit_entries(unit);
+    let mut unread = index::unit_entries(unit);
     if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
-        lower = index::row_point(&index::units_key(unit, after)).1;
+        unread = key_walk::after(false, unread, &index::units_key(unit, after), false);
     }
     let mut page = Vec::new();
     let mut kept_page_bytes: u64 = 0;
     let mut emitted = 0;
     let mut last = None;
     loop {
-        let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![(lower, upper.clone())], Some(wanted), budget).await?;
+        let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![unread.clone()], Some(wanted), budget).await?;
         let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
         let exhausted = keys.len() < wanted;
         let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
         let Some(next) = keys.last() else { break; };
-        lower = index::row_point(&index::units_key(unit, next)).1;
+        unread = key_walk::after(false, unread, &index::units_key(unit, next), false);
 
         let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
         let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();

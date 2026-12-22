@@ -58,6 +58,30 @@
       "require": {
         "a persisted page is charged to the row window before it is decoded": "if\\s+let\\s+Some\\(window\\)\\s+=\\s+allowance\\s+\\{\\s+window\\.read_persisted\\(cached\\.entry\\.batch\\.num_rows\\(\\)\\)\\?;\\s+\\}[\\s\\S]*?window\\.read_persisted\\(self\\.opened_page_rows\\(page,\\s+memory,\\s+reader\\)\\.await\\?\\)\\?;\\s+\\}\\s+let\\s+bytes[\\s\\S]*?window\\.read_persisted\\(opened\\.file\\.page_rows\\(page\\)\\?\\)\\?;\\s+\\}\\s+let\\s+\\(batch,\\s+charged\\)\\s+=\\s+self\\.decode_parquet_page\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "a unit page seeks after the last entry it read and ends only at a window that came short": "let mut unread = index::unit_entries\\(unit\\);\\s*if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*unread\\ =\\ key_walk::after\\(false,\\ unread,\\ \\&index::units_key\\(unit,\\ after\\),\\ false\\);\\s*\\}[\\s\\S]*?loop \\{\\s*let\\ entries\\ =\\ source\\.keys\\(KeyIndex::Units,\\ \\&query\\.predicate\\.table,\\ vec!\\[unread\\.clone\\(\\)\\],\\ Some\\(wanted\\),\\ budget\\)\\.await\\?;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\ index::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let\\ exhausted\\ =\\ keys\\.len\\(\\)\\ <\\ wanted;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let\\ Some\\(next\\)\\ =\\ keys\\.last\\(\\)\\ else\\ \\{\\ break;\\ \\};\\s*unread\\ =\\ key_walk::after\\(false,\\ unread,\\ \\&index::units_key\\(unit,\\ next\\),\\ false\\);[\\s\\S]*?if\\ exhausted\\ \\{\\ break;\\ \\}\\s*\\}\\s*Ok\\(Answer::Rows\\ \\{\\ rows:\\ page,\\ resume:\\ None\\ \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a unit seek counts the entries the reader keeps": "let\\ found\\ =\\ seek_limited_ranges\\(captured,\\ \\&table,\\ ranges,\\ wanted,\\ budget\\)\\.await\\?;\\s*for\\ range\\ in\\ \\&found\\ \\{\\ complete_places\\(range\\.len\\(\\)\\)\\?;\\ \\}\\s*let entries = found\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|\\(_,\\ history\\)\\|\\ index\\ ==\\ KeyIndex::Places\\ \\|\\|\\ captured\\.visible\\(\\&table,\\ history\\)\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "an ordered seek counts the histories visible at its cut": "let\\ counts\\ =\\ \\|events:\\ \\&\\[StoredEvent\\]\\|\\ self\\.visible\\(table,\\ events\\)\\.is_some\\(\\);\\s*let\\ seek\\ =\\ self\\.storage\\.seek_ranges\\(\\&self\\.head,\\ table,\\ self\\.cut,\\ \\&seeks,\\ \\&counts,\\ \\&mut\\ budget\\.0\\)\\.await\\?;"
+      }
     }
   ]
 }

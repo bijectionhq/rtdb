@@ -1,12 +1,13 @@
 {
-  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
+  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, the windows of a unit, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/format/src/statistics.rs",
-    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/typed/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -80,7 +81,14 @@
     "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
     "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
     "proof::laws::a_page_reports_its_keys": "verification/verus/primary_walk/laws.rs",
-    "proof::laws::a_point_page_reports_its_key": "verification/verus/primary_walk/laws.rs"
+    "proof::laws::a_point_page_reports_its_key": "verification/verus/primary_walk/laws.rs",
+    "proof::key_walk::unit_entry": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::entry_row": "rust/crates/typed/src/key_walk.rs",
+    "proof::laws::a_later_window_reports": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_unit_walk_reports_every_entry": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::last_entries_ascend": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::no_two_windows_report_an_entry": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::an_entry_names_one_unit_and_its_row": "verification/verus/primary_walk/laws.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -454,6 +462,40 @@
           "file": "verification/verus/primary_walk/laws.rs",
           "function": "a_page_reports_its_keys",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_unit_entry_drops_a_key_byte": {
+      "defect": "Read a row key one byte into the storage key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "&entry[DIGEST_BYTES..entry.len()]",
+          "replace": "&entry[DIGEST_BYTES + 1..entry.len()]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "entry_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_unit_window_claims_past_its_last": {
+      "defect": "Let a window that reported a last entry claim the entries after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "find": "last matches Some(at) ==> !lex::before(at, key) }",
+          "replace": "last matches Some(at) ==> at == at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/primary_walk/laws.rs",
+          "function": "no_two_windows_report_an_entry",
+          "category": "postcondition not satisfied"
         }
       ]
     }

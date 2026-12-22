@@ -2248,6 +2248,8 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_point_range_holds_its_key_alone` | A point range selects one key, even where another id extends it. | `seek::after_row` |
 | `a_comparison_is_its_key_range`, `keys_of_a_place_order_as_its_ids` | A comparison of an id with a constant is the key range the page narrows to, and keys of one place order as its ids. | `compared`, `narrow` |
 | `an_id_condition_is_its_key_condition` | A comparison of an id, or a prefix of it, is the same condition on the storage key, so the narrowed range holds each row that meets it and no other. | `place_range`, through `compared` and `begun` |
+| `a_unit_walk_reports_every_entry`, `no_two_windows_report_an_entry` | The windows of a unit's walk report each of its entries once, whether or not a window holds a row the page keeps. | `unit_page`, through `after` |
+| `an_entry_names_one_unit_and_its_row` | A unit's range holds the entry of each row put with the unit, the entry names that row, and no entry is of two units. | `units_key`, `unit_row`, `unit_entries` |
 | `a_page_without_a_continuation_is_the_last` | A page ends the chain only when no range is left, so its walk observed the whole selection. | `PrimaryWalk::unresolved`, `leaves_keys`, `window_end` |
 | `a_later_slice_is_in_an_owed_key` | A continuation's ranges hold every slice after its cursor. | `after` |
 | `some_page_delivers_each_slice`, `no_two_pages_deliver_a_slice` | A finished chain of pages delivers each slice once. | `primary_cmp` |

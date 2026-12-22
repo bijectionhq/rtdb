@@ -81,7 +81,7 @@ pub fn posting_place<'a>(table: &TableRef, key: &'a [u8]) -> Option<std::borrow:
     let (_, suffix) = table.table.rsplit_once('$')?;
     match suffix {
         "places" | "expires" | "changes" => split_ordered_place_cow(key).map(|(place, _)| place),
-        "units" => split_key(key.get(DIGEST_BYTES..)?).map(|(place, _)| Cow::Borrowed(place)),
+        "units" => split_key(key.get(crate::key_walk::DIGEST_BYTES..)?).map(|(place, _)| Cow::Borrowed(place)),
         _ => None,
     }
 }
@@ -99,7 +99,7 @@ pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_place(place)) 
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 
 /// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
-pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [UnitDigest::of(unit).0.as_slice(), key].concat() }
+pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(&UnitDigest::of(unit).0, key) }
 
 /// The held-image postings also carry the hold's erasure attachments.
 pub fn is_held_units(table: &TableRef) -> bool {
@@ -114,13 +114,7 @@ pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(un
 pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec()) }
 
 /// The storage key of the row a `units` entry names: the key after the entry's unit digest.
-pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> {
-    let key = entry.get(DIGEST_BYTES..)?;
-    (!key.is_empty()).then(|| key.to_vec())
-}
-
-/// How many bytes a `units` entry's unit digest takes.
-const DIGEST_BYTES: usize = 32;
+pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(entry) }
 
 /// The unit a top-level conjunct of `filter` requires `_units` to contain: every row the filter admits carries it, so a
 /// seek of that unit's `units` entries finds every row it can match, at every place.

@@ -2206,6 +2206,28 @@ fn a_unit_page_resumes_exclusively_at_a_new_cut() {
 }
 
 #[test]
+fn a_unit_page_passes_the_windows_that_hold_none_of_its_rows() {
+    use rtdb_typed::filter::{Column, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let elsewhere = |id| {
+        let mut mutation = put(id, "elsewhere", b"unit/subject");
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.place = b"aa".to_vec();
+        mutation
+    };
+    // Each window of the walk holds two entries, and the first two windows hold none of the selected place.
+    apply(&mut db, 2, vec![elsewhere(1), elsewhere(2), elsewhere(3), elsewhere(4), put(5, "last", b"unit/subject")]);
+    let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
+    query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
+    let mut read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
+    assert_eq!(rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), vec![vec![5]]);
+    assert_eq!(resume, None);
+}
+
+#[test]
 fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     use rtdb_typed::filter::Keyset;
     use rtdb_value::place::row_key;

@@ -23,7 +23,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*lower = index::row_point\\(&index::units_key\\(unit, after\\)\\)\\.1;.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[\\(lower, upper\\.clone\\(\\)\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?let\\s*next_resume\\s*=\\s*Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);"
+        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*unread = key_walk::after\\(false, unread, &index::units_key\\(unit, after\\), false\\);.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?let\\s*next_resume\\s*=\\s*Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);"
       }
     },
     {
