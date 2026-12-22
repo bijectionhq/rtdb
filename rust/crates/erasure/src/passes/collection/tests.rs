@@ -2741,7 +2741,8 @@ mod erase_retirement {
     async fn finished_duplicate_outlives_the_cached_review_until_claim_and_lease_settle() {
         use super::super::{LeaseScope, Reachability, Release, RetirementBatch, claim_lease_scopes};
         use rtdb_store::register::Db;
-        use rtdb_unit_store::{publication::{UploadTag, WriterEpoch}, unit_name::UnitName};
+        use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+        use rtdb_value::coord::WriterEpoch;
 
         let (cell, ledger, writer) = retirement_fixture();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();

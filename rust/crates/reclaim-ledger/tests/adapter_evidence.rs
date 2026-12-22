@@ -3,7 +3,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_layout::FIXED;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
-use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, publication::WriterEpoch, unit_store::UnitStore};
+use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, unit_store::UnitStore};
+use rtdb_value::coord::WriterEpoch;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, receipt_seals};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use {rtdb_keys::names::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};
@@ -29,7 +30,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     assert!(matches!(raw.read(&at_rest, None, &ctx).await, Err(Error::MissingObject(_))));
 
     let publication = Arc::new(PublicationKeys::new(keys, LineageId([6; 16])));
-    let writer = store.sealing(publication.clone(), UploadTag::writer(Arc::new(store.clone()), database, WriterEpoch::new(7)));
+    let writer = store.sealing(publication.clone(), UploadTag::writer(Arc::new(store.clone()), database, WriterEpoch(7)));
     receipt_seals::record_restore(writer.as_ref(), "d", database, &retry, evidence.clone()).await.unwrap();
 
     let claimed = CollectionRecords::new(&store).claims(database).await.unwrap();

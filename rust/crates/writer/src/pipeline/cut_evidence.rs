@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
-use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch}, unit_store::LineageStore};
+use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
 use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use std::sync::Arc;
 
@@ -838,7 +838,7 @@ impl ArchiveSource {
     /// own publications are.
     fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
         ArchiveFeed {
-            tag: UploadTag::writer(Arc::clone(&self.store), database, PublicationEpoch::new(epoch.0)),
+            tag: UploadTag::writer(Arc::clone(&self.store), database, epoch),
             source: self.clone(),
             database,
             epoch,

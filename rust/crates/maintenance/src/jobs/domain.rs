@@ -746,7 +746,7 @@ impl DomainJobs {
         let tag = rtdb_unit_store::publication::UploadTag::writer_leased(
             Arc::clone(&self.store),
             db_id,
-            rtdb_unit_store::publication::WriterEpoch::new(root.epoch),
+            rtdb_value::coord::WriterEpoch(root.epoch),
             root.upload_expires,
         ).projected_at(root.frontier());
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }

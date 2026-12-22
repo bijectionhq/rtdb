@@ -24,10 +24,11 @@ use rtdb_store::{
     register::{Db, RegisterStore},
 };
 use rtdb_unit_store::{
-    publication::{UploadTag, WriterEpoch},
+    publication::UploadTag,
     unit_name::UnitName,
     unit_store::{PlaintextTier, UnitStore},
 };
+use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Notify;
 use uuid::Uuid;
 

@@ -1923,7 +1923,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_sibling_provider_root_cannot_claim_a_checkpoint_page_for_this_mount() {
-        use crate::publication::WriterEpoch;
+        use rtdb_value::coord::WriterEpoch;
         let (raw, store, _, _) = provider_store().await;
         let root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
         let (opened, _) = raw.open_with_retirement(&root).unwrap();
@@ -1931,7 +1931,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(17);
         let page = ObjectKey::new(format!("catalog/{}/page", database.simple())).unwrap();
         let publication = store.clone().confined_to(LINEAGE);
-        let foreign = UploadTag::writer(Arc::new(other), database, WriterEpoch::new(1)).fresh_tracked();
+        let foreign = UploadTag::writer(Arc::new(other), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(foreign.clone());
         let bytes = Bytes::from_static(b"checkpoint");
         assert!(matches!(writer.put_unit(&name(&page), &rtdb_layout::FIXED, bytes.clone()).await,
@@ -1941,7 +1941,7 @@ mod tests {
 
         let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
         let (same, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
-        let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch::new(1)).fresh_tracked();
+        let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch(1)).fresh_tracked();
         let (_, writer) = publication.publication(tag.clone());
         let stored = writer.put_unit(&name(&page), &rtdb_layout::FIXED, bytes).await.unwrap();
         let claims = tag.claimed().unwrap();

@@ -12,7 +12,7 @@
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
 use rtdb_store::fork_upload::staging::WritingForkStaging;
-use rtdb_unit_store::{publication::{UploadTag, WriterEpoch}, unit_store::{LineageStore, UnitStore}};
+use rtdb_unit_store::{publication::UploadTag, unit_store::{LineageStore, UnitStore}};
 use std::time::Duration;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ use rtdb_fold_persisted::persisted::{BasisRequest, first_surviving_version_at_or
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::{fork_filter::ForkFilter, lineage::BirthTerms};
-use rtdb_value::coord::{Lsn as RootLsn, Version};
+use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;

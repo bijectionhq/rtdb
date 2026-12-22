@@ -11,11 +11,12 @@ use rtdb_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_keys::{family_head::recovery::image::CertifiedImage, names::LineageId};
+use rtdb_value::coord::WriterEpoch;
 
 use crate::{
     StoredUnit,
     keyrings::UnitKeyrings,
-    publication::{UploadTag, WriterEpoch},
+    publication::UploadTag,
     unit_name::UnitName,
     unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
 };

@@ -4369,7 +4369,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let lineage = UnitHeader::parse(&unit, &cell.raw(&unit).await.unwrap()).unwrap().seal.lineage;
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = cell.domain
-        .sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
+        .sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_value::coord::WriterEpoch::GENESIS));
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
@@ -5010,7 +5010,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
-    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
+    let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_value::coord::WriterEpoch::GENESIS));
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
@@ -5356,7 +5356,7 @@ async fn a_released_root_holds_only_the_files_it_names() {
     let object = crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, Lsn(publish.through.0)).await;
     let unrelated = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/unrelated", DATABASE.simple())).unwrap();
     let store = cell.units();
-    let tag = rtdb_unit_store::publication::UploadTag::writer(std::sync::Arc::clone(&store), DATABASE, rtdb_value::coord::WriterEpoch::new(epoch));
+    let tag = rtdb_unit_store::publication::UploadTag::writer(std::sync::Arc::clone(&store), DATABASE, rtdb_value::coord::WriterEpoch(epoch));
     let (keys, publication) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
     publication.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unrelated.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
     keys.publish().await.unwrap();

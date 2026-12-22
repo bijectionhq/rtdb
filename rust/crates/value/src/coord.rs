@@ -19,6 +19,11 @@ impl Version {
     }
 }
 
+impl WriterEpoch {
+    /// The epoch of uploads that no seated writer makes, as at the birth of a fork. No head version is zero.
+    pub const GENESIS: Self = Self(0);
+}
+
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
 }

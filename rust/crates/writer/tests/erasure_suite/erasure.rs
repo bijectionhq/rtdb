@@ -5,7 +5,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Version, WriterEpoch};
 
 use rtdb_erasure::{EraseAudit, ErasePlan, ErasureAudit};
 
@@ -1890,7 +1890,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, RetireUnborn, Scope};
     use rtdb_log::ended::LogEnded;
     use rtdb_store::register::Db;
-    use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+    use rtdb_unit_store::publication::UploadTag;
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_reclaim_ledger::collection::CollectionRecords;
     use rtdb_unit_store::unit_name::UnitName;
@@ -4394,7 +4394,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let writer = cell.writer(CHILD, 1).await;
     let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
     let uploads = rtdb_unit_store::publication::UploadTag::writer(
-        cell.store.clone(), CHILD, rtdb_unit_store::publication::WriterEpoch(epoch),
+        cell.store.clone(), CHILD, WriterEpoch(epoch),
     );
     let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
     let (keys, sealing) = domain.publication(uploads);
@@ -4655,7 +4655,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     use rtdb_erasure::{ImageStanding, ImagesHeld};
     use rtdb_keys::names::{KeyringId, LineageId};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
-    use rtdb_unit_store::publication::{UploadTag, WriterEpoch, claims::Claimant};
+    use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -4726,7 +4726,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 #[tokio::test]
 async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_erasure() {
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, FinalRetirement, StagedPayloadKey};
-    use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+    use rtdb_unit_store::publication::UploadTag;
     use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
 
     let cell = Cell::new();
@@ -4832,7 +4832,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     use rtdb_erasure::{ImageStanding, ImagesHeld};
     use rtdb_keys::names::LineageId;
     use rtdb_reclaim_ledger::collection::CollectionRecords;
-    use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+    use rtdb_unit_store::publication::UploadTag;
 
     let cell = Cell::new();
     cell.at(1_000);

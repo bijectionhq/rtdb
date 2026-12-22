@@ -30,7 +30,6 @@ use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
-use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
@@ -612,7 +611,7 @@ impl Publications {
         let rtdb_unit_store::publication::TagOrigin::Writer { epoch } = self.tag.origin() else { return Err(no_writer()) };
         Ok(Claim {
             database: rtdb_value::coord::DatabaseId::from_uuid(self.tag.database()),
-            epoch: rtdb_value::coord::WriterEpoch(epoch.as_u64()), expires: self.tag.lease_expires(),
+            epoch, expires: self.tag.lease_expires(),
         })
     }
 
@@ -2728,7 +2727,7 @@ impl FlushRead<'_> {
         let tag = UploadTag::writer_leased(
             Arc::clone(&self.database.store),
             self.database.options.database,
-            WriterEpoch::new(writer_epoch.epoch.0),
+            writer_epoch.epoch,
             upload_expires,
         ).projected_at(projected);
         Ok(Publications { units: self.database.options.units.clone(), tag })

@@ -1937,7 +1937,8 @@ mod tests {
     /// segment lost its keepers. A receipt that the store does not give proves nothing.
     #[tokio::test(start_paused = true)]
     async fn a_drop_ends_the_base_under_a_restore_with_an_unreadable_receipt_or_a_stamp_without_keepers() {
-        use rtdb_unit_store::{memory::{WRITER_LINEAGE, units_of}, publication::{UploadTag, WriterEpoch}};
+        use rtdb_unit_store::{memory::{WRITER_LINEAGE, units_of}, publication::UploadTag};
+        use rtdb_value::coord::WriterEpoch;
         #[derive(Clone, Copy, Debug, PartialEq)]
         enum Case { Whole, Damaged, KeyDestroyed, AbsentAfterPark, Stamp }
 

@@ -23,29 +23,12 @@ use rtdb_blob::{
 };
 use rtdb_keys::names::KeyringId;
 use rtdb_store::fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
-use serde::{Deserialize, Serialize};
+use rtdb_value::coord::WriterEpoch;
 use uuid::Uuid;
-
-/// Non-optional writer epoch carried by [`TagOrigin::Writer`] (Pass L invariant 11).
-/// Fork birth uses [`WriterEpoch::GENESIS`] rather than an `Option`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct WriterEpoch(pub u64);
-
-impl WriterEpoch {
-    pub const GENESIS: Self = Self(0);
-
-    pub const fn new(epoch: u64) -> Self {
-        Self(epoch)
-    }
-
-    pub const fn as_u64(self) -> u64 {
-        self.0
-    }
-}
 
 /// Opaque per-attempt identifier minted by pass D's erase pass (Pass L §3.2, Decision 27r).
 /// The unit crate carries this value and never interprets it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JobAttempt(pub Uuid);
 
 impl JobAttempt {
@@ -171,7 +154,7 @@ impl UploadTag {
         let (database, claimant) = match self.origin {
             TagOrigin::Writer { epoch } => (
                 self.database,
-                Claimant::WriterEpoch { epoch: epoch.as_u64(), projected: self.projected, expires: self.expires },
+                Claimant::WriterEpoch { epoch: epoch.0, projected: self.projected, expires: self.expires },
             ),
             TagOrigin::Job { issuer, attempt } => (
                 issuer,
@@ -254,8 +237,8 @@ impl LandedSwaps {
 }
 
 /// Exhaustive origin of a published object (Pass L §3.2, invariant 11).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+/// A writer's epoch is never absent: the birth of a fork uploads under [`WriterEpoch::GENESIS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TagOrigin {
     Writer { epoch: WriterEpoch },
     Job { issuer: Uuid, attempt: JobAttempt },

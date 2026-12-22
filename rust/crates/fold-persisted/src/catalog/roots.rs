@@ -1127,9 +1127,10 @@ mod tests {
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
         use rtdb_unit_store::{
             memory::WRITER_LINEAGE,
-            publication::{UploadTag, WriterEpoch},
+            publication::UploadTag,
             retirement::{ObjectRetirement, RetirementProbe},
         };
+        use rtdb_value::coord::WriterEpoch;
 
         let leaf = MemoryBlobStore::content_tagged("rebased-root");
         let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();

@@ -144,7 +144,7 @@ impl Domain {
         let tag = rtdb_unit_store::publication::UploadTag::writer(
             Arc::new(units.clone()),
             uuid::Uuid::nil(),
-            rtdb_unit_store::publication::WriterEpoch::GENESIS,
+            rtdb_value::coord::WriterEpoch::GENESIS,
         );
         units.clone().confined_to(LINEAGE).publication(tag).1
     }

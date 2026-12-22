@@ -32,9 +32,9 @@ use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
-use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+use rtdb_unit_store::publication::UploadTag;
 use rtdb_value::{
-    coord::{Lsn as RootLsn, Version},
+    coord::{Lsn as RootLsn, Version, WriterEpoch},
     error::{Anomaly, IncorrectKind, Kind, Result},
     schema::Schema as _,
 };

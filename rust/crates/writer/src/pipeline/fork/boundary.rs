@@ -45,9 +45,9 @@ use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, scoped_head::HeadObservation, segment_continuity::SegmentContinuation};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
+use rtdb_unit_store::publication::UploadTag;
 use rtdb_value::{
-    coord::{Lsn as RootLsn, Version},
+    coord::{Lsn as RootLsn, Version, WriterEpoch},
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -224,7 +224,7 @@ impl WriterCore {
             return Err(ambiguous("The reader's fold is not at the sealed segment's end"));
         }
 
-        let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch::new(epoch), upload_expires);
+        let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch(epoch), upload_expires);
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
         let rebuilt = projection.rebuild(&applied, Selection::Whole, version, cut).await?;
         let through = RootLsn(end.0);
