@@ -22,7 +22,8 @@ pub struct LiveWriter {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Break {
-    /// The named restore still opened the live incarnation, but a resume retired the asked epoch.
+    /// The named restore still opened the live incarnation, and the asked epoch is retired: by a later resume, or by that
+    /// restore itself where it ended a suspension.
     Retired,
     /// Another restore than the named one opened the live incarnation. A restore that ended a suspension also retired
     /// the epoch, and it is named rather than the retirement.
