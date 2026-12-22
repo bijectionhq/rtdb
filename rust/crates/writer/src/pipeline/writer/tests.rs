@@ -1806,7 +1806,9 @@ async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    let mut phase = start_cut(&mut writer).await.unwrap();
+    let mut upload = None;
+    start_cut(&mut writer, IdleSlot::of(&mut upload).expect("an empty slot is idle")).await;
+    let mut phase = upload.unwrap();
     let first = writer.state().cut.as_ref().unwrap().through();
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
@@ -1856,7 +1858,9 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
     cell.at(2_000_000);
     writer.apply_transaction(&put(2, 2, "frozen")).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        let mut files = start_cut(&mut writer).await.unwrap();
+        let mut upload = None;
+        start_cut(&mut writer, IdleSlot::of(&mut upload).expect("an empty slot is idle")).await;
+        let mut files = upload.unwrap();
         let mut tables = advance_cut(&mut writer, files.ready().await, Continuation::Drain).await.unwrap().unwrap();
         let mut image = advance_cut(&mut writer, tables.ready().await, Continuation::Drain).await.unwrap().unwrap();
         let mut ready = image.ready().await;
