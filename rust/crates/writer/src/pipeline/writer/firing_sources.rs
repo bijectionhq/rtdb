@@ -11,7 +11,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{head::HeadState, history::{KeyedRetirement, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
     changes::{ChangeLimits, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
@@ -81,9 +81,8 @@ impl WriterCore {
         if edits.is_empty() { return Ok(Gated::Judge); }
         let (log, roots, at) = self.gate_read_head().await?;
         let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
         let head = self.applied_head()?;
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()))
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         if head.cut().basis.version() != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,

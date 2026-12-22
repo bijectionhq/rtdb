@@ -33,7 +33,7 @@ impl LifecycleActs {
         }
     }
 
-    /// The destination stages its deadlines, pulls the parked head and binds its name before route publication.
+    /// The destination pulls the parked head, arms its dues and binds its name before route publication.
     pub async fn adopt(
         &self, db: Db, name: Option<&DatabaseName>, from_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {

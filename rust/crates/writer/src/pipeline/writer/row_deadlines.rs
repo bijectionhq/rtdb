@@ -15,7 +15,7 @@ use {
     },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
-use rtdb_store::register::{Db, Pool, RegisterStore};
+use rtdb_store::register::{Db, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
@@ -397,8 +397,7 @@ impl WriterCore {
         use rtdb_log::restorable_floor::RestorableFloor;
 
         let Some(objects) = &self.options().row_deadline_store else { return Ok(observed); };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         for _ in 0..8 {
             let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position);
             if floor == Version(0) || matches!(observed.value, Head::End { .. }) { return Ok(observed); }
@@ -419,8 +418,7 @@ impl WriterCore {
 
     pub(in crate::pipeline) async fn upgrade_reaction_debt(&self, log: &DatabaseLog, authority: AppendAuthority) -> Result<()> {
         let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         let mut observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         for _ in 0..8 {
             if observed.writer_epoch != authority.epoch.0 { return Err(rtdb_log::no_writer()); }
@@ -444,8 +442,7 @@ impl WriterCore {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Ok(()); };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         for (enrollment, generation) in index.reaction_conversions_due(roots).await? {
             reporter.arm_reaction_conversion(log.database(), enrollment, generation).await?;
         }
@@ -457,8 +454,7 @@ impl WriterCore {
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()))
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(self.applied_head()?.snapshot().lineage_keys());
         index.open_reaction_lane(roots, address, principal, at, guard).await
     }
@@ -468,8 +464,7 @@ impl WriterCore {
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()))
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(self.applied_head()?.snapshot().lineage_keys());
         index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
@@ -477,8 +472,7 @@ impl WriterCore {
     pub(super) async fn lookup_reaction_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         let layout = index.reaction_layout(roots, id, principal).await?;
         if layout.generation > at { return Err(invalid_frame()); }
         let head = self.applied_head()?;
@@ -495,8 +489,7 @@ impl WriterCore {
     ) -> Result<()> {
         let (log, roots, _) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         if !index.covers_declared_key(roots, table, key, predecessor).await? {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
                 "The declared key was not indexed from the requested cursor"));
@@ -546,8 +539,7 @@ impl Authority {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? else {
             return Err(rtdb_log::no_writer());
         };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, &pool, writer.db);
+        let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, log.db.cell.as_str(), writer.db);
         let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
         self.owner_reactions = Some(OwnerReactions { head, registry, can_arm: writer.reporter.is_some() });
         Ok(())
@@ -738,8 +730,7 @@ impl DeadlineWriter {
         }).collect();
         let log = &self.seat.log;
         let db = self.db;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, db).with_lineage(&self.lineage_keys);
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), db).with_lineage(&self.lineage_keys);
         let mut observed = log.head().await.map_err(read_failure)?;
         for _ in 0..8 {
             if observed.value.segment().is_none_or(|current| current.id != segment) {
@@ -1019,8 +1010,7 @@ impl ReservedRowDeadlines {
             Err(Refusal::Busy) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let pool = Pool::new(self.log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, Db(self.log.database()));
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, self.log.db.cell.as_str(), Db(self.log.database()));
         let mut named = BTreeSet::new();
         for due in dues {
             let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
@@ -1446,7 +1436,7 @@ mod tests {
     async fn a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)))
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
         let interest = Uuid::from_u128(3);
         let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", interest).unwrap();
@@ -1488,8 +1478,7 @@ mod tests {
 
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)))
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
         let table = TableName::new("app", "jobs").unwrap();
         let principal = [3; 32];

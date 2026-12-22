@@ -61,7 +61,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "never-placed deadline reads open no shard roots": "if let Some\\(roots\\) = home_roots \\{\\s*let index = RowDeadlineIndex::new\\(access\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, reader\\.views\\.pool\\(\\), Db\\(database\\)\\);"
+        "never-placed deadline reads open no shard roots": "if let Some\\(roots\\) = home_roots \\{\\s*let index = RowDeadlineIndex::new\\(access\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, access\\.cell\\.as_str\\(\\), Db\\(database\\)\\);"
       }
     },
     {

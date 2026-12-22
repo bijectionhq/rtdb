@@ -341,8 +341,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
              ("true",)),
             ("never-placed deadline reads open no shard roots",
-             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(database));",
-             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(other));",)),
+             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(database));",
+             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(other));",)),
             ("a snapshot checks the visibility of each pending home slot before keeping it",
              "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
              ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
@@ -892,20 +892,30 @@ class ControlPlaneShellTests(ShellCase):
             ("|| head.feed_key != next.feed_key",),
         )
         self.check_rejected_replacements(
-            "row-deadline-move", "the copy walks the pages of the slot and fired roots",
-            "[roots.slots, roots.fired].into_iter().flatten()",
-            ("[roots.fired].into_iter().flatten()", "[roots.slots].into_iter().flatten()"),
+            "row-deadline-move", "the deadline index is named by its cell and its database, and by no pool",
+            "INDEX_PAGES.key(cell, &[&database.to_string()])",
+            ("INDEX_PAGES.key(cell, &[pool.as_str(), &database.to_string()])",),
         )
         self.check_rejected_replacements(
-            "row-deadline-move", "the copy walks the pages of the slot and fired roots",
-            "source.reaction_cut_roots(roots).await?",
-            ("BTreeSet::new()",),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-move", "the destination stages the moved head's roots and invitations before adopting it",
-            "self.registers.fired_dues().stage_database_move(&guard, db).await?;",
+            "row-deadline-move", "the destination arms what the moved head owes only after it adopted it",
+            "self.stage_moved_dues(&guard, &log, &adopted.head).await?;",
             ("",),
         )
+        for mutant in ("", "self.registers.timers().stage_database_move(&guard, db).await?;"):
+            self.check_rejected_replacements(
+                "pool-due-move", "a retried or outlived move arms what an earlier attempt left out",
+                "if guard.outlives_route() { self.stage_moved_dues(guard, &destination, &adopted.head).await?; }", (mutant,),
+            )
+        for law, original, mutant in (
+            ("a stager checks its move again after its last write and takes back what a finished move left",
+             "if staged.is_err() || current.is_err() {", "if staged.is_err() {"),
+            ("a review waits until no move is selected",
+             "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }", ""),
+            ("a whole index goes only for a head that names none of it again",
+             "let Some(unread) = UnreadHead::of(head.as_ref().map(|head| &head.value)) else { return Ok(EndedCopies::Stored) };",
+             "let Some(unread) = UnreadHead::of(None) else { return Ok(EndedCopies::Stored) };"),
+        ):
+            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
 
     def test_a_pool_move_never_completes_with_a_source_only_due(self):
         for law, original, mutants in (
@@ -1313,7 +1323,7 @@ class ControlPlaneShellTests(ShellCase):
             record, ("", "let _ = registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await;"),
         )
         self.check_rejected_replacements(
-            "fired-row-dues", "a pool move indexes the destination's pending fires before it adopts the head",
+            "fired-row-dues", "a pool move indexes the pending fires of the head that the destination adopted",
             "registers.fired_dues().reconcile_move(guard, &pending).await", ("Ok(())",),
         )
         self.check_rejected_replacements(
@@ -4059,7 +4069,7 @@ class ControlPlaneShellTests(ShellCase):
             ("cold move rechecks the raised floor seal before the destination CAS",
              "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
-             "timers.stage_database_move(&guard, db).await?;", ""),
+             "floor_frame.as_ref())?;", "floor_frame.as_ref());"),
             ("the shared head keeps the cut when its recorded position holds",
              "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",

@@ -1339,14 +1339,20 @@ impl Collector {
         let mut receipts = Vec::new();
         for &database in retired {
             let Some(receipt) = records.disposal_settled(database).await? else { return Ok(None) };
-            if self.storage.clear_ended_deadlines(database, None, None).await? != EndedCopies::Cleared { return Ok(None); }
             receipts.push((database, receipt));
         }
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
-        Ok(receipts.into_iter().map(|(database, receipt)| {
-            (receipt.lease_deadline.judge(now) == DeadlineVerdict::Past).then_some((database, receipt.end))
-        }).collect())
+        if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
+        // A writer that the End cut off can still store an index page that no head names. It loses its keys and then its last
+        // request ends, so the listing that discharges the erase comes after both.
+        if self.storage.keeps_deadline_copies()
+            && receipts.iter().any(|(_, receipt)| receipt.lease_deadline.after_late_writes().judge(now) != DeadlineVerdict::Past)
+        { return Ok(None); }
+        for (database, _) in &receipts {
+            if self.storage.clear_ended_deadlines(self.time.cell().as_str(), *database, None, None).await? != EndedCopies::Cleared { return Ok(None); }
+        }
+        Ok(Some(receipts.into_iter().map(|(database, receipt)| (database, receipt.end)).collect()))
     }
 
     /// Run one exact invitation without requiring a live head or scanning the retirement prefix.

@@ -44,7 +44,7 @@ impl Seats {
         Ok(Some(Handed { version: cut.version().0, last_writer: cut.writer() }))
     }
 
-    /// Pulls a parked source head after staging the destination's due and owner records.
+    /// Pulls a parked source head, and then arms in this pool what the head owes. A retry arms the rest.
     pub async fn adopt(
         &self, db: Db, expected_version: u64, from: &Pool, authority: &MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
     ) -> Result<SealOutcome> {
@@ -68,17 +68,19 @@ impl Seats {
         }
         expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         if step == MoveStep::Adopted {
+            self.stage_moved_dues(&guard, &log, &old.head).await?;
             return Ok(SealOutcome::Sealed {
                 version: old.head.version.0,
                 lsn: fence.cut.head_position,
                 writer_epoch: old.writer_epoch,
             });
         }
-        let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
-            rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?
-        else {
+        if !matches!(
+            rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?,
+            rtdb_log::deadline::RowDeadlineHead::Open(_)
+        ) {
             return Err(log_error(Refusal::InvalidBasis));
-        };
+        }
         let MoveMembership { inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
         if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
@@ -95,12 +97,6 @@ impl Seats {
             };
             old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())?;
         }
-        let timers = self.registers.timers();
-        timers.stage_database_move(&guard, db).await?;
-        rtdb_cell_due::due_runner::row_deadlines::stage_move(
-            &self.registers, &guard, roots, self.node.as_str(), &self.databases.opener().settings().memory,
-        ).await?;
-        self.registers.fired_dues().stage_database_move(&guard, db).await?;
         guard.check().await?;
         // A definite refusal other than `HeadMoved` took no effect. `HeadMoved` is read for: an earlier adoption of
         // this Move (a retried request) sends an interchangeable envelope, the same predecessor and selected control.
@@ -133,12 +129,28 @@ impl Seats {
             SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded => Landing::Unclear,
         };
         match adoption(landing, committed) {
-            Adoption::Adopted => Ok(SealOutcome::Sealed {
-                version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
-            }),
+            Adoption::Adopted => {
+                self.stage_moved_dues(&guard, &log, &adopted.head).await?;
+                Ok(SealOutcome::Sealed {
+                    version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
+                })
+            }
             Adoption::Lost => Err(head_moved(db, "this move's destination seal did not land")),
             Adoption::Unsettled => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
         }
+    }
+
+    /// Arms in the destination what the `adopted` head owes. The route is published, and the move taken off the head, only
+    /// after this answered, so the head's dues and reads wait for it.
+    async fn stage_moved_dues(&self, guard: &MoveGuard<'_>, destination: &DatabaseLog, adopted: &Versioned<Head>) -> Result<()> {
+        let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
+            rtdb_log::deadline::RowDeadlineHead::from_head(adopted).map_err(log_error)?
+        else {
+            return Err(log_error(Refusal::InvalidBasis));
+        };
+        rtdb_cell_due::due_runner::row_deadlines::stage_move(
+            &self.registers, guard, destination, roots, self.node.as_str(), &self.databases.opener().settings().memory,
+        ).await
     }
 
     /// Opens the verified source checkpoint and its inherited version for adoption.
@@ -263,13 +275,10 @@ impl Seats {
         };
         fence.require_order(guard.source(), guard.destination(), guard.authority())?;
         if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
+        // The route of an outlived move followed the head without the adopter's answer, so dues can still be missing here.
+        if guard.outlives_route() { self.stage_moved_dues(guard, &destination, &adopted.head).await?; }
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
-        // The destination holds its own copy of the deadline index, and nothing in the source pool names this one again.
-        guard.check().await?;
-        rtdb_cell_due::due_runner::row_deadlines::forget_index(
-            &self.registers, guard.source(), db, &self.databases.opener().settings().memory,
-        ).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
             .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;

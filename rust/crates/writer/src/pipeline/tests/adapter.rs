@@ -538,7 +538,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
 async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -555,10 +555,9 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     assert!(matches!(submit(&mut writer, epoch, request).await.adapter, Some(Evidence::Applied { .. })));
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let before = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&before).await.unwrap() else { panic!("expected an open head"); };
     assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000));
@@ -587,7 +586,7 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
 async fn row_expiry_deadlines_retire_superseded_slices_in_the_replacement_append() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -610,10 +609,9 @@ async fn row_expiry_deadlines_retire_superseded_slices_in_the_replacement_append
     submit(&mut writer, epoch, replacement).await;
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
     assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(4_000));
     cell.at(2_000);
     let cut = writer.head().cut();
@@ -4454,7 +4452,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -4509,9 +4507,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     assert_eq!(adapter_rows(&writer).await, [(b"seat".to_vec(), b"standing".to_vec())]);
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
     let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, armed.at_micros).await.unwrap().unwrap();
@@ -4544,7 +4541,7 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{Edit, RowAddress, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_typed::submit::DeadlineMinimumArm;
 
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
@@ -4592,8 +4589,7 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     assert_eq!(replayed.adapter, applied.adapter);
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &writer.options.memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected an open head"); };
     let slots = index.slots(roots, &row).await.unwrap();
@@ -4611,7 +4607,7 @@ async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -4671,8 +4667,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     let armed = row_deadlines[0].armed.unwrap();
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected a settled open head"); };
     let address = |id: &[u8]| RowAddress { table: deadline_key(id).table, row_key: deadline_key(id).bytes.to_vec() };
@@ -4687,7 +4682,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -4728,9 +4723,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     let gone_event = row_deadlines[0].armed.unwrap().event_id;
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
     let (fired, _) = index.stage_fire(roots, address(b"gone"), "expire", gone_event, 10_000).await.unwrap().unwrap();
@@ -4761,7 +4755,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
@@ -4796,9 +4790,8 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
     let log = cell.logs.observer(CHILD);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&fork.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(CHILD));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(CHILD));
     let address = |id: &[u8]| RowAddress { table: deadline_key(id).table, row_key: deadline_key(id).bytes.to_vec() };
     let roots = |head| match RowDeadlineHead::from_head(&head).unwrap() {
         RowDeadlineHead::Open(roots) => roots,
@@ -4830,7 +4823,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     #[derive(Default)]
     struct Timer(std::sync::Mutex<Vec<crate::due::RowDeadlineDue>>);
@@ -4868,9 +4861,8 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 
     let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
     let log = cell.logs.observer(CHILD);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&child.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(CHILD));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(CHILD));
     let read = |head| match RowDeadlineHead::from_head(&head).unwrap() {
         RowDeadlineHead::Open(roots) => roots,
         head => panic!("open deadline head: {head:?}"),
@@ -4901,7 +4893,7 @@ async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
@@ -4960,8 +4952,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     }
     assert_eq!(read(log.head().await.unwrap()), settled);
     let memory = Arc::clone(&writer.options.memory);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let row = |id: &[u8]| RowAddress { table: table.clone(), row_key: adapter_key(id) };
     assert!(index.slots(settled, &row(b"gone")).await.unwrap().is_empty());
     assert_eq!(index.slots(settled, &row(b"kept")).await.unwrap().armed().count(), 1);
@@ -4972,7 +4963,7 @@ async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt(
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
@@ -5019,9 +5010,8 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
     let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let observed = log.head().await.unwrap();
     let roots = |head| match RowDeadlineHead::from_head(&head).unwrap() {
         RowDeadlineHead::Open(roots) => roots,
@@ -5065,7 +5055,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_value::coord::TerminalCut;
 
     #[derive(Default)]
@@ -5124,8 +5114,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_some());
     let shown = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&shown).await.unwrap() else { panic!("expected an open head"); };
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(later.options.row_deadline_store.as_ref().unwrap(), &later.options.memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(later.options.row_deadline_store.as_ref().unwrap(), &later.options.memory, log.db.cell.as_str(), Db(DATABASE));
     assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000), "the timer that stands is the one the head owes");
 }
 
@@ -5137,7 +5126,7 @@ async fn a_writer_lost_after_a_restores_record_leaves_the_row_deadlines_rewound(
     use rtdb_history::row_deadline::{Armed, Edit, RowAddress, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     struct Timers;
     impl DueReporter for Timers {
@@ -5187,11 +5176,10 @@ async fn a_writer_lost_after_a_restores_record_leaves_the_row_deadlines_rewound(
     let writer = cell.writer(DATABASE, 1).await;
     assert_eq!(writer.head().meta.restores().last().unwrap().position, kept.basis.position());
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected open head after restore"); };
-    let slots = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE)).slots(roots, &row).await.unwrap();
+    let slots = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE)).slots(roots, &row).await.unwrap();
     assert_eq!(slots.get("undone"), None);
     assert_eq!(slots.get("cancelled"), Some(Slot::Armed(Armed { at_micros: 900_000, event_id })));
 }
@@ -5279,7 +5267,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let before_fire = log.head().await.unwrap();
     let RowDeadlineHead::Open(pre_fire_roots) = RowDeadlineHead::from_head(&before_fire).unwrap() else { panic!("expected open head"); };
     let (fired_roots, _) = index.stage_fire(pre_fire_roots, row.clone(), "fire_above", fire_id, 40_000).await.unwrap().unwrap();
@@ -6800,7 +6788,7 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::place::Selector;
 
@@ -6823,8 +6811,7 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();
     let interest = ReactionInterest::new(id, table.clone(),
@@ -6870,7 +6857,7 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_typed::{
         changes::{KeySelector, lanes::{LaneCount, LaneGuard}},
         submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation},
@@ -6894,8 +6881,7 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE))
         .with_lineage(writer.head().snapshot().lineage_keys());
     let table = adapter_table();
     let id = Uuid::from_u128(74);
@@ -6948,7 +6934,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed::submit::{reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
 
@@ -6984,8 +6970,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
             DecisionVisibility::unrestricted()).await
     };
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let root = async || {
         let head = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
@@ -7037,7 +7022,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::error::{ConflictKind, Kind};
@@ -7059,8 +7044,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE))
         .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(91);
     let table = adapter_table();
@@ -7142,7 +7126,7 @@ async fn non_keyed_firing(erase_source: bool) {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::error::{ConflictKind, Kind};
@@ -7164,8 +7148,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE))
         .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(95);
     let table = adapter_table();
@@ -7230,7 +7213,7 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 
@@ -7251,8 +7234,7 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();
     let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();

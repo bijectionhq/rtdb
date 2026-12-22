@@ -130,14 +130,14 @@ fn stale(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
 
     #[tokio::test]
     async fn member_progress_is_reaction_cut_state_rewound_at_restore_and_removed_on_withdraw() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)))
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
         let id = Uuid::from_u128(2);
         let table = TableName::new("app", "jobs").unwrap();
@@ -165,13 +165,13 @@ mod tests {
     async fn progress_names_its_place_by_a_keyed_digest_only() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let plain = || RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let plain = || RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let index = plain().with_lineage(&rtdb_keys::memory::lineage_keys());
         let id = Uuid::from_u128(2);
         let table = TableName::new("app", "jobs").unwrap();
         let address = ReactionAddress::new(table.table_ref(), b"person@example.org", id).unwrap();
         let roots = index.write_member_progress(RowDeadlineRoots::default(), &address, MemberProgress::through(Version(5))).await.unwrap();
-        for name in objects.list_all("due/").await.unwrap() {
+        for name in objects.list_all("rtdb/").await.unwrap() {
             let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
             assert!(!bytes.windows(18).any(|part| part == b"person@example.org"), "{name} holds the place");
         }

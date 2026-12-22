@@ -149,13 +149,12 @@ impl DatabaseOpener {
     /// the cut, and its slots keep the reaction checkpoint of every version a restore can select.
     async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
         use rtdb_row_deadlines::{InheritedDeadlines, RowDeadlineIndex};
-        use rtdb_store::register::{Db, Pool};
+        use rtdb_store::register::Db;
 
         let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
         let inherited = match self.row_deadline_store() {
             Some(objects) => {
-                let pool = Pool::new(log.db.pool.name.as_str());
-                RowDeadlineIndex::new(objects, &self.settings().memory, &pool, Db(log.database()))
+                RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
                     .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at).await?
             }
             None if slots.is_none() => InheritedDeadlines::none(at),

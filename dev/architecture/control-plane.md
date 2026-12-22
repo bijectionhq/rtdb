@@ -547,11 +547,16 @@ The source seals the database's Home head, fencing new writer work and stopping 
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
 An in-flight due keeps its claim until it returns or the claim expires.
-The destination stages the database's pending invitations under their original identities and deadlines.
-The row-deadline owner copies the committed slot and fired roots and stages their armed invitations.
-The fired index stages the pending fires before the destination adopts the single Home head.
+The destination first adopts the single Home head, and only then arms the database's pending invitations under their original identities and deadlines and records its pending fires.
+A move that is given up before the adoption therefore leaves no row key in the destination.
+The head's selected move names both pools until the source's copies are gone, so without one only the head's pool holds timers and fired entries (`RTDB.Erase.MovedCopies`).
+A stager checks its move again after its last write, and clears its pool if the database has left it.
+The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.
+Timers and fired entries stay by pool: a pool finds its work by listing its own queue, and a node may list and write only its own pool.
+The row keys in the index are not sealed by a key of the database.
+A process that was suspended before it stored a page can store it after the last listing of an ended database, and no later pass lists it.
 Pool-local admission, seat and cleanup invitations keep their original owners.
-The destination runner holds the routed database's staged invitations until publication.
+The destination runner holds the routed database's invitations until publication, and until the head selects no move.
 The desk reopens the existing move identity for an authorized keyless retry while the intent is selected.
 A keyed loser records a route conflict before replying and can recover that decision from a different selected intent or the superseded source generation.
 After adoption, the desk records the outcome under the source pool's lifecycle retry key and publishes Moved in the destination.

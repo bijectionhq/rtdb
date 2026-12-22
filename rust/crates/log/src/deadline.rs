@@ -60,6 +60,23 @@ impl RowDeadlineAppend {
     pub fn next(self) -> RowDeadlineRoots { self.next }
 }
 
+/// A head that names no deadline index and never will: the database ended, or it has no head any more. Only such a reading
+/// gives one, so no live database can lose its whole index.
+#[derive(Clone, Copy, Debug)]
+pub struct UnreadHead(());
+
+impl UnreadHead {
+    /// `head` is the database's as it was read last, `None` when it has none or when its disposal is settled.
+    pub fn of(head: Option<&Head>) -> Option<Self> {
+        match head {
+            None | Some(Head::End { .. }) => Some(Self(())),
+            Some(Head::Hot { .. } | Head::Cold(_)) => None,
+        }
+    }
+
+    pub fn of_ended(_ended: &crate::ended::LogEnded) -> Self { Self(()) }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowDeadlineHead {
     Open(RowDeadlineRoots),

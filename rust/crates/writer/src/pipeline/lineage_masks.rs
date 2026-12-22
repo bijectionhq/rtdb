@@ -8,7 +8,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::HeadState, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
 use super::WriterCore;
@@ -141,8 +141,7 @@ impl WriterCore {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()));
         for table in tables {
             let mut rows = index.table_rows(roots, table).await?;
             rows.extend(index.automatic_expiry_rows(roots, table).await?);

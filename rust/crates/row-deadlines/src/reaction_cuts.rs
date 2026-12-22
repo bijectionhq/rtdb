@@ -200,7 +200,7 @@ mod tests {
     use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::{Slot, restored_deadline_event_id};
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
     use uuid::Uuid;
 
@@ -208,7 +208,7 @@ mod tests {
     async fn a_rewind_edits_only_the_keys_changed_since_its_checkpoint() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 24);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let key = |i: u32| [KeyNamespace::ReactionMemberProgress.key(), i.to_be_bytes().to_vec()].concat();
         let range = prefix_keys(KeyNamespace::ReactionMemberProgress.key());
         let seeded: TreeEdits = (0..5000).map(|i| (key(i), Some(vec![1]))).collect();
@@ -237,7 +237,7 @@ mod tests {
     async fn trimming_retires_more_than_one_batch_of_checkpoints() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let mut roots = RowDeadlineRoots::default();
         for at in 1..=300 {
             roots = index.record_reaction_cut(roots, Version(at)).await.unwrap();
@@ -256,7 +256,7 @@ mod tests {
     async fn trimming_can_keep_a_rewind_checkpoint_of_empty_reaction_state() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let legacy = index.record_reaction_cut(RowDeadlineRoots::default(), Version(2)).await.unwrap();
         let marker = Version(3);
         let (rewound, _) = index.stage_rewind(legacy, RestoredDeadlines::reactions(Version(1), Timestamp(10), marker)).await.unwrap();
@@ -268,13 +268,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn trimming_keeps_the_floor_anchor_and_copies_only_retained_checkpoint_roots() {
+    async fn trimming_keeps_the_floor_anchor_and_the_retained_checkpoint_roots() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let db = Db(Uuid::from_u128(1));
-        let source = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), db);
-        let full = RowDeadlineIndex::new(&objects, &memory, &Pool::new("full"), db);
-        let trimmed_copy = RowDeadlineIndex::new(&objects, &memory, &Pool::new("trimmed"), db);
+        let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let table = TableName::new("app", "jobs").unwrap();
         let id = Uuid::from_u128(2);
         let interest = ReactionInterest::new(id, table, None, None).unwrap();
@@ -296,17 +294,16 @@ mod tests {
         let retained = [1, 2, 3].map(|i| checkpoints[i].slots.unwrap());
         assert_eq!(source.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from(retained));
 
-        full.copy_from(&source, roots).await.unwrap();
-        trimmed_copy.copy_from(&source, trimmed).await.unwrap();
-        let full_objects = objects.list(&full.pages.prefix, None, 100).await.unwrap();
-        let trimmed_objects = objects.list(&trimmed_copy.pages.prefix, None, 100).await.unwrap();
-        assert!(trimmed_objects.len() < full_objects.len());
-        assert!(trimmed_copy.pages.root(initial.slots).await.is_err());
-        assert_eq!(trimmed_copy.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
-        let at_floor = trimmed_copy.stage_fork_reactions(&source.inherited(trimmed, Version(5)).await.unwrap(), [2; 32]).await.unwrap();
-        assert!(trimmed_copy.reaction_enrollment(at_floor, id).await.unwrap().is_some());
+        // A sweep removes what only the trimmed checkpoint reached.
+        let stored = source.list_stored().await.unwrap();
+        source.delete_unreached(stored, trimmed, None).await.unwrap();
+        assert!(source.pages.root(initial.slots).await.is_err());
+        assert_eq!(source.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
+        let child = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(3)));
+        let at_floor = child.stage_fork_reactions(&source.inherited(trimmed, Version(5)).await.unwrap(), [2; 32]).await.unwrap();
+        assert!(child.reaction_enrollment(at_floor, id).await.unwrap().is_some());
 
-        let latest = source.trim_reaction_cuts_below(roots, Version(8)).await.unwrap();
+        let latest = source.trim_reaction_cuts_below(trimmed, Version(8)).await.unwrap();
         assert_eq!(source.reaction_cut_roots(latest).await.unwrap(), BTreeSet::from([retained[2]]));
         assert_eq!(source.reaction_cut(latest, Version(8)).await.unwrap(), Some((Version(8), checkpoints[3])));
     }
@@ -315,9 +312,8 @@ mod tests {
     async fn a_fork_projects_a_single_exact_parent_checkpoint() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let pool = Pool::new("pool");
-        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
-        let child = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let parent = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let child = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(2)));
         let id = Uuid::from_u128(73);
         let event = Uuid::from_u128(74);
         let table = TableName::new("app", "jobs").unwrap();
@@ -362,11 +358,9 @@ mod tests {
 
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let source_pool = Pool::new("source");
-        let target_pool = Pool::new("target");
         let db = Db(Uuid::from_u128(1));
-        let source = RowDeadlineIndex::new(&objects, &memory, &source_pool, db);
-        let target = RowDeadlineIndex::new(&objects, &memory, &target_pool, db);
+        let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
+        let target = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let id = Uuid::from_u128(73);
         let event = Uuid::from_u128(74);
         let table = TableName::new("app", "jobs").unwrap();
@@ -389,7 +383,6 @@ mod tests {
         let roots = source.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await.unwrap();
         let roots = source.record_reaction_cut(roots, Version(5)).await.unwrap();
 
-        target.copy_from(&source, roots).await.unwrap();
         assert_eq!(target.reaction_debt(roots, &place).await.unwrap(), ReactionDebt::default());
         let (roots, _) = target.stage_rewind(roots, RestoredDeadlines::reactions(Version(3), Timestamp(10), Version(6))).await.unwrap();
         assert_eq!(target.reaction_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, Version(2));
@@ -411,11 +404,9 @@ mod tests {
     async fn a_pool_move_preserves_the_pending_reaction_and_unconsumed_position() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let source_pool = Pool::new("source");
-        let target_pool = Pool::new("target");
         let db = Db(Uuid::from_u128(1));
-        let source = RowDeadlineIndex::new(&objects, &memory, &source_pool, db);
-        let target = RowDeadlineIndex::new(&objects, &memory, &target_pool, db);
+        let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
+        let target = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let row = ReactionAddress::new(TableName::new("app", "jobs").unwrap().table_ref(), b"place", Uuid::from_u128(2))
             .unwrap().row().clone();
         let first = Uuid::from_u128(3);
@@ -429,7 +420,6 @@ mod tests {
         let updated = source.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await.unwrap();
         assert_eq!(updated.fired, roots.fired);
 
-        target.copy_from(&source, updated).await.unwrap();
         assert_eq!(target.slots(updated, &row).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(firing.slot)));
         let range = rtdb_history::row_deadline::RowRange { table: None, start: b"", end: None };
         let mut pending = Vec::new();

@@ -95,8 +95,7 @@ impl Family {
     async fn arm(&self, db: Uuid) {
         let log = self.cell.logs().observer(db);
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new(&self.pool);
-        let index = RowDeadlineIndex::new(self.access.registers.directory().shared().objects(), &memory, &pool, Db(db));
+        let index = RowDeadlineIndex::new(self.access.registers.directory().shared().objects(), &memory, "cell", Db(db));
         let rows = [armed(db, b"a"), armed(db, b"b")].map(|deadline| {
             let mut slots = Slots::default();
             slots.edit("owner", Edit::Set { at_micros: 10 }, || deadline.timer.event_id).unwrap();

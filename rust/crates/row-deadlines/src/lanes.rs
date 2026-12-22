@@ -337,14 +337,13 @@ mod tests {
     use super::*;
     use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
     use rtdb_value::{error::{ConflictKind, Kind}, timestamp::Timestamp};
 
     struct Fixture {
         store: RegisterStore,
         memory: Arc<MemoryBudget>,
-        pool: Pool,
         address: ReactionAddress,
         interest: ReactionInterest,
     }
@@ -359,14 +358,13 @@ mod tests {
             Self {
                 store: RegisterStore::in_memory(),
                 memory: MemoryBudget::new(1 << 22),
-                pool: Pool::new("pool"),
                 address: ReactionAddress::new(table.table_ref(), b"queue", id).unwrap(),
                 interest: ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::try_from(2).unwrap()).unwrap(),
             }
         }
 
         fn index(&self, db: u128) -> RowDeadlineIndex<'_> {
-            RowDeadlineIndex::new(&self.store, &self.memory, &self.pool, Db(Uuid::from_u128(db)))
+            RowDeadlineIndex::new(&self.store, &self.memory, "cell", Db(Uuid::from_u128(db)))
                 .with_lineage(&rtdb_keys::memory::lineage_keys())
         }
 
@@ -464,8 +462,7 @@ mod tests {
         let trimmed = index.trim_reaction_cuts_below(rewound, marker).await.unwrap();
         assert!(index.reaction_cut(trimmed, Version(8)).await.unwrap().is_none());
         let next = index.stage_rows(trimmed, BTreeMap::from([(new_lane.clone(), Slots::default())])).await.unwrap();
-        let moved = RowDeadlineIndex::new(&f.store, &f.memory, &Pool::new("moved"), Db(Uuid::from_u128(1)));
-        moved.copy_from(&index, next).await.unwrap();
+        let moved = RowDeadlineIndex::new(&f.store, &f.memory, "cell", Db(Uuid::from_u128(1)));
         let (_, checkpoint) = moved.reaction_cut(next, marker).await.unwrap().unwrap();
         assert_eq!(checkpoint.slots, trimmed.slots);
         assert!(moved.slots(next, &new_lane).await.unwrap().is_empty());

@@ -242,7 +242,7 @@ impl Collector {
                     }
                     None => None,
                 };
-                match self.storage.clear_ended_deadlines(member, log, kept.as_ref().map(|(kept, places, _)| (*kept, places))).await? {
+                match self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, kept.as_ref().map(|(kept, places, _)| (*kept, places))).await? {
                     EndedCopies::Cleared => {}
                     EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now)),
                     EndedCopies::Wake { enrollment } => {

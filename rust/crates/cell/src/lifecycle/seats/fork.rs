@@ -386,7 +386,6 @@ impl Seats {
         use rtdb_fold_persisted::durable_roots::ForkCut;
         use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
-        use rtdb_store::register::Pool;
 
         let storage = self.databases.opener();
         let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
@@ -396,7 +395,7 @@ impl Seats {
             Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its deadlines")
         })?;
         let memory = &storage.settings().memory;
-        let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
+        let target = RowDeadlineIndex::new(objects, memory, self.cell.as_str(), child);
         if purpose == ForkPurpose::Branch { return target.stage_branch_birth(position).await; }
         let (parent, lost) = match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } => (Db(lost), true),
@@ -412,8 +411,7 @@ impl Seats {
             parent_log.retained_deadline_slots(&observed).await
         }.map_err(log_error)?;
         let armings = storage.reader_state(registered.database()).await?.folded_birth_deadlines(registered).await?;
-        let parent_pool = Pool::new(parent_log.db.pool.name.as_str());
-        let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);
+        let source = RowDeadlineIndex::new(objects, memory, self.cell.as_str(), parent);
         let inherited = source.inherited(RowDeadlineRoots { slots, fired: None }, position).await?;
         target.stage_continued_birth(
             &inherited, armings,
@@ -425,14 +423,13 @@ impl Seats {
     /// none either way.
     async fn born_for(&self, child: Db, observed: &rtdb_log::scoped_head::HeadObservation, purpose: ForkPurpose) -> Result<bool> {
         use rtdb_row_deadlines::RowDeadlineIndex;
-        use rtdb_store::register::Pool;
 
         let storage = self.databases.opener();
         let Some(objects) = storage.row_deadline_store() else { return Ok(true); };
         let log = self.log(child);
         let roots = log.nameable_row_deadline_roots(&observed.head).await.map_err(log_error)?;
         let Some(roots) = roots.first() else { return Ok(false); };
-        let index = RowDeadlineIndex::new(objects, &storage.settings().memory, &Pool::new(log.db.pool.name.as_str()), child);
+        let index = RowDeadlineIndex::new(objects, &storage.settings().memory, self.cell.as_str(), child);
         Ok(index.birth(*roots).await?.is_some_and(|birth| birth.purpose == purpose))
     }
 

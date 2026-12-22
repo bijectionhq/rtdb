@@ -132,7 +132,7 @@ impl Collector {
         // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a
         // settled disposal can discharge an erase.
         if matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep)
-            && self.storage.clear_ended_deadlines(database, Some(log), None).await? != EndedCopies::Cleared
+            && self.storage.clear_ended_deadlines(log.db.cell.as_str(), database, Some(log), None).await? != EndedCopies::Cleared
         {
             return reclamation.disposal_progress(database).await;
         }

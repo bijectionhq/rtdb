@@ -85,7 +85,7 @@ pub trait DeadlineCopies: Send + Sync {
     /// Clears every copy whose deadline ended and answers what is left. `kept` is the history `database` still answers
     /// from and the places of the rows its erase ended, `None` once nothing reads it again.
     async fn clear_ended(
-        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
+        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
     ) -> Result<EndedCopies>;
 }
 
@@ -149,12 +149,14 @@ impl ErasureStorage {
         self
     }
 
+    pub(crate) fn keeps_deadline_copies(&self) -> bool { self.deadline_copies.is_some() }
+
     /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]).
     pub(crate) async fn clear_ended_deadlines(
-        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
+        &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
     ) -> Result<EndedCopies> {
         match &self.deadline_copies {
-            Some(copies) => copies.clear_ended(database, log, kept).await,
+            Some(copies) => copies.clear_ended(cell, database, log, kept).await,
             None => Ok(EndedCopies::Cleared),
         }
     }

@@ -2701,7 +2701,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         let event_id = Uuid::from_u128(ordinal);
         let mut slots = Slots::default();
         slots.edit(purpose, Edit::Set { at_micros: 10 }, || event_id).unwrap();
-        let index = RowDeadlineIndex::new(objects, &memory, &pool, db);
+        let index = RowDeadlineIndex::new(objects, &memory, "cell", db);
         let armed = index.stage_rows(Default::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
         let (fired, _) = index.stage_fire(armed, row, purpose, event_id, 10).await.unwrap().unwrap();
         fixture.registers.fired_dues().record(&pool, &FiredDue {

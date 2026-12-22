@@ -24,7 +24,7 @@ use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_read_tiers::cache::CacheBudget;
 use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::{Db, Pool, RegisterStore};
+use rtdb_store::register::{Db, RegisterStore};
 use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{
@@ -268,8 +268,7 @@ impl ParkedFloor {
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(log_error)? else {
             return Ok(None);
         };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.memory, &pool, Db(log.database()))
+        let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         index.reaction_history_after(roots, head.cut().basis.version()).await

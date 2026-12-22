@@ -217,7 +217,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let pool = Pool::new("pool");
-    let roots = RowDeadlineIndex::new(fixture.registers.directory().shared().objects(), &memory, &pool, db).stage_rows(
+    let roots = RowDeadlineIndex::new(fixture.registers.directory().shared().objects(), &memory, "cell", db).stage_rows(
         Default::default(),
         BTreeMap::from([(RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() }, slots)]),
     ).await.unwrap();

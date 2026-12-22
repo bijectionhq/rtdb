@@ -2379,7 +2379,7 @@ rule StagePendingDuesForTheAdmittedMove {
     -- If the fence lands during an act, the source requeues the invitation when the act returns so the destination can stage it.
     -- A source fire that already holds a claim releases it before its invitation is staged.
     -- The destination stages every database-owned invitation under its original identity and deadline.
-    -- The destination preserves the Home row-deadline roots and stages their armed invitations before head adoption.
+    -- The destination preserves the Home row-deadline roots, and arms their invitations after head adoption and before route publication.
     -- Pool-local admission, seat and cleanup invitations stay with their pool.
     -- The destination stages the fired-but-unclaimed entries and keeps the committed fire-once evidence.
     -- A retry may repeat staging and the destination absorbs the same identity.
@@ -2875,7 +2875,7 @@ rule FiredIndexHoldsEveryPendingFire {
     -- An entry is forgotten only at the writes it was listed at, for a head read after the listing that does not name the slot and whose pending append does not either.
     -- Every record writes the entry's keys, also where they stand, so an older judgement never takes the entry of a slot that a restore brought back.
     -- A restore records the fires whose claims it undoes before the head names them, and forgets an undone fire afterwards.
-    -- A fork's birth records the fires it inherits pending, and a moved database's destination indexes its pending fires before it adopts the head.
+    -- A fork's birth records the fires it inherits pending, and a moved database's destination indexes its pending fires after it adopts the head and before the route names it.
     -- A database whose deadlines fire in a pool restores while parked only over a log with scoped heads, whose claim hides the head until the restore is exposed.
     -- Register disposal forgets a disposed database's entries.
     -- There is no multi-register atomic step: the head CAS is the only commit, so the index is ordered around it rather than written in it.

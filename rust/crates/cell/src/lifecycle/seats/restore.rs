@@ -236,7 +236,7 @@ impl Seats {
             reconcile_restored(
                 &self.registers,
                 &self.pool,
-                db,
+                &log,
                 &stored,
                 roots,
                 self.node.as_str(),

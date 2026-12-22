@@ -167,6 +167,14 @@ impl WitnessedDeadline {
         Self::after_key_lease(now)
     }
 
+    /// This deadline, and then the time in which a storage request sent before it can still land. A listing after it sees
+    /// every object of a writer that stopped by this deadline. No number covers a process that was suspended before it sent
+    /// its request.
+    pub fn after_late_writes(self) -> Self {
+        let in_flight = i64::try_from(rtdb_store::register::REQUEST_IN_FLIGHT.as_micros()).unwrap_or(i64::MAX);
+        Self::from_micros(self.as_micros().saturating_add(in_flight))
+    }
+
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
     /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.

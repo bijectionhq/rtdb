@@ -6,7 +6,7 @@
       ],
       "require": {
         "a replacement arms what its image leaves live, at the certified version": "let armings = storage\\.reader_state\\(child\\.0\\)\\.await\\?\\.imported_birth_deadlines\\(imported\\)\\.await\\?;\\s*let birth = ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(root\\), at: imported\\.birth_version\\(\\) \\};[\\s\\S]*?\\.stage_continued_birth\\(inherited, armings, birth\\)\\.await",
-        "a parked birth arms the timers of every slot it was born with": "if !matches!\\(head\\.value, Head::Cold\\(_\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*if roots\\.slots\\.is_none\\(\\) \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?arm_fork\\(registers, &pool, Db\\(log\\.database\\(\\)\\), roots, armed_by, memory\\)\\.await"
+        "a parked birth arms the timers of every slot it was born with": "if !matches!\\(head\\.value, Head::Cold\\(_\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*if roots\\.slots\\.is_none\\(\\) \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?arm_fork\\(registers, &pool, log, roots, armed_by, memory\\)\\.await"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
       ],
       "require": {
-        "a replacement is born with the deadlines its certified image carries, and a retry arms them again": "let inherited = InheritedDeadlines::decode\\(&image\\.base\\(\\)\\.deadlines\\)\\?;\\s*let deadlines = birth_deadlines::stage_imported\\(storage, &pool, Db\\(\\*replacement\\), &imported, &cold\\.root, &inherited\\)\\.await\\?;\\s*let head = match log\\.create_with_deadlines\\(cold\\.root\\.clone\\(\\), deadlines\\)\\.await \\{[\\s\\S]*?observed\\.head\\s*\\}[\\s\\S]*?birth_deadlines::arm\\(&self\\.registers, &log, &head, &self\\.node, &storage\\.settings\\(\\)\\.memory\\)\\.await\\?;"
+        "a replacement is born with the deadlines its certified image carries, and a retry arms them again": "let inherited = InheritedDeadlines::decode\\(&image\\.base\\(\\)\\.deadlines\\)\\?;\\s*let deadlines = birth_deadlines::stage_imported\\(storage, log\\.db\\.cell\\.as_str\\(\\), Db\\(\\*replacement\\), &imported, &cold\\.root, &inherited\\)\\.await\\?;\\s*let head = match log\\.create_with_deadlines\\(cold\\.root\\.clone\\(\\), deadlines\\)\\.await \\{[\\s\\S]*?observed\\.head\\s*\\}[\\s\\S]*?birth_deadlines::arm\\(&self\\.registers, &log, &head, &self\\.node, &storage\\.settings\\(\\)\\.memory\\)\\.await\\?;"
       }
     },
     {

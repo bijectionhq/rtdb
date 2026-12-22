@@ -148,7 +148,7 @@ impl HeadAccess {
             Err(error) => return Err(error),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, pool, db);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, log.db.cell.as_str(), db);
         let mut standing = BTreeSet::new();
         for &at in places {
             let deadline = &listed[at];

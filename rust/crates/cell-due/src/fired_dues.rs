@@ -250,16 +250,6 @@ impl FiredDues<'_> {
         Ok(())
     }
 
-    /// Copies the exact database's fired projection, including entries whose slots live on its shards.
-    /// The readers still verify membership of each entry against the committed slot.
-    pub async fn stage_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
-        for due in self.of_database(guard.source(), db, usize::MAX).await? {
-            guard.check().await?;
-            self.record(guard.destination(), &due).await?;
-        }
-        Ok(())
-    }
-
     pub(crate) async fn reconcile_move(&self, guard: &MoveGuard<'_>, pending: &[RowDeadlineTimer]) -> Result<()> {
         let db = guard.database();
         for timer in pending {

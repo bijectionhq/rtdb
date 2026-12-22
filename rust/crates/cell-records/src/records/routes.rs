@@ -140,6 +140,9 @@ impl<'a> MoveGuard<'a> {
 
     pub fn authority(&self) -> &'a MoveAuthority { self.authority }
 
+    /// Whether the route released this move while the head still selected it.
+    pub fn outlives_route(&self) -> bool { matches!(self.phase, MovePhase::Outlived | MovePhase::OutlivedAtDestination) }
+
     pub async fn check(&self) -> Result<()> {
         let superseded = || Anomaly::from_code(crate::errors::MOVE_CONFLICT,
             format!("{}'s route no longer selects this move act", self.database));

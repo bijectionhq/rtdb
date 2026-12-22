@@ -14,7 +14,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch, prefetch_from}};
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::SegmentLog};
 use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::Db;
 use rtdb_catalog::Admission;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
@@ -253,8 +253,7 @@ impl DeadlineReader {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()) };
         let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let deadlines = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
+        let deadlines = RowDeadlineIndex::new(objects, &memory, log.db.cell.as_str(), Db(log.database()));
         if reactions {
             reads.settle_reaction_keys(&deadlines, roots, admission).await?;
         }

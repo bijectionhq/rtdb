@@ -131,16 +131,15 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
 async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() {
     use rtdb_log::{deadline::RowDeadlineRoots, restorable_floor::DeadlineTrim};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let objects = writer.options.row_deadline_store.as_ref().unwrap();
-    let index = RowDeadlineIndex::new(objects, &writer.options.memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(objects, &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
     let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
     let mut roots = RowDeadlineRoots::default();
     for at in [older, anchor] {
@@ -173,17 +172,16 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
 async fn floor_raise_prunes_reaction_checkpoints_from_the_published_root() {
     use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::Db;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.name.as_str());
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
     let mut roots = RowDeadlineRoots::default();
     for at in [older, anchor, newer] {

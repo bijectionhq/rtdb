@@ -79,7 +79,7 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
         let log = logs.database(db.0);
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
         let timer = RowDeadlineTimer {
             target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("app", "jobs"), row_key: b"one".to_vec(),
@@ -95,20 +95,20 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
 
         let reservation = memory.reserve(memory.limit_bytes()).unwrap();
         let blocked = rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED;
-        assert_eq!(arm_fork(&registers, &pool, db, roots, "test", &memory).await.unwrap_err().code, blocked);
-        assert_eq!(reconcile_restored(&registers, &pool, db, &StoredCopies::default(), roots, "test", &memory).await.unwrap_err().code, blocked);
+        assert_eq!(arm_fork(&registers, &pool, &log, roots, "test", &memory).await.unwrap_err().code, blocked);
+        assert_eq!(reconcile_restored(&registers, &pool, &log, &StoredCopies::default(), roots, "test", &memory).await.unwrap_err().code, blocked);
         assert_eq!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap_err().code, blocked);
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
         assert_eq!(log.head().await.unwrap(), head);
 
         drop(reservation);
-        arm_fork(&registers, &pool, db, roots, "test", &memory).await.unwrap();
+        arm_fork(&registers, &pool, &log, roots, "test", &memory).await.unwrap();
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_some());
         assert!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap());
         let RowDeadlineHead::Open(fired) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
             else { panic!("expected an open head"); };
         let stored = StoredCopies::list(&registers, &pool, db).await.unwrap();
-        reconcile_restored(&registers, &pool, db, &stored, fired, "test", &memory).await.unwrap();
+        reconcile_restored(&registers, &pool, &log, &stored, fired, "test", &memory).await.unwrap();
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
         assert_eq!(index.slots(fired, &row).await.unwrap().get(&timer.role).unwrap().schedule().event_id, timer.event_id);
     });
@@ -162,7 +162,7 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
         let log = logs.database(db.0);
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
         let mut slots = Slots::default();
         slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
         slots.edit(&armed.role, Edit::Set { at_micros: 0 }, || armed.event_id).unwrap();
@@ -183,7 +183,7 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     let head = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
     let mut pending = Vec::new();
     index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |row| { pending.push(row); Ok(true) }).await.unwrap();
     assert_eq!(pending.len(), 1);
@@ -261,7 +261,7 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
             let log = logs.database(home.0);
             let created = log.create(Bytes::from_static(b"root")).await.unwrap();
             let memory = MemoryBudget::new(1 << 20);
-            let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, home);
+            let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", home);
             let mut staged = BTreeMap::new();
             let mut dues = Vec::new();
             for (table, key, event) in rows {
@@ -461,7 +461,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
         arm(&registers, &from, db, timer, "test").await.unwrap();
     }
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, &from, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, "cell", db);
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
     from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
     let timers = registers.timers();
@@ -494,22 +494,17 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert_eq!(to_db.head().await.unwrap().pool, from_db.db.pool);
     assert_eq!(records.read_route(&cell_name, db).await.unwrap().unwrap().value.pool, from);
     let copied_follow_up = DueMarker::after_erase(to.clone(), db, &after);
-    assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
-    assert!(timers.armed(&follow_up).await.unwrap());
-    assert_eq!(
-        registers.fired_dues().of_database(&to, db, 8).await.unwrap().iter().map(|due| due.timer.event_id).collect::<Vec<_>>(),
-        vec![ready.event_id], "the destination indexes the moved pending fire before it adopts the head",
-    );
     let original = DueMarker::of_row_deadline(from.clone(), db, &armed);
     let staged = DueMarker::of_row_deadline(to.clone(), db, &armed);
-    assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
-    assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
+    // Nothing is armed in the destination before it holds the head, so a move that stops here leaves no row key there.
+    assert!(timers.markers_of(&to, &db.to_string()).await.unwrap().is_empty());
+    assert!(!timers.armed(&staged).await.unwrap());
+    assert!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().is_empty());
+    assert!(timers.armed(&follow_up).await.unwrap());
 
     monotonic.sleep(Duration::from_millis(100)).await;
     assert!(fire(&registers, &from_log, &original).await.is_err());
-    assert!(fire(&registers, &to_log, &staged).await.is_err());
     assert!(timers.armed(&original).await.unwrap());
-    assert!(timers.armed(&staged).await.unwrap());
 
     fail_adoption.store(false, Ordering::SeqCst);
     let (first, retry) = futures::join!(
@@ -520,6 +515,9 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(matches!(first, LifecycleOutcome::Moved { .. }));
     assert_eq!(retry.unwrap(), first);
     assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 2);
+    assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
+    assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
+    assert!(!timers.armed(&DueMarker::of_row_deadline(to.clone(), db, &ready)).await.unwrap());
     let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
     assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().dues.is_empty());
     assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().dues.is_empty());
@@ -600,7 +598,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
         table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(18),
     };
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
     let mut slots = Slots::default();
     slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
@@ -650,7 +648,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
         slots
     };
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
     let armed = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([
         (address(&erased), slots(&erased)), (address(&live), slots(&live)),
     ])).await.unwrap();
@@ -663,8 +661,8 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     use rtdb_log::deadline::EndedCopies;
     let places = rtdb_row_deadlines::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
     let kept = Some((rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places));
-    assert_eq!(clear_ended_copies(&registers, &pool, db, Some(&log), None, &memory).await.unwrap(), EndedCopies::Stored, "a live head is never forgotten");
-    assert_eq!(clear_ended_copies(&registers, &pool, db, Some(&log), kept, &memory).await.unwrap(), EndedCopies::Cleared);
+    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), None, &memory).await.unwrap(), EndedCopies::Stored, "a live head is never forgotten");
+    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), kept, &memory).await.unwrap(), EndedCopies::Cleared);
 
     let timers = registers.timers();
     let left: Vec<_> = timers.row_deadline_markers_of(&pool, db).await.unwrap().into_iter().map(|(marker, _)| marker.id).collect();
@@ -774,7 +772,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         slots.edit(&item.role, Edit::Set { at_micros: item.at_micros }, || item.event_id).unwrap();
         arm(&registers, &pool, db, item, "test").await.unwrap();
     }
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, "cell", db);
     let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
     log.compare_row_deadline_roots(parked, roots).await.unwrap();
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired)).await.unwrap());
@@ -1036,11 +1034,11 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
         else { panic!("expected open head after cold restore"); };
     let stored = StoredCopies::list(&registers, &pool, db).await.unwrap();
-    reconcile_restored(&registers, &pool, db, &stored, restored_roots, "test", &storage.settings().memory).await.unwrap();
+    reconcile_restored(&registers, &pool, &log, &stored, restored_roots, "test", &storage.settings().memory).await.unwrap();
 
     let expected_rekeyed = restored_deadline_event_id(fire_above_id, restore_at, r1.basis.position());
     assert_ne!(expected_rekeyed, fire_above_id);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &cell.memory, "cell", db);
     let restored_slots = index.slots(restored_roots, &row).await.unwrap();
     assert_eq!(restored_roots.fired, None);
     assert_eq!(restored_slots.get("armed_above"), None);
@@ -1174,7 +1172,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     ];
     let armed = timer(b"range/f", "owner", 6);
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, "cell", db);
     let row_of = |timer: &RowDeadlineTimer| RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
     let mut rows = BTreeMap::new();
     for timer in fired.iter().chain([&armed]) {

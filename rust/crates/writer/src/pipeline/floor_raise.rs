@@ -82,14 +82,13 @@ impl WriterCore {
     ) -> Result<Option<Version>> {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
-        use rtdb_store::register::{Db, Pool};
+        use rtdb_store::register::Db;
 
         let head = self.require_prefix()?.transactions.head();
         if head.meta.placed() { return Ok(None); }
         let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()))
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         match cap {

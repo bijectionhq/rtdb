@@ -347,6 +347,11 @@ impl fmt::Display for RegisterKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
 }
 
+/// How long a storage request can still land after the process that sent it gave up or lost its authority. The store runs
+/// each request in a task of its own, so giving up does not stop it. Google Cloud Storage and Azure end one after 120 s
+/// (`REQUEST_TIMEOUT`).
+pub const REQUEST_IN_FLIGHT: Duration = Duration::from_secs(180);
+
 /// One validated listing prefix produced by [`RegisterFamily::prefix`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RegisterPrefix(String, RegisterFamily);

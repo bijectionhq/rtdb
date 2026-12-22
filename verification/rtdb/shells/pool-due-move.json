@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move stages source timers and row deadlines before adopting": "timers\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*rtdb_cell_due::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\), &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*guard\\.check\\(\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s*committed\\s*=\\s*match log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "a retried or outlived move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, &log, &old\\.head\\)\\.await\\?;[\\s\\S]*?if guard\\.outlives_route\\(\\) \\{ self\\.stage_moved_dues\\(guard, &destination, &adopted\\.head\\)\\.await\\?; \\}\\s*self\\.registers\\.timers\\(\\)\\.retire_database_move\\(guard, db\\)\\.await\\?;"
       }
     }
   ]

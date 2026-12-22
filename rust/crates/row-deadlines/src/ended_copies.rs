@@ -8,8 +8,9 @@
 //! A reaction wake names its row's place, and a place can equal the row's key. The erase wakes the reaction too, so a
 //! wake on an erased row's place stays until its handler consumes it or its enrollment is withdrawn ([`RowDeadlineIndex::wake_of_erased`]).
 //!
-//! A sweep needs no clock. Every publisher stages over the roots of one head version and publishes by a compare and swap
-//! of that version. So an object that was listed before the head moved, and that the moved head does not reach, was
+//! A sweep needs no clock. It rests on three rules. No page name is used twice. The listing comes before the head moves.
+//! Every publisher stages over the roots of one head version and publishes by a compare and swap of that version, in
+//! every pool. So an object that was listed before the head moved, and that the moved head does not reach, was
 //! staged for a version that can no longer be published (Lean `RTDB.Erase.DeadlineSweep`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::cow_page::{PageDigest, RootRef};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::ErasedPlaces;
-use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots};
+use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots, UnreadHead};
 use rtdb_store::value_envelope::decode_value;
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_value::{coord::Version, error::Result};
@@ -150,8 +151,8 @@ impl RowDeadlineIndex<'_> {
         Ok(deleted)
     }
 
-    /// Deletes the whole index, once no head names it: its database is disposed, or its pool gave it away.
-    pub async fn delete_all(&self) -> Result<()> {
+    /// Deletes the whole index of a database whose head can name none of it again. `_ended` is what says so.
+    pub async fn delete_all(&self, _ended: UnreadHead) -> Result<()> {
         for key in self.list_stored().await?.0 { self.pages.objects.delete(&key).await?; }
         Ok(())
     }
@@ -164,7 +165,7 @@ mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::Edit;
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_value::id::TableRef;
 
     fn row(key: &[u8]) -> RowAddress { RowAddress { table: TableRef::new("public", "holds"), row_key: key.to_vec() } }
@@ -176,7 +177,7 @@ mod tests {
     }
 
     async fn stores(objects: &RegisterStore, key: &[u8]) -> bool {
-        for name in objects.list_all("due/").await.unwrap() {
+        for name in objects.list_all("rtdb/").await.unwrap() {
             let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
             if bytes.windows(key.len()).any(|part| part == key) { return true; }
         }
@@ -189,7 +190,7 @@ mod tests {
     async fn no_stored_object_names_an_ended_row_after_the_sweep() {
         let objects = RegisterStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let (gone, kept) = (row(b"erased-row-key"), row(b"kept-row-key"));
         let armed_roots = index.stage_rows(
             RowDeadlineRoots::default(), BTreeMap::from([(gone.clone(), armed(1)), (kept.clone(), armed(2))]),
@@ -206,7 +207,7 @@ mod tests {
         assert!(!stores(&objects, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
         assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
-        index.delete_all().await.unwrap();
+        index.delete_all(UnreadHead::of(None).unwrap()).await.unwrap();
         assert!(!stores(&objects, b"kept-row-key").await);
     }
 
@@ -215,7 +216,7 @@ mod tests {
     async fn a_transition_staged_after_the_listing_survives_the_sweep() {
         let objects = RegisterStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let live = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), armed(1))])).await.unwrap();
         let stored = index.list_stored().await.unwrap();
         let staged = index.stage_rows(live, BTreeMap::from([(row(b"b"), armed(2))])).await.unwrap();
@@ -230,7 +231,7 @@ mod tests {
     async fn a_wake_at_or_before_the_erase_holds_the_review_until_no_kept_root_has_it() {
         let objects = RegisterStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let enrollment = Uuid::from_u128(7);
         let place = |name: &[u8]| ReactionAddress::new(TableRef::new("public", "holds"), name, enrollment).unwrap().row().clone();
         let wake = |at: u64, event: u128| {

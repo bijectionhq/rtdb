@@ -26,7 +26,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
-use rtdb_store::register::{Db, Pool, RegisterStore};
+use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, WriteDiscipline};
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -338,6 +338,12 @@ fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
     start..end
 }
 
+/// The pages and roots of every database's index. Any node of the cell writes them, because a database's head can be in any
+/// of its pools.
+const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(persisted "rtdb-cell"), "row-deadline-index", 1,
+);
+
 struct DeadlinePages<'a> {
     objects: &'a RegisterStore,
     prefix: String,
@@ -373,10 +379,6 @@ impl DeadlinePages<'_> {
             return Err(invalid("The deadline index page differs from its address"));
         }
         Ok(())
-    }
-
-    async fn put_copied(&self, page: &RootRef, bytes: Bytes) -> Result<()> {
-        self.create(&self.page_key(page.address), bytes).await
     }
 
     async fn root(&self, root: Option<[u8; 32]>) -> Result<Option<RootRef>> {
@@ -434,8 +436,14 @@ pub enum DeadlineTransition {
 }
 
 impl<'a> RowDeadlineIndex<'a> {
-    pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
-        let prefix = format!("due/{pool}/row-deadlines/{database}");
+    /// The one index of `database` in `cell`, in whichever pool its head is. A pool move changes no name here, so it copies
+    /// no page and deletes none.
+    ///
+    /// A page is named by the handle that wrote it and by its number there, so no page name is used twice, and a root names
+    /// its page. A root that no head reaches therefore never becomes a head's root again
+    /// (`RTDB.Erase.DeadlineSweep.content_names_lose_a_live_page` is what a name taken from the bytes would allow).
+    pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
+        let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
         Self {
             pages: DeadlinePages { objects, prefix, allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0) },
             memory,
@@ -457,29 +465,6 @@ impl<'a> RowDeadlineIndex<'a> {
         let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
         let keys = self.lineage.as_ref().ok_or_else(|| invalid("Reaction progress needs the lineage keys of its database"))?;
         Ok((id, keys.change_place(&address.row().table, place)))
-    }
-
-    pub async fn copy_from(&self, source: &Self, roots: RowDeadlineRoots) -> Result<()> {
-        let mut root_ids = source.reaction_cut_roots(roots).await?;
-        root_ids.extend([roots.slots, roots.fired].into_iter().flatten());
-        let mut references = Vec::new();
-        let mut descriptors = Vec::new();
-        for root in root_ids.into_iter().map(PageDigest) {
-            let (reference, bytes) = source.pages.root_at(root).await?;
-            references.push(reference);
-            descriptors.push((root, bytes));
-        }
-        for page in rtdb_cow_tree::reachable_many(&source.pages, references).await? {
-            let bytes = source.pages.get_page(&page).await?;
-            if digest(&bytes) != page.digest {
-                return Err(invalid("The deadline index page differs from its address"));
-            }
-            self.pages.put_copied(&page, bytes).await?;
-        }
-        for (root, bytes) in descriptors {
-            self.pages.create(&self.pages.key(root, "roots"), bytes).await?;
-        }
-        Ok(())
     }
 
     pub async fn visit_armed<F>(
@@ -1000,9 +985,8 @@ mod tests {
     async fn automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let early = ExpiryDeadline::row(row(b"z"), -5);
         let due = ExpiryDeadline::row(row(b"m"), 10);
         let future = ExpiryDeadline::row(row(b"a"), 11);
@@ -1010,7 +994,7 @@ mod tests {
         let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
             (future.clone(), true), (early.clone(), true), (far.clone(), true), (due.clone(), true),
         ])).await.unwrap();
-        let reopened = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let reopened = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let page = NonZeroUsize::new(2).unwrap();
         assert_eq!(reopened.next_automatic_expiry(roots).await.unwrap(), Some(-5));
         assert!(reopened.fired_automatic_expiries(roots, -6, page).await.unwrap().is_empty());
@@ -1029,7 +1013,7 @@ mod tests {
     async fn automatic_expiry_removal_clears_the_row_and_table_orders_before_rearming() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let removed = ExpiryDeadline::row(row(b"x"), 10);
         let neighbor = ExpiryDeadline::row(row(b"x\0"), 20);
         let rearmed = ExpiryDeadline::row(removed.row.clone(), 30);
@@ -1050,9 +1034,8 @@ mod tests {
     async fn a_handoff_reads_the_moved_rows_automatic_expiries_by_row_and_adopting_them_twice_changes_nothing() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let giver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
-        let receiver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let giver = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let receiver = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(2)));
         let moved_early = ExpiryDeadline::row(row(b"m"), 5);
         let moved_late = ExpiryDeadline::row(row(b"m"), 50);
         let kept = ExpiryDeadline::row(row(b"k"), 1);
@@ -1119,7 +1102,7 @@ mod tests {
     async fn a_selected_key_range_decodes_only_its_own_fired_slots_and_resumes_after_the_last_fired_key() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let seats = TableRef::new("public", "seats");
         let other = TableRef::new("public", "other");
         let rows = [
@@ -1157,7 +1140,6 @@ mod tests {
     async fn a_cold_reader_lists_fired_slots_in_row_order_until_they_are_acknowledged_or_deleted() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));
         let first = row(b"first");
         let second = row(b"second");
@@ -1165,7 +1147,7 @@ mod tests {
         let second_event = Uuid::from_u128(3);
 
         let fired_roots = {
-            let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+            let index = RowDeadlineIndex::new(&objects, &memory, "cell", db);
             let mut first_slots = Slots::default();
             first_slots.edit("expire", Edit::Set { at_micros: 20_000 }, || first_event).unwrap();
             let mut second_slots = Slots::default();
@@ -1179,7 +1161,7 @@ mod tests {
             roots
         };
 
-        let cold = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let cold = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         assert!(cold.stage_fire(fired_roots, first.clone(), "expire", first_event, 21_000).await.unwrap().is_none());
         let mut page = Vec::new();
         cold.visit_fired(fired_roots.fired, every(), None, |entry| { page.push(entry); Ok(false) }).await.unwrap();
@@ -1198,7 +1180,7 @@ mod tests {
     async fn a_claim_a_rearm_and_a_row_deletion_each_end_their_pending_fired_slot_and_an_armed_edit_ends_none() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let (claimed, rearmed, deleted, armed) = (row(b"claimed"), row(b"rearmed"), row(b"deleted"), row(b"armed"));
         let event = |n: u128| Uuid::from_u128(n);
         let mut staged = BTreeMap::new();
@@ -1274,7 +1256,7 @@ mod tests {
     async fn a_removal_empties_its_rows_and_every_row_of_a_dropped_table_and_ends_their_fired_slots() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let seats = TableRef::new("app", "seats");
         let rows = [row_in(&seats, b"a"), row_in(&seats, b"b"), row_in(&TableRef::new("app", "seatsx"), b"a"), row_in(&TableRef::new("app", "kept"), b"k")];
         let mut staged = BTreeMap::new();
@@ -1396,8 +1378,9 @@ mod tests {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let db = Db(Uuid::from_u128(1));
-        let source = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), db);
-        let destination = RowDeadlineIndex::new(&objects, &memory, &Pool::new("destination"), db);
+        let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
+        // The destination pool of a move opens the same index.
+        let destination = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let row = row(b"recreated");
         let original = Armed { at_micros: 10, event_id: Uuid::from_u128(1) };
         let rekeyed = Armed { at_micros: 10, event_id: Uuid::from_u128(2) };
@@ -1414,7 +1397,6 @@ mod tests {
         assert_eq!(masked.fired, None);
 
         let masked = source.trim_reaction_cuts_below(masked, Version(5)).await.unwrap();
-        destination.copy_from(&source, masked).await.unwrap();
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),
         };
@@ -1467,9 +1449,8 @@ mod tests {
     async fn a_continuing_child_owns_every_deadline_live_at_the_cut_and_no_other() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, PARENT);
-        let child = RowDeadlineIndex::new(&objects, &memory, &pool, CHILD);
+        let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
+        let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
         let mut fired = slots_of(2);
         fired.fire("due", Uuid::from_u128(2), 12).unwrap();
         // Handled and cancelled deadlines, and one on a row the cut removed, are in no arming at the cut. The parent's slots
@@ -1523,9 +1504,8 @@ mod tests {
     async fn a_continuing_child_of_a_parent_that_holds_no_slot_root_takes_its_armings() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, PARENT);
-        let child = RowDeadlineIndex::new(&objects, &memory, &pool, CHILD);
+        let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
+        let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
         assert_eq!(parent.inherited(RowDeadlineRoots::default(), BORN.at).await.unwrap(), InheritedDeadlines::none(BORN.at));
         let elsewhere = InheritedDeadlines::none(Version(BORN.at.0 + 1));
         assert!(child.stage_continued_birth(&elsewhere, folded(&[(b"armed", 1, 2)]), BORN).await.is_err(),
@@ -1538,9 +1518,8 @@ mod tests {
     async fn an_arming_a_branch_did_not_inherit_stays_ended_across_its_restore_and_its_loss() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let branch = RowDeadlineIndex::new(&objects, &memory, &pool, CHILD);
-        let successor = RowDeadlineIndex::new(&objects, &memory, &pool, GRANDCHILD);
+        let branch = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
+        let successor = RowDeadlineIndex::new(&objects, &memory, "cell", GRANDCHILD);
         let born = branch.stage_branch_birth(BORN.at).await.unwrap();
         assert!(branch.all_slots(born).await.unwrap().is_empty());
         assert!(branch.reaction_enrollments(born).await.unwrap().is_empty());
@@ -1566,9 +1545,8 @@ mod tests {
     async fn an_arming_an_ancestor_mask_ended_stays_ended_in_a_continuing_child() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let pool = Pool::new("pool");
-        let parent = RowDeadlineIndex::new(&objects, &memory, &pool, PARENT);
-        let child = RowDeadlineIndex::new(&objects, &memory, &pool, CHILD);
+        let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
+        let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
         let roots = parent.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"masked"), slots_of(1))])).await.unwrap();
         let (masked, _) = parent.stage_rows_ending(
             roots, BTreeMap::from([(row(b"masked"), Slots::default())]), DeadlineTransition::LineageMask,

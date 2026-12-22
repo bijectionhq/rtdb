@@ -5,7 +5,7 @@ use rtdb_fold_persisted::HeadState;
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::Db;
 use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
 use rtdb_tx::request::RequestKind;
 use rtdb_value::{coord::TimedCut, error::Result};
@@ -169,8 +169,7 @@ impl WriterCore {
 
     fn automatic_expiry_index(&self, seat: &SeatedLog) -> Result<RowDeadlineIndex<'_>> {
         let objects = self.options.row_deadline_store.as_ref().ok_or_else(rtdb_log::no_writer)?;
-        let pool = Pool::new(seat.log.db.pool.name.as_str());
-        Ok(RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(seat.log.database())))
+        Ok(RowDeadlineIndex::new(objects, &self.options.memory, seat.log.db.cell.as_str(), Db(seat.log.database())))
     }
 
     /// A page that keeps all its rows may validate without an append.

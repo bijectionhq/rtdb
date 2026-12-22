@@ -829,10 +829,10 @@ fn millis(duration: Duration) -> Millis {
 
 impl DueReporter for DueRunner {
     fn clear_ended_row_deadlines<'a>(
-        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<(rtdb_log::deadline::KeptHistory, &'a rtdb_row_deadlines::ErasedPlaces)>,
+        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<(rtdb_log::deadline::KeptHistory, &'a rtdb_row_deadlines::ErasedPlaces)>,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::EndedCopies>> + Send + 'a>> {
-        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, Db(database), log, kept, memory))
+        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, cell, Db(database), log, kept, memory))
     }
 
     fn report<'a>(
@@ -875,10 +875,10 @@ impl std::fmt::Debug for CellDueReporter {
 
 impl DueReporter for CellDueReporter {
     fn clear_ended_row_deadlines<'a>(
-        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<(rtdb_log::deadline::KeptHistory, &'a rtdb_row_deadlines::ErasedPlaces)>,
+        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<(rtdb_log::deadline::KeptHistory, &'a rtdb_row_deadlines::ErasedPlaces)>,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::EndedCopies>> + Send + 'a>> {
-        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, Db(database), log, kept, memory))
+        Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, cell, Db(database), log, kept, memory))
     }
 
     fn arm_reaction_conversion(

@@ -156,10 +156,9 @@ impl Seats {
         let log = self.log(lost);
         let observed = log.head().await.map_err(log_error)?;
         let slots = log.lost_deadline_slots(&observed, None).await.map_err(log_error)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(objects, &storage.settings().memory, &pool, lost)
+        let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(objects, &storage.settings().memory, log.db.cell.as_str(), lost)
             .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version()).await?;
-        crate::lifecycle::birth_deadlines::stage_imported(storage, &self.pool, successor, &imported, root, &inherited).await
+        crate::lifecycle::birth_deadlines::stage_imported(storage, self.cell.as_str(), successor, &imported, root, &inherited).await
     }
 
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which

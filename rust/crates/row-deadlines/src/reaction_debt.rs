@@ -185,7 +185,7 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::{Armed, Edit, REACTION_PURPOSE, Slot};
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{model::TableName, submit::reaction::{ReactionAddress, ReactionInterest}};
     use rtdb_value::coord::Version;
     use uuid::Uuid;
@@ -205,8 +205,7 @@ mod tests {
     async fn reaction_debt_tracks_each_slot_and_reveals_the_next_due_when_the_minimum_ends() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let table = TableName::new("app", "jobs").unwrap().table_ref();
         let other_table = TableName::new("app", "other").unwrap().table_ref();
         let id = Uuid::from_u128(2);
@@ -248,8 +247,7 @@ mod tests {
     async fn reaction_debt_refuses_uncovered_legacy_slots_then_backfills_once() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let table = TableName::new("app", "jobs").unwrap();
         let id = Uuid::from_u128(2);
         let place = ReactionDebtSelection::new(table.table_ref(), b"place", id).unwrap();

@@ -93,7 +93,7 @@ impl Timed {
         let head = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("the head is open") };
         let objects = self.registers.directory().shared().objects();
-        RowDeadlineIndex::new(objects, &self.cell.memory, &self.pool, Db(db)).slots(roots, &row()).await.unwrap().get(role)
+        RowDeadlineIndex::new(objects, &self.cell.memory, "cell", Db(db)).slots(roots, &row()).await.unwrap().get(role)
     }
 
     /// The events of the timers armed for `db`.
@@ -219,7 +219,7 @@ async fn a_replacement_and_its_unflushed_successor_keep_the_deadlines_of_the_cer
     // Slots of another version are not this image's, whoever signs them.
     let rtdb_fold_persisted::durable_roots::ColdRoot::Imported(imported) = born.decode().unwrap() else { panic!("an imported birth") };
     let elsewhere = InheritedDeadlines::none(Version(at.0 + 1));
-    assert!(stage_imported(storage, &partner.pool, Db(REPLACEMENT), &imported, &born.root, &elsewhere).await.is_err());
+    assert!(stage_imported(storage, "cell", Db(REPLACEMENT), &imported, &born.root, &elsewhere).await.is_err());
 
     // The replacement wakes and is lost before it publishes a root of its own.
     drop(partner.logs.writer(REPLACEMENT, 1).await.unwrap());

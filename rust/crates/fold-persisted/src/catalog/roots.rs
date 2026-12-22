@@ -819,16 +819,15 @@ mod tests {
     async fn a_single_stream_fork_keeps_reactions_at_its_inherited_version() {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
-        use rtdb_store::register::{Db, Pool, RegisterStore};
+        use rtdb_store::register::{Db, RegisterStore};
         use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
 
         let catalogs = catalogs();
         let pin = pinned_at(&catalogs, &parent_meta(), Lsn(1)).await;
         let fork = open_pinned_fork(pin, &catalogs).await.unwrap();
         let objects = RegisterStore::in_memory();
-        let pool = Pool::new("pool");
-        let source = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(PARENT));
-        let target = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(CHILD));
+        let source = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(PARENT));
+        let target = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(CHILD));
         let id = Uuid::from_u128(3);
         let interest = ReactionInterest::new(id, TableName::new("app", "docs").unwrap(), None, None).unwrap();
         let roots = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();

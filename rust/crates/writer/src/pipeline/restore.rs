@@ -1502,7 +1502,6 @@ impl Forks<'_> {
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
-        use rtdb_store::register::Pool;
 
         let Some(objects) = self.database.options.row_deadline_store.as_ref() else { return Ok(None); };
         let RowDeadlineHead::Open(pre_roots) = log.read_row_deadline_head(base).await.map_err(log_anomaly)? else {
@@ -1513,8 +1512,7 @@ impl Forks<'_> {
             return Ok(None);
         };
         let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.database.options.memory, log.db.cell.as_str(), Db(log.database()));
         if pre_roots == RowDeadlineRoots::default() && rewind.folded.rows.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
@@ -1561,7 +1559,6 @@ impl Forks<'_> {
     async fn report_restored_deadlines(&self) -> Result<()> {
         use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::RowDeadlineHead;
-        use rtdb_store::register::Pool;
         use crate::due::HeldDeadlines;
 
         let options = &self.database.options;
@@ -1574,8 +1571,7 @@ impl Forks<'_> {
                 Ok(_) | Err(Refusal::Busy) => return Ok(None),
                 Err(error) => return Err(log_anomaly(error)),
             };
-            let pool = Pool::new(log.db.pool.name.as_str());
-            let slots = RowDeadlineIndex::new(objects, &options.memory, &pool, Db(log.database())).all_slots(roots).await?;
+            let slots = RowDeadlineIndex::new(objects, &options.memory, log.db.cell.as_str(), Db(log.database())).all_slots(roots).await?;
             Ok(Some(HeldDeadlines { armed: armed_timers(&slots), fired: pending_timers(&slots) }))
         })).await
     }

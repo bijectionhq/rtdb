@@ -333,7 +333,7 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, pool, due.db);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, self.cell.as_str(), due.db);
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
@@ -393,7 +393,7 @@ impl HeadAccess {
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.views.opener().settings().memory, reader.views.pool(), holder);
+        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.views.opener().settings().memory, self.cell.as_str(), holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
         let debt = ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
@@ -508,7 +508,7 @@ impl PendingDuesRead<'_> {
         let list = |row| FiredRowDue { db: Db(database), writer_epoch, owner: HOME_OWNER, row };
         let mut rows = Vec::new();
         if let Some(roots) = home_roots {
-            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, reader.views.pool(), Db(database));
+            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(database));
             let mut fired_after = start_after.clone();
             while rows.len() <= limit {
                 let mut scanned = Vec::new();

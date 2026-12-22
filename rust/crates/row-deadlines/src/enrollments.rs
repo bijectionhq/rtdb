@@ -258,7 +258,7 @@ fn owner_key(principal: [u8; 32]) -> Vec<u8> {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{model::TableName, submit::reaction::MAX_OWNER_INTERESTS};
     use rtdb_value::error::{BusyKind, ForbiddenKind, Kind};
 
@@ -266,9 +266,8 @@ mod tests {
     async fn a_reaction_enrollment_charges_its_principal_and_releases_stock_on_withdrawal() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let pool = Pool::new("pool");
         let db = Db(Uuid::from_u128(1));
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         let table = TableName::new("app", "jobs").unwrap();
         let other_table = TableName::new("app", "orders").unwrap();
         let interest = |id, table: &TableName| ReactionInterest::new(Uuid::from_u128(id), table.clone(), None, None).unwrap();
@@ -281,7 +280,7 @@ mod tests {
         assert!(error.is(&Kind::Busy(BusyKind::Busy)));
         let roots = index.stage_reaction_enroll(roots, [2; 32], interest(new_id, &other_table), Version(40)).await.unwrap();
 
-        let reopened = RowDeadlineIndex::new(&objects, &memory, &pool, db);
+        let reopened = RowDeadlineIndex::new(&objects, &memory, "cell", db);
         assert_eq!(reopened.reaction_interests(roots, &table.table_ref()).await.unwrap().len(), MAX_OWNER_INTERESTS as usize);
         assert_eq!(reopened.reaction_interests(roots, &other_table.table_ref()).await.unwrap()[0].principal, [2; 32]);
         assert_eq!(reopened.stage_reaction_enroll(roots, [1; 32], interest(1, &table), Version(41)).await.unwrap(), roots);

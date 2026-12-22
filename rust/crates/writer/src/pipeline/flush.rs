@@ -9,7 +9,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
-use rtdb_store::register::{Db, Pool, RegisterStore};
+use rtdb_store::register::{Db, RegisterStore};
 use super::fork::RetentionSnapshot;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -485,9 +485,8 @@ impl RetentionPlan {
         let t_through = basis.meta.head().system_time;
         let window = basis.meta.readable_window();
         let in_force = RestorableFloor::from_head(&self.observed).map_err(rtdb_log::log_error)?;
-        let pool = Pool::new(log.db.pool.name.as_str());
         let index = self.objects.as_ref().map(|objects|
-            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, &pool, Db(log.database()))
+            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
                 .with_lineage(head.snapshot().lineage_keys()));
         let slots = log.retained_deadline_slots(&self.observed).await.map_err(rtdb_log::log_error)?;
         let after = if let (Some(index), Some(slots)) = (&index, slots) && !head.meta.placed() {

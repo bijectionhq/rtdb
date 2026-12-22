@@ -17,7 +17,7 @@ use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
@@ -103,9 +103,8 @@ impl ReplacementRoot for ImportedRoots {
         };
         let ColdRoot::Imported(imported) = cold.decode()? else { return Err(another_birth()) };
         let log = self.log.database(*replacement);
-        let pool = Pool::new(log.db.pool.name.as_str());
         let inherited = InheritedDeadlines::decode(&image.base().deadlines)?;
-        let deadlines = birth_deadlines::stage_imported(storage, &pool, Db(*replacement), &imported, &cold.root, &inherited).await?;
+        let deadlines = birth_deadlines::stage_imported(storage, log.db.cell.as_str(), Db(*replacement), &imported, &cold.root, &inherited).await?;
         let head = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
             Ok(head) => head,
             Err(WriteError::Definite(Refusal::Exists)) => {

@@ -138,13 +138,12 @@ mod tests {
     #[tokio::test]
     async fn signed_hashes_materialize_first_progress_using_the_boundary_layout() {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_store::register::{Db, Pool, RegisterStore};
+        use rtdb_store::register::{Db, RegisterStore};
         use rtdb_typed::changes::{KeySelector, lanes::LaneCount};
 
         let store = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)))
+        let index = RowDeadlineIndex::new(&store, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
         let table = TableName::new("app", "jobs").unwrap();
         let id = Uuid::from_u128(2);

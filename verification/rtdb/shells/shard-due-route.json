@@ -47,7 +47,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "Home matches the deadline event and records the fire before the head CAS": "async fn fire_timer\\([^}]*?let event_id = due\\.event_id;\\s*let log = logs\\.database\\(db\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\),\\s*memory,\\s*pool,\\s*db\\);\\s*let row = RowAddress[\\s\\S]*?if now < due\\.at_micros[\\s\\S]*?index\\.stage_fire\\(roots, row\\.clone\\(\\), &due\\.role, event_id, now\\)\\.await\\? else \\{[\\s\\S]*?return Ok\\(true\\);\\s*\\};[\\s\\S]*?registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s*match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await \\{[\\s\\S]*?Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\)\\) =>\\s*observed = \\*current,"
+        "Home matches the deadline event and records the fire before the head CAS": "async fn fire_timer\\([^}]*?let event_id = due\\.event_id;\\s*let log = logs\\.database\\(db\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\),\\s*memory,\\s*log\\.db\\.cell\\.as_str\\(\\),\\s*db\\);\\s*let row = RowAddress[\\s\\S]*?if now < due\\.at_micros[\\s\\S]*?index\\.stage_fire\\(roots, row\\.clone\\(\\), &due\\.role, event_id, now\\)\\.await\\? else \\{[\\s\\S]*?return Ok\\(true\\);\\s*\\};[\\s\\S]*?registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s*match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await \\{[\\s\\S]*?Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\)\\) =>\\s*observed = \\*current,"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), &memory, pool, due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
+        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
       }
     },
     {
@@ -88,7 +88,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "firing reads the home head and retries while the head is missing": "(?s)async fn fire_timer\\(.*?let log = logs\\.database\\(db\\.0\\);.*?let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s*\\}\\)\\?;.*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, pool, db\\)"
+        "firing reads the home head and retries while the head is missing": "(?s)async fn fire_timer\\(.*?let log = logs\\.database\\(db\\.0\\);.*?let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s*\\}\\)\\?;.*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, log\\.db\\.cell\\.as_str\\(\\), db\\)"
       }
     }
   ]
