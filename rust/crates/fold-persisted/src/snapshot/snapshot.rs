@@ -254,7 +254,7 @@ impl Snapshot {
     pub fn column_sketches(&self, table: &TableRef) -> Option<&BTreeMap<String, Vec<u8>>> {
         let meta = self.visible.table_catalog.metadata(table)?;
         let inherited = self.visible.erased.inherited_t_e(table);
-        if inherited.is_some_and(|t_e| meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))) { return None; }
+        if inherited.is_some_and(|t_e| meta.sketches_predate(t_e)) { return None; }
         Some(&meta.hlls)
     }
 

@@ -357,8 +357,7 @@ impl BoundedCatalog {
     pub fn undropped_oids(&self, tables: &[TableRef], t_e: Timestamp) -> BTreeSet<u32> {
         tables.iter().filter_map(|table| {
             let entry = self.schema.entry(table)?;
-            let dropped = self.schema.metadata(table).and_then(|meta| meta.sketches_dropped);
-            dropped.is_none_or(|drop| !drop.covers(t_e)).then_some(entry.oid)
+            self.schema.metadata(table).is_none_or(|meta| meta.sketches_predate(t_e)).then_some(entry.oid)
         }).collect()
     }
 }

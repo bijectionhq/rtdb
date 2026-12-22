@@ -22,47 +22,66 @@ does not flush and which writes no root, is not.
 shard flushes over its writer at rest and folds each publication into the head it planned it at, home's under the log to
 itself; the catalog refuses the fold otherwise. Bound in the shell, not modelled.
 
-A catalog is modelled by the tables it registers and, per table, how far its last sketch drop covers: `dropThrough t`
-is one past the erase time it covers, 0 where it never dropped (`SketchDrop::covers`). The erasures map a table to the
+A catalog is modelled by the tables it registers and, per table, the erase time its last sketch drop covers:
+`dropThrough t` is `none` where it never dropped. The erasures map a table to the
 time of the inherited erase that names it (`LineageErasures::inherited_t_e`). Sketches unreadable by the replica are
 dropped alike and not modelled apart.
 
-Production correspondence (`shells/root-sketches.json`):
-- `rust/crates/catalog/src/registry.rs`: `sketch_drops`, the drop's `through` raised to the erase's
-  (`raiseAt`).
+Production correspondence: the link area `sketch_drop` proves `stale` and `raised` equal to the contracts of `must_drop` and
+`covered_through` (`rust/crates/catalog/src/registry/sketch_drop.rs`), which `TableMeta::sketches_predate` and
+`TableCatalog::with_sketches_dropped` of `registry.rs` call. `shells/root-sketches.json` binds the number of drop attempts.
 -/
 
 namespace RTDB.Multi.RootSketches
 
 structure Catalog where
   registered : Nat → Bool
-  dropThrough : Nat → Nat
+  dropThrough : Nat → Option Int
+
+/-- A last drop through `dropped` does not cover an erase at `erase`. -/
+def stale (dropped : Option Int) (erase : Int) : Bool :=
+  match dropped with
+  | none => true
+  | some through => decide (through < erase)
+
+/-- What the drops cover once one through `through` follows the last. -/
+def raised (dropped : Option Int) (through : Int) : Int :=
+  match dropped with
+  | none => through
+  | some last => if last < through then through else last
+
+theorem a_raised_drop_is_not_stale (dropped : Option Int) (erase : Int) : stale (some (raised dropped erase)) erase = false := by
+  cases dropped with
+  | none => simp [stale, raised]
+  | some last =>
+    simp only [stale, raised, decide_eq_false_iff_not]
+    split <;> omega
 
 /-- A table's sketches must go: an inherited erase names it, the catalog registers it, and its last drop does not cover
 the erase. -/
-abbrev needs (e : Nat → Option Nat) (c : Catalog) (t : Nat) : Prop :=
-  ∃ te, e t = some te ∧ c.registered t = true ∧ c.dropThrough t ≤ te
+abbrev needs (e : Nat → Option Int) (c : Catalog) (t : Nat) : Prop :=
+  ∃ te, e t = some te ∧ c.registered t = true ∧ stale (c.dropThrough t) te = true
 
 /-- `sketch_drops`, as a test. -/
-def needsB (e : Nat → Option Nat) (c : Catalog) (t : Nat) : Bool :=
+def needsB (e : Nat → Option Int) (c : Catalog) (t : Nat) : Bool :=
   match e t with
   | none => false
-  | some te => c.registered t && decide (c.dropThrough t ≤ te)
+  | some te => c.registered t && stale (c.dropThrough t) te
 
-theorem needsB_iff (e : Nat → Option Nat) (c : Catalog) (t : Nat) : needsB e c t = true ↔ needs e c t := by
+theorem needsB_iff (e : Nat → Option Int) (c : Catalog) (t : Nat) : needsB e c t = true ↔ needs e c t := by
   unfold needsB needs
   cases he : e t with
   | none => simp
   | some te => simp
 
 /-- A drop of a table covers the erase that named it: its `through` is raised to the erase's. -/
-def raiseAt (erase : Option Nat) (d : Nat) : Nat :=
+def raiseAt (erase : Option Int) (d : Option Int) : Option Int :=
   match erase with
   | none => d
-  | some te => if d ≤ te + 1 then te + 1 else d
+  | some te => some (raised d te)
 
 /-- `CatalogEvent::DropSketches` of the tables `D` names. -/
-def dropWith (e : Nat → Option Nat) (D : Nat → Bool) (c : Catalog) : Catalog :=
+def dropWith (e : Nat → Option Int) (D : Nat → Bool) (c : Catalog) : Catalog :=
   { c with dropThrough := fun t => if D t = true then raiseAt (e t) (c.dropThrough t) else c.dropThrough t }
 
 /-- A publication registers its table. -/
@@ -70,22 +89,23 @@ def publish (p : Nat) (c : Catalog) : Catalog :=
   { c with registered := fun t => t == p || c.registered t }
 
 /-- A flush's catalog: the drops read off `c`, the catalog with the flush's publications folded, then folded. -/
-def flushDrop (e : Nat → Option Nat) (c : Catalog) : Catalog := dropWith e (needsB e c) c
+def flushDrop (e : Nat → Option Int) (c : Catalog) : Catalog := dropWith e (needsB e c) c
 
 /-! ## (a) A root needs no drop under the erasures its flush read -/
 
-theorem a_drop_clears_what_it_needs (e : Nat → Option Nat) (c : Catalog) (D : Nat → Bool)
+theorem a_drop_clears_what_it_needs (e : Nat → Option Int) (c : Catalog) (D : Nat → Bool)
     (hD : ∀ t, D t = true ↔ needs e c t) (t : Nat) : ¬ needs e (dropWith e D c) t := by
   rintro ⟨te, he, hr, hle⟩
   simp only [dropWith] at hle hr
   by_cases hd : D t = true
   · rw [ite_eq_left hd, he] at hle
     simp only [raiseAt] at hle
-    split at hle <;> omega
+    rw [a_raised_drop_is_not_stale] at hle
+    cases hle
   · rw [ite_eq_right hd] at hle
     exact hd ((hD t).2 ⟨te, he, hr, hle⟩)
 
-theorem a_flushed_root_needs_no_drop (e : Nat → Option Nat) (c : Catalog) (t : Nat) : ¬ needs e (flushDrop e c) t :=
+theorem a_flushed_root_needs_no_drop (e : Nat → Option Int) (c : Catalog) (t : Nat) : ¬ needs e (flushDrop e c) t :=
   a_drop_clears_what_it_needs e c (needsB e c) (fun t => needsB_iff e c t) t
 
 /-! ## (b) Home's root group -/
@@ -151,10 +171,10 @@ theorem anyB_false (p : Nat → Bool) : ∀ (ts : List Nat), anyB p ts = false �
     · exact h1
     · exact anyB_false p ts h2 t ht'
 
-def overtakenB (tables : List Nat) (e : Nat → Option Nat) (c : Catalog) : Bool := anyB (needsB e c) tables
+def overtakenB (tables : List Nat) (e : Nat → Option Int) (c : Catalog) : Bool := anyB (needsB e c) tables
 
 /-- A root the loop returns needs no drop of any table under the read the loop checked it at. -/
-theorem a_returned_root_needs_no_drop (tables : List Nat) (reads : Nat → Nat → Option Nat) (n k : Nat)
+theorem a_returned_root_needs_no_drop (tables : List Nat) (reads : Nat → Nat → Option Int) (n k : Nat)
     (root r : Catalog) (j : Nat)
     (h : cutAgain (overtakenB tables) flushDrop reads n k root = some (r, j)) :
     k ≤ j ∧ ∀ t ∈ tables, ¬ needs (reads j) r t := by
@@ -168,11 +188,11 @@ theorem a_returned_root_needs_no_drop (tables : List Nat) (reads : Nat → Nat �
 
 namespace Controls
 
-def erased : Nat → Option Nat := fun t => if t = 1 then some 5 else none
+def erased : Nat → Option Int := fun t => if t = 1 then some 5 else none
 
-def noErase : Nat → Option Nat := fun _ => Option.none
+def noErase : Nat → Option Int := fun _ => Option.none
 
-def blank : Catalog := ⟨fun _ => false, fun _ => 0⟩
+def blank : Catalog := ⟨fun _ => false, fun _ => Option.none⟩
 
 /-- Mutation: home's drops read off the head before its publications fold. The publication registers table 1, which
 an inherited erase at 5 names; the drops read before it miss the table, and the root keeps sketches of an erased
@@ -192,7 +212,7 @@ theorem a_drop_after_the_root_is_not_in_the_root :
 
 /-- Mutation: no ledger read after the roots are written; the loop checks the root under the read the flush already
 made. An erase of table 1 lands meanwhile: the stale loop returns the root, which then needs a drop. -/
-def reads : Nat → Nat → Option Nat := fun k => if k = 0 then noErase else erased
+def reads : Nat → Nat → Option Int := fun k => if k = 0 then noErase else erased
 
 def cutStale (n : Nat) (root : Catalog) : Option (Catalog × Nat) :=
   cutAgain (fun _ c => overtakenB [1] (reads 0) c) flushDrop reads n 0 root
@@ -208,11 +228,11 @@ theorem a_root_checked_under_a_stale_read_keeps_an_overtaken_sketch :
 
 /-- Mutation: a placeless shard looked at. `flush_all` never flushes it, so a drop it needs is never folded, and every
 attempt is overtaken: the flush always fails. The placed shard's catalog is first, the placeless one second. -/
-def overtakenAll (e : Nat → Option Nat) (s : Catalog × Catalog) : Bool := overtakenB [1] e s.1 || overtakenB [1] e s.2
+def overtakenAll (e : Nat → Option Int) (s : Catalog × Catalog) : Bool := overtakenB [1] e s.1 || overtakenB [1] e s.2
 
-def overtakenPlaced (e : Nat → Option Nat) (s : Catalog × Catalog) : Bool := overtakenB [1] e s.1
+def overtakenPlaced (e : Nat → Option Int) (s : Catalog × Catalog) : Bool := overtakenB [1] e s.1
 
-def reflushPlaced (e : Nat → Option Nat) (s : Catalog × Catalog) : Catalog × Catalog := (flushDrop e s.1, s.2)
+def reflushPlaced (e : Nat → Option Int) (s : Catalog × Catalog) : Catalog × Catalog := (flushDrop e s.1, s.2)
 
 theorem looking_at_a_placeless_shard_never_clears :
     (cutAgain overtakenAll reflushPlaced (fun _ => erased) 4 0 (blank, publish 1 blank)).isSome = false ∧

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_drop_at_the_erase_does_not_cover_it",
+    "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+    "find": "        Some(through) => through < erase,\n    }\n}\n\n/// How far",
+    "replace": "        Some(through) => through <= erase,\n    }\n}\n\n/// How far",
+    "theorem": "link_stale"
+  },
+  {
+    "name": "a_drop_lowers_the_cover",
+    "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+    "find": "if last < through { through as int } else { last as int }",
+    "replace": "{ through as int }",
+    "theorem": "link_raised"
+  }
+]

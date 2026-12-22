@@ -6,6 +6,8 @@ use rtdb_format::derived::IndexDeclaration;
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef}};
 use serde::{Deserialize, Serialize};
 
+mod sketch_drop;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableMeta {
     pub column_types: StructFields<LogicalType>,
@@ -45,12 +47,13 @@ pub struct SketchDrop {
     pub through: rtdb_value::timestamp::Timestamp,
 }
 
-impl SketchDrop {
-    /// Whether this drop covers an inherited erase admitted at `t_e`.
-    pub fn covers(&self, t_e: rtdb_value::timestamp::Timestamp) -> bool { self.through >= t_e }
-}
-
 impl TableMeta {
+    /// Whether the table's sketches may still hold values of an inherited erase admitted at `t_e`: its last drop, if it
+    /// had one, does not cover that erase.
+    pub fn sketches_predate(&self, t_e: rtdb_value::timestamp::Timestamp) -> bool {
+        sketch_drop::must_drop(self.sketches_dropped.map(|last| last.through.0), t_e.0)
+    }
+
     pub fn fold(&self, delta: &Self) -> Result<Self> {
         if delta.row_count < 0 { return Err(invalid("Negative block row delta")); }
         let mut hlls = self.hlls.clone();
@@ -519,8 +522,8 @@ impl TableCatalog {
         if let Some(meta) = next.tables.get_mut(table) {
             meta.hlls.clear();
             meta.sketched = meta.sketched.cleared();
-            let through = meta.sketches_dropped.map_or(through, |previous| previous.through.max(through));
-            meta.sketches_dropped = Some(SketchDrop { at, through });
+            let covered = sketch_drop::covered_through(meta.sketches_dropped.map(|last| last.through.0), through.0);
+            meta.sketches_dropped = Some(SketchDrop { at, through: rtdb_value::timestamp::Timestamp(covered) });
         }
         next
     }
@@ -531,7 +534,7 @@ impl TableCatalog {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
             let t_e = inherited_erase(&entry.table)?;
-            meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))
+            meta.sketches_predate(t_e)
                 .then_some(rtdb_format::catalog::entry::DroppedSketches { oid: entry.oid, through: t_e.0 })
         }).collect()
     }

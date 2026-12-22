@@ -1,0 +1,52 @@
+{
+  "summary": "When a table's column sketches go again for an erase another database of the lineage issued. must_drop asks for the drop unless the last one covers the erase, and covered_through never lowers what the drops cover, so one drop clears its erase and every earlier one. Link area sketch_drop proves both equal to Lean RTDB.Multi.RootSketches.",
+  "caller_sources": [
+    "rust/crates/catalog/src/registry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::sketch_drop::must_drop": "rust/crates/catalog/src/registry/sketch_drop.rs",
+    "proof::sketch_drop::covered_through": "rust/crates/catalog/src/registry/sketch_drop.rs",
+    "proof::laws::a_drop_clears_its_erase": "verification/verus/sketch_drop/laws.rs",
+    "proof::laws::no_drop_uncovers_an_erase": "verification/verus/sketch_drop/laws.rs",
+    "proof::laws::a_first_erase_always_drops": "verification/verus/sketch_drop/laws.rs"
+  },
+  "controls": {
+    "a_covered_erase_drops_again": {
+      "defect": "A drop at the erase's own time does not cover it, so every root needs another.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "find": "        None => true,\n        Some(through) => through < erase,\n    }\n}\n\n/// The time a",
+          "replace": "        None => true,\n        Some(through) => through <= erase,\n    }\n}\n\n/// The time a"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "function": "must_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_drop_lowers_the_cover": {
+      "defect": "A drop for an older erase lowers what the earlier drop covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "find": "Some(last) if last >= through => last,",
+          "replace": "Some(last) if last < through => last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/sketch_drop.rs",
+          "function": "covered_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
