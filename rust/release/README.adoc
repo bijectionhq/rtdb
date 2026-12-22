@@ -14,6 +14,7 @@ Every command writes separate stdout, stderr and process-status files.
 
 Provide immutable repository digests for both base images.
 Use an official Rust 1.94.1 Bookworm image and a Debian Bookworm runtime image for the selected architecture.
+The recipe itself pins the public Prometheus image by digest and copies its binary to `/usr/local/bin/rtdb-metrics-agent`, the link:../../aws/terraform/rtdb-pool/README.adoc#metrics[agent beside each pool process].
 The recipe resolves additional build and runtime packages from a dated, signed Debian snapshot and records that timestamp.
 Container builds require Docker Buildx and a builder capable of the selected architecture.
 Git fetches the exact locked commits without downloading their history.

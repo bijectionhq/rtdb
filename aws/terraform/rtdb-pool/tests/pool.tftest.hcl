@@ -457,7 +457,6 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
   command = apply
   variables {
     cell = merge(var.cell, { metrics = {
-      image            = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/prometheus@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       region           = "eu-north-1"
       remote_write_url = "https://aps-workspaces.eu-north-1.amazonaws.com/workspaces/ws-1/api/v1/remote_write"
       workspace_arn    = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-1"
@@ -468,10 +467,11 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
       jsondecode(task.container_definitions)[0].essential &&
       !contains(keys(jsondecode(task.container_definitions)[0]), "dependsOn") &&
       !jsondecode(task.container_definitions)[1].essential &&
+      jsondecode(task.container_definitions)[1].image == jsondecode(task.container_definitions)[0].image &&
       jsondecode(task.container_definitions)[0].memory + jsondecode(task.container_definitions)[1].memory <= tonumber(task.memory) &&
       jsondecode(task.container_definitions)[0].cpu + jsondecode(task.container_definitions)[1].cpu <= tonumber(task.cpu)
     )])
-    error_message = "The agent is not essential, no process waits for it, and both containers fit their limits in the task."
+    error_message = "The agent is not essential, no process waits for it, it needs no image of its own, and both containers fit their limits in the task."
   }
   assert {
     condition = alltrue([for role in ["node", "worker", "follower"] : (

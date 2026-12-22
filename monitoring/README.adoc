@@ -59,7 +59,10 @@ The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.y
 
 With `keepers.metrics` set, each node, worker and follower of the cell sends its series to the same workspace, through link:../aws/terraform/rtdb-pool/README.adoc#metrics[an agent in its task].
 `RtdbPoolSilent` fires if all nodes or all workers of a pool stop sending. It also fires for up to an hour after a pool was removed on purpose.
-No rule tells that one task of several is silent, because a task that scaling ended looks the same.
+
+*Known gap: nobody is told when one task of several goes silent.* A task that scaling ended looks the same in the workspace, so no rule covers it.
+Its own alerts, such as a database without a writer, then do not fire from its series. To look for one, compare the running tasks of the ECS service with the `rtdb_node_id` values that still arrive.
+
 The process also counts in CloudWatch what its agent did not take, as `rtdb.metrics.otlp.errors.count`.
 
 == Process probes

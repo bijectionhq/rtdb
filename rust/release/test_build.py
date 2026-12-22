@@ -338,7 +338,9 @@ class NativeImageTests(unittest.TestCase):
         build = dockerfile.split("FROM build-environment AS multi-build\n", 1)[1]
         self.assertIn('-p rtdb-cli --features "$RTDB_FEATURES"', build)
         runtime = dockerfile.split("FROM runtime-environment AS multi\n", 1)[1]
-        self.assertEqual(runtime.count("COPY --from="), 1)
+        self.assertEqual(runtime.count("COPY --from="), 3)
+        self.assertRegex(dockerfile, r"(?m)^FROM docker\.io/prom/prometheus:v3\.[0-9.]+@sha256:[0-9a-f]{64} AS metrics-agent$")
+        self.assertIn("COPY --from=metrics-agent /bin/prometheus /usr/local/bin/rtdb-metrics-agent\n", runtime)
         self.assertIn("COPY --from=multi-build /source/target/release/rtdb /usr/local/bin/rtdb\n", runtime)
         self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-entrypoint"]', runtime)
 

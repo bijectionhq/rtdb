@@ -862,10 +862,9 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
   assert {
     condition = (
       output.pool_contract.metrics.workspace_arn == var.keepers.metrics.workspace_arn &&
-      endswith(output.pool_contract.metrics.image, "prometheus@${var.keepers.metrics.image_digest}") &&
       strcontains(output.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
     )
-    error_message = "The pools send to the keepers' workspace with the same agent image."
+    error_message = "The pools send to the keepers' workspace."
   }
 }
 

@@ -43,6 +43,6 @@ output "ca_certificate" {
 }
 
 output "metrics" {
-  description = "The agent image, the workspace's region and its remote write URL, or null without `metrics`."
+  description = "The keeper hosts' agent image, the workspace's region and its remote write URL, or null without `metrics`."
   value       = local.metrics
 }

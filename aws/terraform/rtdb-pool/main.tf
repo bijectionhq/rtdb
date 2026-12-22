@@ -284,14 +284,15 @@ resource "aws_ecs_task_definition" "unit" {
     name => value if var.cell.metrics != null
     })], [for metrics in var.cell.metrics == null ? [] : [var.cell.metrics] : {
     name       = "metrics"
-    image      = metrics.image
+    image      = var.image
     essential  = false
+    user       = "20000:20000"
     cpu        = local.agent.cpu
     memory     = local.agent.memory
     entryPoint = ["/bin/sh", "-ec"]
     command = [<<-SH
-      printf '%s' "$AGENT_CONFIG" > /prometheus/agent.json
-      exec /bin/prometheus --agent --config.file=/prometheus/agent.json --storage.agent.path=/prometheus/agent \
+      printf '%s' "$AGENT_CONFIG" > /tmp/agent.json
+      exec /usr/local/bin/rtdb-metrics-agent --agent --config.file=/tmp/agent.json --storage.agent.path=/tmp/agent \
         --storage.agent.wal-truncate-frequency=5m --storage.agent.retention.min-time=1m --storage.agent.retention.max-time=30m \
         --web.enable-otlp-receiver --web.listen-address='[::1]:${local.agent.port}' --log.level=warn
     SH

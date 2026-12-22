@@ -89,7 +89,7 @@ A follower's `process` section names no role: a process runs only as its certifi
 [[metrics]]
 === Metrics
 
-If the cell sets `keepers.metrics`, `cell.metrics` names its Prometheus workspace and the agent image, and each task of the pool runs that image as a second container, `metrics`.
+If the cell sets `keepers.metrics`, `cell.metrics` names its Prometheus workspace, and each task of the pool runs a Prometheus agent as a second container, `metrics`.
 RTDB sends its series to the agent on loopback once a minute, and the agent sends them to the workspace over HTTPS with the task role, which may write there and read nothing.
 Without `cell.metrics` a task has no agent, and the series reach CloudWatch only.
 
@@ -97,7 +97,8 @@ Without `cell.metrics` a task has no agent, and the series reach CloudWatch only
 RTDB never waits for it: a failed export is counted in `rtdb.metrics.otlp.errors` and logged.
 * The task is larger by the smallest step that Fargate offers at its CPU, 1 GiB up to 4 vCPU. `node.memory` stays the memory of RTDB, and Fargate must offer the sum.
 The agent may use 512 MiB, and at most about a thirtieth of a busy node's CPU.
-* *A task does not start if ECS cannot pull the agent image.* Keep that image as long as the RTDB image, for Linux ARM64, with a shell in it, and let the execution roles of member accounts pull it.
+* The agent is `/usr/local/bin/rtdb-metrics-agent` in the RTDB image, and both containers name that image. ECS does not start a task whose image it cannot pull, even for a container that is not essential, so an image of its own could keep a node from starting.
+* An RTDB image from before the agent has no such file: the container then ends at once, RTDB runs, and the workspace gets no series.
 * A member account also needs the workspace's resource policy to admit `aps:RemoteWrite` from its task roles.
 * An engine secret must state no `modules`, because the launcher adds that section.
 * The agent stops with the first `SIGTERM`, so what a node counts while it drains is in CloudWatch and in its log only.

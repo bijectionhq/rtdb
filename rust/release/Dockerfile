@@ -33,6 +33,10 @@ RUN test -n "$RTDB_FEATURES" \
     && test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
     && cargo build --release --locked --offline -p rtdb-cli --features "$RTDB_FEATURES"
 
+# The metrics agent that runs beside each pool process (aws/terraform/rtdb-pool). It ships in this image, so a task
+# pulls no second one. The digest names the index of all platforms.
+FROM docker.io/prom/prometheus:v3.6.0@sha256:76947e7ef22f8a698fc638f706685909be425dbe09bd7a2cd7aca849f79b5f64 AS metrics-agent
+
 FROM ${RUNTIME_IMAGE} AS runtime-environment
 ARG DEBIAN_SNAPSHOT
 RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
@@ -71,6 +75,8 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y curl iproute2 jq netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=multi-build /source/target/release/rtdb /usr/local/bin/rtdb
+COPY --from=metrics-agent /bin/prometheus /usr/local/bin/rtdb-metrics-agent
+COPY --from=metrics-agent /LICENSE /NOTICE /npm_licenses.tar.bz2 /usr/share/licenses/prometheus/
 COPY --chmod=0555 rust/release/multi-entrypoint.sh /usr/local/bin/rtdb-entrypoint
 ENV LD_PRELOAD=libjemalloc.so.2
 ENV MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
