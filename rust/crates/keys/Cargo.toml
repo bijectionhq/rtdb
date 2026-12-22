@@ -29,6 +29,7 @@ rtdb-value.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
 logkeeper-contract.workspace = true
+logkeeper-durable.workspace = true
 logkeeper-proto.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true

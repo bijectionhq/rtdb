@@ -16,6 +16,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use logkeeper_durable::{Disk, Media, Synced, Written};
 use parking_lot::Mutex;
 use rtdb_blob::{
     AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
@@ -31,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    durability::{AppleSync, probe_full_sync, sync_directory, sync_file, sync_publication_parents},
+    durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file, sync_publication_parents},
     object_metadata,
 };
 
@@ -260,12 +261,25 @@ fn sweep_stage_dir(root: &Path, apple_sync: AppleSync) -> Result<()> {
     Ok(())
 }
 
-fn prepare_stage(
-    root: &Path, generation: Uuid, payload: StagePayload, apple_sync: AppleSync,
-) -> Result<(tempfile::NamedTempFile, [u8; 32], u64)> {
+/// A synced object that waits for its name.
+struct Staged<M: Media> {
+    file: Synced<M>,
+    digest: [u8; 32],
+    size: u64,
+    /// Removes the temporary name when it goes.
+    _temporary: tempfile::TempPath,
+}
+
+/// Writes `payload` with its metadata and syncs it, for the name `live` on `media`.
+fn prepare_stage<M: Media<File = File>>(
+    media: M, live: &Path, root: &Path, generation: Uuid, payload: StagePayload,
+) -> Result<Staged<M>> {
     let (staged, digest, size) = write_stage(root, generation, payload)?;
-    sync_file(staged.as_file(), apple_sync).map_err(|error| Error::io(staged.path(), error))?;
-    Ok((staged, digest, size))
+    let (file, temporary) = staged.into_parts();
+    let file = Written::<M>::opened(media, &*temporary, live, file)
+        .sync()
+        .map_err(|error| Error::io(&*temporary, error))?;
+    Ok(Staged { file, digest, size, _temporary: temporary })
 }
 
 /// The staged file of `payload` with its metadata, not yet synced.
@@ -300,17 +314,25 @@ fn stage_path(root: &Path, stage_id: Uuid) -> PathBuf {
     root.join(STAGE_DIR).join(stage_id.simple().to_string())
 }
 
-fn link_create_only(root: &Path, staged: &Path, dest: &Path, apple_sync: AppleSync) -> Result<bool> {
-    let linked = link_unsynced(staged, dest)?;
-    if linked { sync_publication_parents(dest, root, apple_sync)?; }
-    Ok(linked)
+/// Links `staged` at its key `dest` iff that is absent, durably.
+fn link_create_only(staged: Synced<Publication<'_>>, dest: &Path) -> Result<bool> {
+    create_parent(dest)?;
+    let failed = |error| Error::io(dest, error);
+    let Some(published) = staged.publish_new().map_err(failed)? else { return Ok(false) };
+    published.settle().map(|_| true).map_err(failed)
+}
+
+fn create_parent(dest: &Path) -> Result<()> {
+    match dest.parent() {
+        Some(parent) => fs::create_dir_all(parent).map_err(|error| Error::io(parent, error)),
+        None => Ok(()),
+    }
 }
 
 /// Links `staged` at `dest` iff `dest` is absent, syncing nothing.
+#[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "an ephemeral object may be lost, and a lease write takes no barrier"))]
 fn link_unsynced(staged: &Path, dest: &Path) -> Result<bool> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
-    }
+    create_parent(dest)?;
     match fs::hard_link(staged, dest) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -506,9 +528,10 @@ impl BlobStore for FsBlobStore {
             let dest = root.join(key.as_str());
             let created = match custody {
                 Custody::Durable => {
-                    let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
+                    let objects = Publication { root: &root, apple_sync };
+                    let staged = prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes))?;
                     let _guard = lock.lock()?;
-                    link_create_only(&root, staged.path(), &dest, apple_sync)?
+                    link_create_only(staged.file, &dest)?
                 }
                 Custody::Ephemeral => {
                     let (staged, _, _) = write_stage(&root, generation, StagePayload::Bytes(bytes))?;
@@ -534,8 +557,12 @@ impl BlobStore for FsBlobStore {
             #[cfg(test)]
             let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
             let generation = Uuid::new_v4();
+            let dest = root.join(key.as_str());
             let durable = match custody {
-                Custody::Durable => Some(prepare_stage(&root, generation, StagePayload::Bytes(bytes.clone()), apple_sync)?.0),
+                Custody::Durable => {
+                    let objects = Publication { root: &root, apple_sync };
+                    Some(prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes.clone()))?)
+                }
                 Custody::Ephemeral => None,
             };
             let _guard = lock.lock()?;
@@ -545,11 +572,10 @@ impl BlobStore for FsBlobStore {
                 Ok(_) | Err(Error::MissingObject(_)) => return Ok(ReplaceOutcome::Conflict),
                 Err(error) => return Err(error),
             }
-            let dest = root.join(key.as_str());
             match durable {
                 Some(staged) => {
-                    staged.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
-                    sync_publication_parents(&dest, &root, apple_sync)?;
+                    let settled = staged.file.publish().and_then(|published| published.settle());
+                    settled.map(drop).map_err(|error| Error::io(&dest, error))?;
                 }
                 None => {
                     // Switch the reservation to a new, empty inode before writing any payload.
@@ -557,6 +583,7 @@ impl BlobStore for FsBlobStore {
                     let parent = dest.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
                     let empty = tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
                     object_metadata::write(empty.as_file(), empty.path(), generation, sha256(&bytes))?;
+                    #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "an ephemeral object may be lost, and a lease write takes no barrier"))]
                     let mut file = empty.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
                     file.write_all(&bytes).map_err(|error| Error::io(&dest, error))?;
                 }
@@ -834,11 +861,13 @@ impl BlobStore for FsBlobStore {
         }
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
-            let (staged, _, _) = prepare_stage(&root, generation, payload, apple_sync)?;
-            let _guard = lock.lock()?;
             let path = stage_path(&root, generation);
-            staged.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
-            sync_directory(&root.join(STAGE_DIR), apple_sync).map_err(|error| Error::io(&path, error))?;
+            let staged = prepare_stage(Disk(apple_sync.into()), &path, &root, generation, payload)?;
+            let _guard = lock.lock()?;
+            let failed = |error| Error::io(&path, error);
+            let published = staged.file.publish_new().map_err(failed)?
+                .ok_or_else(|| failed(std::io::ErrorKind::AlreadyExists.into()))?;
+            published.settle().map(drop).map_err(failed)?;
             Ok(UploadToken::mint(namespace, key, generation.as_bytes().to_vec()))
         }).await
     }
@@ -867,14 +896,19 @@ impl BlobStore for FsBlobStore {
                 Err(error) => return Err(error),
             }
             let staged = stage_path(&root, generation);
-            fs::metadata(&staged).map_err(|error| {
+            let file = File::options().write(true).open(&staged).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     Error::Closed(format!("staged upload for {key} was aborted or already ended"))
                 } else {
                     Error::io(&staged, error)
                 }
             })?;
-            let created = link_create_only(&root, &staged, &dest, apple_sync)?;
+            // `stage` synced these bytes. No state outlives the call that made it, so this one syncs the unchanged file again.
+            let objects = Publication { root: &root, apple_sync };
+            let synced = Written::<Publication<'_>>::opened(objects, &staged, &dest, file)
+                .sync()
+                .map_err(|error| Error::io(&staged, error))?;
+            let created = link_create_only(synced, &dest)?;
             abort_stage(&root, generation, apple_sync)?;
             Ok(if created { CreateOutcome::Created(tag) } else { CreateOutcome::Occupied })
         }).await
@@ -953,8 +987,9 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let (staged, digest, size) = prepare_stage(&root, stage_id, payload, apple_sync)?;
-            expected.check(&key, digest, size)?;
+            let dest = root.join(key.as_str());
+            let staged = prepare_stage(Publication { root: &root, apple_sync }, &dest, &root, stage_id, payload)?;
+            expected.check(&key, staged.digest, staged.size)?;
             let _guard = lock.lock()?;
             let marker = stage_path(&root, stage_id);
             fs::metadata(&marker).map_err(|error| {
@@ -964,7 +999,7 @@ impl BlobStore for FsBlobStore {
                     Error::io(&marker, error)
                 }
             })?;
-            let created = link_create_only(&root, staged.path(), &root.join(key.as_str()), apple_sync)?;
+            let created = link_create_only(staged.file, &dest)?;
             abort_stage(&root, stage_id, apple_sync)?;
             Ok(if created { CreateOutcome::Created(object_metadata::tag(stage_id)) } else { CreateOutcome::Occupied })
         }).await.map(|outcome| token.reply(expected, outcome))

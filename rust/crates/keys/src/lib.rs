@@ -1,6 +1,8 @@
 //! Key management crate (Pass L §3.3, X13): publication keyrings, dense per-database generation
 //! series, lineage derivation, `KeyService`, `FaultyKeyService`, and `KeyRetirement`.
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub mod bucket;
 pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod claims;

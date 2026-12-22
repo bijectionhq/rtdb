@@ -1,4 +1,4 @@
-# The clocks and the randomness that deciding code may not reach. A crate opts in from its `lib.rs` with
+# The clocks and the randomness that deciding code may not reach, and the calls that name a file. A crate opts in from its `lib.rs` with
 # `#![cfg_attr(not(test), deny(clippy::disallowed_methods))]`; elsewhere the workspace allows the lint. Time arrives as
 # data or through `logkeeper_contract::effects` (`WallClock`, `Monotonic`), randomness through its `Entropy`.
 # `tools/crate-graph/purity.py` holds every crate below the roots to the clock half without a build. This list resolves
@@ -20,6 +20,15 @@ disallowed-methods = [
     { path = "rand::random_ratio", reason = "draw from `Entropy`", allow-invalid = true },
     { path = "rand::rng", reason = "draw from `Entropy`", allow-invalid = true },
     { path = "rand::thread_rng", reason = "draw from `Entropy`", allow-invalid = true },
+    # A durable file gets its name only through the states of `logkeeper_durable`: synced, named, and its entry synced.
+    { path = "std::fs::rename", reason = "publish through `logkeeper_durable`" },
+    { path = "std::fs::hard_link", reason = "publish through `logkeeper_durable`" },
+    { path = "tokio::fs::rename", reason = "publish through `logkeeper_durable`", allow-invalid = true },
+    { path = "tokio::fs::hard_link", reason = "publish through `logkeeper_durable`", allow-invalid = true },
+    { path = "tempfile::NamedTempFile::persist", reason = "publish through `logkeeper_durable`", allow-invalid = true },
+    { path = "tempfile::NamedTempFile::persist_noclobber", reason = "publish through `logkeeper_durable`", allow-invalid = true },
+    { path = "tempfile::TempPath::persist", reason = "publish through `logkeeper_durable`", allow-invalid = true },
+    { path = "tempfile::TempPath::persist_noclobber", reason = "publish through `logkeeper_durable`", allow-invalid = true },
 ]
 
 # A walk of a hash map is in a random order in each process, so no folded, signed, answered or replayed result may take

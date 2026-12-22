@@ -9,7 +9,7 @@
 //! readable copy. Never use it in production.
 //!
 //! Every write goes to a temp file that is fsynced, bound under its name, and
-//! then the directory is fsynced. A create binds with a hard link, so it stays
+//! then the directory is fsynced: the states of `logkeeper_durable`. A create binds with a hard link, so it stays
 //! create-only; a replace binds with a rename. A destroy is a replace with the
 //! tombstone in both directories, which unlinks the generation's file.
 
@@ -32,6 +32,7 @@ use super::{
 };
 use crate::{DataKey, random_key, service::Qualification};
 use logkeeper_contract::effects::{Entropy, Monotonic, run_offloaded};
+use logkeeper_durable::{Disk, SyncPolicy, Synced, sync_directory};
 
 const FILE_KMS: &str = "rtdb/file-kms/v1";
 const PRIMARY_REGION: &str = "local-primary";
@@ -230,33 +231,31 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
 fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
-    let temp = write_temp(directory, bytes)?;
-    let bound = match fs::hard_link(&temp, path) {
-        Ok(()) => true,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-        Err(error) => {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-    };
-    fs::remove_file(&temp)?;
-    sync_directory(directory)?;
-    Ok(bound)
+    let (temp, staged) = write_temp(directory, path, bytes)?;
+    let published = staged.publish_new();
+    let removed = fs::remove_file(&temp);
+    let bound = published?;
+    removed?;
+    match bound {
+        Some(published) => published.settle().map(|_| true),
+        // The creator that came first may have stopped before its own sync.
+        None => sync_directory(directory, sync_policy()).map(|()| false),
+    }
 }
 
 /// Replaces whatever is bound at `path`; the previous file is unlinked.
 fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
-    let temp = write_temp(directory, bytes)?;
-    if let Err(error) = fs::rename(&temp, path) {
+    let (temp, staged) = write_temp(directory, path, bytes)?;
+    let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
-        return Err(error);
-    }
-    sync_directory(directory)
+    })?;
+    published.settle().map(drop)
 }
 
-fn write_temp(directory: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+/// A synced file of `bytes` for the name `path`, and the temporary name that its caller removes.
+fn write_temp(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<(PathBuf, Synced<Disk>)> {
     let temp = directory.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -265,15 +264,15 @@ fn write_temp(directory: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let written = options.open(&temp).and_then(|mut file| {
-        file.write_all(bytes)?;
-        sync_file(&file)
-    });
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temp);
-        return Err(error);
+    let mut written = Disk(sync_policy()).create(&options, &temp, path)?;
+    let filled = written.file().write_all(bytes);
+    match filled.and_then(|()| written.sync()) {
+        Ok(synced) => Ok((temp, synced)),
+        Err(error) => {
+            let _ = fs::remove_file(&temp);
+            Err(error)
+        }
     }
-    Ok(temp)
 }
 
 /// Creates `directory` and fsyncs each new entry's parent up to `root`.
@@ -283,7 +282,7 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
     }
     fs::create_dir_all(directory)?;
     for ancestor in directory.ancestors().skip(1) {
-        sync_directory(ancestor)?;
+        sync_directory(ancestor, sync_policy())?;
         if ancestor == root || !ancestor.starts_with(root) {
             break;
         }
@@ -291,25 +290,12 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn sync_file(file: &fs::File) -> io::Result<()> {
-    #[cfg(target_vendor = "apple")]
-    {
-        if std::env::var("RTDB_APPLE_SYNC").ok().is_some_and(|v| v.trim().eq_ignore_ascii_case("fsync")) {
-            use std::os::fd::AsRawFd;
-            unsafe extern "C" {
-                fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
-            }
-            if unsafe { fsync(file.as_raw_fd()) } == 0 {
-                return Ok(());
-            }
-            return Err(io::Error::last_os_error());
-        }
+/// `RTDB_APPLE_SYNC=fsync` selects plain `fsync` on Apple platforms, for local development.
+fn sync_policy() -> SyncPolicy {
+    match std::env::var("RTDB_APPLE_SYNC") {
+        Ok(value) if value.trim().eq_ignore_ascii_case("fsync") => SyncPolicy::Fsync,
+        _ => SyncPolicy::Full,
     }
-    file.sync_all()
-}
-
-fn sync_directory(directory: &Path) -> io::Result<()> {
-    sync_file(&fs::File::open(directory)?)
 }
 
 fn parent(path: &Path) -> io::Result<&Path> {

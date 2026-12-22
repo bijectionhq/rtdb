@@ -1,5 +1,7 @@
 //! Filesystem object storage and probed durability (Pass L §3.1).
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub mod blob_store;
 mod directory_io;
 mod object_metadata;

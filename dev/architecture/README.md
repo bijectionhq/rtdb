@@ -150,6 +150,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-delivery -> rtdb-blob` for held-read authority.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's dependency-free `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
+- `rtdb-keys` and `rtdb-store-fs` may use Logkeeper's dependency-free `logkeeper-durable`, whose types give a file its name only after its sync.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.

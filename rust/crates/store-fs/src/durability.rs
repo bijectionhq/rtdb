@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 
+use logkeeper_durable::{Disk, Media, Step, SyncPolicy};
 use rtdb_blob::{
     Durability,
     error::{Error, Result},
@@ -78,32 +79,51 @@ impl Drop for NoLeaseBarrier {
     }
 }
 
+impl From<AppleSync> for SyncPolicy {
+    fn from(policy: AppleSync) -> Self {
+        match policy {
+            AppleSync::Full => Self::Full,
+            AppleSync::Fsync => Self::Fsync,
+        }
+    }
+}
+
 /// Flushes a file's data and metadata to stable storage.
 /// On Apple platforms under [`AppleSync::Full`], invokes `F_FULLFSYNC` and refuses if unsupported
 /// rather than silently downgrading (Pass L invariant 18).
 pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
     #[cfg(test)]
     BARRIERS.set(BARRIERS.get() + 1);
-    #[cfg(target_vendor = "apple")]
-    {
-        use std::os::fd::AsRawFd;
-        if policy == AppleSync::Full {
-            if let Some(error) = unsupported_full_sync(file)? {
-                return Err(error);
-            }
-            return Ok(());
-        }
-        // SAFETY: the descriptor is owned by `file`, which outlives the call.
-        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error())
-        }
+    logkeeper_durable::sync_file(file, policy.into())
+}
+
+/// Files whose names are object keys under `root`. The directories of a key can be new, so the entry of each one up to
+/// `root` is synced with the name.
+pub(crate) struct Publication<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) apple_sync: AppleSync,
+}
+
+impl Media for Publication<'_> {
+    type File = File;
+
+    fn sync_file(&self, _: &Step, file: &File) -> std::io::Result<()> {
+        sync_file(file, self.apple_sync)
     }
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        let _ = policy;
-        file.sync_all()
+
+    fn rename(&self, step: &Step, from: &Path, to: &Path) -> std::io::Result<()> {
+        Disk(self.apple_sync.into()).rename(step, from, to)
+    }
+
+    fn link(&self, step: &Step, from: &Path, to: &Path) -> std::io::Result<()> {
+        Disk(self.apple_sync.into()).link(step, from, to)
+    }
+
+    fn sync_entry(&self, _: &Step, live: &Path) -> std::io::Result<()> {
+        sync_publication_parents(live, self.root, self.apple_sync).map_err(|error| match error {
+            Error::Io { source, .. } => std::io::Error::new(source.kind(), source),
+            error => std::io::Error::other(error),
+        })
     }
 }
 
