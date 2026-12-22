@@ -136,8 +136,8 @@ theorem conjUntilFalse_eq (acc : Truth) (xs : List Truth) : conjUntilFalse acc x
     show (if conj acc x = some false then some false else conjUntilFalse (conj acc x) rest)
       = rest.foldl conj (conj acc x)
     by_cases h : conj acc x = some false
-    · rw [if_pos h, h, foldl_conj_false]
-    · rw [if_neg h]
+    · rw [ite_eq_left h, h, foldl_conj_false]
+    · rw [ite_eq_right h]
       exact ih _
 
 theorem conjUntilFalse_conjAll (xs : List Truth) : conjUntilFalse (some true) xs = conjAll xs :=

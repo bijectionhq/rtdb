@@ -180,7 +180,7 @@ private theorem projected {r : Item V A C} (read : codec.read basis f = some r) 
     | control _ c =>
       cases c with
       | erase units _ =>
-        exact if_pos (List.all_eq_true.mpr fun e member => by
+        exact ite_eq_left (List.all_eq_true.mpr fun e member => by
           have listed : e ∈ units.map (Retained.Event.erase (A := A)) := member
           obtain ⟨_, _, same⟩ := List.mem_map.mp listed
           subst same

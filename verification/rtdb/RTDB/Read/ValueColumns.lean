@@ -167,12 +167,12 @@ theorem a_page_reads_its_values [DecidableEq D] (c : Column V W C) (fits : V →
     (at_i : vs[i]? = some v) : c.cell page i = some (norm v) := by
   unfold read at opened
   by_cases same : digest returned = digest (arrow.enc (c.build vs))
-  · rw [if_pos same, distinct same] at opened
+  · rw [ite_eq_left same, distinct same] at opened
     obtain ⟨decoded, is_decoded, alike⟩ := keeps (c.build vs)
     have is_page : decoded = page := Option.some.inj (is_decoded.symm.trans opened)
     rw [← is_page, alike i]
     exact reads vs all i v at_i
-  · rw [if_neg same] at opened
+  · rw [ite_eq_right same] at opened
     exact absurd opened (by simp)
 
 /-- A column of numbers, one cell for each row. -/

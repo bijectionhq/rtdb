@@ -343,7 +343,7 @@ theorem ackedEnd_frozen (epoch : Nat) :
   | step :: run, prior, off => by
     have stay : ackMove epoch prior step = prior := by
       unfold ackMove
-      rw [if_neg]
+      rw [ite_eq_right]
       intro h
       exact off step (by simp) h.1
     show run.foldl (ackMove epoch) (ackMove epoch prior step) = prior

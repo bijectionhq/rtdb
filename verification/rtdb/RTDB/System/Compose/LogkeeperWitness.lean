@@ -480,7 +480,7 @@ theorem moves : ∀ n, Moves hash [] c.home (states c n) (acts c n) (states c (n
   | 25 => Moves.keep _ _ (step24 c) (quiet rfl rfl)
   | n + 26 => by
     show Moves hash [] c.home (sv26 c) (if n + 26 < 26 then .keep else .idle) (sv26 c)
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
     exact Moves.idle _
 
 /-! ## Facts the flagship reads off the trace -/

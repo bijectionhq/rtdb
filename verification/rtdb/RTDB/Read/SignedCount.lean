@@ -61,7 +61,7 @@ theorem over_absent {Version : Type} [DecidableEq Version]
   | nil => rfl
   | cons version rest ih =>
       simp only [List.mem_cons, not_or] at absent
-      simp only [over, if_neg absent.1, ih absent.2]
+      simp only [over, ite_eq_right absent.1, ih absent.2]
       all_goals omega
 
 theorem over_one {Version : Type} [DecidableEq Version]
@@ -73,13 +73,13 @@ theorem over_one {Version : Type} [DecidableEq Version]
       have parts := List.nodup_cons.mp once
       by_cases same : held = version
       · subst same
-        simp only [over, if_pos (rfl : held = held), over_absent held value rest parts.1]
+        simp only [over, ite_eq_left (rfl : held = held), over_absent held value rest parts.1]
         all_goals omega
       · have later : held ∈ rest := by
           rcases List.mem_cons.mp present with here | there
           · exact absurd here same
           · exact there
-        simp only [over, if_neg same, ih parts.2 later]
+        simp only [over, ite_eq_right same, ih parts.2 later]
         all_goals omega
 
 /-- The sum over the entries is the sum over the versions of what each one's entries add. -/

@@ -745,8 +745,8 @@ theorem an_own_hold_instance_keeps_the_database {e : Evidence} (h : e.issuedInst
   | some t => exact ⟨_, a_held_database_awaits hold⟩
   | none =>
     by_cases staging : (admitted e && e.hasForkStagingWriters) = true
-    · exact ⟨.forkStagingActive, by simp only [verdict, verdictWith, hold]; rw [if_pos staging]⟩
-    · exact ⟨.holdInstanceStands, by simp only [verdict, verdictWith, hold]; rw [if_neg staging, if_pos h]⟩
+    · exact ⟨.forkStagingActive, by simp only [verdict, verdictWith, hold]; rw [ite_eq_left staging]⟩
+    · exact ⟨.holdInstanceStands, by simp only [verdict, verdictWith, hold]; rw [ite_eq_right staging, ite_eq_left h]⟩
 
 /-- At fixed admission and other observations, no verdict distinguishes two nonempty inventories.
 The sweeper reads names afresh, so this substitution grants no authority to reuse a deletion list. -/

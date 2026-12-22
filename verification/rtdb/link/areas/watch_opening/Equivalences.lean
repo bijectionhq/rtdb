@@ -14,7 +14,7 @@ theorem link_unreported (held committed : Nat) :
 /-- A commit after the starting cut and at or below the round's end is reached by the production opening. -/
 theorem opening_reaches {held committed commit : Nat} (after : held < commit) (within : commit ≤ committed) :
     unreported held committed = some committed := by
-  rw [link_unreported, RTDB.Read.WatchOpening.unreported, if_pos (Nat.lt_of_lt_of_le after within)]
+  rw [link_unreported, RTDB.Read.WatchOpening.unreported, ite_eq_left (Nat.lt_of_lt_of_le after within)]
 
 #print axioms link_unreported
 #print axioms opening_reaches

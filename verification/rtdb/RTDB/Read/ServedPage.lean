@@ -59,9 +59,9 @@ theorem served_page_is_the_fold [DecidableEq K] {log : K → List (Version V)} {
     page.answer visible k t = reference log visible page.cut k t := by
   unfold Page.answer reference
   by_cases reported : k ∈ page.keys
-  · rw [if_pos reported]
+  · rw [ite_eq_left reported]
     simp only [primaryAt, served.resolves k t reported instant]
-  · rw [if_neg reported]
+  · rw [ite_eq_right reported]
     have absent : (history (V := V)).readCut Version.at_ page.cut (log k) t = none := by
       cases found : (history (V := V)).readCut Version.at_ page.cut (log k) t with
       | none => rfl
@@ -73,7 +73,7 @@ theorem nothing_outside [DecidableEq K] {log : K → List (Version V)} {selected
     {page : Page K V} (served : Served log selected asked page) (visible : V → Bool)
     (k : K) (t : Int) (outside : ¬ selected k) : page.answer visible k t = none := by
   unfold Page.answer
-  exact if_neg fun reported => outside (served.selects k reported)
+  exact ite_eq_right fun reported => outside (served.selects k reported)
 
 /-- Pages at one cut whose ranges cover the read's range: each key of it is answered by the fold on a page that selects
 it, and by nothing on a page that does not. With disjoint ranges that is one page. -/

@@ -50,15 +50,15 @@ theorem admitted_once : ∀ (keys groups : List K), groups.Nodup → (keys.foldl
   | k :: rest, groups, once => admitted_once rest (admit groups k) (by
       unfold admit
       by_cases held : k ∈ groups
-      · rw [if_pos held]
+      · rw [ite_eq_left held]
         exact once
-      · rw [if_neg held]
+      · rw [ite_eq_right held]
         exact List.nodup_cons.mpr ⟨held, once⟩)
 
 theorem mem_admit (x k : K) (groups : List K) : x ∈ admit groups k ↔ x ∈ groups ∨ x = k := by
   unfold admit
   by_cases held : k ∈ groups
-  · rw [if_pos held]
+  · rw [ite_eq_left held]
     constructor
     · exact Or.inl
     · intro either
@@ -66,7 +66,7 @@ theorem mem_admit (x k : K) (groups : List K) : x ∈ admit groups k ↔ x ∈ g
       · exact before
       · rw [same]
         exact held
-  · rw [if_neg held, List.mem_cons]
+  · rw [ite_eq_right held, List.mem_cons]
     exact Or.comm
 
 theorem admitted_iff (x : K) : ∀ (keys groups : List K), x ∈ keys.foldl admit groups ↔ x ∈ groups ∨ x ∈ keys
@@ -238,7 +238,7 @@ theorem the_first_stays (v : α) : ∀ l : List α, (∀ u, u ∈ l → order u 
     have kept : step order true (some v) u = some v := by
       rw [step_least]
       unfold least
-      rw [if_neg (later u List.mem_cons_self)]
+      rw [ite_eq_right (later u List.mem_cons_self)]
     rw [List.foldl_cons, kept]
     exact the_first_stays v rest fun w member => later w (List.mem_cons_of_mem _ member)
 

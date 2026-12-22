@@ -49,7 +49,7 @@ theorem sealed_by {s t : Sys K W R X} (step : Step H d0 s t) {S : Nat} {r : Seal
       rw [upd_same] at after
       cases Option.some.inj after
       exact ⟨nx, hot, key, rfl⟩
-    · rw [upd_apply, if_neg same] at after
+    · rw [upd_apply, ite_eq_right same] at after
       exact absurd after before
   | _ => exact absurd after before
 

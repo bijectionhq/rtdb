@@ -88,6 +88,6 @@ theorem timesLeave_le (tail cut : Nat) : timesLeave (some tail) cut ≤ tail := 
 
 theorem timesLeave_whole {tail cut : Nat} (reaches : cut ≤ tail) : timesLeave (some tail) cut = cut := by
   show (if tail < cut then tail else cut) = cut
-  exact if_neg (Nat.not_lt_of_le reaches)
+  exact ite_eq_right (Nat.not_lt_of_le reaches)
 
 end RTDB.System.Compose.CutCoverage

@@ -104,7 +104,7 @@ theorem releases (l : Load) (pressed : l.pressed = true) (worth : l.worth = true
 /-- With only `upkeep` bytes left, a client append that fits beside them is admitted, so it is not refused forever. -/
 theorem client_admitted (T upkeep bytes : Nat) (fits : upkeep + bytes ≤ LogHeadroom.ceiling T .client) :
     LogHeadroom.run T upkeep [(.client, bytes)] = some (upkeep + bytes) := by
-  simp only [LogHeadroom.run, if_pos fits]
+  simp only [LogHeadroom.run, ite_eq_left fits]
 
 /-- While a sealed segment stays, a segment that is not full does not roll, whatever the pressure. -/
 theorem held_rolls_only_full (l : Load) (held : l.below = true) (rolls : relief l = some .roll) : l.due = true := by

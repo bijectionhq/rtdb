@@ -162,7 +162,7 @@ theorem merged_is_readable {log : List (Version V)} {left : Nat → Bool} {cut :
       intro n
       by_cases taken : v.at_ ≤ cut ∧ left n = true
       · simp [keep, taken, ih]
-      · simp only [keep, if_neg taken]
+      · simp only [keep, ite_eq_right taken]
         exact ih (n + 1)
   show show_ ((keep left cut 0 log).filter (fun v => decide (v.at_ ≤ cut))) t = _
   rw [admitted log 0]

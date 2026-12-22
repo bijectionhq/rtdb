@@ -129,9 +129,9 @@ def fits (s low high : Int) : Bool := decide (low ≤ s ∧ s ≤ high)
 theorem sum_none_iff (xs : List (Option Int)) : sum xs = none ↔ count xs = 0 := by
   unfold sum count
   by_cases e : (present xs).length = 0
-  · rw [if_pos e]
+  · rw [ite_eq_left e]
     exact ⟨fun _ => e, fun _ => rfl⟩
-  · rw [if_neg e]
+  · rw [ite_eq_right e]
     exact ⟨fun h => nomatch h, fun h => absurd h e⟩
 
 theorem sum_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : sum xs = sum ys := by
@@ -151,13 +151,13 @@ theorem sum_append (xs ys : List (Option Int)) : sum (xs ++ ys) = combine (sum x
   rw [present_append, List.length_append, total_append]
   by_cases ex : (present xs).length = 0 <;> by_cases ey : (present ys).length = 0
   · have e : (present xs).length + (present ys).length = 0 := by omega
-    rw [if_pos e, if_pos ex, if_pos ey] <;> rfl
+    rw [ite_eq_left e, ite_eq_left ex, ite_eq_left ey] <;> rfl
   · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
-    rw [if_neg e, if_pos ex, if_neg ey, total_of_length_zero ex, Int.zero_add] <;> rfl
+    rw [ite_eq_right e, ite_eq_left ex, ite_eq_right ey, total_of_length_zero ex, Int.zero_add] <;> rfl
   · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
-    rw [if_neg e, if_neg ex, if_pos ey, total_of_length_zero ey, Int.add_zero] <;> rfl
+    rw [ite_eq_right e, ite_eq_right ex, ite_eq_left ey, total_of_length_zero ey, Int.add_zero] <;> rfl
   · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
-    rw [if_neg e, if_neg ex, if_neg ey] <;> rfl
+    rw [ite_eq_right e, ite_eq_right ex, ite_eq_right ey] <;> rfl
 
 /-- An INTEGER or BIGINT `SUM` narrows its exact sum once to `[low, high]`; `.error` is the overflow refusal. -/
 def sumNarrowed (low high : Int) (xs : List (Option Int)) : Except Unit (Option Int) :=
@@ -186,9 +186,9 @@ def average (xs : List (Option Int)) : Option (Int × Nat) :=
 theorem average_none_iff (xs : List (Option Int)) : average xs = none ↔ count xs = 0 := by
   unfold average
   by_cases e : count xs = 0
-  · rw [if_pos e]
+  · rw [ite_eq_left e]
     exact ⟨fun _ => e, fun _ => rfl⟩
-  · rw [if_neg e]
+  · rw [ite_eq_right e]
     exact ⟨fun h => nomatch h, fun h => absurd h e⟩
 
 theorem average_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : average xs = average ys := by
@@ -219,14 +219,14 @@ def extremum (minimum : Bool) (xs : List (Option α)) : Option α :=
 theorem step_none (minimum : Bool) (v : α) : step order minimum none v = some v := by
   have taken : replaces (Option.map (order v) none) minimum = true := rfl
   unfold step
-  rw [if_pos taken]
+  rw [ite_eq_left taken]
 
 theorem step_cases (minimum : Bool) (c : Option α) (v : α) :
     step order minimum c v = some v ∨ step order minimum c v = c := by
   unfold step
   by_cases w : replaces (c.map (order v)) minimum = true
-  · exact Or.inl (if_pos w)
-  · exact Or.inr (if_neg w)
+  · exact Or.inl (ite_eq_left w)
+  · exact Or.inr (ite_eq_right w)
 
 theorem fold_from_some (minimum : Bool) :
     ∀ (l : List α) (c : α), ∃ r, l.foldl (step order minimum) (some c) = some r := by
@@ -302,7 +302,7 @@ theorem fold_least (antisymm : ∀ a b, order b a = (order a b).swap)
     by_cases w : replaces (some (order v c)) true = true
     · have s : step order true (some c) v = some v := by
         unfold step
-        exact if_pos w
+        exact ite_eq_left w
       rw [s] at h
       obtain ⟨rv, rl⟩ := ih v r h
       have lt : order v c = .lt := by
@@ -320,7 +320,7 @@ theorem fold_least (antisymm : ∀ a b, order b a = (order a b).swap)
       · exact rl u m
     · have s : step order true (some c) v = some c := by
         unfold step
-        exact if_neg w
+        exact ite_eq_right w
       rw [s] at h
       obtain ⟨rc, rl⟩ := ih c r h
       have cv : order c v ≠ .gt := by
@@ -495,12 +495,12 @@ theorem reduceTyped_refuses_iff (every : Bool) (xs : List (Option Cell)) :
     reduceTyped every xs = .error () ↔ ∃ c ∈ present xs, c = Cell.other := by
   unfold reduceTyped
   by_cases a : (present xs).all (fun c => c.boolean.isSome) = true
-  · rw [if_pos a]
-    refine ⟨fun h => by cases h, ?_⟩
+  · rw [ite_eq_left a]
+    refine ⟨(fun h => by cases h), ?_⟩
     rintro ⟨c, m, rfl⟩
     have t := List.all_eq_true.mp a Cell.other m
     simp [Cell.boolean] at t
-  · rw [if_neg a]
+  · rw [ite_eq_right a]
     refine ⟨fun _ => ?_, fun _ => rfl⟩
     apply Classical.byContradiction
     intro none_other
@@ -536,7 +536,7 @@ theorem booleans_recovered : ∀ ys : List (Option Bool),
 theorem reduceTyped_booleans (every : Bool) (ys : List (Option Bool)) :
     reduceTyped every (ys.map (·.map Cell.bool)) = .ok (junctionFold every ys) := by
   unfold reduceTyped
-  rw [if_pos (booleans_admitted ys), booleans_recovered ys]
+  rw [ite_eq_left (booleans_admitted ys), booleans_recovered ys]
 
 namespace Controls
 
@@ -589,9 +589,9 @@ theorem dedup_length_le : ∀ l : List α, (dedup eq l).length ≤ l.length
     have ih := dedup_length_le xs
     show (if (dedup eq xs).any (eq x) then dedup eq xs else x :: dedup eq xs).length ≤ xs.length + 1
     by_cases w : (dedup eq xs).any (eq x) = true
-    · rw [if_pos w]
+    · rw [ite_eq_left w]
       omega
-    · rw [if_neg w]
+    · rw [ite_eq_right w]
       show (dedup eq xs).length + 1 ≤ xs.length + 1
       omega
 
@@ -600,9 +600,9 @@ theorem mem_dedup : ∀ (l : List α) (v : α), v ∈ dedup eq l → v ∈ l
   | x :: xs, v, m => by
     have m : v ∈ (if (dedup eq xs).any (eq x) then dedup eq xs else x :: dedup eq xs) := m
     by_cases w : (dedup eq xs).any (eq x) = true
-    · rw [if_pos w] at m
+    · rw [ite_eq_left w] at m
       exact List.mem_cons_of_mem x (mem_dedup xs v m)
-    · rw [if_neg w] at m
+    · rw [ite_eq_right w] at m
       rcases List.mem_cons.mp m with e | m
       · rw [e]; exact List.mem_cons_self ..
       · exact List.mem_cons_of_mem x (mem_dedup xs v m)
@@ -644,20 +644,20 @@ theorem leadTarget_within (lower upper index offset t : Nat) (start : lower ≤ 
     (h : leadTarget upper index offset = some t) : lower ≤ t ∧ t < upper ∧ t = index + offset := by
   unfold leadTarget at h
   by_cases c : index + offset < upper
-  · rw [if_pos c] at h
+  · rw [ite_eq_left c] at h
     have e : index + offset = t := Option.some.inj h
     omega
-  · rw [if_neg c] at h
+  · rw [ite_eq_right c] at h
     exact nomatch h
 
 theorem lagTarget_within (lower upper index offset t : Nat) (stop : index < upper)
     (h : lagTarget lower index offset = some t) : lower ≤ t ∧ t < upper ∧ t + offset = index := by
   unfold lagTarget at h
   by_cases c : lower + offset ≤ index
-  · rw [if_pos c] at h
+  · rw [ite_eq_left c] at h
     have e : index - offset = t := Option.some.inj h
     omega
-  · rw [if_neg c] at h
+  · rw [ite_eq_right c] at h
     exact nomatch h
 
 /-- `LEAD` reads exactly when its decision holds, and then the row `offset` places after. -/
@@ -678,7 +678,7 @@ theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ in
   obtain ⟨_, _, e⟩ := leadTarget_within lower upper index offset t start h
   unfold lagTarget
   have c : lower + offset ≤ t := by omega
-  rw [if_pos c]
+  rw [ite_eq_left c]
   congr 1
   omega
 

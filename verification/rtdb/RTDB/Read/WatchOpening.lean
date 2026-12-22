@@ -44,11 +44,11 @@ theorem follow_past (entries : List Nat) :
   | cons entry rest step =>
     intro held position reported
     by_cases past : held < entry
-    · rw [follow, if_pos past] at reported
+    · rw [follow, ite_eq_left past] at reported
       rcases List.mem_cons.mp reported with same | later
       · exact same ▸ past
       · exact Nat.lt_trans past (step entry position later)
-    · rw [follow, if_neg past] at reported
+    · rw [follow, ite_eq_right past] at reported
       exact step held position reported
 
 theorem follow_increases (entries : List Nat) :
@@ -58,9 +58,9 @@ theorem follow_increases (entries : List Nat) :
   | cons entry rest step =>
     intro held
     by_cases past : held < entry
-    · rw [follow, if_pos past]
+    · rw [follow, ite_eq_left past]
       exact List.pairwise_cons.mpr ⟨follow_past rest entry, step entry⟩
-    · rw [follow, if_neg past]
+    · rw [follow, ite_eq_right past]
       exact step held
 
 theorem follow_reaches (entries : List Nat) :
@@ -72,7 +72,7 @@ theorem follow_reaches (entries : List Nat) :
     intro held commit after reached
     obtain ⟨later, member, reaches⟩ := reached
     by_cases past : held < entry
-    · rw [follow, if_pos past]
+    · rw [follow, ite_eq_left past]
       by_cases here : commit ≤ entry
       · exact ⟨entry, List.mem_cons_self, here⟩
       · rcases List.mem_cons.mp member with same | tail
@@ -80,7 +80,7 @@ theorem follow_reaches (entries : List Nat) :
         · obtain ⟨position, reported, bound⟩ :=
             step entry commit (Nat.lt_of_not_le here) ⟨later, tail, reaches⟩
           exact ⟨position, List.mem_cons_of_mem _ reported, bound⟩
-    · rw [follow, if_neg past]
+    · rw [follow, ite_eq_right past]
       rcases List.mem_cons.mp member with same | tail
       · exact absurd (Nat.lt_of_lt_of_le after (same ▸ reaches)) past
       · exact step held commit after ⟨later, tail, reaches⟩

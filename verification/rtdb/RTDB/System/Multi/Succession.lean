@@ -262,7 +262,7 @@ private theorem step_holds {r : Reg K} {write : Nat × Write K} (hot : r.head.st
       simp only [Reg.apply] at applied
       split at applied <;> cases applied
       exact ⟨rfl, leaves, rfl⟩
-    | seal head recovers =>
+    | «seal» head recovers =>
       rcases quarantined_head_admits_only_its_resolution marked applied with ending | recovered
       · exact absurd ending leaves.1
       · exact absurd (leaves.2.symm.trans recovered) (by decide)
@@ -280,9 +280,9 @@ theorem mark_holds_a_hot_head (writes : List (Nat × Write K)) {r : Reg K} (hot 
   induction writes generalizing r with
   | nil => exact ⟨rfl, marked, rfl⟩
   | cons write rest ih =>
-    obtain ⟨head, mark, seal⟩ := step_holds hot marked (leaves write (by simp))
+    obtain ⟨head, mark, sealed⟩ := step_holds hot marked (leaves write (by simp))
     have later := ih (r := r.step write) (by rw [head]; exact hot) mark (fun w member => leaves w (by simp [member]))
-    exact ⟨later.1.trans head, later.2.1, later.2.2.trans seal⟩
+    exact ⟨later.1.trans head, later.2.1, later.2.2.trans sealed⟩
 
 /-- While a mark stands no writer is seated: whoever writes, a marked head becomes Hot under another writer only by a
 write that clears the mark or resolves it, or by a Resume that was selected. -/
@@ -299,7 +299,7 @@ private theorem step_seats_no_writer {r : Reg K} {write : Nat × Write K} (marke
       simp only [Reg.apply] at applied
       split at applied <;> cases applied
       exact ⟨leaves, idle, keeps _ _ rfl⟩
-    | seal head recovers =>
+    | «seal» head recovers =>
       rcases quarantined_head_admits_only_its_resolution marked applied with ending | recovered
       · exact absurd ending leaves.1
       · exact absurd (leaves.2.symm.trans recovered) (by decide)
@@ -415,8 +415,8 @@ private theorem run_follows (writes : List (Nat × Write K)) {r : Reg K} (behind
   | cons write rest ih =>
     obtain ⟨first, next⟩ := step_follows behind write
     have later : Follows (r.step write) (r.run (write :: rest)) := ih next
-    rcases first with ⟨head, seal⟩ | above <;> rcases later with ⟨head', seal'⟩ | above'
-    · exact .inl ⟨head'.trans head, seal'.trans seal⟩
+    rcases first with ⟨head, sealed⟩ | above <;> rcases later with ⟨head', sealed'⟩ | above'
+    · exact .inl ⟨head'.trans head, sealed'.trans sealed⟩
     · exact .inr (by omega)
     · exact .inr (by omega)
     · exact .inr (by omega)

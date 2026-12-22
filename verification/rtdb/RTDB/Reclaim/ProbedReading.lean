@@ -71,7 +71,7 @@ def claimed : Name := ⟨fun t => 2 ≤ t, fun t => if 2 ≤ t then 1 else 0⟩
 
 theorem claimed_guarded : Guarded claimed where
   grows := by intro a b h; simp only [claimed]; split <;> split <;> omega
-  moved := by intro a b _ free held; simp only [claimed] at *; rw [if_neg free, if_pos held]; omega
+  moved := by intro a b _ free held; simp only [claimed] at *; rw [ite_eq_right free, ite_eq_left held]; omega
 
 /-- A listing older than the probe: it names nothing, the comparison succeeds, and the name is held. -/
 theorem older_listing_deletes_a_held_name :

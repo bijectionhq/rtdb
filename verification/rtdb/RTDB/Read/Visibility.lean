@@ -364,14 +364,14 @@ theorem decided_iff_truth (cell : Option Scalar) (test : Test) :
     show (if want then l.decided cell true && r.decided cell true
       else l.decided cell false || r.decided cell false) = true ↔
       Query.Relational.conj (l.truth cell) (r.truth cell) = some want
-    cases want <;> simp only [if_true, Bool.false_eq_true, if_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
+    cases want <;> simp only [ite_true, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
       generalize l.truth cell = left <;> generalize r.truth cell = right <;> revert left right <;> decide
   | either l r hl hr =>
     intro want
     show (if want then l.decided cell true || r.decided cell true
       else l.decided cell false && r.decided cell false) = true ↔
       Query.Relational.disj (l.truth cell) (r.truth cell) = some want
-    cases want <;> simp only [if_true, Bool.false_eq_true, if_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
+    cases want <;> simp only [ite_true, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true, hl, hr] <;>
       generalize l.truth cell = left <;> generalize r.truth cell = right <;> revert left right <;> decide
 
 /-- An empty unresolved prefix has no portable position and refuses.

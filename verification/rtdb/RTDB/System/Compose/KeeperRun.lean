@@ -74,7 +74,7 @@ theorem step_shape {s t : Sys Nat W (Database.Slot V) X} (step : Step H d0 s t)
           cases absent
         have said := framed S hot declared (upd_same s.wlen S (s.wlen S + 1))
         have empty : (if S = S ∧ s.wlen S + 1 = s.wlen S + 1 then (none : Database.Slot V)
-            else s.log S (s.wlen S + 1)) = none := if_pos ⟨rfl, rfl⟩
+            else s.log S (s.wlen S + 1)) = none := ite_eq_left ⟨rfl, rfl⟩
         exact absurd empty said
       | some frame =>
         exact .inr (.inr ⟨S, frame, g, installedAt, hot, gen, installed, fits, rfl⟩)
@@ -396,7 +396,7 @@ theorem Clean.step (inj : ChainInjective H) {b : Sys Nat W (Database.Slot V) X} 
         cases declared
       change p ≤ upd a.wlen S (g.base - 1) T at le
       change (upd a.log S pre T p).isSome = true
-      rw [upd_apply, if_neg other] at le ⊢
+      rw [upd_apply, ite_eq_right other] at le ⊢
       exact clean.hot T hot' p above le
     · intro T g' declared idle
       change upd a.gen S (some g) T = some g' at declared
@@ -404,11 +404,11 @@ theorem Clean.step (inj : ChainInjective H) {b : Sys Nat W (Database.Slot V) X} 
       rw [upd_apply] at declared ⊢
       split
       · next same =>
-        rw [if_pos same] at declared
+        rw [ite_eq_left same] at declared
         cases declared
         exact Nat.le_refl _
       · next other =>
-        rw [if_neg other] at declared
+        rw [ite_eq_right other] at declared
         exact clean.idle T g' declared idle
   | write S r _ _ gen installed _ =>
     refine ⟨clean.sealed, ?_, ?_⟩
@@ -425,11 +425,11 @@ theorem Clean.step (inj : ChainInjective H) {b : Sys Nat W (Database.Slot V) X} 
             exact Option.some_ne_none _
           exact isSome_of_ne (framed T hot' declared (upd_same a.wlen T (a.wlen T + 1)))
         · change ((if T = T ∧ p = a.wlen T + 1 then r else a.log T p : Database.Slot V)).isSome = true
-          rw [if_neg (fun both => last both.2)]
+          rw [ite_eq_right (fun both => last both.2)]
           exact clean.hot T hot' p above (by omega)
-      · rw [upd_apply, if_neg same] at le
+      · rw [upd_apply, ite_eq_right same] at le
         change ((if T = S ∧ p = a.wlen S + 1 then r else a.log T p : Database.Slot V)).isSome = true
-        rw [if_neg (fun both => same both.1)]
+        rw [ite_eq_right (fun both => same both.1)]
         exact clean.hot T hot' p above le
     · intro T g' declared idle
       change upd a.wlen S (a.wlen S + 1) T ≤ g'.base - 1

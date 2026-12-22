@@ -158,12 +158,12 @@ theorem Consumed.named {H : C → E → C} {base : C} {step : S → E → S} {pa
   simp only [names, Bool.and_eq_true, decide_eq_true_eq] at admitted
   obtain ⟨here, rest⟩ := admitted
   by_cases same : segment = last.segment
-  · rw [if_pos same] at rest
+  · rw [ite_eq_left same] at rest
     have digest := of_decide_eq_true rest
     subst here
     subst digest
     exact consumed
-  · rw [if_neg same] at rest
+  · rw [ite_eq_right same] at rest
     exact absurd (of_decide_eq_true rest) (Nat.not_lt_of_le holds)
 
 end

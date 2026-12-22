@@ -82,13 +82,13 @@ theorem Step.sound {K : Type} {horizon : K → Option Int} {s t : State K} (step
       have hp : s.next + 1 ≤ p := hp
       have ne : p ≠ s.next := by omega
       show (if p = s.next then some k else s.decided p) = none
-      rw [if_neg ne]
+      rw [ite_eq_right ne]
       exact h.fresh p (by omega)
     · intro p k' hp
       have hp : (if p = s.next then some k else s.decided p) = some k' := hp
       by_cases here : p = s.next
       · exact Or.inl (Or.inl here)
-      · rw [if_neg here] at hp
+      · rw [ite_eq_right here] at hp
         rcases h.kept p k' hp with shown | reached
         · exact Or.inl (Or.inr shown)
         · exact Or.inr reached
@@ -98,15 +98,15 @@ theorem Step.sound {K : Type} {horizon : K → Option Int} {s t : State K} (step
       by_cases ei : i = s.next
       · by_cases ej : j = s.next
         · rw [ei, ej]
-        · rw [if_pos ei] at hi
-          rw [if_neg ej] at hj
+        · rw [ite_eq_left ei] at hi
+          rw [ite_eq_right ej] at hj
           exact absurd (hj.trans hi.symm) (unseen j)
       · by_cases ej : j = s.next
-        · rw [if_neg ei] at hi
-          rw [if_pos ej] at hj
+        · rw [ite_eq_right ei] at hi
+          rw [ite_eq_left ej] at hj
           exact absurd (hi.trans hj.symm) (unseen i)
-        · rw [if_neg ei] at hi
-          rw [if_neg ej] at hj
+        · rw [ite_eq_right ei] at hi
+          rw [ite_eq_right ej] at hj
           exact h.once i j k' hi hj
   | other =>
     exact ⟨fun p hp => h.fresh p (Nat.le_of_succ_le hp), h.kept, h.once⟩

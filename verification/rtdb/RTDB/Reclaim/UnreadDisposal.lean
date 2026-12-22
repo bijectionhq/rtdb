@@ -419,7 +419,7 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
           by_cases same : founder = database
           · subst same
             exact .inl ⟨rfl, rfl, rfl, epoch, rfl⟩
-          · exact (settled (if_neg same)).elim
+          · exact (settled (ite_eq_right same)).elim
   | some ended =>
     obtain ⟨branch, original⟩ := ended
     cases parent with
@@ -428,7 +428,7 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
       by_cases same : branch = database ∧ original = parent
       · obtain ⟨rfl, rfl⟩ := same
         exact .inr ⟨_, rfl, rfl⟩
-      · exact (settled (if_neg same)).elim
+      · exact (settled (ite_eq_right same)).elim
 
 /-- Branch 2 of original 1. The end of a sibling, an end that another database recorded, and an order that names no end
 leave a later hold possible. So does the end of a branch in the order of its original. -/
@@ -512,7 +512,7 @@ theorem a_refusal_keeps_the_mark_open {o : Owed} (whole : o.impossible = false) 
     · cases other
     · cases other
   unfold owedStep
-  rw [if_neg open_, if_pos (Or.inl whole)]
+  rw [ite_eq_right open_, ite_eq_left (Or.inl whole)]
 
 /-- The held last segment opens whole and holds an erase that was never published, and a fork lives. -/
 def heldTail : Owed := ⟨.living, true, false, false, false, false⟩
@@ -574,7 +574,7 @@ theorem raise_closed {m : Mark} (h : m.closed = true) (to : Nat) : raise m to = 
   unfold raise
   split
   · rfl
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
 
 theorem closed_is_final {m : Mark} (h : m.closed = true) (later : List Nat) : later.foldl raise m = m := by
   induction later with
@@ -641,9 +641,9 @@ theorem settled_store_is_empty {k : Keeper} (settled : Settled k) : k.holds k.na
   | some store =>
     have answer : (if holds store then Reply.holds store else Reply.empty store) = .empty named := settled
     by_cases held : holds store = true
-    · rw [if_pos held] at answer
+    · rw [ite_eq_left held] at answer
       cases answer
-    · rw [if_neg held] at answer
+    · rw [ite_eq_right held] at answer
       injection answer with same
       show holds named = false
       rw [← same]

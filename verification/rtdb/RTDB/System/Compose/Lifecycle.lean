@@ -61,9 +61,9 @@ def start : State := fun _ => fresh
 
 def put (s : State) (d : Nat) (r : Register) : State := fun x => if x = d then r else s x
 
-theorem put_at (s : State) (d : Nat) (r : Register) : put s d r d = r := if_pos rfl
+theorem put_at (s : State) (d : Nat) (r : Register) : put s d r d = r := ite_eq_left rfl
 
-theorem put_off {s : State} {d x : Nat} (r : Register) (h : x ≠ d) : put s d r x = s x := if_neg h
+theorem put_off {s : State} {d x : Nat} (r : Register) (h : x ≠ d) : put s d r x = s x := ite_eq_right h
 
 /-! ## The children of one register -/
 

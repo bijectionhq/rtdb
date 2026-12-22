@@ -23,7 +23,7 @@ theorem link_total {Version : Type} (cut : Nat) (entries : List (Entry Version))
   | cons entry rest ih =>
       have first : seqIndex ((entry.written, entry.asserts) :: rest.map fun other => (other.written, other.asserts)) 0
           = (entry.written, entry.asserts) := by simp [seqIndex]
-      rw [List.map_cons, total, if_neg (by simp), first]
+      rw [List.map_cons, total, ite_eq_right (by simp), first]
       show weight cut entry.written entry.asserts + total cut (rest.map fun other => (other.written, other.asserts))
         = RTDB.Read.SignedCount.weight cut entry + RTDB.Read.SignedCount.total cut rest
       rw [link_weight, ih]

@@ -140,7 +140,7 @@ theorem step_distinct {N : Type} [DecidableEq N] (name : R → N)
         | none => simp [rotated, Distinct]
         | some o =>
           simp only [Distinct] at before
-          simp only [rotated, if_true, Distinct]
+          simp only [rotated, ite_true, Distinct]
           rw [← same]
           exact before
       · have kept : renamesCurrent name (some (older, current)) newest = false := by

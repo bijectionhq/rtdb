@@ -100,7 +100,7 @@ theorem sound_arm (timer : Option Nat) (fresh : Nat) : sound.arm timer fresh = s
 
 theorem sound_clear {timer : Option Nat} {write : Nat} (other : timer ≠ some write) : sound.clear timer write = timer := by
   unfold Rules.clear
-  exact if_pos ⟨rfl, other⟩
+  exact ite_eq_left ⟨rfl, other⟩
 
 theorem clear_keeps {rules : Rules} {timer : Option Nat} {write left : Nat} (held : rules.clear timer write = some left) :
     timer = some left := by

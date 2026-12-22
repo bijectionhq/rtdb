@@ -43,7 +43,7 @@ theorem unmatched_left_row_is_null_extended {Left Right : Type} (on : Left → R
     induction right with
     | nil => rfl
     | cons item rest ih =>
-      rw [List.filter_cons, if_neg (by simp [unmatched item (by simp)])]
+      rw [List.filter_cons, ite_eq_right (by simp [unmatched item (by simp)])]
       exact ih (fun other found => unmatched other (by simp [found]))
   unfold matchFor
   rw [nothing_kept]

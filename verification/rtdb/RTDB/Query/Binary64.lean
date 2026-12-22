@@ -65,47 +65,47 @@ def lift (w : Nat) : Nat := if w = 9223372036854775807 then 9223372036854775808 
 theorem compare_is_byValue (m n : Nat) : compare m n = byValue m n := by
   unfold byValue
   by_cases h : m < n
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact Nat.compare_eq_lt.mpr h
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     by_cases g : n < m
-    · rw [if_pos g]
+    · rw [ite_eq_left g]
       exact Nat.compare_eq_gt.mpr g
-    · rw [if_neg g]
+    · rw [ite_eq_right g]
       exact Nat.compare_eq_eq.mpr (by omega)
 
-theorem magnitude_low {a : Nat} (low : a < 9223372036854775808) : magnitude a = a := if_pos low
+theorem magnitude_low {a : Nat} (low : a < 9223372036854775808) : magnitude a = a := ite_eq_left low
 
 theorem magnitude_high {a : Nat} (high : ¬ a < 9223372036854775808) :
-    magnitude a = a - 9223372036854775808 := if_neg high
+    magnitude a = a - 9223372036854775808 := ite_eq_right high
 
 theorem word_nan {a : Nat} (n : isNan a) : word a = 18446744073709551615 := by
   unfold word
-  rw [if_pos n]
+  rw [ite_eq_left n]
 
 theorem word_low {a : Nat} (n : ¬ isNan a) (low : a < 9223372036854775808) :
     word a = a + 9223372036854775808 := by
   unfold word
-  rw [if_neg n, if_pos low]
+  rw [ite_eq_right n, ite_eq_left low]
 
 theorem word_high {a : Nat} (n : ¬ isNan a) (high : ¬ a < 9223372036854775808) :
     word a = 18446744073709551615 - a := by
   unfold word
-  rw [if_neg n, if_neg high]
+  rw [ite_eq_right n, ite_eq_right high]
 
 theorem decode_nan {a : Nat} (n : isNan a) : decode a = .nan := by
   unfold decode
-  rw [if_pos n]
+  rw [ite_eq_left n]
 
 theorem decode_inf {a : Nat} (n : ¬ isNan a) (inf : magnitude a = 9218868437227405312) :
     decode a = if a < 9223372036854775808 then .posInf else .negInf := by
   unfold decode
-  rw [if_neg n, if_pos inf]
+  rw [ite_eq_right n, ite_eq_left inf]
 
 theorem decode_finite {a : Nat} (n : ¬ isNan a) (fin : ¬ magnitude a = 9218868437227405312) :
     decode a = .finite a := by
   unfold decode
-  rw [if_neg n, if_neg fin]
+  rw [ite_eq_right n, ite_eq_right fin]
 
 theorem minus_zero_is_number : ¬ isNan 9223372036854775808 := by
   unfold isNan magnitude
@@ -130,17 +130,17 @@ theorem word_numeric (a : Nat) :
       intro z
       subst z
       exact minus_zero_is_number n
-    rw [if_neg z, word_nan n]
+    rw [ite_eq_right z, word_nan n]
     unfold numeric
-    rw [if_pos n]
+    rw [ite_eq_left n]
     exact word_nan quiet_is_nan
   · have form : numeric a = if a = 9223372036854775808 then 0 else a := by
       unfold numeric
-      rw [if_neg n]
+      rw [ite_eq_right n]
     rw [form]
     by_cases z : a = 9223372036854775808
-    · rw [if_pos z, if_pos z, word_zero]
-    · rw [if_neg z, if_neg z]
+    · rw [ite_eq_left z, ite_eq_left z, word_zero]
+    · rw [ite_eq_right z, ite_eq_right z]
 
 /-- Only negative zero has the word just below positive zero's. -/
 theorem word_minus_zero (a : Nat) : word a = 9223372036854775807 ↔ a = 9223372036854775808 := by
@@ -165,8 +165,8 @@ theorem word_numeric_lift (a : Nat) : word (numeric a) = lift (word a) := by
   rw [word_numeric a]
   unfold lift
   by_cases z : a = 9223372036854775808
-  · rw [if_pos z, if_pos ((word_minus_zero a).mpr z)]
-  · rw [if_neg z, if_neg (fun e => z ((word_minus_zero a).mp e))]
+  · rw [ite_eq_left z, ite_eq_left ((word_minus_zero a).mpr z)]
+  · rw [ite_eq_right z, ite_eq_right (fun e => z ((word_minus_zero a).mp e))]
 
 /-- The class of the decoded value fixes its word, or the band of finite words, and the same of its numeric form. -/
 theorem decode_cases (a : Nat) :
@@ -184,10 +184,10 @@ theorem decode_cases (a : Nat) :
     · have m := magnitude_low low
       have w := word_low n low
       have z : ¬ a = 9223372036854775808 := by omega
-      rw [if_neg z] at wn
+      rw [ite_eq_right z] at wn
       by_cases inf : magnitude a = 9218868437227405312
       · refine Or.inr (Or.inl ⟨n, ?_, ?_, ?_⟩)
-        · rw [decode_inf n inf, if_pos low]
+        · rw [decode_inf n inf, ite_eq_left low]
         · omega
         · omega
       · refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
@@ -195,15 +195,15 @@ theorem decode_cases (a : Nat) :
       have w := word_high n low
       by_cases inf : magnitude a = 9218868437227405312
       · have z : ¬ a = 9223372036854775808 := by omega
-        rw [if_neg z] at wn
+        rw [ite_eq_right z] at wn
         refine Or.inr (Or.inr (Or.inl ⟨n, ?_, ?_, ?_⟩))
-        · rw [decode_inf n inf, if_neg low]
+        · rw [decode_inf n inf, ite_eq_right low]
         · omega
         · omega
       · by_cases z : a = 9223372036854775808
-        · rw [if_pos z] at wn
+        · rw [ite_eq_left z] at wn
           refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
-        · rw [if_neg z] at wn
+        · rw [ite_eq_right z] at wn
           refine Or.inr (Or.inr (Or.inr ⟨n, decode_finite n inf, ?_, ?_, ?_, ?_⟩)) <;> omega
 
 /-- The key relation of decoded bits is the order of their words: Rust `scalar_order::floats`. -/
@@ -229,9 +229,9 @@ theorem predicateRelation_decode (a b : Nat) :
   rcases decode_cases b with ⟨_, db, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _⟩ | ⟨_, db, _, _, _, _⟩ <;>
   rw [da, db] <;>
   first
-  | (rw [if_pos (Or.inl ‹isNan a›)]; rfl)
-  | (rw [if_pos (Or.inr ‹isNan b›)]; rfl)
-  | (rw [if_neg (fun h => h.elim ‹¬ isNan a› ‹¬ isNan b›)]
+  | (rw [ite_eq_left (Or.inl ‹isNan a›)]; rfl)
+  | (rw [ite_eq_left (Or.inr ‹isNan b›)]; rfl)
+  | (rw [ite_eq_right (fun h => h.elim ‹¬ isNan a› ‹¬ isNan b›)]
      first
      | rfl
      | (show some (compare _ _) = _
@@ -245,8 +245,8 @@ theorem lift_cases (w : Nat) :
     (w = 9223372036854775807 ∧ lift w = 9223372036854775808) ∨ (w ≠ 9223372036854775807 ∧ lift w = w) := by
   unfold lift
   by_cases e : w = 9223372036854775807
-  · exact Or.inl ⟨e, if_pos e⟩
-  · exact Or.inr ⟨e, if_neg e⟩
+  · exact Or.inl ⟨e, ite_eq_left e⟩
+  · exact Or.inr ⟨e, ite_eq_right e⟩
 
 /-- Moving one word up to its successor changes no strict decision. -/
 theorem lift_adjacent (x y : Nat) (strict : byValue (lift x) (lift y) ≠ .eq) :

@@ -144,7 +144,7 @@ theorem resolve_innermost (n : N) (c : C) : ∀ scopes : List (Scope N C), resol
     | found d =>
       rw [inner_shadows n s outer d hl] at h
       have same : d = c := Resolution.column.inj h
-      exact ⟨[], s, outer, rfl, fun t ht => by cases ht, same ▸ found_named s n d hl⟩
+      exact ⟨[], s, outer, rfl, (fun t ht => by cases ht), same ▸ found_named s n d hl⟩
     | missing =>
       rw [missing_goes_outward n s outer hl] at h
       obtain ⟨pre, t, post, rfl, hpre, ht⟩ := resolve_innermost n c outer h

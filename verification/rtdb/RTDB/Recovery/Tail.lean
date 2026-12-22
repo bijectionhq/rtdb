@@ -1025,7 +1025,7 @@ private theorem readPass_covers {limit bound top : Nat} (pages : List (Reply log
       cases head with
       | none => exact Nat.zero_le _
       | some old => exact capped old rfl
-    rw [readPass, if_pos ⟨rfl, cap, by omega⟩]
+    rw [readPass, ite_eq_left ⟨rfl, cap, by omega⟩]
     cases rest with
     | nil =>
       have same : p.page.through = last := tail

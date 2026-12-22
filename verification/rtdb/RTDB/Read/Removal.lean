@@ -53,10 +53,10 @@ theorem hidden_shows_nothing {hide : Version V → Bool} (left : Nat → Bool) (
     have later := hidden_shows_nothing left cut rest (n + 1) fun w member => all w (List.mem_cons_of_mem v member)
     have here : ¬ (fun v => !hide v) v = true := by simp [all v List.mem_cons_self]
     by_cases taken : v.at_ ≤ cut ∧ left n = true
-    · simp only [keep, if_pos taken]
+    · simp only [keep, ite_eq_left taken]
       rw [List.filter_cons_of_neg (p := fun v => !hide v) here]
       exact later
-    · simp only [keep, if_neg taken]
+    · simp only [keep, ite_eq_right taken]
       exact later
 
 theorem reader_sees_the_front {hide : Version V → Bool} (left : Nat → Bool) (cut : Nat) (back : List (Version V))
@@ -70,9 +70,9 @@ theorem reader_sees_the_front {hide : Version V → Bool} (left : Nat → Bool) 
     have here : (fun v => !hide v) v = true := by simp [shown v List.mem_cons_self]
     show (keep left cut n (v :: (rest ++ back))).filter (fun v => !hide v) = keep left cut n (v :: rest)
     by_cases taken : v.at_ ≤ cut ∧ left n = true
-    · simp only [keep, if_pos taken]
+    · simp only [keep, ite_eq_left taken]
       rw [List.filter_cons_of_pos (p := fun v => !hide v) here, later]
-    · simp only [keep, if_neg taken]
+    · simp only [keep, ite_eq_right taken]
       exact later
 
 /-- Only what was meant to go is gone. The merge drops the rows `gone`, keeps `left` of the rest, and a reader that hides

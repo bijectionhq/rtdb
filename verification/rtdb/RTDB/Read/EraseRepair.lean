@@ -162,13 +162,13 @@ theorem repair_complete (history : List (Edit V)) : ∀ (covered : List Slice) (
     | some stands =>
       by_cases inside : e.slice.Has t
       · cases stands with
-        | false => simp [shown, left, if_pos inside] at same
+        | false => simp [shown, left, ite_eq_left inside] at same
         | true =>
           obtain ⟨s, piece, has⟩ := (uncovered_has covered e.slice t).mpr ⟨inside, free⟩
           refine ⟨(s, e.image), ?_, has⟩
           simp only [repair, left]
           exact List.mem_append_left _ (List.mem_map_of_mem piece)
-      · simp only [shown, left, if_neg inside] at same
+      · simp only [shown, left, ite_eq_right inside] at same
         obtain ⟨p, member, has⟩ := later inside same
         cases stands with
         | false => exact ⟨p, by simpa only [repair, left] using member, has⟩
@@ -181,7 +181,7 @@ theorem follow_untouched (puts : List (Slice × V)) : ∀ (held : Int → Option
   | cons p rest ih =>
     intro held t free
     simp only [follow]
-    rw [ih _ t (fun q member => free q (List.mem_cons_of_mem _ member)), if_neg (free p List.mem_cons_self)]
+    rw [ih _ t (fun q member => free q (List.mem_cons_of_mem _ member)), ite_eq_right (free p List.mem_cons_self)]
 
 theorem follow_agreeing (puts : List (Slice × V)) : ∀ (held : Int → Option V) (t : Int) (image : V),
     (∀ p ∈ puts, p.1.Has t → p.2 = image) → (held t = some image ∨ ∃ p ∈ puts, p.1.Has t) →
@@ -197,9 +197,9 @@ theorem follow_agreeing (puts : List (Slice × V)) : ∀ (held : Int → Option 
     simp only [follow]
     refine ih _ t image (fun q member => agree q (List.mem_cons_of_mem _ member)) ?_
     by_cases has : p.1.Has t
-    · left; simp only [if_pos has, agree p List.mem_cons_self has]
+    · left; simp only [ite_eq_left has, agree p List.mem_cons_self has]
     · rcases reached with same | ⟨q, member, holds⟩
-      · left; simp only [if_neg has, same]
+      · left; simp only [ite_eq_right has, same]
       · rcases List.mem_cons.mp member with rfl | later
         · exact absurd holds has
         · exact Or.inr ⟨q, later, holds⟩

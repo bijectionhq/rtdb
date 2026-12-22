@@ -35,16 +35,16 @@ theorem read_is_written_or_refused [DecidableEq D] (c : Codec V) (round : RoundT
     read c digest (digest (c.enc v)) returned = some v ∨ read c digest (digest (c.enc v)) returned = none := by
   unfold read
   by_cases same : digest returned = digest (c.enc v)
-  · rw [if_pos same, distinct same]
+  · rw [ite_eq_left same, distinct same]
     exact Or.inl (round v)
-  · rw [if_neg same]
+  · rw [ite_eq_right same]
     exact Or.inr rfl
 
 /-- The written bytes are never refused. -/
 theorem written_reads [DecidableEq D] (c : Codec V) (round : RoundTrips c) (digest : List UInt8 → D) (v : V) :
     read c digest (digest (c.enc v)) (c.enc v) = some v := by
   unfold read
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
   exact round v
 
 /-- Without a directory the bytes are the store's word: a page reads as written when they come back unchanged (X-2). -/

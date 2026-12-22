@@ -539,7 +539,7 @@ private theorem counted (b : BatchSeal (List R)) : acceptingSet (reports b) = vo
 private theorem batchHashed {C : Type} (log : Nat → R)
     (stored : List (_root_.Logkeeper.Plain.Stored R C)) (b : BatchSeal (List R))
     (votes : List (SignedAcceptance (List R))) : BatchHashed hash [] log stored b [] votes :=
-  ⟨fun _ _ => trivial, fun _ h => by cases h, fun _ _ _ _ => trivial⟩
+  ⟨fun _ _ => trivial, (fun _ h => by cases h), fun _ _ _ _ => trivial⟩
 
 private def checkedBatch (auth : Nat → Nat → BatchSeal (List R) → Prop)
     {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1 = some genesis)
