@@ -2376,6 +2376,66 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, before);
 }
 
+/// Unrun. The disposal of a loss's successor finds no reader of a patch, and a fork beside the loss reads the patch again
+/// before the disposal's probe of its name. The walk from the successor itself never arrives at that fork, so only the
+/// walk of the erase's scope after the probe keeps the patch. In the control nothing comes between, and the patch goes.
+/// The fork's roots stand in for the two orders: its register names the root before the patched file, then both.
+#[tokio::test]
+async fn a_patch_that_a_fork_beside_a_loss_takes_up_after_the_first_walk_stays() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    for taken_up in [true, false] {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        parent.transact(put(1, 2, "the parent's row")).await.unwrap();
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        cell.loss_successor(DATABASE, at, root).await;
+        cell.child_for(SIBLING, DATABASE, at, root).await;
+        drop(parent);
+        let mut fork = cell.writer(SIBLING, 1).await;
+        fork.transact(put(2, 3, "the fork's first file")).await.unwrap();
+        let before_the_file = fork.retained_root(None).await.unwrap();
+        fork.transact(put(3, 1, "erased")).await.unwrap();
+        let with_the_file = fork.retained_root(None).await.unwrap();
+        drop(fork);
+
+        let mut successor = cell.writer(CHILD, 1).await;
+        cell.at(2_000);
+        successor.transact(erase(4, 1)).await.unwrap();
+        successor.retained_root(None).await.unwrap();
+        Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap();
+        drop(successor);
+        let stored = patches(&cell, CHILD).await;
+        assert!(stored > 0, "the successor's erase patched the fork's file, and no other file holds the row");
+        // What an archived and retired erase leaves. Its patches stay, and the ledger holds the disposal no more.
+        let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), CHILD);
+        for entry in cell.store.list(Some(&rtdb_blob::key::ObjectKey::new(entries).unwrap())).await.unwrap() {
+            cell.lose(&entry.key).await;
+        }
+
+        let epoch = CollectionRecords::new(cell.store.as_ref()).registered_epoch(SIBLING).await.unwrap();
+        CollectionRecords::new(cell.store.as_ref()).write_root_register(SIBLING, epoch, [before_the_file], []).await.unwrap();
+        let store = Arc::clone(&cell.store);
+        cell.before_next_create(&format!("object-admission/data/test/patches/{}", CHILD.simple()), async move {
+            if taken_up {
+                CollectionRecords::new(store.as_ref())
+                    .write_root_register(SIBLING, epoch, [before_the_file, with_the_file], []).await.unwrap();
+            }
+        });
+
+        let log = cell.logs.observer(CHILD);
+        Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&log, cell.end(CHILD).await).await.unwrap();
+        for _ in 0..4 {
+            cell.advance_by(60_000_000);
+            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&log).await.unwrap();
+        }
+        assert!(!cell.awaits_create(), "the sweep found no reader of a patch and probed its name");
+        assert_eq!(patches(&cell, CHILD).await, if taken_up { stored } else { 0 }, "taken up: {taken_up}");
+    }
+}
+
 /// N13-13: a closed head bounds a member's frames only against a time witnessed before the head was read, so a witness that
 /// may not be past the erase leaves the frames owed.
 #[tokio::test]

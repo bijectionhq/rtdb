@@ -228,11 +228,15 @@ impl RetirementProbe {
     pub async fn close_after(self, store: &UnitStore, unneeded: Unneeded) -> StorageResult<bool> {
         if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
         if !unneeded.follows(self.at) { return Ok(false); }
-        self.close(store).await
+        self.close_name(store).await
     }
 
-    /// Closes the name on a permission that nothing takes back, such as a durable retirement record of the object itself.
-    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
+    /// Closes the name with no evidence, for a test that needs a closed name and decides nothing. Production has no such
+    /// call.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> { self.close_name(store).await }
+
+    async fn close_name(self, store: &UnitStore) -> StorageResult<bool> {
         let mount = store.admission_mount();
         if !store.shares_admission_mount(&self.mount) {
             return Err(Error::InvalidKey(self.object.to_string()));

@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, Dated, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
+use rtdb_reclaim::decide_retired_erase;
 use rtdb_typed::purge::{StoreSurface, router_line};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
@@ -600,17 +601,22 @@ pub async fn remove(
 ) -> Result<()> {
     let Some(record) = at(store, domain, issuer, position).await? else { return Err(invalid()) };
     let entry = erase_ledger::entry_key(domain, issuer, record.through)?;
-    close_retired_unit(store, &entry).await?;
+    close_retired_unit(store, domain, issuer, record.through, &entry).await?;
     for object in store.list(Some(&erase_ledger::page_prefix(domain, issuer, record.through)?)).await? {
-        close_retired_unit(store, &object.key).await?;
+        close_retired_unit(store, domain, issuer, record.through, &object.key).await?;
         objects.retire(store, &object.key).await?;
     }
     objects.retire(store, &entry).await
 }
 
-async fn close_retired_unit(store: &UnitStore, key: &ObjectKey) -> Result<()> {
+/// Closes the name of one stored unit of the erase at `position`. The record is read again after the probe, because the
+/// deletion rests on it and on nothing else.
+async fn close_retired_unit(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, key: &ObjectKey) -> Result<()> {
     use rtdb_unit_store::retirement::{OBJECT_HELD, RetirementProbe};
-    if !RetirementProbe::begin(store, key).await?.close(store).await? {
+    let probe = RetirementProbe::begin(store, key).await?;
+    let retired = Dated::read(at(store, domain, issuer, position)).await?.map(|record| record.is_some());
+    let unneeded = decide_retired_erase(issuer, key, &retired).ok_or_else(invalid)?;
+    if !probe.close_after(store, unneeded).await? {
         return Err(Anomaly::from_code(OBJECT_HELD, format!("Erase ledger unit {key} still has a pending write")));
     }
     Ok(())

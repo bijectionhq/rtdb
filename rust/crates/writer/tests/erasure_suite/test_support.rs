@@ -260,6 +260,15 @@ impl Cell {
         erasure_storage_at(&self.storage.parked_floor(), &self.collection, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES, Arc::new(units.clone()), units)
     }
 
+    /// Runs `act` just before the cell's next create of an object whose stored key contains `key`
+    /// ([`Probe::before_next_create`]).
+    pub fn before_next_create(&self, key: &str, act: impl Future<Output = ()> + Send + 'static) {
+        self.reads.before_next_create(key, act);
+    }
+
+    /// Whether no such create has come yet.
+    pub fn awaits_create(&self) -> bool { self.reads.awaits_create() }
+
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
             let [entries, revocations, ..] = rtdb_erase_ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);

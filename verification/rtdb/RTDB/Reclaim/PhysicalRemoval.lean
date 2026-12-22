@@ -552,7 +552,7 @@ theorem ranked_removal :
 /-- Separator for a model without the admission register: a re-uploaded newer version at the
 same key breaks the sole probe, and the key erase would then remove a version the grant does
 not name. Production root keys (`KeyFamily::RootOfPositions`, which `requires_close`) are
-fenced by the register: `RetirementProbe::close` replaces only `Open { sends: 0 }` with
+fenced by the register: `RetirementProbe::close_after` replaces only `Open { sends: 0 }` with
 `Closed`, an upload racing before close keeps `sends ≠ 0` so the probe refuses and the key is
 skipped, and none is admitted after close, which covers the window from probe to erase.
 Root monotonicity is the matching writer-side premise: a writer publishes only newer roots,

@@ -39,6 +39,7 @@ pub use physical::{
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
-    decide_object_removal, decide_object_removal_from_reach, decide_swap_discard, rank_root_objects, superseded_roots,
+    decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
+    superseded_roots,
 };
 pub use unneeded::Unneeded;

@@ -16,7 +16,7 @@
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
-        "a name closes for an absence only where every reading began after the probe": "let at = rtdb_blob::Observed::now\\(\\);\\s*Ok\\(Self \\{[^}]*observed, at \\}\\)[\\s\\S]*?pub async fn close_after\\(self, store: &UnitStore, unneeded: Unneeded\\) -> StorageResult<bool> \\{\\s*if !unneeded\\.names\\(&self\\.object\\) \\{ return Err\\(Error::InvalidKey\\(self\\.object\\.to_string\\(\\)\\)\\); \\}\\s*if !unneeded\\.follows\\(self\\.at\\) \\{ return Ok\\(false\\); \\}\\s*self\\.close\\(store\\)\\.await"
+        "a name closes for an absence only where every reading began after the probe": "let at = rtdb_blob::Observed::now\\(\\);\\s*Ok\\(Self \\{[^}]*observed, at \\}\\)[\\s\\S]*?pub async fn close_after\\(self, store: &UnitStore, unneeded: Unneeded\\) -> StorageResult<bool> \\{\\s*if !unneeded\\.names\\(&self\\.object\\) \\{ return Err\\(Error::InvalidKey\\(self\\.object\\.to_string\\(\\)\\)\\); \\}\\s*if !unneeded\\.follows\\(self\\.at\\) \\{ return Ok\\(false\\); \\}\\s*self\\.close_name\\(store\\)\\.await[\\s\\S]*?#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub async fn close\\(self, store: &UnitStore\\)"
       }
     },
     {

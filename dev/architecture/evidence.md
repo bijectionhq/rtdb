@@ -155,7 +155,7 @@ These parts are premises that the contracts do not check:
 - The append is refused after the claim's deadline only by what this writer has heard from a keeper. A writer that was stopped for longer than the margin, and has heard none since, is not caught. The keepers do not compare the deadline themselves.
 - `Unneeded::decide` takes what `rtdb_reclaim::removal` read from the roots, the births and the claims. That they are those of this database and object is checked by reading the source.
 - A family that closes no name has no fence, so a creation after the readings is not seen. The registers of the collection are such a family.
-- `RetirementProbe::close` closes a name without `Unneeded`. Its one caller in production removes an erase's ledger units, on the stored retirement record of that erase.
+- `rtdb_reclaim::decide_retired_erase` rests on the stored retirement record of an erase alone. That the object is a unit of that erase follows from its name, which `rtdb_erase_ledger::retirement::remove` derives from the erase's position.
 - `Projection::rebuild` decides `Covered` on the head it copies, and the birth's root does not compare the two databases.
 
 ## The rows of a rewrite and of a flush

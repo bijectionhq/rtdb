@@ -54,7 +54,7 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'catalog': 'erase-ledger fold-core',
-    'erase-ledger': 'fold-core',
+    'erase-ledger': 'fold-core reclaim',
     'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',

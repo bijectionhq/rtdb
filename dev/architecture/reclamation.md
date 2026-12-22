@@ -98,7 +98,7 @@ The [interrupted removal model](../../verification/rtdb/RTDB/Reclaim/PhysicalRem
 Lost replies, lost requests and a writer rotation leave the record owing every unconfirmed holder, and only a complete fresh listing of one holder settles it.
 Every other identity on every holder survives, so pages that certified holds read stay present throughout.
 It assumes no later admission re-creates the identity, and it shows that `BlobRetirement::erase`, which deletes every version at one key, is exact only when no other version shares that key.
-For root objects (`KeyFamily::RootOfPositions`) the admission register supplies that premise, because `RetirementProbe::close` closes only an open register with no outstanding send and nothing is admitted after close.
+For root objects (`KeyFamily::RootOfPositions`) the admission register supplies that premise, because `RetirementProbe::close_after` closes only an open register with no outstanding send and nothing is admitted after close.
 The [admission transition](../../rust/crates/unit-store/src/retirement/admission.rs) selects each attempted replacement and the [store](../../rust/crates/unit-store/src/retirement.rs) submits it against the sampled tag.
 An open register at revision r with n outstanding sends has used r + n positions of its 64-bit revision space.
 A send uses one revision immediately and reserves one for a definite answer.
@@ -243,6 +243,7 @@ A protection can pass from one list to another without a new admission: a root t
 
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
+The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. No other call in production closes a name.
 Families that close no admission, such as registers, have no probe and make no comparison. `ObjectRetirement::retire_ungated` takes the evidence itself, and `retire` refuses such a name.
 The disposal of a successor of a declared loss asks for the readers of each of its patches again after the probe, because a fork beside the loss is not in the walk from the successor.
 

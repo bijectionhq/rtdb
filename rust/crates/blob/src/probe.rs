@@ -1,4 +1,5 @@
-//! Passive test decorator over any [`BlobStore`]: one armed write fault, and counts of the reads and listings that
+//! Passive test decorator over any [`BlobStore`]: one armed write fault, one act of another party that a create
+//! waits for, and counts of the reads and listings that
 //! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
@@ -7,6 +8,7 @@ use crate::{Tag, TaggedObject};
 use std::{
     collections::BTreeMap,
     ops::Range,
+    pin::Pin,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
 };
 
@@ -23,10 +25,14 @@ use crate::{
     store::BlobStore,
 };
 
+/// What another party does while a caller waits for the store.
+type Interposed = Pin<Box<dyn Future<Output = ()> + Send>>;
+
 /// What a [`Probe`] has observed, and the one write fault it holds armed. Clones share it.
 #[derive(Default)]
 pub struct Probe {
     armed: Mutex<Option<String>>,
+    before: Mutex<Option<(String, Interposed)>>,
     failures: AtomicU64,
     reads: Mutex<BTreeMap<ObjectKey, u64>>,
     ranges: Mutex<BTreeMap<ObjectKey, Vec<Option<Range<u64>>>>>,
@@ -50,6 +56,15 @@ impl Probe {
 
     /// Disarms the fault, if it was not used.
     pub fn disarm(&self) { *self.armed.lock() = None; }
+
+    /// Runs `act` once, just before the next create of an object whose stored key contains `key_contains` reaches the
+    /// store. The caller of that create waits for it, so what `act` stores follows all that the caller read before.
+    pub fn before_next_create(&self, key_contains: &str, act: impl Future<Output = ()> + Send + 'static) {
+        *self.before.lock() = Some((key_contains.to_owned(), Box::pin(act)));
+    }
+
+    /// Whether an act that [`Self::before_next_create`] left still waits for its create.
+    pub fn awaits_create(&self) -> bool { self.before.lock().is_some() }
 
     /// How many writes the fault has failed.
     pub fn failures(&self) -> u64 { self.failures.load(Ordering::SeqCst) }
@@ -98,6 +113,8 @@ impl BlobStore for Probed {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let due = self.probe.before.lock().take_if(|(needle, _)| key.as_str().contains(needle.as_str()));
+        if let Some((_, act)) = due { act.await; }
         self.probe.write(key)?;
         self.inner.create(key, bytes).await
     }

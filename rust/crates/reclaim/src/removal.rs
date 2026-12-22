@@ -129,6 +129,15 @@ pub fn decide_swap_discard(
     ).ok()
 }
 
+/// Decides whether a stored unit of an erase that `issuer` retired can go. `retired` says that the stored record of that
+/// retirement was found. The record never goes, and every reader refuses the erase once it is there, so it is the whole
+/// evidence. That `object` is a unit of that erase is for the caller, which derives the name from the erase's position.
+pub fn decide_retired_erase(issuer: Uuid, object: &ObjectKey, retired: &Dated<bool>) -> Option<Unneeded> {
+    Unneeded::decide(
+        issuer.into(), object.clone(), true, !**retired, None::<Uuid>, false, false, retired.since(),
+    ).ok()
+}
+
 /// Whether one projected upload claim has ended and no longer protects its object.
 pub fn claim_collectable(
     claim: &ClaimEvidence,
