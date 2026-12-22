@@ -33,5 +33,19 @@
     "find": "expired + masked + marked + superseded\n",
     "replace": "expired + masked + marked\n",
     "theorem": "link_balanced"
+  },
+  {
+    "name": "a_row_left_out_may_be_written",
+    "file": "verification/verus/compaction_step/merge_order.rs",
+    "find": "kept[0] && in_merge_order(written.drop_first()",
+    "replace": "in_merge_order(written.drop_first()",
+    "theorem": "link_in_merge_order"
+  },
+  {
+    "name": "a_kept_row_counts_twice",
+    "file": "verification/verus/compaction_step/merge_order.rs",
+    "find": "1 + kept_count(kept.drop_first())",
+    "replace": "2 + kept_count(kept.drop_first())",
+    "theorem": "link_kept_count"
   }
 ]

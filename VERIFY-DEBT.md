@@ -3475,3 +3475,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(typed)!: native typed reads have one canonical order of floats, also in joined predicates and series buckets, and SQL keeps its own (`OrderKey::same_sql_group`). Nothing was compiled, proved or run.
   Owes the build of `RTDB.Read.WholeAggregate`, `RTDB.Query.{Relational,Operators,KeyHash}` and link area `three_valued`, Verus `scalar_order`, `extremum` and `three_valued`, and the tests of `rtdb-value`, `rtdb-lang`, `rtdb-query-operators`, `rtdb-typed` and `rtdb-database`.
   Open: `scalar_order::ieee` and `truth::holds_partial` have no caller left. Their removal takes their Verus functions, links and laws with them.
+- proof(compaction): one law over all six questions of a merge, Verus `compaction_step::merge_order::every_row_is_written_or_left_for_a_true_reason`, linked to Lean `Repr.Account.nothing_lost` by `a_rewrite_loses_nothing`. Nothing was proved, elaborated or run.
+  Owes Verus `compaction_step` (7 new functions, 2 new controls), the Lean build of `RTDB.Repr.Account` and `RTDB` with a new census, and link `--area compaction_step` (`link_in_merge_order`, `link_kept_count`, 2 new controls).
+  By reading: that `merge.rs` takes its rows in merge order, asks them as the walk does and writes each kept row, in every output file.

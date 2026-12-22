@@ -268,6 +268,10 @@
     "rust/crates/catalog/src/account.rs": {
       "balanced": "RTDB.Repr.Account.balanced"
     },
+    "verification/verus/compaction_step/merge_order.rs": {
+      "in_merge_order": "RTDB.Repr.Account.inMergeOrder",
+      "kept_count": "RTDB.Repr.Account.keptCount"
+    },
     "rust/crates/maintenance/src/compact/horizon_step.rs": {
       "cell_closed_by_horizon": "RTDB.Repr.Merge.closedByHorizon"
     },
