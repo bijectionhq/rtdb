@@ -597,7 +597,7 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64,
 /// with a bounded valid time under the date that time ends by.
 pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
     snapshot.trie_entries(table).into_iter().filter(|trie| {
-        (trie.fork_cap.is_some() || floor.is_none_or(|floor| trie.key.may_hold_at(floor)))
+        floor.is_none_or(|floor| trie.may_hold_at(floor))
             && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
     }).collect()
 }

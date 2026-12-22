@@ -1,7 +1,7 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
 use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
-use rtdb_value::{id::{Iid, IidReader}, time::{Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
+use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
 
 fn iid(value: u32) -> Iid {
     let mut iid = [0; 16];
@@ -505,6 +505,115 @@ fn options(valid: (i64, i64), system: (i64, i64)) -> PruningOptions {
 fn later_correction_failing_value_predicate_still_supersedes_candidate() {
     let pages = vec![page(0, (0, 100), (1, 1)), page(1, (10, 20), (2, 2))];
     assert_eq!(select_pages(&pages, options((15, 16), (2, 3)), |page| page.page_index == 0).iter().map(|p| p.page_index).collect::<Vec<_>>(), vec![0, 1]);
+}
+
+/// Entity k matches at 10 and stops matching at 20. The page of the newer version holds nothing later than 50, and the only
+/// other match starts at 60. The page of the older version is past its date, spans every valid time as each row without a
+/// valid time does, and holds versions up to 65. Reading it without the newer version answers k as it was.
+#[test]
+fn a_page_past_its_date_is_never_read_without_the_page_that_superseded_it() {
+    let always = (i64::MIN, i64::MAX);
+    let old = PageSummary { recency: Some(Timestamp(70)), ..page(0, always, (10, 65)) };
+    let pages = vec![old, page(1, always, (20, 50)), page(2, always, (60, 90))];
+    let read = |opts| select_pages(&pages, opts, |p| p.page_index != 1).iter().map(|p| p.page_index).collect::<Vec<_>>();
+    let mut opts = options((100, 101), (100, 101));
+    assert_eq!(read(opts), vec![2], "nothing in the old page is current, and it holds no erase");
+    opts.projects_temporal_columns = true;
+    assert_eq!(read(opts), vec![2, 0, 1], "a page read to constrain a time brings the page that supersedes it");
+}
+
+/// The same history with the newer version deleted rather than updated, and with a second old page.
+#[test]
+fn two_pages_past_their_dates_bring_the_page_of_the_deletion_only_when_they_are_read() {
+    let always = (i64::MIN, i64::MAX);
+    let old = |index, system| PageSummary { recency: Some(Timestamp(70)), ..page(index, always, system) };
+    let pages = vec![old(0, (10, 65)), old(1, (12, 68)), page(2, always, (20, 50)), page(3, always, (60, 90))];
+    let read = |opts| select_pages(&pages, opts, |p| p.page_index != 2).iter().map(|p| p.page_index).collect::<Vec<_>>();
+    let mut opts = options((100, 101), (100, 101));
+    assert_eq!(read(opts), vec![3]);
+    opts.projects_temporal_columns = true;
+    assert_eq!(read(opts), vec![3, 0, 1, 2]);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Written { Match, Other, Deleted, Erased }
+
+#[derive(Clone, Copy, Debug)]
+struct Stored { iid: u8, valid: (i64, i64), start: i64, written: Written }
+
+/// The last instant at which `row` can be current in `history`, as a merge dates it.
+fn last_current(history: &[Stored], row: Stored) -> i64 {
+    if matches!(row.written, Written::Erased) { return i64::MAX; }
+    let mut edges: Vec<i64> = history.iter().filter(|other| other.iid == row.iid).flat_map(|other| [other.valid.0, other.valid.1])
+        .filter(|edge| row.valid.0 <= *edge && *edge <= row.valid.1).collect();
+    edges.sort_unstable();
+    edges.dedup();
+    edges.windows(2).map(|cell| {
+        let closed = history.iter()
+            .filter(|other| other.iid == row.iid && other.start > row.start && other.valid.0 <= cell[0] && cell[0] < other.valid.1)
+            .map(|other| other.start).min().unwrap_or(i64::MAX);
+        cell[1].min(closed)
+    }).max().unwrap_or(row.valid.1)
+}
+
+/// The matches `rows` show at a valid and a system time: every page read, and the filter applied to the resolved rows.
+fn matches_at(rows: &[Stored], valid: i64, system: i64) -> Vec<(u8, i64)> {
+    let mut shown = Vec::new();
+    for iid in 0..4 {
+        let of = || rows.iter().filter(move |row| row.iid == iid);
+        let erased = of().filter(|row| matches!(row.written, Written::Erased)).map(|row| row.start).max().unwrap_or(i64::MIN);
+        let winner = of().filter(|row| row.start >= erased && row.start <= system && row.valid.0 <= valid && valid < row.valid.1)
+            .max_by_key(|row| row.start);
+        if let Some(row) = winner && matches!(row.written, Written::Match) { shown.push((iid, row.start)); }
+    }
+    shown
+}
+
+/// A filtered scan answers as an unfiltered scan whose rows are filtered, over generated histories spread over pages.
+#[test]
+fn a_filtered_selection_answers_as_a_read_of_every_page() {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut below = |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % bound) as i64
+    };
+    let mut dropped = 0;
+    for _ in 0..20_000 {
+        let mut start = 0;
+        let history: Vec<Stored> = (0..3 + below(8)).map(|_| {
+            start += 1 + below(6);
+            let written = match below(12) { 0 => Written::Erased, 1 | 2 => Written::Deleted, 3..=7 => Written::Other, _ => Written::Match };
+            let from = below(40);
+            let valid = if matches!(written, Written::Erased) || below(3) > 0 { (i64::MIN, i64::MAX) } else { (from, from + 1 + below(30)) };
+            Stored { iid: below(4) as u8, valid, start, written }
+        }).collect();
+        let mut pages: Vec<Vec<Stored>> = vec![Vec::new(); 5];
+        for row in &history { pages[below(5) as usize].push(*row); }
+        pages.retain(|rows| !rows.is_empty());
+        let summaries: Vec<PageSummary> = pages.iter().enumerate().map(|(index, rows)| {
+            let headers: Vec<EventHeader> = rows.iter().map(|row| EventHeader {
+                position: None, iid: Iid([row.iid; 16]), system_from: Timestamp(row.start), commit_position: 0,
+                valid_time: Interval::new(Timestamp(row.valid.0), Timestamp(row.valid.1)).unwrap(),
+                op: match row.written { Written::Erased => EventOp::Erase, Written::Deleted => EventOp::Delete, _ => EventOp::Put },
+            }).collect();
+            let date = rows.iter().map(|row| last_current(&history, *row)).max().unwrap();
+            PageSummary::from_events(index as u32, &headers, Some(Timestamp(date.saturating_add(below(4)))))
+        }).collect();
+        let (valid, system) = (below(70), below(70));
+        let expected = matches_at(&history, valid, system);
+        for projects in [false, true] {
+            let opts = PruningOptions { projects_temporal_columns: projects, ..options((valid, valid + 1), (system, system + 1)) };
+            let selected = select_pages(&summaries, opts, |page| {
+                pages[page.page_index as usize].iter().any(|row| matches!(row.written, Written::Match))
+            });
+            dropped += summaries.len() - selected.len();
+            let read: Vec<Stored> = selected.iter().flat_map(|page| pages[page.page_index as usize].iter().copied()).collect();
+            assert_eq!(matches_at(&read, valid, system), expected, "{pages:?} at {valid}, {system}, projects {projects}");
+        }
+    }
+    assert!(dropped > 0, "the selection leaves pages out");
 }
 
 #[test]

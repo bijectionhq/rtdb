@@ -8,6 +8,7 @@ mod partition_step;
 mod memory;
 mod event_row;
 mod metadata;
+mod reach_step;
 mod summary_step;
 mod published;
 

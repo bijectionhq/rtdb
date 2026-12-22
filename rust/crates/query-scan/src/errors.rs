@@ -86,10 +86,6 @@ pub const PAGE_SIZE: Code = Code::new(
     "rtdb.query/page-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RECENCY: Code = Code::new(
-    "rtdb.query/recency",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const SCAN_CANDIDATE_SIZE: Code = Code::new(
     "rtdb.query/scan-candidate-size",
     Kind::Incorrect(IncorrectKind::Invalid),

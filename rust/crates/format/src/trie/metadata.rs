@@ -155,9 +155,11 @@ pub struct TemporalSummary {
 }
 
 impl TemporalSummary {
-    fn intersects(self, bounds: TemporalBounds) -> bool {
-        self.min_valid_from < bounds.valid_time.upper() && bounds.valid_time.lower() < self.max_valid_to
-            && self.intersects_system_time(bounds)
+    /// Whether versions with these bounds, none current from `recency` on, may be shown within `bounds`.
+    pub fn may_show(self, recency: Timestamp, bounds: TemporalBounds) -> bool {
+        let (valid, system) = (bounds.valid_time, bounds.system_time);
+        super::reach_step::may_show((self.min_valid_from.0, self.max_valid_to.0), self.min_system_from.0, recency.0,
+            (valid.lower().0, valid.upper().0), (system.lower().0, system.upper().0))
     }
     fn intersects_system_time(self, bounds: TemporalBounds) -> bool { self.min_system_from < bounds.system_time.upper() }
     fn may_hold_erase(self) -> bool { self.min_valid_from == Timestamp::MIN && self.max_valid_to == Timestamp::MAX }
@@ -243,6 +245,8 @@ pub struct PruningOptions {
 }
 
 /// Returns matching pages followed by pages that can supersede, constrain or erase their rows.
+/// A page whose recency does not pass the bounds shows nothing and holds no erase, which never ends.
+/// Where such a page is read all the same, to constrain a projected time, every page that may show a version is read with it.
 /// Both groups keep their input order.
 /// Calls `content_matches` in input order for IID-compatible pages whose temporal and recency bounds intersect.
 /// A false result means no put in the page can match.
@@ -288,12 +292,12 @@ fn select_pages_impl<'a>(
         return;
     }
     let minimum_recency = options.bounds.valid_time.lower().min(options.bounds.system_time.lower());
-    let intersects = |page: &PageSummary, temporal: TemporalSummary| {
-        temporal.intersects(options.bounds) && page.recency.is_none_or(|recency| minimum_recency < recency)
+    let shows = |page: &PageSummary, temporal: TemporalSummary| {
+        page.recency.is_none_or(|recency| temporal.may_show(recency, options.bounds))
     };
     for page in eligible.iter().copied() {
         let Some(temporal) = page.temporal else { continue; };
-        if intersects(page, temporal) && content_matches(page) {
+        if shows(page, temporal) && content_matches(page) {
             emitted.push(page);
         } else if temporal.intersects_system_time(options.bounds) || temporal.may_hold_erase() {
             dependent.push(page);
@@ -303,13 +307,25 @@ fn select_pages_impl<'a>(
     if initial_matches == 0 { return; }
     let min_valid_from = emitted.iter().filter_map(|page| page.temporal.map(|t| t.min_valid_from)).min().unwrap_or(Timestamp::MIN);
     let min_system_from = emitted.iter().filter_map(|page| page.temporal.map(|t| t.min_system_from)).min().unwrap_or(Timestamp::MIN);
+    // A page that shows nothing itself, and can still erase a match or constrain its times.
+    let constrains = |page: &PageSummary, temporal: TemporalSummary, matches: &[&PageSummary]| {
+        min_system_from <= temporal.max_system_from
+            && (temporal.may_hold_erase() && page.recency.is_none_or(|recency| minimum_recency < recency)
+                || options.projects_temporal_columns && !options.clamp_valid_time
+                    && page.recency.is_none_or(|recency| recency >= min_valid_from || recency >= min_system_from)
+                    && matches.iter().any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
+    };
+    let stale = dependent.iter().any(|page| page.temporal.is_some_and(|temporal| {
+        !shows(*page, temporal) && temporal.intersects_system_time(options.bounds)
+            && constrains(*page, temporal, &emitted[..initial_matches])
+    }));
     for page in dependent.iter().copied() {
         let Some(temporal) = page.temporal else { continue; };
-        if temporal.max_system_from < min_system_from { continue; }
-        let retains = temporal.may_hold_erase() || if options.projects_temporal_columns && !options.clamp_valid_time {
-            page.recency.is_none_or(|recency| recency >= min_valid_from || recency >= min_system_from)
-                && emitted[..initial_matches].iter().any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t)))
-        } else { intersects(page, temporal) };
+        let retains = if shows(page, temporal) {
+            super::reach_step::may_supersede(temporal.max_system_from.0, min_system_from.0, stale)
+        } else {
+            constrains(page, temporal, &emitted[..initial_matches])
+        };
         if retains { emitted.push(page); }
     }
 }

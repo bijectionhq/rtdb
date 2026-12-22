@@ -384,6 +384,13 @@ impl CatalogTrie {
         super::unit_filter::may_contain_units(filter, units)
     }
 
+    /// [`TrieKey::may_hold_at`] for this file as it is read. A cap hides versions that closed rows of the file, and the date
+    /// counts them, so a file under a cap may hold a current version whatever its date.
+    pub fn may_hold_at(&self, floor: Timestamp) -> bool { self.fork_cap.is_some() || self.key.may_hold_at(floor) }
+
+    /// [`TrieKey::current_until`] for this file as it is read: unknown under a cap.
+    pub fn bounding_recency(&self) -> Option<Timestamp> { self.fork_cap.is_none().then(|| self.key.current_until()) }
+
     /// This trie read under a fork's cap.
     pub fn with_fork_cap(mut self, cap: Option<ForkCap>) -> Self {
         self.fork_cap = cap;

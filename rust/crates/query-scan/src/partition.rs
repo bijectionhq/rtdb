@@ -584,9 +584,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         combined.try_reserve_exact(tries.len()).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error))?;
         for (index, trie) in tries.iter().enumerate() {
             let temporal = trie_temporal(trie);
-            // A capped file's recency counts the versions its hidden events closed, which the fork still reads as open:
-            // without a recency, the selection prunes nothing by time.
-            let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
+            // Without a recency, the selection prunes nothing by time.
+            let trie_recency = trie.bounding_recency();
             combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid(crate::errors::FILE_COUNT, error))?, temporal,
                 recency: trie_recency, iid_range: Some(file_iid_range(trie)?), iid_filter: None });
         }
@@ -655,7 +654,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let page_directory = metadata.page_directory();
             let compiled_zone_map = page_directory.and_then(|dir| dir.compile_zone_map_query(&zone_map_query));
             let metadata_file = &metadata.file;
-            let trie_recency = recency(trie.key.recency())?;
+            let trie_bound = trie.bounding_recency();
+            let trie_recency = trie_bound.unwrap_or(Timestamp::MAX);
             let trie_key = Arc::new(trie.key.clone());
             let memory = self.read.evaluator.memory();
             let mut pending = MetadataStack::default();
@@ -700,7 +700,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
-                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
+                                recency: trie_bound.map(|_| visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
                     }
                 }
             }
@@ -1325,7 +1325,7 @@ async fn load_scan_cold_tries(
     let refine_floor = |temporal: Option<TemporalSummary>, trie_recency: Option<Timestamp>, floor: &mut Timestamp| {
         match (temporal, trie_recency) {
             (Some(temporal), Some(trie_recency)) => {
-                if intersects_bounds(temporal, trie_recency, bounds, minimum_recency) {
+                if temporal.may_show(trie_recency, bounds) {
                     *floor = (*floor).min(temporal.min_valid_from).min(temporal.min_system_from);
                 }
             }
@@ -1334,7 +1334,7 @@ async fn load_scan_cold_tries(
     };
     if dependent_temporal {
         for trie in hot_tries {
-            let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
+            let trie_recency = trie.bounding_recency();
             refine_floor(trie_temporal(trie), trie_recency, &mut floor);
         }
         for page in live_pages {
@@ -1351,7 +1351,7 @@ async fn load_scan_cold_tries(
     if dependent_temporal && !cold_tries.is_empty() && floor > Timestamp::MIN {
         let mut next_floor = floor;
         for trie in &cold_tries {
-            let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
+            let trie_recency = trie.bounding_recency();
             refine_floor(trie_temporal(trie), trie_recency, &mut next_floor);
         }
         if next_floor < floor {
@@ -1380,13 +1380,6 @@ fn trie_temporal(trie: &CatalogTrie) -> Option<TemporalSummary> {
         min_system_from: Timestamp(metadata.min_system_from.unwrap_or(i64::MIN)),
         max_system_from: Timestamp(metadata.max_system_from.unwrap_or(i64::MAX)),
     })
-}
-
-fn intersects_bounds(temporal: TemporalSummary, trie_recency: Timestamp, bounds: TemporalBounds, minimum_recency: Timestamp) -> bool {
-    temporal.min_valid_from < bounds.valid_time.upper()
-        && bounds.valid_time.lower() < temporal.max_valid_to
-        && temporal.min_system_from < bounds.system_time.upper()
-        && minimum_recency < trie_recency
 }
 
 /// Whether `table`'s offloaded [`rtdb_catalog::ColdArchiveRoot`] overlaps a scan with `bounds` and temporal projection
@@ -1420,11 +1413,6 @@ pub fn cold_archive_overlaps_scan(
     )
     .is_empty()
 }
-
-fn recency(date: Option<rtdb_value::calendar::CivilDate>) -> Result<Timestamp> {
-    date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid(crate::errors::RECENCY, "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
-}
-
 
 #[cfg(test)]
 mod worker_tests {
