@@ -1,0 +1,39 @@
+# What `verus_keep_ghost` may change
+
+Verus compiles shipped Rust with `verus_keep_ghost` set, and rustc does not.
+Under that option a file may add contracts, proofs, ghost state and imports. If
+it changes an executable statement, Verus proves a program that nobody runs.
+`ghost_cfg.py` compares the executable text of each build and refuses that.
+Bijection, RTDB and Logkeeper carry the same `ghost_cfg.py` and
+`ghost_cfg_selftest.py`. Keep the copies identical. Each has its own
+`ghost_cfg.tsv`.
+
+## Write it so that both builds agree
+
+| Under `#[cfg(verus_keep_ghost)]` | Instead of | Write |
+| --- | --- | --- |
+| A snapshot for an invariant | `let before = out;` | `proof_decl! { let ghost before = out; }` |
+| A parameter that a contract needs | `cut: u64` | `cut: Ghost<u64>`, and `cut@` in the contract |
+| Its argument | `cut,` | `verus_exec_expr!(Ghost(cut)),` |
+| A step of the proof | `if let Some(x) = y { .. }` | the same step inside `proof! { .. }` |
+
+If Verus cannot read a body, give it one contract with
+`#[verifier::external_body]` and state what is trusted. A second body that Verus
+can read proves nothing about the first.
+
+A crate with its own Verus build has two verifier builds: the unit that mounts
+one file, and the build in place with the crate's `verus` feature. A stand-in
+for a missing dependency belongs under
+`all(verus_keep_ghost, not(feature = "verus"))`, so that the build in place
+still checks the shipped text.
+
+## Review a difference
+
+Add a row to `ghost_cfg.tsv` with the file, the item, the rule, the digest
+`unpinned` and the reason. The reason says why the proof still speaks about the
+shipped code, or what stays unproved. Then run `python3 ghost_cfg.py --pin`. It
+writes the digest, and the row holds until either text changes. After a change,
+read both texts again, set the digest back to `unpinned` and pin it once more.
+
+A function that Verus checks and production lacks is a reference decision, a
+proof driver or dead. Delete a dead one.

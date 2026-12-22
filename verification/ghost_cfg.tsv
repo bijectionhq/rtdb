@@ -1,0 +1,13 @@
+file	item	rule	digest	reason
+rust/crates/effects/src/actor/contract.rs	Schedule::next	unshipped	unpinned	A proof driver: it runs the shipped step for any schedule and is never called.
+rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshipped	unpinned	A proof driver: it runs the shipped step for any schedule and is never called.
+rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unshipped	unpinned	A proof driver: it runs the shipped step for any schedule and is never called.
+rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	unpinned	Reads and drops a length, which gives Verus the exact size of the iterator.
+rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	unpinned	Reads and drops a length, which gives Verus the exact size of the iterator.
+rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	unpinned	A proof driver: it composes the shipped encoder and decoder and is never called.
+rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	unpinned	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
+rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	unpinned	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
+rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	unpinned	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
+rust/crates/reclaim-ledger/src/collection/codec.rs	word	import	unpinned	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
+rust/crates/reclaim-ledger/src/collection/validation.rs	word	import	unpinned	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
+rust/crates/value/src/budget.rs	count_admits_one	unshipped	unpinned	The standalone unit restates the Logkeeper rule. Cargo calls the pinned one, which Logkeeper proves.
