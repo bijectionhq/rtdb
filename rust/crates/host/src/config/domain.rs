@@ -27,6 +27,9 @@ pub struct DomainSettings {
     /// Bytes per second the removal job rewrites at, as its projection of whether it finishes in time assumes. The default is
     /// 64 MiB/s.
     pub erase_rewrite_throughput: u64,
+    /// `WriterOptions::erase_ledger_bytes`: the node memory that one database's erases may fill. Unset, it is
+    /// `DEFAULT_ERASE_LEDGER_BYTES`, or a quarter of the node's execution memory where that is less.
+    pub erase_ledger_bytes: Option<u64>,
     pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
     pub(crate) cold_tier: ColdTierSettings,
@@ -44,6 +47,7 @@ impl Default for DomainSettings {
             erase_rewrite_bound: Duration::from_secs(ERASE_REWRITE_BOUND_SECS),
             erase_window: Duration::from_secs(ERASE_WINDOW_SECS),
             erase_rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
+            erase_ledger_bytes: None,
             erase_retirement: None,
             plaintext_cache: None,
             cold_tier: ColdTierSettings::default(),
@@ -219,6 +223,8 @@ impl DomainSettings {
         let erase_window = duration(&mut fields, "eraseWindow", ERASE_WINDOW_SECS)?;
         let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
+        let erase_ledger_bytes = fields.string("eraseLedgerBytes")?.map(|value| value.parse::<u64>().ok().filter(|bytes| *bytes > 0)
+            .ok_or_else(|| invalid("domainStorage.eraseLedgerBytes must be a positive integer"))).transpose()?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         let cold_tier = fields.take_nullable("coldTier").map(ColdTierSettings::decode).transpose()?.unwrap_or_default();
         let cold_tier_policy = cold_tier.to_policy()?;
@@ -240,8 +246,24 @@ impl DomainSettings {
             .map_err(|error| invalid(format!("domainStorage: {}", error.message.unwrap_or_default())))?;
         Ok(Self {
             collection_interval, job_interval, erase_inflight, legal_erasure_bound, erase_rewrite_bound, erase_window,
-            erase_rewrite_throughput, erase_retirement, plaintext_cache, cold_tier, cold_tier_policy,
+            erase_rewrite_throughput, erase_ledger_bytes, erase_retirement, plaintext_cache, cold_tier, cold_tier_policy,
         })
+    }
+}
+
+impl DomainSettings {
+    /// The bytes that one database's erases may fill on a node of `execution_memory` bytes. A stated value above half of it is
+    /// refused: a chain that filled it would leave the node too little memory to serve the reads that need the ledgers.
+    pub(crate) fn erase_ledger_bytes(&self, execution_memory: usize) -> Result<u64> {
+        let execution_memory = execution_memory as u64;
+        let Some(stated) = self.erase_ledger_bytes else {
+            return Ok(rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES.min(execution_memory / 4));
+        };
+        if stated > execution_memory / 2 {
+            return Err(invalid(format!(
+                "domainStorage.eraseLedgerBytes is {stated}, above half of the {execution_memory} bytes of execution memory of this node. Give the node more memory first")));
+        }
+        Ok(stated)
     }
 }
 
@@ -269,6 +291,18 @@ impl PlaintextCacheSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_erase_ledger_takes_what_the_node_can_hold() {
+        let decode = |yaml| DomainSettings::decode(super::super::yaml::parse_yaml(yaml).unwrap());
+        let unset = decode("{}").unwrap();
+        assert_eq!(unset.erase_ledger_bytes(8 << 30).unwrap(), rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES);
+        assert_eq!(unset.erase_ledger_bytes(400).unwrap(), 100);
+        let stated = decode("{eraseLedgerBytes: 1000}").unwrap();
+        assert_eq!(stated.erase_ledger_bytes(2000).unwrap(), 1000);
+        assert!(stated.erase_ledger_bytes(1998).is_err());
+        for refused in ["{eraseLedgerBytes: 0}", "{eraseLedgerBytes: -1}", "{eraseLedgerBytes: 1GiB}"] { assert!(decode(refused).is_err()); }
+    }
 
     #[test]
     fn retirement_requires_each_domain_bound() {

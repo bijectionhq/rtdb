@@ -81,7 +81,6 @@ struct VisibleState {
 struct RemaskHandle {
     reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     ledgers: rtdb_fold_core::erasure::LedgerMark,
-    limit: u64,
 }
 
 impl std::fmt::Debug for RemaskHandle {
@@ -227,10 +226,9 @@ impl Snapshot {
         mut self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
-        limit: u64,
     ) -> Self {
         self.visible = Arc::new(VisibleState {
-            remask: Some(RemaskHandle { reader, ledgers, limit }),
+            remask: Some(RemaskHandle { reader, ledgers }),
             ..(*self.visible).clone()
         });
         self
@@ -241,7 +239,7 @@ impl Snapshot {
     pub async fn remasked(&self) -> rtdb_value::error::Result<Option<Arc<rtdb_fold_core::erasure::LineageErasures>>> {
         match &self.visible.remask {
             Some(handle) => {
-                let remasked = handle.reader.remasked(&handle.ledgers, &self.visible.erased, handle.limit).await?;
+                let remasked = handle.reader.remasked(&handle.ledgers, &self.visible.erased).await?;
                 Ok(remasked.map(|masks| match &self.mask_history {
                     Some(history) => project_masks(history, masks),
                     None => masks,

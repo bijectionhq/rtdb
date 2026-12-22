@@ -40,8 +40,8 @@ pub struct DatabaseSettings {
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
-    /// Each database's `WriterOptions::erase_ledger_bytes`; [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment
-    /// names one.
+    /// Each database's `WriterOptions::erase_ledger_bytes`: `domainStorage.eraseLedgerBytes`, or
+    /// [`crate::DEFAULT_ERASE_LEDGER_BYTES`].
     pub erase_ledger_bytes: u64,
     pub hold_lease: std::time::Duration,
     /// Each database's `WriterOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
@@ -360,6 +360,7 @@ impl DatabaseOpener {
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
             memory: self.fair_memory.tenant_budget(rtdb_value::coord::DatabaseId::from(db_id)),
+            ledger_memory: Arc::clone(&self.settings.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
             units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
@@ -594,7 +595,6 @@ impl DatabaseOpener {
             lineage_secrets: Arc::clone(&self.settings.lineage_secrets),
             fold_meta_limits: self.settings.fold_meta_limits,
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
-            erase_ledger_bytes: self.settings.erase_ledger_bytes,
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
             row_deadline_store: self.ports.row_deadline_store.clone(),

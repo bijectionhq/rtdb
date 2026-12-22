@@ -50,7 +50,6 @@ pub struct ParkedFloorParts {
     pub lineage_secrets: Arc<dyn LineageSecrets>,
     pub fold_meta_limits: HeadLimits,
     pub adapter_receipt_retention: Duration,
-    pub erase_ledger_bytes: u64,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
     pub row_deadline_store: Option<RegisterStore>,
@@ -78,7 +77,6 @@ pub struct ParkedFloor {
     lineage_secrets: Arc<dyn LineageSecrets>,
     fold_meta_limits: HeadLimits,
     adapter_receipt_retention: Duration,
-    erase_ledger_bytes: u64,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
     row_deadline_store: Option<RegisterStore>,
@@ -105,7 +103,6 @@ impl ParkedFloor {
             lineage_secrets,
             fold_meta_limits,
             adapter_receipt_retention,
-            erase_ledger_bytes,
             successors,
             masking_marks,
             row_deadline_store,
@@ -129,7 +126,6 @@ impl ParkedFloor {
             lineage_secrets,
             fold_meta_limits,
             adapter_receipt_retention,
-            erase_ledger_bytes,
             successors,
             masking_marks,
             row_deadline_store,
@@ -183,10 +179,6 @@ impl ParkedFloor {
         &self.lineage_secrets
     }
 
-    pub fn erase_ledger_bytes(&self) -> u64 {
-        self.erase_ledger_bytes
-    }
-
     pub fn masking_marks(&self) -> Option<&MaskingMarks> {
         self.masking_marks.as_ref()
     }
@@ -229,7 +221,7 @@ impl ParkedFloor {
             self.domain.as_str().to_owned(),
             db_id,
             self.masking_marks.clone(),
-        ));
+        ).charged_to(Arc::clone(&self.memory)));
         let lineage_keys = rtdb_keys::lineage::LineageKeys::of(&*self.lineage_secrets.of(*db_id.as_bytes())).await?;
         let catalogs = Catalogs {
             head_extension: self.head_codec,
@@ -238,7 +230,6 @@ impl ParkedFloor {
             cache: Arc::clone(&self.page_cache),
             memory: Arc::clone(&self.memory),
             erase_reader: Arc::clone(&erasure_reader),
-            erase_ledger_bytes: self.erase_ledger_bytes,
             fold_meta_limits: self.fold_meta_limits,
             lineage_keys,
             successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),

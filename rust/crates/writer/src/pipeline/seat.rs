@@ -913,7 +913,6 @@ impl SeatLifecycle<'_> {
             let preload_own_ledgers = cold.depth() == 0 && cold.lost().is_none();
             let store = Arc::clone(&self.database.store);
             let erasure_reader = Arc::clone(&self.database.erasure_reader);
-            let erase_ledger_bytes = self.database.options.erase_ledger_bytes;
             let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
             let parked_checkpoint = match &stand.segment.genesis.predecessor {
                 Predecessor::Checkpoint(checkpoint) => Some(checkpoint.clone()),
@@ -936,9 +935,7 @@ impl SeatLifecycle<'_> {
                 }
                 let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
                 let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
-                match erasure_reader.refresh(
-                    &chain, erase_ledger_bytes, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,
-                ).await {
+                match erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
                     Ok(_) => Ok::<bool, Anomaly>(true),
                     // This writer puts a lost mark back once its prefix is installed.
                     Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),

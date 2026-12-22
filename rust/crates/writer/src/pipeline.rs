@@ -75,9 +75,9 @@ pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPT
 /// The legal erasure bound a deployment that names none runs with (`WriterOptions::legal_erasure_bound`): 30 days.
 pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
-/// The erase-ledger bytes a deployment that names none lets one database hold in memory
-/// (`WriterOptions::erase_ledger_bytes`).
-pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
+/// The memory a deployment that names none lets the erases of one database fill (`WriterOptions::erase_ledger_bytes`): about
+/// 280,000 rows of one version, each with one unit posting, or 700,000 more versions of rows already counted.
+pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 256 << 20;
 
 /// The data and search-run pages one erase job pass reads for its audit in a deployment that names none
 /// (`rtdb_erasure::ErasureOptions::erase_audit_pages`).
@@ -99,14 +99,16 @@ pub struct WriterOptions {
     pub flush_max_age: Duration,
     /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
+    /// The execution memory of the whole node, which pays for the ledgers the database reads under. They take none of the
+    /// database's fair share of it, which a node with many databases makes far smaller than the ledgers may be.
+    pub ledger_memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
     pub buffer_budget: Arc<rtdb_read_tiers::cache::CacheBudget>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
-    /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES) for each subject. A chain whose ledgers
-    /// hold more is refused `Overloaded{erase}` at each refresh, so an erase that would lead above half of it is refused
-    /// before it is recorded (`LedgerRoom`).
+    /// The bytes of memory that new erases may fill with the ledgers of this database's lineage chain, counted at
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES) for each subject. An erase that would
+    /// lead above it is refused `Overloaded{erase}` before it is recorded (`LedgerRoom`). Reads go on above it.
     pub erase_ledger_bytes: u64,
     pub hold_lease: Duration,
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
@@ -468,13 +470,12 @@ impl WriterCore {
             options.domain.clone(),
             options.database,
             options.masking_marks.clone(),
-        ));
+        ).charged_to(Arc::clone(&options.ledger_memory)));
         let catalogs = Catalogs {
             head_extension: options.head_extension,
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
             erase_reader: Arc::clone(&erasure_reader),
-            erase_ledger_bytes: options.erase_ledger_bytes,
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
         };
@@ -794,7 +795,7 @@ impl WriterCore {
         let next = self.seat.phase.ready().and_then(|state| {
             let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
             Some(VerifiedExactState::capture(
-                self.database_id(), state.head, applied, &self.erasure_reader, self.options.erase_ledger_bytes,
+                self.database_id(), state.head, applied, &self.erasure_reader,
                 || self.erase_ledger(),
             ))
         });
@@ -852,7 +853,6 @@ impl WriterCore {
                 memory: self.options.memory.clone(),
                 unpublished_bytes: self.options.limits.unpublished_bytes,
                 erasure_reader: self.erasure_reader.clone(),
-                erase_ledger_bytes: self.options.erase_ledger_bytes,
             }),
         })
     }
@@ -1117,12 +1117,11 @@ pub struct FollowedServices {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,
     pub erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-    pub erase_ledger_bytes: u64,
 }
 
 impl FollowedServices {
     pub fn masked(&self, head: &HeadState) -> HeadState {
-        erasure::mask_applied_head(head, &self.erasure_reader, self.erase_ledger_bytes)
+        erasure::mask_applied_head(head, &self.erasure_reader)
     }
 }
 

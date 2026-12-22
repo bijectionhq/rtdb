@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges, limit\\)\\.await",
+        "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges\\)\\.await",
         "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*BoundedCatalog::check_census_digest\\(&derived, digest\\)\\?;\\s*Ok\\(derived\\)",
         "Restore binds the snapshot's two time coordinates to the cap and marker": "census\\.time\\(\\) != restore\\.cap\\s*\\|\\| restore\\.marker_commit != Some\\(census\\.moment_time\\(\\)\\)"
       }
@@ -39,7 +39,7 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
-        "the writer derives the fold using the same ordered suffix before persistence and append": "let masks = head\\.open_lineage_masks\\(&self\\.erasure_reader, self\\.options\\.erase_ledger_bytes, &erases\\)\\.await\\?;[\\s\\S]*?let fold = head\\.census_for_lineage_masks\\(census_moment, &masks\\)\\?;[\\s\\S]*?self\\.persist_census_snapshot\\(writer_epoch, next, &fold\\)\\.await\\?;[\\s\\S]*?self\\.writes\\(\\)\\.append_lineage_mask\\(writer_epoch, sections, removals\\)\\.await\\?"
+        "the writer derives the fold using the same ordered suffix before persistence and append": "let masks = head\\.open_lineage_masks\\(&self\\.erasure_reader, &erases\\)\\.await\\?;[\\s\\S]*?let fold = head\\.census_for_lineage_masks\\(census_moment, &masks\\)\\?;[\\s\\S]*?self\\.persist_census_snapshot\\(writer_epoch, next, &fold\\)\\.await\\?;[\\s\\S]*?self\\.writes\\(\\)\\.append_lineage_mask\\(writer_epoch, sections, removals\\)\\.await\\?"
       }
     },
     {

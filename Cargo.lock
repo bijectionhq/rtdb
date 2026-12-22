@@ -4137,6 +4137,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "rtdb-blob",
+ "rtdb-budget",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-index",

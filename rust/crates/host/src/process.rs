@@ -159,7 +159,6 @@ pub fn node_domain(
     let jobs = Arc::new(DomainJobs::new(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
-        opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
         .with_merge_config(merge_config)
@@ -226,7 +225,7 @@ pub(crate) fn worker_jobs(
     Ok(Arc::new(DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
-        Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
+        Arc::clone(&opened.settings.memory),
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure, None,
     ).with_head_codec(crate::database_runtime::install().head_codec())
         .with_merge_config(merge_config)))
@@ -382,10 +381,13 @@ fn open_domain(
     let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
     let families = KeyHomeLineageSecrets::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
-    let settings = DatabaseSettings::placed(
-        Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), memory.scope(), lineage_secrets,
-        EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,
-    );
+    let settings = DatabaseSettings {
+        erase_ledger_bytes: settings.erase_ledger_bytes(memory.limit_bytes())?,
+        ..DatabaseSettings::placed(
+            Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), memory.scope(), lineage_secrets,
+            EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,
+        )
+    };
     Ok(OpenedDomain { units, registers, settings, families })
 }
 

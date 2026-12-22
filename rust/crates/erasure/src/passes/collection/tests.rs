@@ -244,7 +244,6 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         wall: rtdb_effects::manual::SharedWall::over(Arc::new(AtomicI64::new(10))),
         disposal_pace: Duration::from_secs(60),
         lineage_secrets,
-        erase_ledger_bytes: 64 << 20,
         erase_audit_pages: 1024,
     };
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -2047,7 +2046,6 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         wall: rtdb_effects::manual::SharedWall::over(Arc::new(AtomicI64::new(10))),
         disposal_pace: Duration::from_secs(60),
         lineage_secrets,
-        erase_ledger_bytes: 64 << 20,
         erase_audit_pages: 1024,
     };
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());

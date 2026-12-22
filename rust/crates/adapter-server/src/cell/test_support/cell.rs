@@ -212,7 +212,6 @@ impl FakeStorage {
                 collection.clone(),
                 rtdb_fold_persisted::derived_kinds::DerivedKinds::default(),
                 memory,
-                settings.erase_ledger_bytes,
                 Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
             ));

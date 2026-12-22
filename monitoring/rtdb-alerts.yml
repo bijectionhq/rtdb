@@ -106,11 +106,11 @@ groups:
       - alert: RtdbEraseLedgerFilling
         expr: increase(rtdb_erase_ledger_filling_total{job="rtdb"}[1d]) > 0
         annotations:
-          summary: The erase ledgers of a database and its ancestors hold more than a quarter of what a database may hold. New erases are refused above half, and reads above all of it. The log line names the database
+          summary: The erase ledgers of a database and its ancestors fill more than half of domainStorage.eraseLedgerBytes, or more memory than their node has left. Above the setting new erases are refused, and reads go on. The log line names the database
       - alert: RtdbEraseLedgerFull
         expr: increase(rtdb_erase_ledger_full_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: An erase was refused because the erase ledgers of its database are full. Nothing was erased and the legal duty to erase stands. The log line names the database
+          summary: An erase was refused because the erase ledgers of its database are full. Nothing was erased, the legal duty to erase stands, and no repeat succeeds until domainStorage.eraseLedgerBytes is raised. The log line names the database and the bytes to set
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

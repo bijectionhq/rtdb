@@ -112,6 +112,8 @@ Without `domainStorage`, only an in-memory database issues tokens, under a volat
 `domainStorage` also states the physical-erasure regime, a legal-regime choice an operator makes per deployment (ISO-8601 durations):
 `legalErasureBound` (default `P30D`) is how long after an erase's admission every version of its units may remain in the database's data and derived files, and is the deadline every erase receipt states;
 `eraseRewriteBound` (`P28D`), `eraseWindow` (`P1D`), `eraseInflight` (`PT1H`) and `eraseRewriteThroughput` (bytes per second, 64 MiB/s) are validated together with it and must fit inside it.
+`eraseLedgerBytes` (256 MiB, or a quarter of the node's execution memory where that is less) is the memory that the erases of one database may fill, and at most half of the execution memory.
+Above it a new erase is refused as `rtdb/overloaded-erase`, whose text states the bytes to set.
 The bound in force at an erase's commit is stamped into its receipt and ledger entry; changing the setting later never moves a promised deadline.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.

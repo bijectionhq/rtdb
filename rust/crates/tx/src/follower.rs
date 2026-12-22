@@ -199,7 +199,6 @@ pub(crate) mod tests {
             head_extension: &rtdb_fold_persisted::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), Uuid::nil(), None)),
-            erase_ledger_bytes: 1 << 24,
             store,
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,

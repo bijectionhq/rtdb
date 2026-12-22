@@ -54,7 +54,6 @@ pub struct ErasureOptions {
     pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     pub disposal_pace: Duration,
     pub lineage_secrets: Arc<dyn LineageSecrets>,
-    pub erase_ledger_bytes: u64,
     pub erase_audit_pages: usize,
 }
 

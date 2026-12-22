@@ -27,17 +27,16 @@ struct MirrorMasks {
     erasures: Arc<LineageErasures>,
     reader: Arc<ErasureReader>,
     mark: LedgerMark,
-    limit: u64,
     evidence: Arc<dyn ExactMasking>,
 }
 
 impl VerifiedExactState {
     pub(crate) fn capture(
         database_id: [u8; 16], committed_lsn: Lsn, applied: HeadState, reader: &Arc<ErasureReader>,
-        limit: u64, ledger: impl FnOnce() -> EraseLedger,
+        ledger: impl FnOnce() -> EraseLedger,
     ) -> Self {
         let masks = reader.captured_masks().map(|(erasures, mark)| MirrorMasks {
-            erasures, reader: Arc::clone(reader), evidence: ledger().exact_masking(mark.clone()), mark, limit,
+            erasures, reader: Arc::clone(reader), evidence: ledger().exact_masking(mark.clone()), mark,
         });
         Self { database_id, committed_lsn, head: Arc::new(MirrorHead { applied, masks, projected: OnceLock::new() }) }
     }
@@ -47,7 +46,7 @@ impl MirrorHead {
     fn projected(&self) -> &HeadState {
         self.projected.get_or_init(|| match &self.masks {
             Some(masks) => self.applied.with_lineage_erasures(Arc::clone(&masks.erasures))
-                .with_erasure_reader(Arc::clone(&masks.reader), masks.mark.clone(), masks.limit),
+                .with_erasure_reader(Arc::clone(&masks.reader), masks.mark.clone()),
             None => self.applied.with_lineage_erasures(LineageErasures::none()),
         })
     }

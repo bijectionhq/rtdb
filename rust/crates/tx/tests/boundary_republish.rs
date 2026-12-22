@@ -44,7 +44,6 @@ fn test_catalogs() -> roots::Catalogs {
             Uuid::nil(),
             None,
         )),
-        erase_ledger_bytes: 1 << 24,
         store,
         cache: PageCache::new(memory.scope_with_limit(1 << 20)),
         memory,

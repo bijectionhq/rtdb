@@ -376,9 +376,8 @@ impl HeadState {
         &self,
         reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
         ledgers: rtdb_fold_core::erasure::LedgerMark,
-        limit: u64,
     ) -> Self {
-        self.clone().with_snapshot(self.snapshot().clone().with_erasure_reader(reader, ledgers, limit))
+        self.clone().with_snapshot(self.snapshot().clone().with_erasure_reader(reader, ledgers))
     }
 
     /// This head reading its files through `successors` for the reading database.
@@ -630,13 +629,13 @@ impl HeadState {
     }
 
     pub async fn open_lineage_masks(
-        &self, reader: &rtdb_erase_ledger::erase_ledger::ErasureReader, limit: u64,
+        &self, reader: &rtdb_erase_ledger::erase_ledger::ErasureReader,
         erases: &[([u8; 16], u64)],
     ) -> Result<rtdb_fold_core::erasure::LineageErasures> {
         let ranges = erases.iter().map(|&(issuer, through)| {
             (issuer, self.reflected_erase_prefix(issuer), through)
         }).collect::<Vec<_>>();
-        reader.open_inherited_masks(&ranges, limit).await
+        reader.open_inherited_masks(&ranges).await
     }
 
     pub fn census_for_lineage_masks(

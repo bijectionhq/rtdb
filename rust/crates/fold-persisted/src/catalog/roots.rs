@@ -35,7 +35,6 @@ pub struct Catalogs {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The same erase-ledger authority the writer uses when preparing a lineage-mask record.
     pub erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-    pub erase_ledger_bytes: u64,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
     pub fold_meta_limits: crate::meta::HeadLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
@@ -746,7 +745,6 @@ mod tests {
             head_extension: &crate::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), CHILD, None)),
-            erase_ledger_bytes: 64 << 20,
             store, cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),

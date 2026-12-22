@@ -46,7 +46,6 @@ pub struct FamilyCapture {
     units: LineageStore,
     adapter_receipt_retention: Duration,
     masking_marks: Option<MaskingMarks>,
-    erase_ledger_bytes: u64,
     buffers: Arc<BufferPool>,
     /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
@@ -71,7 +70,6 @@ impl WriterCore {
             units: self.options.units.clone(),
             adapter_receipt_retention: self.options.adapter_receipt_retention,
             masking_marks: self.options.masking_marks.clone(),
-            erase_ledger_bytes: self.options.erase_ledger_bytes,
             buffers: Arc::clone(&self.buffers),
             due_reporter: self.options.due_reporter.clone(),
             log: self.db_log.seat().map(|seat| seat.log.clone())
@@ -104,7 +102,7 @@ impl WriterCore {
         let ancestors = self.family_ancestors()?;
         Ok(descendant_hold_gate(
             Arc::clone(&self.store), self.options.domain.clone(), self.options.masking_marks.clone(),
-            self.options.erase_ledger_bytes, self.family_lineage(), self.options.database, ancestors, stream, epoch, head,
+            self.family_lineage(), self.options.database, ancestors, stream, epoch, head,
             self.options.hold_lease, self.monotonic(),
         ))
     }
@@ -346,11 +344,7 @@ impl FamilyCapture {
                 self.masking_marks.clone(),
             );
             let masks = reader
-                .refresh(
-                    &chain,
-                    self.erase_ledger_bytes,
-                    AncestorMarks::Fresh,
-                )
+                .refresh(&chain, AncestorMarks::Fresh)
                 .await?;
             let head = with_capture_masks(head, &masks);
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
@@ -582,7 +576,6 @@ struct AncestorLedgers {
     store: Arc<UnitStore>,
     domain: String,
     marks: Option<MaskingMarks>,
-    limit: u64,
 }
 
 #[async_trait::async_trait]
@@ -598,7 +591,7 @@ impl HoldMarks for AncestorLedgers {
     async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {
         // The ledger read at or past `mark`: a later mark only closes more, which refuses more.
         let reader = ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), ancestor, self.marks.clone());
-        let masks = reader.refresh(&[ancestor], self.limit, AncestorMarks::Fresh).await?;
+        let masks = reader.refresh(&[ancestor], AncestorMarks::Fresh).await?;
         Ok(Arc::new(move |unit| masks.closes(unit)))
     }
 
@@ -611,11 +604,11 @@ impl HoldMarks for AncestorLedgers {
 /// The gate of a member's stream (H.1.2); `None` for the family founder (H.19 G2).
 #[allow(clippy::too_many_arguments)]
 pub fn descendant_hold_gate(
-    store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, limit: u64, family: Uuid, member: Uuid,
+    store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, family: Uuid, member: Uuid,
     ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn, interval: Duration,
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
 ) -> Option<Arc<HoldGate>> {
-    let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks, limit });
+    let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks });
     HoldGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers, monotonic)
 }
 

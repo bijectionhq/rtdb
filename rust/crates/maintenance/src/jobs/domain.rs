@@ -129,7 +129,6 @@ pub struct DomainJobs {
     derived_kinds: DerivedKinds,
     memory: Arc<MemoryBudget>,
     merge_config: MergeConfig,
-    erase_ledger_bytes: u64,
     masking_marks: Option<erase_ledger::MaskingMarks>,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
@@ -517,7 +516,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
+            self.store.as_ref(), self.domain.as_str(), &chain, &ledger,
         ).await?);
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
@@ -546,7 +545,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
+            self.store.as_ref(), self.domain.as_str(), &chain, &ledger,
         ).await?);
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, false).await?;
         if exclusive {
@@ -658,7 +657,7 @@ impl DomainJobs {
     async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<LineageErasures>> {
         let chain = self.catalog_chain(db_id, catalog).await?;
         let mark = self.counted_erases(&chain).await?;
-        let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.erase_ledger_bytes).await?;
+        let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark).await?;
         Ok(Arc::new(erased))
     }
 
@@ -913,7 +912,7 @@ impl DomainJobs {
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
         let chain = lineage_chain(self.store.as_ref(), db_id, meta.descent()).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger, self.erase_ledger_bytes,
+            self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger,
         ).await?);
         let publication = self.publication(db_id, root, meta.lineage_id());
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
@@ -1543,7 +1542,6 @@ mod tests {
             Arc::new(NoSuccessorsSource),
             DerivedKinds::default(),
             Arc::clone(&memory),
-            64 << 20,
             rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered), policy(), None,
         );
         assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));

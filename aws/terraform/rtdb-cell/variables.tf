@@ -400,6 +400,7 @@ variable "storage" {
     erase_window             = optional(string, "P1D")    # the deadline window the removal job runs once per
     erase_inflight           = optional(string, "PT1H")   # T_INFLIGHT: how long past an erase's admission work opened before it is still served
     erase_rewrite_throughput = optional(number, 67108864) # bytes per second the removal job rewrites at, as its projection assumes
+    erase_ledger_bytes       = optional(number)           # node memory that one database's erases may fill, at most half of a node's execution memory; the engine's default where unset
   })
   validation {
     condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage.domain)) && (var.storage.prefix == null || can(regex("^[^\\s]+$", var.storage.prefix)))

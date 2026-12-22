@@ -17,10 +17,10 @@ pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, c
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Admits an applied head under the stream's current family erasure reading.
-pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>, ledger_bytes: u64) -> HeadState {
+pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> HeadState {
     let head = head.with_lineage_erasures(reader.current());
     let Some(mark) = reader.read_mark() else { return head };
-    head.with_erasure_reader(Arc::clone(reader), mark, ledger_bytes)
+    head.with_erasure_reader(Arc::clone(reader), mark)
 }
 
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
@@ -250,11 +250,10 @@ impl ErasureWork<'_> {
         // Only a recovered prefix names the ancestors. A chain without them would read their masks as absent.
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
-        let limit = self.database.options.erase_ledger_bytes;
         let before = self.database.erasure_reader.held_subjects();
-        let mut erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
+        let mut erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
         if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
-            erasures = self.database.erasure_reader.refresh(&chain, limit, ancestor_marks).await;
+            erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
         }
         let erasures = erasures?;
         self.database.erasure().report_ledger_growth(before);
@@ -436,10 +435,7 @@ impl ErasureView<'_> {
         let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
         let descent = state.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
-        self.database.erasure_reader.refresh(
-            &chain, self.database.options.erase_ledger_bytes,
-            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
-        ).await
+        self.database.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
     /// Whether `refused` met a lost masking mark of this database, and the writer that holds the log at `epoch` put it back.
@@ -730,18 +726,20 @@ impl ErasureView<'_> {
             "The erase before this one is not published yet; repeat the request under the same key"))
     }
 
-    /// Refuses an erase whose entry the readers of this database's ledgers might not hold. The refusal comes before the
-    /// record, because an entry past their limit stops every read and every later writer of the database. A resolution of
-    /// a family erase is no new erase and is not asked.
+    /// Refuses an erase whose entry the nodes that open this database might not hold in memory: no read can go without a mask,
+    /// so an entry that is recorded cannot be left out later. A resolution of a family erase is no new erase and is not asked.
     pub(super) fn require_ledger_room(&self, erase: &rtdb_tx::transact::ResolvedTransact) -> Result<()> {
         use rtdb_erase_ledger::erase_ledger::{LedgerRoom, SUBJECT_BYTES};
 
         let options = &self.database.options;
         let (held, added) = (self.database.erasure_reader.held_subjects(), erase.ledger_subjects());
-        if LedgerRoom::of(held.saturating_add(added), options.erase_ledger_bytes) != LedgerRoom::Full { return Ok(()); }
+        let after = held.saturating_add(added);
+        if LedgerRoom::of(after, options.erase_ledger_bytes) != LedgerRoom::Full { return Ok(()); }
+        let bytes = |subjects: usize| (subjects as u64).saturating_mul(SUBJECT_BYTES);
         let refused = Anomaly::overloaded(rtdb_value::error::Overload::Erase, format!(
-            "Nothing was erased. The erase ledgers of the database hold {held} subjects and this erase would add up to {added}, of {SUBJECT_BYTES} bytes each, \
-            above half of the {} bytes a database holds", options.erase_ledger_bytes,
+            "Nothing was erased, and a repeat changes nothing. The erase ledgers of the database and its ancestors hold {} bytes of memory \
+            and this erase adds up to {}, but domainStorage.eraseLedgerBytes is {}. Raise it to at least {}, on nodes with twice \
+            that execution memory, and repeat the request", bytes(held), bytes(added), options.erase_ledger_bytes, bytes(after),
         ));
         options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::ERASE_LEDGER_FULL_TOTAL, refused.code.name, refused.to_string(),
@@ -750,17 +748,20 @@ impl ErasureView<'_> {
     }
 
     /// Tells the operator that the ledgers grew from `before` subjects to a size that later stops erases. A new writer has
-    /// read none before, so it tells again.
+    /// read none before, so it tells again. A fork is told even where only its ancestors erase.
     pub(super) fn report_ledger_growth(&self, before: usize) {
         use rtdb_erase_ledger::erase_ledger::{LedgerRoom, SUBJECT_BYTES};
 
         let options = &self.database.options;
         let held = self.database.erasure_reader.held_subjects();
-        if held <= before || LedgerRoom::of(held, options.erase_ledger_bytes) == LedgerRoom::Free { return; }
+        let charged = self.database.erasure_reader.is_charged();
+        if held <= before || charged && LedgerRoom::of(held, options.erase_ledger_bytes) == LedgerRoom::Free { return; }
         options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET.name,
-            format!("The erase ledgers of the database and its ancestors hold {held} subjects of {SUBJECT_BYTES} bytes. New erases are refused above half of {} bytes, and reads above all of it",
-                options.erase_ledger_bytes),
+            format!("The erase ledgers of the database and its ancestors hold {} bytes of memory. New erases of the database are refused above \
+                domainStorage.eraseLedgerBytes, which is {}. Its reads go on{}",
+                (held as u64).saturating_mul(SUBJECT_BYTES), options.erase_ledger_bytes,
+                if charged { "" } else { ", but this node has no memory left for these ledgers and holds them beyond its budget" }),
         ).with_database(options.database.to_string()));
     }
 
@@ -798,7 +799,7 @@ impl ErasureView<'_> {
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
     pub fn masked(&self, head: &HeadState) -> HeadState {
-        mask_applied_head(head, &self.database.erasure_reader, self.database.options.erase_ledger_bytes)
+        mask_applied_head(head, &self.database.erasure_reader)
     }
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses

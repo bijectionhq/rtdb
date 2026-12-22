@@ -158,7 +158,6 @@ pub struct Committed {
     wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
-    erase_ledger_bytes: u64,
     /// The buffers the reads a record derives its index entries from are prefetched through
     /// ([`Committed::prepare_index_reads`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
@@ -293,6 +292,16 @@ fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
     rtdb_log::segment_log::require_record_fits(&crate::log_entry::encode_continuing(&Record::Beacon, body)?)
 }
 
+/// Says of an erase that fits no record that it did nothing and that no setting changes that. A caller would otherwise repeat it.
+fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact) -> rtdb_value::error::Anomaly {
+    if refused.code == rtdb_log::errors::RECORD_TOO_LARGE {
+        refused.message = Some(format!(
+            "Nothing was erased. The erase takes {} entries of the ledger, one for each row, version and unit and its boundary, and one log record \
+            cannot name them all. No setting raises that", erase.ledger_subjects()));
+    }
+    refused
+}
+
 impl StagedBatch {
     /// Leaves the `TxBatch` encoding and its SHA-256 binding to the encoder for a small plain application batch. An
     /// erasure, metadata or retirement record is encoded here, and so is a large batch.
@@ -316,7 +325,9 @@ impl StagedBatch {
             binding.set(held.current().and_then(Self::digest));
             held
         };
-        if let Some(body) = held.current() { require_fits(body)?; }
+        if let Some(body) = held.current() {
+            require_fits(body).map_err(|refused| if held.of().erases() { name_erase(refused, held.of()) } else { refused })?;
+        }
         Ok((Self::new(judged, binding.clone()), RecordedDecision { held, binding }))
     }
 
@@ -1027,7 +1038,6 @@ impl Committed {
             wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
             prepared_census: None,
             erase_reader: Arc::clone(&catalogs.erase_reader),
-            erase_ledger_bytes: catalogs.erase_ledger_bytes,
             buffers,
             floor,
             log_floor: floor,
@@ -1810,7 +1820,7 @@ impl Committed {
             (None, None, Some(mask)) if sections.section(TxBatch::NAME).is_none() => {
                 let snapshot = snapshot.as_ref().ok_or_else(missing)?;
                 let erases: Vec<_> = mask.erases.iter().map(|(issuer, through)| (issuer.0, through.0)).collect();
-                let masks = head.open_lineage_masks(&self.erase_reader, self.erase_ledger_bytes, &erases).await?;
+                let masks = head.open_lineage_masks(&self.erase_reader, &erases).await?;
                 let census = head.load_lineage_mask_census(snapshot, &masks).await?;
                 let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
                 let series = head.meta.instant_series().rewrite_excluding(&closed)?;
@@ -3279,7 +3289,7 @@ mod stream_index_tests {
             erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),
         };
         let erases = [(issuer.into_bytes(), 2)];
-        let masks = head.open_lineage_masks(&catalogs.erase_reader, catalogs.erase_ledger_bytes, &erases).await?;
+        let masks = head.open_lineage_masks(&catalogs.erase_reader, &erases).await?;
 
         let predecessor = |iid| {
             let mut fold = head.meta.census_fold().clone();

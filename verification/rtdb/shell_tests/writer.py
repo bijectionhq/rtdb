@@ -30,7 +30,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
-            "if let Some(body) = held.current() { require_fits(body)?; }", ("",),
+            "require_fits(body).map_err(|refused| if held.of().erases() { name_erase(refused, held.of()) } else { refused })?;", ("",),
         )
         self.check_rejected_replacements(
             shell, "a decision whose record no append carries is refused where its record is made, before it is staged",

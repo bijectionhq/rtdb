@@ -615,7 +615,7 @@ impl DbHead {
         let shares_source = self.contains_origin(Basis::new(boundary.issuer, source.version));
         match &boundary.target {
             LedgerTarget::Exact(versions) =>
-                (shares_source && versions.contains(&source)).then_some(Slot::Tombstone),
+                (shares_source && versions.binary_search(&source).is_ok()).then_some(Slot::Tombstone),
             LedgerTarget::Whole { ordinal } => {
                 let covered = if shares_source {
                     let through = EraseMark { time: boundary.time, version: boundary.version.0, ordinal: *ordinal };
@@ -1257,7 +1257,7 @@ mod tests {
     #[test]
     fn tied_ancestor_masks_distinguish_source_versions_and_receiving_deadline_arms() {
         use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, Slot};
-        use std::{collections::BTreeSet, sync::Arc};
+        use std::sync::Arc;
 
         let (issuer, child) = ([1; 16], [2; 16]);
         let head = DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer))
@@ -1266,7 +1266,7 @@ mod tests {
         let source = |version| EraseMark { time, version, ordinal: 0 };
         let exact = LedgerBoundary {
             issuer, version: Version(9), time,
-            target: LedgerTarget::Exact(Arc::new(BTreeSet::from([source(4), source(5)]))),
+            target: LedgerTarget::Exact(Arc::new([source(4), source(5)])),
         };
         assert_eq!(head.ledger_erase_slot(&exact, source(4)), Some(Slot::Tombstone));
         assert_eq!(head.ledger_erase_slot(&exact, source(5)), None);

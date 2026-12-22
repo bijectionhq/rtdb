@@ -56,7 +56,6 @@ fn erasure_storage_at(
             wall: Arc::clone(floor.wall()),
             disposal_pace: Duration::from_secs(60),
             lineage_secrets: Arc::clone(floor.lineage_secrets()),
-            erase_ledger_bytes: floor.erase_ledger_bytes(),
             erase_audit_pages,
         },
         collection.families.clone(),
@@ -427,7 +426,7 @@ impl Cell {
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units.clone(), Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
+            Default::default(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
         ));

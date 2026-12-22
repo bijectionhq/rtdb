@@ -941,7 +941,7 @@ mod tests {
 
         let source = |version, time| EraseMark { time: Timestamp(time), version, ordinal: 0 };
         let exact = |version, time| LedgerBoundary {
-            issuer: LOST, version: Version(5), time: Timestamp(500), target: LedgerTarget::Exact(std::sync::Arc::new([source(version, time)].into())),
+            issuer: LOST, version: Version(5), time: Timestamp(500), target: LedgerTarget::Exact(std::sync::Arc::new([source(version, time)])),
         };
         assert_eq!(child.ledger_erase_slot(&exact(1, 100), source(1, 100)), Some(Slot::Tombstone), "a version it inherited");
         assert_eq!(birth.ledger_erase_slot(&exact(1, 100), source(1, 100)), None, "an unnamed issuer shares no version");

@@ -734,9 +734,9 @@ class HistoryShellTests(ShellCase):
              "        let started = self.clock.now();\n        let mark = self.read(db).await?;",
              ("        let started = self.clock.now();\n        let mark = self.leased(db).await?;",)),
             ("a live snapshot reads the mark of its whole chain afresh for each read",
-             "                &chain, snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,",
-             ("                &chain, snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,",
-              "                &chain[..1], snapshot.erase_ledger_bytes,\n                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,",)),
+             "snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",
+             ("snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased)",
+              "snapshot.erasures.refresh(&chain[..1], rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh)",)),
         ):
             self.check_rejected_replacements("captured-erasure", law, original, mutants)
 
@@ -1056,8 +1056,8 @@ class HistoryShellTests(ShellCase):
             ("the erase pass patches each block through the erase's own subject slots",
              "subjects.slot(site.table, iid, system_from, version, ordinal)", ("Some(rtdb_fold_core::erasure::Slot::Tombstone)",)),
             ("the matching IID uses the version coordinate",
-             "versions.get(&EraseMark { time: system_from, version, ordinal })",
-             ("versions.values().next().filter(|_| system_from.0 >= 0)",)),
+             "self.versions.get(&(iid, EraseMark { time: system_from, version, ordinal }))",
+             ("self.versions.values().next().filter(|_| system_from.0 >= 0)",)),
             ("the matching IID uses the version coordinate",
              "self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)", ("None",)),
             ("a ledger page records each subject's erase ordinal",
@@ -1423,7 +1423,7 @@ class HistoryShellTests(ShellCase):
     def test_predicates_and_deadline_arms_use_the_issuer_and_receiving_versions(self):
         for law, original, mutants in (
             ("an exact ledger mask matches only a source version on the issuer's common history",
-             "shares_source && versions.contains(&source)", ("versions.contains(&source)",)),
+             "shares_source && versions.binary_search(&source).is_ok()", ("versions.binary_search(&source).is_ok()",)),
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",

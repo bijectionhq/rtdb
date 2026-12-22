@@ -97,7 +97,7 @@ impl HostedCell {
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
+            rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
         ));

@@ -305,7 +305,7 @@ impl DifferentialCell {
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), reclaim.clone(),
-            Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
+            Default::default(), Arc::clone(&settings.memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
         ));

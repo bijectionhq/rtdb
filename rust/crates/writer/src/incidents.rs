@@ -41,11 +41,11 @@ pub const MASKING_MARK_LOST_TOTAL: &str = "rtdb_masking_mark_lost_total";
 /// says something else than the record. No writer opens the database until an operator ends it.
 pub const OWED_ERASE_REFUSED_TOTAL: &str = "rtdb_owed_erase_refused_total";
 
-/// Reads that found more erased rows in a database's ledgers than a quarter of what a database may hold: one for each time
-/// the ledgers grew past it, and one for each new writer. Erases still pass, up to half.
+/// Reads that found the ledgers of a database above half of what new erases may fill, or above the memory the node has left:
+/// one for each time the ledgers grew there, and one for each new writer. Reads and erases still pass.
 pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
 
-/// Erases refused before they were recorded, because the ledgers would hold more than half of what a database may hold.
+/// Erases refused before they were recorded, because the ledgers would take more than `domainStorage.eraseLedgerBytes`.
 /// Nothing was erased, and the legal duty to erase stands.
 pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 

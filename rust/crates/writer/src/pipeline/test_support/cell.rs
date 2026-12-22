@@ -313,7 +313,6 @@ impl Cell {
             Arc::new(FixtureCollection(passes.clone())),
             rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
             Arc::clone(&storage.settings().memory),
-            storage.settings().erase_ledger_bytes,
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
         ));
@@ -416,7 +415,6 @@ pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::t
             wall: Arc::clone(floor.wall()),
             disposal_pace: Duration::from_secs(60),
             lineage_secrets: Arc::clone(floor.lineage_secrets()),
-            erase_ledger_bytes: floor.erase_ledger_bytes(),
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
         },
         rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(

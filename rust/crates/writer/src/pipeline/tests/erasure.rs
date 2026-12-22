@@ -8,16 +8,18 @@ async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_record
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     for (key, id) in [(1, 1), (2, 2), (3, 3)] { writer.apply_transaction(&put(key, id, "row")).await.unwrap(); }
-    // A row and its boundary. Half of the limit is for new erases.
+    // A row and its boundary.
     let one_erase = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    writer.options.erase_ledger_bytes = 2 * one_erase;
-    writer.apply_transaction(&erase(4, 1)).await.expect("an erase that fills the half exactly fits");
+    writer.options.erase_ledger_bytes = one_erase;
+    writer.apply_transaction(&erase(4, 1)).await.expect("an erase that fills the setting exactly fits");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), 1, "the operator is told before the first refusal");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL), 0);
 
     let head = writer.head().cut();
     let error = writer.apply_transaction(&erase(5, 2)).await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
+    let text = error.message.unwrap();
+    assert!(text.contains("domainStorage.eraseLedgerBytes") && text.contains(&format!("at least {}", 2 * one_erase)), "{text}");
     assert_eq!(writer.head().cut(), head, "nothing was recorded");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL), 1);
     writer.erasure_work().refresh_ledgers().await.expect("the refused erase leaves the ledgers readable");
@@ -25,23 +27,27 @@ async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_record
     drop(writer);
     let mut writer = cell.writer(DATABASE, 2).await;
 
-    writer.options.erase_ledger_bytes = 4 * one_erase;
-    writer.apply_transaction(&erase(5, 2)).await.expect("the same request erases once there is room");
+    writer.options.erase_ledger_bytes = 2 * one_erase;
+    writer.apply_transaction(&erase(5, 2)).await.expect("the same request erases once the setting is what the refusal asked for");
 }
 
-/// The limit of a reader stands behind the one of a new erase. A fork can reach it, because it reads its ancestors' ledgers.
-#[tokio::test]
-async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overloaded_on_erase() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
-    writer.options.erase_ledger_bytes = rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
-    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
-    writer.options.erase_ledger_bytes = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    writer.erasure_work().refresh_ledgers().await.unwrap();
+/// A fork cannot refuse what its ancestors erase, so no size of their ledgers stops its reads, its writes or its next writer.
+#[tokio::test(start_paused = true)]
+async fn a_fork_reads_and_writes_on_however_much_its_ancestors_erase() {
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    parent.apply_transaction(&erase(5, 2)).await.unwrap();
+    cell.past_lease();
+    child.options.erase_ledger_bytes = 1;
+    let told = cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL);
+    child.erasure_work().refresh_ledgers().await.expect("the ledgers of the ancestors are read whole");
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), told + 1, "the operator is told");
+    child.apply_transaction(&put(6, 3, "the child's own")).await.expect("a fork writes on");
+    let error = child.apply_transaction(&erase(7, 3)).await.unwrap_err();
+    assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase), "its own new erase is refused");
+    drop(child);
+    let mut child = cell.writer(CHILD, 2).await;
+    child.options.erase_ledger_bytes = 1;
+    child.erasure_work().refresh_ledgers().await.expect("a new writer reads them too");
 }
 
 #[tokio::test(start_paused = true)]

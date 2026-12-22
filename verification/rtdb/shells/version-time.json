@@ -355,7 +355,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "an exact ledger mask matches only a source version on the issuer's common history": "(?s)let shares_source = self\\.contains_origin\\(Basis::new\\(boundary\\.issuer, source\\.version\\)\\);.*?\\(shares_source && versions\\.contains\\(&source\\)\\)\\.then_some\\(Slot::Tombstone\\)",
+        "an exact ledger mask matches only a source version on the issuer's common history": "(?s)let shares_source = self\\.contains_origin\\(Basis::new\\(boundary\\.issuer, source\\.version\\)\\);.*?\\(shares_source && versions\\.binary_search\\(&source\\)\\.is_ok\\(\\)\\)\\.then_some\\(Slot::Tombstone\\)",
         "the receiving version orders a tied whole erase after a divergent source arm": "(?s)source\\.time < boundary\\.time \\|\\| \\(source\\.time == boundary\\.time\\s*&& self\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| source\\.version < at\\.0\\)\\)"
       }
     },

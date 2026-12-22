@@ -684,7 +684,6 @@ struct PublishedSnapshot {
     admission: super::WriterAdmission,
     erasures: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     domain_objects: Arc<rtdb_unit_store::unit_store::UnitStore>,
-    erase_ledger_bytes: u64,
 }
 
 impl Observations {
@@ -719,7 +718,6 @@ impl Observations {
                 admission: database.seat.admission.suspension,
                 erasures: Arc::clone(&database.erasure_reader),
                 domain_objects: Arc::clone(&database.options.domain_objects),
-                erase_ledger_bytes: database.options.erase_ledger_bytes,
             }))
         })();
         self.snapshot.send_replace(snapshot);
@@ -1128,10 +1126,7 @@ impl WriterHandle {
         let chain = rtdb_maintenance::jobs::lineage_chain(
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
         ).await?;
-        let masks = snapshot.erasures.refresh(
-            &chain, snapshot.erase_ledger_bytes,
-            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
-        ).await?;
+        let masks = snapshot.erasures.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         let snapshot = self.live_snapshot(generation)?;
         self.check_snapshot_scope(&snapshot, epoch, pool).await?;
         let region = self.require_region()?;

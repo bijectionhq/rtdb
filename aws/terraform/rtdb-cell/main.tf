@@ -75,6 +75,8 @@ locals {
       eraseWindow: ${var.storage.erase_window}
       eraseInflight: ${var.storage.erase_inflight}
       eraseRewriteThroughput: ${var.storage.erase_rewrite_throughput}
+      %{if var.storage.erase_ledger_bytes != null}eraseLedgerBytes: ${var.storage.erase_ledger_bytes}
+      %{endif}
   YAML
 
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:

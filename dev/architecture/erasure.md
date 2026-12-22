@@ -326,18 +326,25 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 
 ## How large an erase ledger may grow
 
-A database holds the masks of its own ledger and of each ancestor's in memory, at most `erase_ledger_bytes` (64 MiB) at 64 bytes for each subject.
-A row counts twice and an exact version up to three times, as a mask and as a boundary.
-Above the limit every read and every new writer refuses `rtdb/overloaded-erase`, so no erase may get there:
+A database holds the masks of its own ledger and of each ancestor's in memory, because no read can go without one.
+They cost 192 bytes for each subject (`SUBJECT_BYTES`), with every copy of them included.
+A whole row and a unit posting are two subjects each, one more version is two, and the first version of a row is three.
+So a row of one version with one posting costs 960 bytes.
 
-- Above a quarter of the limit, `rtdb_erase_ledger_filling_total` rises at each growth and with each new writer.
-- A new erase that would lead above half of the limit is refused with the same code before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased and the duty to erase stands, so the operator has to act.
-- The other half is for entries that are never refused: a fork reads its ancestors' ledgers and resolves their erases by unit in its own.
+New erases may fill `domainStorage.eraseLedgerBytes`, by default 256 MiB, or a quarter of the node's execution memory where that is less.
+The default holds about 280,000 rows of one version, or 700,000 more versions of rows it already holds, over every erase the database and its ancestors ever recorded.
 
-An erase asks only for its own database and its ancestors.
-A fork whose ancestors erased much after its birth, or a third generation of forks, can still pass the limit of its reads.
+- Above half of the setting, `rtdb_erase_ledger_filling_total` rises at each growth and with each new writer.
+- An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
+- Reads, new writers and the resolution of a family erase are never refused for room. A fork can neither refuse nor foresee what its ancestors erase, so it reads on above the setting, and only its own new erases are refused. The operator is told all the same.
+
+The ledgers are charged to the memory of the whole node and not to the database's fair share of it.
+A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
-No configuration raises the limit, so today only a release with a greater `DEFAULT_ERASE_LEDGER_BYTES` lets a full database erase again. It costs memory in every process that opens such a database.
+
+One erase is one log record, and no append carries more than 4 MiB of it after compression.
+By the fields that a row takes there, this is reached near 60,000 rows of one version, which nobody has measured.
+Such an erase is refused as `rtdb/log-record-too-large`, and no setting raises that.
 
 ## Chains of successors
 

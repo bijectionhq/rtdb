@@ -76,7 +76,6 @@ pub fn erasure_options(
         wall: Arc::clone(&settings.wall),
         disposal_pace,
         lineage_secrets: Arc::clone(&settings.lineage_secrets),
-        erase_ledger_bytes: settings.erase_ledger_bytes,
         erase_audit_pages,
     }
 }
