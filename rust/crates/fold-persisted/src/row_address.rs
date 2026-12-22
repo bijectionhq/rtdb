@@ -109,6 +109,8 @@ pub(crate) fn last_started_chunk<T>(chunks: &[(u32, T)], row: u32) -> Option<(us
         },
         total is None ==> final(chunks)@ == old(chunks)@,
 ))]
+// Verified model of `LiveRelation::push` / `pack_tail`, which keep their own starts vector; not yet shipped.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn append_chunk<T>(chunks: &mut Vec<(u32, T)>, rows: u32, count: u32, batch: T) -> Option<u32> {
     let Some(total) = rows.checked_add(count) else {
         return None;
@@ -149,6 +151,8 @@ verus! {
         )),
         contiguous(final(chunks)@, layout.0, layout.1),
 ))]
+// Verified model of `LiveRelation::push` / `pack_tail`, which keep their own starts vector; not yet shipped.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replace_last_two<T>(chunks: &mut Vec<(u32, T)>, replacement: T) {
     let index = chunks.len() - 2;
     let start = chunks[index].0;

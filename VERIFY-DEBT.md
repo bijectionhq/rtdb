@@ -3093,3 +3093,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean build of `RTDB.Query.Decorrelate` and `RTDB.Query.All`.
 - fix(writer, format): the firing gate reads a source's ordinal from its change key and refuses a key it cannot place. Nothing was compiled or run.
   Owes the builds of `rtdb-format` and `rtdb-writer`, the test `a_writer_change_key_states_its_ordinal`, the firing gate tests, and shell `authz-firing-gate` with its new mutant.
+- verify(fold-persisted): the live trie build reads each row's IID through the verified `row_address::last_started_chunk` (Verus `live_row_address`, Lean `RTDB.Repr.Layout.LiveRowAddress`); `row_address` is compiled outside tests. Nothing was compiled or run.
+  Owes Verus `live_row_address` and `live_iid_contents` (baseline + controls), `cargo test -p rtdb-fold-persisted live` (trie build), `cargo check -p rtdb-fold-persisted` (dead-code allow on `append_chunk`/`replace_last_two`).

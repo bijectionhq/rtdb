@@ -642,11 +642,12 @@ struct FlatIids<'a>(&'a [(u32, &'a [EventHeader])]);
 
 impl IidReader for FlatIids<'_> {
     fn iid(&self, row: u32) -> Result<Iid> {
-        let idx = self.0.partition_point(|&(start, _)| start <= row)
-            .checked_sub(1)
+        // The verified search (Verus `live_row_address`, Lean `RTDB.Repr.Layout.LiveRowAddress`): the last batch
+        // starting at or before `row`, and `row`'s offset in it. The relation's starts ascend.
+        let (idx, offset) = crate::row_address::last_started_chunk(self.0, row)
             .ok_or_else(|| invalid("Live table row has no owning batch"))?;
-        let (start, headers) = self.0[idx];
-        headers.get((row - start) as usize)
+        let (_, headers) = self.0[idx];
+        headers.get(offset as usize)
             .map(|header| header.iid)
             .ok_or_else(|| invalid("Live table row exceeds its owning batch"))
     }

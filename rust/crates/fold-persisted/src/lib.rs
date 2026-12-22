@@ -18,7 +18,6 @@ mod partition;
 pub mod persisted;
 pub mod durable_roots;
 pub mod read;
-#[cfg(test)]
 mod row_address;
 pub mod sections;
 pub mod side_index_stage;
