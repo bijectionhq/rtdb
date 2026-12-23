@@ -528,6 +528,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 - `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
   A deciding crate does without a new library, or the same change adds its entry.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
+- `verification/preflight.py` reads what a branch changed and reports stale controls, shell laws, Link markers and inventory rows before it lands.
+  It compiles nothing and gates nothing, and a clean result proves nothing.
 
 ## Known violations
 

@@ -164,9 +164,9 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
     have quiet : ¬ Appends declares e s t := by
       rintro ⟨stages, own⟩
       by_cases counts : e.kind = .countGroup
-      · rw [if_pos counts, declared] at own
+      · rw [ite_eq_left counts, declared] at own
         exact absurd own (by simp)
-      · rw [if_neg counts] at own
+      · rw [ite_eq_right counts] at own
         cases kind : e.kind with
         | put => exact elsewhere .slice (by rw [kind]; rfl) own
         | delete => exact elsewhere .slice (by rw [kind]; rfl) own

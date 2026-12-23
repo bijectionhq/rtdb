@@ -24,16 +24,16 @@ theorem link_may_go (covered through : Nat) (attempt : TailSegment → StepDispo
     omega
   refine ⟨?_, ?_, ?_⟩
   · intro goes hit
-    rw [dropTail, if_pos (guard.mp goes)]
+    rw [dropTail, ite_eq_left (guard.mp goes)]
     simp only [hit]
   · intro goes held
-    rw [dropTail, if_pos (guard.mp goes)]
+    rw [dropTail, ite_eq_left (guard.mp goes)]
     cases found : attempt segment with
     | dropped => exact absurd found held
     | stillNeeded => rfl
     | pending => rfl
   · intro stays
-    rw [dropTail, if_neg (fun low => stays (guard.mpr low))]
+    rw [dropTail, ite_eq_right (fun low => stays (guard.mpr low))]
 
 /-- The keys of a segment are destroyed only where production may ask for the drop. -/
 theorem swept_where_it_may_go (covered through : Nat) (segment : TailSegment) (rest : List TailSegment) :
@@ -45,8 +45,8 @@ theorem swept_where_it_may_go (covered through : Nat) (segment : TailSegment) (r
     simp only [may_go]
     omega
   refine ⟨fun goes => ?_, fun stays => ?_⟩
-  · rw [PartialDrop.sweep, if_pos (guard.mp goes)]
-  · rw [PartialDrop.sweep, if_neg (fun low => stays (guard.mpr low))]
+  · rw [PartialDrop.sweep, ite_eq_left (guard.mp goes)]
+  · rw [PartialDrop.sweep, ite_eq_right (fun low => stays (guard.mpr low))]
 
 #print axioms link_may_go
 #print axioms swept_where_it_may_go

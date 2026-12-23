@@ -21,7 +21,7 @@ pub open spec fn query_clock(observed: int, cut: int) -> int {
     if cut <= observed { observed } else { cut }
 }
 
-// lean-link: temporal = RTDB.Repr.Temporal.extendBound
+// lean-link: temporal = RTDB.Repr.Recency.extendBound
 pub open spec fn recency_bound_step(previous: int, valid_from: int, valid_to: int, system_to: int) -> (int, bool) {
     let last = if valid_to < system_to { valid_to } else { system_to };
     let best = if previous > last { previous } else { last };

@@ -17,7 +17,7 @@ theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position
     simp only [may_raise, and_assoc] at raises
     rw [← same]
     exact raises.1
-  rw [raiseAnnex, if_pos ⟨rfl, higher⟩]
+  rw [raiseAnnex, ite_eq_left ⟨rfl, higher⟩]
 
 #print axioms link_may_raise
 

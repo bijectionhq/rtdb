@@ -41,7 +41,7 @@ impl<I> PatchTimeline<I> {
 
     /// Where the spans of the next row's identity go on. `again` says that it is the last identity once more.
     pub(super) open spec fn reached(self, again: bool) -> int {
-        if again && self.last() is Some { self.last()->0.1.0 as int } else { self.period().0 }
+        if again && self.last() is Some { self.last()->Some_0.1.0 as int } else { self.period().0 }
     }
 }
 
@@ -54,8 +54,8 @@ pub(super) open spec fn adds<I>(
     line: PatchTimeline<I>, again: bool, source: usize, iid: I, from: Timestamp, to: Timestamp,
     out: (Option<PatchSpan<I>>, Option<PatchSpan<I>>, PatchSpan<I>),
 ) -> bool {
-    &&& out.0 is Some <==> line.last() is Some && !again && line.last()->0.1.0 < line.period().1
-    &&& out.0 is Some ==> out.0->0.is_gap(line.last()->0.0, line.last()->0.1.0 as int, line.period().1)
+    &&& out.0 is Some <==> line.last() is Some && !again && line.last()->Some_0.1.0 < line.period().1
+    &&& out.0 is Some ==> out.0->0.is_gap(line.last()->Some_0.0, line.last()->Some_0.1.0 as int, line.period().1)
     &&& out.1 is Some <==> from.0 > line.reached(again)
     &&& out.1 is Some ==> out.1->0.is_gap(iid, line.reached(again), earlier(from.0 as int, line.period().1))
     &&& out.2.iid == iid && out.2.document == Some(source)
@@ -94,7 +94,7 @@ impl<I: Copy> PatchTimeline<I> {
             final(self).period() == old(self).period(),
             final(self).last() == Some((iid, to)),
             exists|again: bool| #[trigger] adds(*old(self), again, source, iid, from, to, out)
-                && (old(self).last() is Some ==> call_ensures(same, (iid, old(self).last()->0.0), again)),
+                && (old(self).last() is Some ==> call_ensures(same, (iid, old(self).last()->Some_0.0), again)),
     ))]
     pub(super) fn advance<F: Fn(I, I) -> bool>(
         &mut self, source: usize, iid: I, from: Timestamp, to: Timestamp, same: F,
@@ -123,8 +123,8 @@ impl<I: Copy> PatchTimeline<I> {
     /// The rest of the period of the last identity, once no row is left.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         final(self).last() is None,
-        out is Some <==> old(self).last() is Some && old(self).last()->0.1.0 < old(self).period().1,
-        out is Some ==> out->0.is_gap(old(self).last()->0.0, old(self).last()->0.1.0 as int, old(self).period().1),
+        out is Some <==> old(self).last() is Some && old(self).last()->Some_0.1.0 < old(self).period().1,
+        out is Some ==> out->0.is_gap(old(self).last()->Some_0.0, old(self).last()->Some_0.1.0 as int, old(self).period().1),
     ))]
     pub(super) fn finish(&mut self) -> Option<PatchSpan<I>> {
         match self.current.take() {

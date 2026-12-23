@@ -59,17 +59,17 @@ theorem Codec.decode_iff (c : Codec α) (bytes : List Byte) (a : α) :
     obtain ⟨p, found, last⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨okay, joined⟩ := (c.reads bytes p.1 p.2).mp found
     by_cases whole : p.2 = []
-    · rw [if_pos whole] at last
+    · rw [ite_eq_left whole] at last
       rw [whole, List.append_nil] at joined
       rw [← Option.some.inj last]
       exact ⟨okay, joined⟩
-    · rw [if_neg whole] at last
+    · rw [ite_eq_right whole] at last
       cases last
   · rintro ⟨okay, joined⟩
     have found := (c.reads bytes a []).mpr ⟨okay, (List.append_nil _).trans joined⟩
     refine Option.bind_eq_some_iff.mpr ⟨(a, []), found, ?_⟩
     show (if ([] : List Byte) = [] then some a else none) = some a
-    exact if_pos rfl
+    exact ite_eq_left rfl
 
 theorem Codec.written_reads_back (c : Codec α) {a : α} (okay : c.ok a) : c.decode (c.write a) = some a :=
   (c.decode_iff _ a).mpr ⟨okay, rfl⟩
@@ -90,7 +90,7 @@ theorem Codec.longer_is_refused (c : Codec α) {a : α} (okay : c.ok a) {more : 
   unfold Codec.decode
   rw [found]
   show (if more = [] then some a else none) = none
-  exact if_neg longer
+  exact ite_eq_right longer
 
 /-! ## Fields -/
 
@@ -103,17 +103,17 @@ theorem read_fixed (n : Nat) (bytes a rest : List Byte) :
   constructor
   · intro h
     by_cases enough : n ≤ bytes.length
-    · rw [if_pos enough] at h
+    · rw [ite_eq_left enough] at h
       obtain ⟨head, tail⟩ := Prod.mk.inj (Option.some.inj h)
       rw [← head, ← tail]
       exact ⟨List.length_take_of_le enough, List.take_append_drop n bytes⟩
-    · rw [if_neg enough] at h
+    · rw [ite_eq_right enough] at h
       cases h
   · rintro ⟨rfl, rfl⟩
     have enough : a.length ≤ (a ++ rest).length := by
       rw [List.length_append]
       exact Nat.le_add_right _ _
-    rw [if_pos enough, List.take_left, List.drop_left]
+    rw [ite_eq_left enough, List.take_left, List.drop_left]
 
 /-- `n` bytes whose number the reader knows. -/
 def fixed (n : Nat) : Codec (List Byte) where
@@ -199,20 +199,20 @@ def Codec.behind (front : List Byte) (c : Codec α) : Codec α where
       obtain ⟨p, found, h⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨_, joined⟩ := (read_fixed front.length bytes p.1 p.2).mp found
       by_cases same : p.1 = front
-      · rw [if_pos same] at h
+      · rw [ite_eq_left same] at h
         obtain ⟨okay, body⟩ := (c.reads p.2 a rest).mp h
         rw [same] at joined
         refine ⟨okay, ?_⟩
         show (front ++ c.write a) ++ rest = bytes
         rw [List.append_assoc, body, joined]
-      · rw [if_neg same] at h
+      · rw [ite_eq_right same] at h
         cases h
     · rintro ⟨okay, joined⟩
       have found := (read_fixed front.length bytes front (c.write a ++ rest)).mpr
         ⟨rfl, (List.append_assoc _ _ _).symm.trans joined⟩
       refine Option.bind_eq_some_iff.mpr ⟨_, found, ?_⟩
       show (if front = front then c.read (c.write a ++ rest) else none) = some (a, rest)
-      rw [if_pos (rfl : front = front)]
+      rw [ite_eq_left (rfl : front = front)]
       exact (c.reads (c.write a ++ rest) a rest).mpr ⟨okay, rfl⟩
 
 /-- The tags of an enum: each variant has one, and no two share it. The derive refuses any other declaration. -/
