@@ -323,7 +323,7 @@ impl PageTests<PageSummary> for Scan {
             && (temporal.may_hold_erase() && page.recency.is_none_or(|recency| minimum_recency < recency)
                 || options.projects_temporal_columns && !options.clamp_valid_time
                     && page.recency.is_none_or(|recency| recency >= valid_from || recency >= system_from)
-                    && pages[..count].iter().any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
+                    && pages.iter().take(count).any(|candidate| candidate.temporal.is_none_or(|t| temporal.can_affect(t))))
     }
 }
 

@@ -105,12 +105,16 @@ pub enum RecordProjection {
 }
 
 impl RecordProjection {
-    pub fn local_transaction(&self) -> Option<TransactionPayloadRef<'_>> {
-        match self {
-            Self::Commit { local, transactions } => local.map(|index| transactions[index].as_ref()),
+    /// Refuses a commit whose `local` names no transaction of it.
+    pub fn local_transaction(&self) -> Result<Option<TransactionPayloadRef<'_>>> {
+        Ok(match self {
+            Self::Commit { local, transactions } => local.map(|index| {
+                transactions.get(index).map(TransactionPayload::as_ref)
+                    .ok_or_else(|| invalid("A commit names a local transaction that it does not hold"))
+            }).transpose()?,
             Self::Copy(local) => local.as_ref().map(TransactionPayload::as_ref),
             Self::None | Self::Structural { .. } => None,
-        }
+        })
     }
 
     pub fn transactions(&self) -> &[TransactionPayload] {

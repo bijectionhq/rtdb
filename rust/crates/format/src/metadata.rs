@@ -82,7 +82,9 @@ impl LeafColumns {
 pub struct LeafStatistics<'a>(StatisticsSource<'a>);
 enum StatisticsSource<'a> {
     Values(std::borrow::Cow<'a, [Value]>),
-    Arrow { field: Option<&'a Field>, records: &'a dyn Array, rows: std::ops::Range<usize>, base: usize },
+    /// Every row of a measured page's statistics, whose children count from `base`.
+    Page { records: &'a StructArray, base: usize },
+    Arrow { field: &'a Field, records: &'a dyn Array, rows: std::ops::Range<usize>, base: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -94,12 +96,10 @@ pub struct ColumnStatistics<'a>(StatisticCell<'a>);
 impl LeafColumns {
     pub fn statistics(&self) -> Result<LeafStatistics<'_>> {
         match self.0.as_ref() {
-            LeafSource::Page(records, _, base) => return Ok(LeafStatistics(StatisticsSource::Arrow {
-                field: None, records, rows: 0..records.len(), base: *base,
-            })),
+            LeafSource::Page(records, _, base) => return Ok(LeafStatistics(StatisticsSource::Page { records, base: *base })),
             LeafSource::Stored { statistics: Some(stats), .. } => {
                 return Ok(LeafStatistics(StatisticsSource::Arrow {
-                    field: Some(&stats.field), records: stats.records.as_ref(), rows: stats.rows.clone(), base: stats.rows.start,
+                    field: &stats.field, records: stats.records.as_ref(), rows: stats.rows.clone(), base: stats.rows.start,
                 }));
             }
             LeafSource::Stored { field, columns, offset, .. } => {
@@ -109,7 +109,7 @@ impl LeafColumns {
                     && records.data_type() == field.data_type()
                     && typed_statistics_layout(field) {
                     let base = rows.start;
-                    return Ok(LeafStatistics(StatisticsSource::Arrow { field: Some(field), records, rows, base }));
+                    return Ok(LeafStatistics(StatisticsSource::Arrow { field, records, rows, base }));
                 }
             }
             LeafSource::Decoded(_) => {}
@@ -121,6 +121,7 @@ impl LeafColumns {
 impl LeafStatistics<'_> {
     fn len(&self) -> usize {
         match &self.0 {
+            StatisticsSource::Page { records, .. } => records.len(),
             StatisticsSource::Arrow { rows, .. } => rows.len(),
             StatisticsSource::Values(values) => values.len(),
         }
@@ -130,7 +131,7 @@ impl LeafStatistics<'_> {
 
     fn base_offset(&self) -> usize {
         match &self.0 {
-            StatisticsSource::Arrow { base, .. } => *base,
+            StatisticsSource::Page { base, .. } | StatisticsSource::Arrow { base, .. } => *base,
             StatisticsSource::Values(_) => 0,
         }
     }
@@ -138,14 +139,11 @@ impl LeafStatistics<'_> {
     fn column_at(&self, position: usize) -> Option<ColumnStatistics<'_>> {
         if position >= self.len() { return None; }
         Some(ColumnStatistics(match &self.0 {
-            StatisticsSource::Arrow { field: Some(field), records, rows, .. } => StatisticCell::Arrow(ArrowCell {
+            StatisticsSource::Arrow { field, records, rows, .. } => StatisticCell::Arrow(ArrowCell {
                 field, array: *records, row: rows.start + position,
             }),
-            StatisticsSource::Arrow { field: None, records, rows, .. } => StatisticCell::Record(
-                records.as_any().downcast_ref::<StructArray>().expect("page statistics are a struct"),
-                rows.start + position,
-            ),
-            StatisticsSource::Values(values) => StatisticCell::Value(&values[position]),
+            StatisticsSource::Page { records, .. } => StatisticCell::Record(records, position),
+            StatisticsSource::Values(values) => StatisticCell::Value(values.get(position)?),
         }))
     }
 
@@ -392,7 +390,7 @@ impl PreparedLeafMetadata {
 
 fn retain_leaf_metadata(reservation: &mut Arc<MemoryReservation>, columns: &LeafColumns) -> Result<()> {
     let retained = retained_node_bytes(&MetadataNode::Leaf { data_page_index: 0, columns: columns.clone() })?;
-    let reserved = Arc::get_mut(reservation).expect("Metadata construction owns its reservation");
+    let reserved = crate::ipc::funded::sole_grant(reservation)?;
     if retained > reserved.bytes() { reserved.grow_to(retained) } else { reserved.shrink_to(retained) }
 }
 
@@ -499,9 +497,10 @@ impl MetadataBuilder {
 
     pub fn write_recency_branch(&mut self, children: Vec<(Timestamp, usize)>) -> Result<usize> {
         if !self.recency_branches { return Err(invalid("Recency branches require recency data")); }
-        for (index, (upper, child)) in children.iter().enumerate() {
+        let mut earlier = None;
+        for (upper, child) in &children {
             validate_child(*child, self.nodes.len())?;
-            if index > 0 && children[index - 1].0 > *upper { return Err(invalid("Recency ceilings must be nondecreasing")); }
+            if earlier.replace(*upper).is_some_and(|earlier| earlier > *upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
         }
         self.push(MetadataNode::RecencyBranch(children))
     }
@@ -526,7 +525,7 @@ impl MetadataBuilder {
         if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
         if matches!(self.sketches, SketchFold::Folding(_)) { self.sketches = SketchFold::Incomplete; }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let LeafSource::Page(columns, physical, _) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
+        let LeafSource::Page(columns, physical, _) = page.columns.0.as_ref() else { return Err(invalid("Prepared statistics are not from a page")); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
             return Ok((self.append_leaf(page, page.columns.clone())?, Arc::clone(retained)));
         }
@@ -539,7 +538,7 @@ impl MetadataBuilder {
     }
 
     fn append_leaf(&mut self, page: &LeafMetadata, columns: LeafColumns) -> Result<usize> {
-        let LeafSource::Page(records, _, _) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
+        let LeafSource::Page(records, _, _) = columns.0.as_ref() else { return Err(invalid("A new leaf requires page statistics")); };
         let column_count = self.column_count.checked_add(records.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
         i32::try_from(column_count).map_err(invalid)?;
         let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
@@ -579,8 +578,8 @@ impl MetadataBuilder {
         mut reservation: Arc<MemoryReservation>,
     ) -> Result<(usize, Arc<MemoryReservation>)> {
         let index = self.write_leaf(batch)?;
-        let retained = retained_node_bytes(&self.nodes[index])?;
-        let reserved = Arc::get_mut(&mut reservation).expect("metadata construction owns its reservation");
+        let retained = retained_node_bytes(self.nodes.get(index).ok_or_else(|| invalid("Metadata has no node for its new leaf"))?)?;
+        let reserved = crate::ipc::funded::sole_grant(&mut reservation)?;
         if retained > reserved.bytes() { reserved.grow_to(retained)?; } else { reserved.shrink_to(retained)?; }
         Ok((index, reservation))
     }
@@ -608,7 +607,7 @@ impl MetadataBuilder {
         let mut reached = 0usize;
         let mut pending: Vec<_> = self.nodes.len().checked_sub(1).map(|root| (root, Vec::new())).into_iter().collect();
         while let Some((node, path)) = pending.pop() {
-            match &self.nodes[node] {
+            match self.nodes.get(node).ok_or_else(|| invalid("Metadata names a node it does not have"))? {
                 MetadataNode::Nil => {}
                 MetadataNode::Leaf { columns, .. } => {
                     if !crate::iid_bounds::page_placed(part, &path, columns.physical_iids()?) {
@@ -756,8 +755,9 @@ impl MetadataFile {
         let opening = memory.reserve(bound)?;
         let charge = cache_directory(bound).unwrap_or_else(|| Arc::clone(&opening));
         let mut prefix = vec![0; prefix_length];
-        prefix[..header.len()].copy_from_slice(&header);
-        reader.read_exact(&mut prefix[header.len()..]).map_err(invalid)?;
+        let (head, rest) = prefix.split_first_chunk_mut::<12>().ok_or_else(|| invalid("Run index is shorter than its header"))?;
+        *head = header;
+        reader.read_exact(rest).map_err(invalid)?;
         if let Some((index, length)) = publication { index.verify_prefix(&prefix, length)?; }
         let point = Arc::new(PointDirectory::decode(&prefix, charge)?);
         drop(prefix);
@@ -897,9 +897,10 @@ impl MetadataFile {
                 }
                 MetadataNode::RecencyBranch(children) => {
                     if !recency_branches { return Err(invalid("Recency branches require the recency metadata schema")); }
-                    for (index, (upper, child)) in children.iter().enumerate() {
+                    let mut earlier = None;
+                    for (upper, child) in children {
                         validate_child(*child, parent)?;
-                        if index > 0 && children[index - 1].0 > *upper { return Err(invalid("Recency ceilings must be nondecreasing")); }
+                        if earlier.replace(*upper).is_some_and(|earlier| earlier > *upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
                     }
                 }
                 MetadataNode::Leaf { data_page_index, columns } => {
@@ -1043,22 +1044,23 @@ impl MetadataFile {
                     "leaf"
                 }
             };
-            let (position, (id, _)) = fields.iter().enumerate().find(|(_, (_, field))| field.name() == name).ok_or_else(|| invalid(format!("Metadata schema has no {name} leg")))?;
+            let ((id, _), length) = fields.iter().zip(&mut leg_lengths).find(|((_, field), _)| field.name() == name).ok_or_else(|| invalid(format!("Metadata schema has no {name} leg")))?;
             ids.push(id);
-            offsets.push(i32::try_from(leg_lengths[position]).map_err(invalid)?);
-            leg_lengths[position] += 1;
+            offsets.push(i32::try_from(*length).map_err(invalid)?);
+            *length += 1;
         }
         let mut iid = Some(iid);
         let mut recency = Some((recency_ends, recency_times, recency_indices));
         let mut leaves = Some((leaf_pages, leaf_columns));
+        let repeated = || invalid("Metadata schema repeats a node leg");
         let children = fields.iter().zip(leg_lengths).map(|((_, field), len)| match field.name().as_str() {
             "nil" => Ok(Arc::new(NullArray::new(len)) as ArrayRef),
             "branch-iid" => {
                 let ends = (0..=len).map(|index| i32::try_from(index * 4).map_err(invalid)).collect::<Result<_>>()?;
-                build_list(field, ends, Arc::new(Int32Array::from(iid.take().unwrap())))
+                build_list(field, ends, Arc::new(Int32Array::from(iid.take().ok_or_else(repeated)?)))
             }
             "branch-recency" => {
-                let (ends, times, indices) = recency.take().unwrap();
+                let (ends, times, indices) = recency.take().ok_or_else(repeated)?;
                 let child = list_item(field)?;
                 let records = build_struct(child, vec![
                     Arc::new(TimestampMicrosecondArray::from(times).with_timezone("UTC")),
@@ -1067,7 +1069,7 @@ impl MetadataFile {
                 build_list(field, ends, records)
             }
             "leaf" => {
-                let (pages, columns) = leaves.take().unwrap();
+                let (pages, columns) = leaves.take().ok_or_else(repeated)?;
                 let DataType::Struct(children) = field.data_type() else { return Err(invalid("Metadata leaf is not a struct")); };
                 let columns_field = children.find("columns").ok_or_else(|| invalid("Missing metadata field: columns"))?.1;
                 build_struct(field, vec![Arc::new(Int32Array::from(pages)), build_leaf_columns(columns_field, &columns)?], None, len)
@@ -1086,10 +1088,10 @@ impl MetadataFile {
         let mut offsets = Vec::with_capacity(self.nodes.len());
         for node in &self.nodes {
             let (name, value) = node_value(node)?;
-            let (position, (id, _)) = fields.iter().enumerate().find(|(_, (_, field))| field.name() == name).ok_or_else(|| invalid(format!("Metadata schema has no {name} leg")))?;
+            let ((id, _), values) = fields.iter().zip(&mut leg_values).find(|((_, field), _)| field.name() == name).ok_or_else(|| invalid(format!("Metadata schema has no {name} leg")))?;
             ids.push(id);
-            offsets.push(i32::try_from(leg_values[position].len()).map_err(invalid)?);
-            leg_values[position].push(value);
+            offsets.push(i32::try_from(values.len()).map_err(invalid)?);
+            values.push(value);
         }
         let children = fields.iter().zip(leg_values).map(|((_, field), values)| build_field_values(field, &values)).collect::<Result<Vec<_>>>()?;
         let nodes: ArrayRef = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
@@ -1107,6 +1109,7 @@ impl MetadataFile {
     pub fn schema(&self) -> &SchemaRef { &self.schema }
     pub fn root_index(&self) -> Option<usize> { self.nodes.len().checked_sub(1) }
 
+    #[allow(clippy::indexing_slicing, reason = "Every file is built with each child before its parent, so a walk from the root stays inside the nodes.")]
     pub fn leaves(&self) -> Vec<(Vec<u8>, usize)> {
         let mut leaves = Vec::new();
         let mut pending = self.root_index().map(|root| vec![(root, Vec::new())]).unwrap_or_default();
@@ -1209,7 +1212,7 @@ fn list_item(field: &Field) -> Result<&Arc<Field>> {
     }
 }
 
-fn indices_len(offsets: &[i32]) -> usize { *offsets.last().expect("list offsets start at zero") as usize }
+fn indices_len(offsets: &[i32]) -> usize { offsets.last().map_or(0, |end| *end as usize) }
 
 fn build_list(field: &Field, offsets: Vec<i32>, array: ArrayRef) -> Result<ArrayRef> {
     Ok(Arc::new(ListArray::try_new(list_item(field)?.clone(), OffsetBuffer::new(ScalarBuffer::from(offsets)), array, None).map_err(invalid)?))
@@ -1261,7 +1264,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
 }
 
 fn push_statistics_offset(ends: &mut Vec<i32>, len: usize) -> Result<()> {
-    let end = ends.last().expect("Statistics offsets start at zero");
+    let end = ends.last().ok_or_else(|| invalid("Metadata statistics have no first offset"))?;
     let next = end.checked_add(i32::try_from(len).map_err(invalid)?)
         .ok_or_else(|| invalid("Metadata statistics row offset overflow"))?;
     ends.push(next);
@@ -1453,7 +1456,7 @@ fn stored_leaf(field: &Field, leaves: &ArrayRef, offset: usize, typed_columns: b
     if pages.is_null(offset) { return Err(invalid("Metadata leaf has no page index")); }
     let columns = child("columns")?;
     Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(invalid)?,
-        columns: stored_columns(&fields[columns], leaves.column(columns), offset, typed_columns),
+        columns: stored_columns(fields.get(columns).ok_or_else(|| invalid("Missing metadata field: columns"))?, leaves.column(columns), offset, typed_columns),
     })
 }
 
@@ -1491,7 +1494,7 @@ fn stored_statistics(field: &Field, array: &dyn Array, row: usize) -> Option<Sto
     }
     let offsets = list.value_offsets();
     Some(StoredStatistics { field: Arc::clone(item), records: Arc::clone(list.values()),
-        rows: offsets[row] as usize..offsets[row + 1] as usize })
+        rows: *offsets.get(row)? as usize..*offsets.get(row + 1)? as usize })
 }
 
 fn required<'a>(fields: &'a StructFields<Value>, key: &str) -> Result<&'a Value> {

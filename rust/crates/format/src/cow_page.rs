@@ -152,11 +152,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub fn fences(&self) -> (&[u8], &[u8]) {
-        match self {
-            Self::Leaf(rows) => (&rows[0].key, &rows[rows.len() - 1].key),
-            Self::Branch(children) => (&children[0].first, &children[children.len() - 1].last),
-        }
+    /// The first and the last key. An empty page has none, and is refused.
+    pub fn fences(&self) -> Result<(&[u8], &[u8])> {
+        let fences = match self {
+            Self::Leaf(rows) => rows.first().zip(rows.last()).map(|(first, last)| (first.key.as_slice(), last.key.as_slice())),
+            Self::Branch(edges) => edges.first().zip(edges.last()).map(|(first, last)| (first.first.as_slice(), last.last.as_slice())),
+        };
+        fences.ok_or_else(|| invalid("A page must hold a row"))
     }
 }
 
@@ -262,8 +264,8 @@ impl LeafRows {
                 }
             }
             let stored = self.keys.value(mid);
-            let less = match (stored.first_chunk::<16>(), key.first_chunk::<16>()) {
-                (Some(a), Some(b)) => crate::probe::compare16(a, b).then_with(|| stored[16..].cmp(&key[16..])).is_lt(),
+            let less = match (stored.split_first_chunk::<16>(), key.split_first_chunk::<16>()) {
+                (Some((a, rest)), Some((b, other))) => crate::probe::compare16(a, b).then_with(|| rest.cmp(other)).is_lt(),
                 _ => stored < key,
             };
             if less {
@@ -299,7 +301,7 @@ impl LeafRows {
 pub struct BranchRows {
     firsts: BinaryArray,
     lasts: BinaryArray,
-    digests: FixedSizeBinaryArray,
+    digests: Vec<PageDigest>,
     lengths: UInt64Array,
     summaries: BinaryArray,
     addresses: Vec<PhysicalObjectName>,
@@ -308,8 +310,8 @@ pub struct BranchRows {
 
 impl BranchRows {
     pub fn into_edges(self, range: Option<&Range<Vec<u8>>>) -> Vec<Edge> {
-        (0..self.firsts.len())
-            .filter_map(|row| {
+        self.addresses.iter().zip(&self.digests).enumerate()
+            .filter_map(|(row, (address, digest))| {
                 let (first, last) = (self.firsts.value(row), self.lasts.value(row));
                 if range.is_some_and(|range| {
                     last < range.start.as_slice() || first >= range.end.as_slice()
@@ -320,10 +322,8 @@ impl BranchRows {
                     first: first.to_vec(),
                     last: last.to_vec(),
                     root: RootRef {
-                        address: self.addresses[row],
-                        digest: PageDigest(
-                            self.digests.value(row).try_into().expect("digest width"),
-                        ),
+                        address: *address,
+                        digest: *digest,
                         length: self.lengths.value(row),
                         height: self.child_height,
                         summary: self.summaries.value(row).to_vec(),
@@ -337,7 +337,7 @@ impl BranchRows {
 fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let place = footer_in(&bytes).map_err(invalid)?;
     let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(&bytes[place]).map_err(invalid)?;
+    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(invalid)?;
     let ipc_schema = footer
         .schema()
         .ok_or_else(|| invalid("Arrow footer has no schema"))?;
@@ -363,8 +363,8 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         .map_err(invalid)?
         .within(bytes.len())
         .ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let metadata = &bytes[metadata];
-    let header = &metadata[block_header(metadata).map_err(invalid)?];
+    let metadata = bytes.get(metadata).ok_or_else(|| invalid("Arrow block passes its file"))?;
+    let header = metadata.get(block_header(metadata).map_err(invalid)?).ok_or_else(|| invalid("Arrow block passes its file"))?;
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
     if (footer.version() != MetadataVersion::V1 && message.version() != footer.version())
         || usize::try_from(message.bodyLength()).ok() != Some(body.len())
@@ -418,10 +418,10 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
             .column(i)
             .as_any()
             .downcast_ref::<BinaryArray>()
-            .expect("validated binary column")
+            .ok_or_else(|| invalid("Unexpected Arrow page layout"))
     };
     if height == 0 {
-        let (keys, values) = (binary(0), binary(1));
+        let (keys, values) = (binary(0)?, binary(1)?);
         if (1..count).any(|row| keys.value(row - 1) >= keys.value(row)) {
             return Err(invalid("Leaf keys are out of order"));
         }
@@ -430,18 +430,22 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
             values: values.clone(),
         }));
     }
-    let (firsts, lasts, summaries) = (binary(0), binary(1), binary(4));
+    let (firsts, lasts, summaries) = (binary(0)?, binary(1)?, binary(4)?);
     let digests = batch
         .column(2)
         .as_any()
         .downcast_ref::<FixedSizeBinaryArray>()
-        .expect("validated digest column");
+        .ok_or_else(|| invalid("Unexpected Arrow page layout"))?
+        .iter()
+        .map(|digest| digest.and_then(|digest| digest.try_into().ok()).map(PageDigest))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| invalid("Unexpected Arrow page layout"))?;
     let lengths = batch
         .column(3)
         .as_any()
         .downcast_ref::<UInt64Array>()
-        .expect("validated length column");
-    let allocations = binary(5);
+        .ok_or_else(|| invalid("Unexpected Arrow page layout"))?;
+    let allocations = binary(5)?;
     let addresses = (0..count)
         .map(|row| decode_allocation(allocations.value(row)))
         .collect::<Result<Vec<_>>>()?;
@@ -456,7 +460,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     Ok(DecodedPage::Branch(BranchRows {
         firsts: firsts.clone(),
         lasts: lasts.clone(),
-        digests: digests.clone(),
+        digests,
         lengths: lengths.clone(),
         summaries: summaries.clone(),
         addresses,

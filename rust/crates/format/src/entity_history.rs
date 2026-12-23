@@ -18,7 +18,7 @@ use tiling::{Fault, Span, Tiling};
 use crate::event::EncodedEvent;
 use crate::arrow_tail::footer_in;
 use crate::field;
-use crate::ipc::read::file_block;
+use crate::ipc::{funded::sole_grant, read::file_block};
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 
@@ -106,10 +106,16 @@ impl HistoryRange {
 
     pub fn read(self, bytes: Buffer) -> Result<HistoryPage> {
         let batch = self.read_batch(bytes, schema())?;
-        if batch.columns()[..6].iter().any(|array| array.null_count() != 0) {
+        if batch.columns().iter().take(6).any(|array| array.null_count() != 0) {
             return Err(invalid("Entity history contains a null header"));
         }
-        Ok(HistoryPage(batch))
+        Ok(HistoryPage {
+            iids: binary(&batch, 0)?.clone(),
+            origins: binary(&batch, 6)?.clone(),
+            keys: batch.column(7).as_any().downcast_ref::<arrow_array::BinaryArray>().ok_or_else(wrong_layout)?.clone(),
+            positions: binary(&batch, 8)?.clone(),
+            batch,
+        })
     }
 
     pub fn read_forward(self, bytes: Buffer, columns: usize, column: usize, memory: &Arc<MemoryBudget>) -> Result<ForwardPage> {
@@ -161,7 +167,7 @@ impl HistoryRange {
         verify(bytes, self.length, self.digest)?;
         let place = footer_in(bytes).map_err(invalid)?;
         let footer_length = place.len();
-        let footer = arrow_ipc::root_as_footer(&bytes[place])
+        let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?)
             .map_err(|error| invalid(format!("Unable to get root as footer: {error:?}")))?;
         Ok((footer, footer_length))
     }
@@ -170,7 +176,7 @@ impl HistoryRange {
         if batch.num_rows() != self.rows as usize || batch.column(0).null_count() != 0 {
             return Err(invalid("History range does not account for every row"));
         }
-        let iids = binary(batch, 0);
+        let iids = binary(batch, 0)?;
         if iids.value(0) != self.first.0 || iids.value(self.rows as usize - 1) != self.last.0
             || (1..self.rows as usize).any(|row| iids.value(row - 1) > iids.value(row)) {
             return Err(invalid("History range has inconsistent IID fences"));
@@ -211,7 +217,7 @@ fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
     let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(invalid)?.within(bytes.len())
         .ok_or_else(|| invalid("Arrow block exceeds its file"))?;
     let (start, length) = (metadata.start, body.end - metadata.start);
-    if length < 4 || (length < 8 && bytes[start..start + 4] == [0xff; 4]) {
+    if length < 4 || (length < 8 && bytes.get(start..start + 4) == Some(&[0xff; 4][..])) {
         return Err(invalid("Arrow block has a truncated prefix"));
     }
     Ok(bytes.slice_with_length(start, length))
@@ -220,14 +226,14 @@ fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
 fn forward_projection_bytes(block: &arrow_ipc::Block, bytes: &[u8], columns: usize, rows: usize,
     projection: &[usize]) -> Result<Option<usize>> {
     let metadata = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let prefix = if bytes[..4] == [0xff; 4] { 8 } else { 4 };
+    let prefix = if bytes.starts_with(&[0xff; 4]) { 8 } else { 4 };
     let header = bytes.get(prefix..metadata).ok_or_else(wrong_layout)?;
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
     let Some(batch) = message.header_as_record_batch().filter(|batch| batch.compression().is_none()) else {
         return Ok(None);
     };
     if batch.length() != rows as i64 { return Err(invalid("History range does not account for every row")); }
-    let body = &bytes[metadata..];
+    let body = bytes.get(metadata..).ok_or_else(wrong_layout)?;
     let buffer_count = columns.checked_mul(2).ok_or_else(wrong_layout)?;
     let nodes = batch.nodes().filter(|nodes| nodes.len() == columns).ok_or_else(wrong_layout)?;
     let buffers = batch.buffers().filter(|buffers| buffers.len() == buffer_count).ok_or_else(wrong_layout)?;
@@ -254,7 +260,7 @@ fn forward_projection_bytes(block: &arrow_ipc::Block, bytes: &[u8], columns: usi
 fn forward_buffer<'a>(body: &'a [u8], buffer: &arrow_ipc::Buffer) -> Result<&'a [u8]> {
     let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
     let length = usize::try_from(buffer.length()).map_err(invalid)?;
-    field::span(offset, length, body.len()).map(|span| &body[span]).map_err(|_| wrong_layout())
+    field::span(offset, length, body.len()).ok().and_then(|span| body.get(span)).ok_or_else(wrong_layout)
 }
 
 fn forward_schema(columns: usize) -> SchemaRef {
@@ -268,8 +274,8 @@ fn forward_fields(columns: usize) -> impl Iterator<Item = Field> {
     ].into_iter().chain((0..columns).map(|index| Field::new(format!("revision_{index}"), DataType::FixedSizeBinary(REVISION_WIDTH), true)))
 }
 
-fn binary(batch: &RecordBatch, column: usize) -> &FixedSizeBinaryArray {
-    batch.column(column).as_any().downcast_ref::<FixedSizeBinaryArray>().expect("validated binary layout")
+fn binary(batch: &RecordBatch, column: usize) -> Result<&FixedSizeBinaryArray> {
+    batch.column(column).as_any().downcast_ref::<FixedSizeBinaryArray>().ok_or_else(wrong_layout)
 }
 
 pub struct ForwardPage {
@@ -279,13 +285,13 @@ pub struct ForwardPage {
 
 impl ForwardPage {
     pub fn revision(&self, row: usize, iid: Iid, origin: EventOrigin) -> Result<Option<[u8; 32]>> {
-        if row >= self.batch.num_rows() || binary(&self.batch, 0).value(row) != iid.0
-            || binary(&self.batch, 1).is_null(row)
-            || binary(&self.batch, 1).value(row) != origin.0 {
+        if row >= self.batch.num_rows() || binary(&self.batch, 0)?.value(row) != iid.0
+            || binary(&self.batch, 1)?.is_null(row)
+            || binary(&self.batch, 1)?.value(row) != origin.0 {
             return Err(unidentified_event());
         }
-        let values = binary(&self.batch, 2);
-        Ok(values.is_valid(row).then(|| values.value(row).try_into().expect("revision width")))
+        let values = binary(&self.batch, 2)?;
+        values.is_valid(row).then(|| values.value(row).try_into().map_err(|_| wrong_layout())).transpose()
     }
 }
 
@@ -293,41 +299,43 @@ fn wrong_layout() -> Anomaly { invalid("History range has the wrong Arrow layout
 
 fn unidentified_event() -> Anomaly { invalid("Forward witness does not identify the resolved event") }
 
-pub struct HistoryPage(RecordBatch);
+pub struct HistoryPage {
+    batch: RecordBatch,
+    iids: FixedSizeBinaryArray,
+    origins: FixedSizeBinaryArray,
+    keys: arrow_array::BinaryArray,
+    positions: FixedSizeBinaryArray,
+}
 
 impl HistoryPage {
-    fn iids(&self) -> &FixedSizeBinaryArray {
-        self.0.column(0).as_any().downcast_ref::<FixedSizeBinaryArray>().expect("history IID layout")
-    }
-
-    fn iid(&self, row: usize) -> Iid { Iid(self.iids().value(row).try_into().expect("history IID width")) }
+    #[allow(clippy::expect_used, reason = "`HistoryRange::read` compares the schema, which fixes an IID at 16 bytes.")]
+    fn iid(&self, row: usize) -> Iid { Iid(self.iids.value(row).try_into().expect("history IID width")) }
 
     pub fn rows<'a>(&'a self, keys: &'a BTreeSet<Iid>) -> impl Iterator<Item = usize> + 'a {
-        let keys = keys.range(self.iid(0)..=self.iid(self.0.num_rows() - 1));
+        let keys = keys.range(self.iid(0)..=self.iid(self.batch.num_rows() - 1));
         keys.flat_map(move |key| {
-            let first = cut::partition_places(0, self.0.num_rows(), |row| self.iid(row) < *key);
-            (first..self.0.num_rows()).take_while(move |&row| self.iid(row) == *key)
+            let first = cut::partition_places(0, self.batch.num_rows(), |row| self.iid(row) < *key);
+            (first..self.batch.num_rows()).take_while(move |&row| self.iid(row) == *key)
         })
     }
 
     /// The event's complete entity key, recorded where its table keeps one.
     pub fn entity_key(&self, row: usize) -> Option<&[u8]> {
-        let keys = self.0.column(7).as_any().downcast_ref::<arrow_array::BinaryArray>().expect("history key layout");
-        keys.is_valid(row).then(|| keys.value(row))
+        self.keys.is_valid(row).then(|| self.keys.value(row))
     }
 
     pub fn event(&self, row: usize) -> Result<(EventHeader, Option<EventOrigin>)> {
-        let time = |column: usize| Timestamp(self.0.column(column).as_primitive::<Int64Type>().value(row));
-        let origins = self.0.column(6).as_any().downcast_ref::<FixedSizeBinaryArray>().expect("history origin layout");
-        let origin = origins.is_valid(row).then(|| EventOrigin(origins.value(row).try_into().expect("history origin width")));
-        let op = match self.0.column(4).as_primitive::<UInt8Type>().value(row) {
+        let time = |column: usize| Timestamp(self.batch.column(column).as_primitive::<Int64Type>().value(row));
+        let origin = self.origins.is_valid(row).then(|| self.origins.value(row).try_into().map(EventOrigin)).transpose()
+            .map_err(|_| wrong_layout())?;
+        let op = match self.batch.column(4).as_primitive::<UInt8Type>().value(row) {
             0 => EventOp::Put, 1 => EventOp::Delete, 2 => EventOp::Erase, 3 => EventOp::Redacted,
             _ => return Err(invalid("Entity history contains an unknown operation")),
         };
-        let positions = self.0.column(8).as_any().downcast_ref::<FixedSizeBinaryArray>().expect("history position layout");
-        let position = positions.is_valid(row).then(|| EventPosition::from_bytes(positions.value(row).try_into().expect("history position width")));
+        let position = self.positions.is_valid(row).then(|| self.positions.value(row).try_into().map(EventPosition::from_bytes))
+            .transpose().map_err(|_| wrong_layout())?;
         Ok((EventHeader { position, iid: self.iid(row), system_from: time(1), valid_time: Interval::new(time(2), time(3))?,
-            commit_position: self.0.column(5).as_primitive::<UInt32Type>().value(row), op }, origin))
+            commit_position: self.batch.column(5).as_primitive::<UInt32Type>().value(row), op }, origin))
     }
 }
 
@@ -382,7 +390,7 @@ impl<W: Write> Write for RangeSink<'_, W> {
             return Err(io::Error::other("History exceeds its page or directory allowance"));
         }
         let written = self.sink.write(bytes)?;
-        self.digest.update(&bytes[..written]);
+        self.digest.update(bytes.get(..written).ok_or_else(|| io::Error::other("History output took more bytes than it was given"))?);
         self.length += written;
         Ok(written)
     }
@@ -457,7 +465,8 @@ impl<W: Write> HistoryWriter<W> {
             let encode_bound = batch.get_array_memory_size().checked_add(4096)
                 .ok_or_else(|| invalid("Entity history page size overflow"))?;
             let _encode = self.charge.budget().reserve(encode_bound)?;
-            self.write_range(page, first, low.expect("nonempty range"), high.expect("nonempty range"), &batch)?;
+            let (Some(low), Some(high)) = (low, high) else { return Err(invalid("History range has no rows")) };
+            self.write_range(page, first, low, high, &batch)?;
         }
         Ok(())
     }
@@ -503,14 +512,16 @@ impl<W: Write> HistoryWriter<W> {
                     } else { values.append_null()?; }
                 }
             }
-            let iids: arrow_array::ArrayRef = match iids {
-                Some(iids) => Arc::clone(iids.finish()?.array()),
-                None => Arc::new(plain_iids.expect("plain IIDs are available").slice(first, len)),
+            let iids: arrow_array::ArrayRef = match (iids, plain_iids) {
+                (Some(iids), _) => Arc::clone(iids.finish()?.array()),
+                (None, Some(plain)) => Arc::new(plain.slice(first, len)),
+                (None, None) => return Err(invalid("Primary page has no IIDs")),
             };
-            let origins: arrow_array::ArrayRef = match origin {
-                Some(origin) => Arc::clone(origin.finish()?.array()),
-                None => {
-                    let slice = origins.expect("source origins are available").slice(first, len);
+            let origins: arrow_array::ArrayRef = match (origin, origins) {
+                (Some(origin), _) => Arc::clone(origin.finish()?.array()),
+                (None, None) => return Err(invalid("Primary page has no event origins")),
+                (None, Some(origins)) => {
+                    let slice = origins.slice(first, len);
                     if slice.null_count() == 0 { Arc::new(slice) } else {
                         let mut valid = FundedNullBufferBuilder::with_capacity(&credit, len)?;
                         for row in 0..len { valid.append(slice.is_valid(row))?; }
@@ -531,7 +542,8 @@ impl<W: Write> HistoryWriter<W> {
                     .and_then(|body| bytes.checked_add(body)).ok_or_else(|| invalid("History range size exceeds memory"))
             })?;
             let _encode = self.charge.budget().reserve(bound)?;
-            self.write_range(page, first, low.expect("nonempty range"), high.expect("nonempty range"), &batch)?;
+            let (Some(low), Some(high)) = (low, high) else { return Err(invalid("History range has no rows")) };
+            self.write_range(page, first, low, high, &batch)?;
         }
         Ok(())
     }
@@ -545,7 +557,7 @@ impl<W: Write> HistoryWriter<W> {
         }
         let first = u32::try_from(first).map_err(invalid)?;
         self.offset.checked_add(MAX_RANGE_BYTES as u64).ok_or_else(|| invalid("History range offset overflow"))?;
-        let lease = Arc::get_mut(&mut self.charge).expect("unpublished history writer owns its directory");
+        let lease = sole_grant(&mut self.charge)?;
         if directory_end > lease.bytes() {
             lease.grow_to((lease.bytes() * 2).min(MAX_ROOT_BYTES))?;
         }
@@ -580,7 +592,8 @@ impl<W: Write> HistoryWriter<W> {
     pub fn finish(mut self) -> Result<(W, HistoryRoot)> {
         if self.failed_range { return Err(invalid("History contains an incomplete range")); }
         let count = ((self.directory.len() - 44) / ENTRY_BYTES) as u32;
-        self.directory[40..44].copy_from_slice(&count.to_le_bytes());
+        self.directory.get_mut(40..44).ok_or_else(|| invalid("Entity history directory has no header"))?
+            .copy_from_slice(&count.to_le_bytes());
         let root = HistoryRoot { offset: self.offset, length: self.directory.len() as u32, digest: Sha256::digest(&self.directory).into() };
         self.sink.write_all(&self.directory).map_err(invalid)?;
         self.sink.flush().map_err(invalid)?;
@@ -630,7 +643,7 @@ fn history_range_reuses_authenticated_arrow_buffers() {
 
     let decoded = range.read(file).unwrap();
     drop(encoded);
-    assert!(inside.contains(&(decoded.iids().value(0).as_ptr() as usize)));
+    assert!(inside.contains(&(decoded.iids.value(0).as_ptr() as usize)));
     assert_eq!(decoded.0, reference);
     let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), decoded.0.schema_ref()).unwrap();
     writer.write(&decoded.0).unwrap();

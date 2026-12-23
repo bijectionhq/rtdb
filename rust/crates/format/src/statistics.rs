@@ -119,7 +119,7 @@ pub(crate) fn offset_page_children(columns: &StructArray, base: i32) -> Result<S
             return Ok(Arc::new(values));
         }
         if let Some(children) = array.as_any().downcast_ref::<ListArray>() {
-            let DataType::List(field) = array.data_type() else { unreachable!() };
+            let DataType::List(field) = array.data_type() else { return Err(invalid("Statistics children are not a list")) };
             let indices = downcast::<Int32Array>(children.values().as_ref())?;
             let values = indices.values().iter().copied().map(shift).collect::<Result<Vec<_>>>()?;
             let children = ListArray::try_new(field.clone(), children.offsets().clone(),
@@ -148,7 +148,8 @@ fn event_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<Ve
             Ok(index) => {
                 let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?;
                 if name == "_system_from" && has_redacted {
-                    output[(column - base) as usize].flavours.insert("redacted?".into(), Flavour::Presence);
+                    output.get_mut((column - base) as usize)
+                        .ok_or_else(|| invalid("Statistics lost the system time column"))?.flavours.insert("redacted?".into(), Flavour::Presence);
                 }
             }
             Err(_) if name == "_recency" => {}
@@ -264,7 +265,7 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
     let flavours: rtdb_value::ordered::OrderedSet<&String> = columns.iter().flat_map(|column| column.flavours.keys()).collect();
     for name in flavours {
         let cells = || columns.iter().map(|column| column.flavours.get(name));
-        let example = cells().flatten().next().expect("flavour came from a page column");
+        let Some(example) = cells().flatten().next() else { continue };
         let nulls = || (cells().any(|cell| cell.is_none())).then(|| NullBuffer::from(cells().map(|cell| cell.is_some()).collect::<Vec<_>>()));
         let (nullable, array): (bool, ArrayRef) = match example {
             Flavour::Presence => (cells().any(|cell| cell.is_none()), Arc::new(BooleanArray::from_iter(
@@ -337,9 +338,10 @@ fn build_blooms<'a>(
     }
 
     let mut values = vec![0u8; end as usize];
-    for (bloom, span) in blooms.zip(offsets.windows(2)) {
+    for (bloom, (start, end)) in blooms.zip(offsets.iter().zip(offsets.iter().skip(1))) {
         if let Some(bloom) = bloom {
-            let mut target = &mut values[span[0] as usize..span[1] as usize];
+            let mut target = values.get_mut(*start as usize..*end as usize)
+                .ok_or_else(|| invalid("Bloom metadata offsets pass its bytes"))?;
             bloom.write_bytes(&mut target)?;
             if !target.is_empty() {
                 return Err(invalid("Bloom metadata serialized size disagrees with its offset"));
@@ -365,7 +367,7 @@ fn visible_run_spans<R: RunEndIndexType>(
     };
     let offset = runs.offset();
     let mut start = rows.start;
-    let spans = runs.run_ends().values()[physical.clone()].iter().map(move |end| {
+    let spans = runs.run_ends().values().iter().skip(physical.start).take(physical.len()).map(move |end| {
         let end = (end.as_usize() - offset).min(rows.end);
         let span = start..end;
         start = end;
@@ -454,8 +456,9 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
             // other's elements, so the pair is summarized by its count alone.
             let child = match statistics.flavours.get(name) {
                 Some(Flavour::Child(first)) => {
-                    let elements = |index: i32| output[(index - base) as usize].count;
-                    let count = elements(*first).saturating_add(elements(child));
+                    let elements = |index: i32| output.get((index - base) as usize).map(|column| column.count)
+                        .ok_or_else(|| invalid("Statistics lost a list element column"));
+                    let count = elements(*first)?.saturating_add(elements(child)?);
                     let merged = i32::try_from(output.len()).ok().and_then(|index| index.checked_add(base))
                         .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))?;
                     output.push(ColumnSummary { name: element.name().clone(), root: false, count, flavours: StructFields::default() });

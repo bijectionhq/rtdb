@@ -146,10 +146,9 @@ fn encode_stored_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
         Value::Decimal(dec) => {
             let mut buf = [0u8; 16];
             let raw = dec.unscaled.as_slice();
-            let copy_len = raw.len().min(16);
             let fill = if raw.first().is_some_and(|b| b & 0x80 != 0) { 0xff } else { 0x00 };
             buf.fill(fill);
-            buf[16 - copy_len..].copy_from_slice(&raw[raw.len() - copy_len..]);
+            for (to, from) in buf.iter_mut().rev().zip(raw.iter().rev()) { *to = *from; }
             let unscaled = i128::from_be_bytes(buf);
             let scale = u8::try_from(dec.scale).unwrap_or(0);
             encoder.write_decimal(scale, unscaled);
@@ -246,7 +245,7 @@ impl PageDirectory {
     pub fn capture_bytes(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let place = footer_in(data).map_err(invalid)?;
         let charge = memory.reserve(allocation_bound(place.len())?)?;
-        let footer = data[place.clone()].to_vec();
+        let footer = data.get(place.clone()).ok_or_else(|| invalid("Arrow footer passes its file"))?.to_vec();
         Self::from_footer(place.start as u64, footer, charge, |range| {
             let start = usize::try_from(range.start).map_err(invalid)?;
             let end = usize::try_from(range.end).map_err(invalid)?;
@@ -430,14 +429,19 @@ impl PageDirectory {
 
     /// Evaluate distinct page numbers in physical order and scatter decisions to request order.
     pub fn evaluate_pages(&self, pages: &[usize], compiled: &CompiledZoneMapQuery) -> Vec<ZoneMapDecision> {
-        if pages.windows(2).all(|pair| pair[0] < pair[1]) {
+        if pages.is_sorted_by(|page, next| page < next) {
             return pages.iter().map(|&page| self.evaluate_compiled_zone_map_query(page, compiled)).collect();
         }
-        let order = crate::probe::permutation(pages);
         let mut decisions = vec![ZoneMapDecision::MayMatch; pages.len()];
-        for group in order.chunk_by(|&a, &b| pages[a] == pages[b]) {
-            let decision = self.evaluate_compiled_zone_map_query(pages[group[0]], compiled);
-            for &index in group { decisions[index] = decision; }
+        let mut decided = None;
+        for index in crate::probe::permutation(pages) {
+            let (Some(&page), Some(slot)) = (pages.get(index), decisions.get_mut(index)) else { continue };
+            let decision = match decided {
+                Some((last, decision)) if last == page => decision,
+                _ => self.evaluate_compiled_zone_map_query(page, compiled),
+            };
+            decided = Some((page, decision));
+            *slot = decision;
         }
         decisions
     }
@@ -610,14 +614,17 @@ impl PageDirectory {
         } else {
             return Err(invalid("Unknown page directory format"));
         };
-        let footer_start = u64::from_le_bytes(header[8..16].try_into().expect("directory header width"));
-        let footer_length = u32::from_le_bytes(header[16..20].try_into().expect("directory header width")) as usize;
+        let mut place = header.get(8..).unwrap_or_default();
+        let (Some(footer_start), Some(footer_length)) = (field::u64_le(&mut place), field::u32_le(&mut place)) else {
+            return Err(invalid("Unknown page directory format"));
+        };
+        let footer_length = footer_length as usize;
         let footer_end = HEADER_LEN.checked_add(footer_length).ok_or_else(|| invalid("Run directory length overflow"))?;
         let footer = bytes.get(HEADER_LEN..footer_end).ok_or_else(|| invalid("Run directory is truncated"))?;
         let decoder = decoder(footer, footer_start)?;
         let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
             .ok_or_else(|| invalid("Frame digest length overflow"))?;
-        let mut rest = &bytes[footer_end..];
+        let mut rest = bytes.get(footer_end..).unwrap_or_default();
         let digest_slice = field::take(&mut rest, digest_bytes)
             .ok_or_else(|| invalid("Frame digest count differs from page count"))?;
 
@@ -680,7 +687,7 @@ impl PageDirectory {
             .ok_or_else(|| invalid("Run file length overflow"))?;
         Ok((Self {
             footer_start, footer: footer.to_vec(),
-            digests: digest_slice.chunks_exact(DIGEST_LEN).map(|digest| digest.try_into().expect("digest width")).collect(),
+            digests: digest_slice.as_chunks::<DIGEST_LEN>().0.to_vec(),
             audit,
             zone_maps,
             charge,
@@ -734,8 +741,9 @@ pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &
 fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
     while remaining != 0 {
         let length = remaining.min(buffer.len() as u64) as usize;
-        reader.read_exact(&mut buffer[..length]).map_err(invalid)?;
-        feed(&buffer[..length]);
+        let (chunk, _) = buffer.split_at_mut(length);
+        reader.read_exact(chunk).map_err(invalid)?;
+        feed(chunk);
         remaining -= length as u64;
     }
     Ok(())

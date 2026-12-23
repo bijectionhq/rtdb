@@ -164,7 +164,7 @@ impl Writer<'_> {
             height,
             summary: Vec::new(),
         };
-        let (first, last) = page.fences();
+        let (first, last) = page.fences()?;
         Ok(Edge {
             first: first.to_vec(),
             last: last.to_vec(),

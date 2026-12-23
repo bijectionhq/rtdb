@@ -125,6 +125,7 @@ impl MemoryHashTrie {
     }
 
     /// Every node once: the leaves in bucket order, each child before its branch, and the root last.
+    #[allow(clippy::unreachable, reason = "`nodes_of` lists as a leaf only a node that opens as one.")]
     pub fn stored_order(&self) -> impl Iterator<Item = StoredNode<'_>> {
         nodes_of(&self.root).into_iter().map(|node| match node {
             Listed::Leaf(node) => {
@@ -137,10 +138,10 @@ impl MemoryHashTrie {
 
     pub fn leaves(&self) -> Vec<&Leaf> {
         let mut leaves = Vec::new();
-        self.try_visit_leaves::<Infallible>(|leaf| {
+        let Ok(()) = self.try_visit_leaves::<Infallible>(|leaf| {
             leaves.push(leaf);
             Ok(())
-        }).unwrap();
+        });
         leaves
     }
 
@@ -172,8 +173,7 @@ impl MemoryHashTrie {
             log_limit: self.config.log_limit,
             page_limit: self.config.page_limit,
         };
-        if rows.len() == 1 {
-            let row = rows.next().unwrap();
+        if rows.len() == 1 && let Some(row) = rows.next() {
             let iid = reader.iid(row)?;
             return Ok(Self { root: insert_row(&self.root, row, &iid.0, insert)?, config: self.config });
         }
@@ -200,14 +200,19 @@ impl Node for Arc<TrieNode> {
         }
     }
 
+    #[allow(clippy::unreachable, reason = "`insert_step` logs a row only in a node that opened as a leaf.")]
     fn logged(&self, log: Vec<u32>) -> Self {
         let TrieNode::Leaf(leaf) = self.as_ref() else { unreachable!("a branch has no log") };
         Arc::new(TrieNode::Leaf(Leaf::new(leaf.path.clone(), Arc::clone(&leaf.data), log.into_boxed_slice())))
     }
 
-    fn regrown(&self, mut next: [Option<Self>; 4]) -> Self {
+    #[allow(clippy::unreachable, reason = "`insert_step` regrows only a node that opened as a branch.")]
+    fn regrown(&self, next: [Option<Self>; 4]) -> Self {
         let TrieNode::Branch { path, children } = self.as_ref() else { unreachable!("a leaf has no children") };
-        let children = std::array::from_fn(|bucket| next[bucket].take().or_else(|| children[bucket].clone()));
+        let mut children = children.clone();
+        for (child, next) in children.iter_mut().zip(next) {
+            if next.is_some() { *child = next; }
+        }
         Arc::new(TrieNode::Branch { path: path.clone(), children })
     }
 }

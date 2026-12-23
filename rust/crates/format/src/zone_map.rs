@@ -103,8 +103,10 @@ pub fn salted_unit_tag(zone_map_salt: &[u8; 32], unit_digest: &[u8; 32]) -> [u8;
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-single-unit/v1\0");
     hash.update(zone_map_salt);
     hash.update(unit_digest);
-    let digest = hash.finalize();
-    digest[..16].try_into().expect("SHA-256 has 32 bytes")
+    // The tag is the first half of the digest.
+    let mut tag = [0; 16];
+    for (to, from) in tag.iter_mut().zip(hash.finalize()) { *to = from; }
+    tag
 }
 
 /// Half-open valid-time query window `[from, to)` in microseconds.
@@ -828,7 +830,7 @@ impl CompiledLabelLattice {
             let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;
             Stems::admit(bytes.as_chunks::<32>().0.to_vec()).ok_or_else(|| invalid("Noncanonical label lattice"))
         }
-        let width = take(rest, 1)?[0];
+        let [width] = field::array(rest).ok_or_else(truncated)?;
         match width {
             0..=128 => {
                 let stems = Dictionary::new(tags(rest, usize::from(width))?).ok_or_else(|| invalid("Invalid label lattice width"))?;

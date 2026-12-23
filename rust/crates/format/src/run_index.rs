@@ -256,7 +256,7 @@ impl PointDirectory {
             return Err(invalid("Invalid run index prefix header"));
         }
         let exact = header.starts_with(MAGIC);
-        let mut header = &header[12..];
+        let mut header = header.get(12..).unwrap_or_default();
         let node_count = take_u32(&mut header)? as usize;
         let directory_length = take_u32(&mut header)? as usize;
         let (directory, mut topology) = body.split_at_checked(directory_length)

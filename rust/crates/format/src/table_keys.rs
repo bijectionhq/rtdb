@@ -273,7 +273,7 @@ impl PartGroup {
 impl fmt::Display for PartGroup {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let parent = self.parent.to_string();
-        write!(output, "g{}", &parent[1..])
+        write!(output, "g{}", parent.strip_prefix('l').ok_or(fmt::Error)?)
     }
 }
 
@@ -300,17 +300,18 @@ impl ArtefactPack {
 
     pub fn new(mut members: Vec<TrieKey>) -> Result<Self> {
         members.sort_by(|a, b| a.part().cmp(b.part()));
+        let recency = members.first().map(TrieKey::recency);
         let length = members.iter().map(|key| key.to_string().len() + 1).sum::<usize>();
         if !(2..=Self::MAX_MEMBERS).contains(&members.len()) || length > 512
-            || members.iter().any(|key| key.level() == 0 || key.recency() != members[0].recency())
-            || members.windows(2).any(|pair| pair[1].part().starts_with(pair[0].part())) {
+            || members.iter().any(|key| key.level() == 0 || Some(key.recency()) != recency)
+            || members.iter().zip(members.iter().skip(1)).any(|(key, next)| next.part().starts_with(key.part())) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK, "An artefact pack needs bounded, disjoint primary members with a shared recency"));
         }
         Ok(Self(members))
     }
 
     pub fn members(&self) -> &[TrieKey] { &self.0 }
-    pub fn recency(&self) -> Option<CivilDate> { self.0[0].recency() }
+    pub fn recency(&self) -> Option<CivilDate> { self.0.first().and_then(TrieKey::recency) }
 }
 
 impl ArtefactOwner {
@@ -378,27 +379,32 @@ impl FromStr for TrieKey {
             }
             None => 0,
         };
-        if !(parts.len() == 3 || parts.len() == 4) { return Err(invalid_storage_key(key)); }
-        let level = signed_position(parts[0].strip_prefix('l').ok_or_else(|| invalid_storage_key(key))?)?;
-        let recency = parts[1].strip_prefix('r').ok_or_else(|| invalid_storage_key(key))?;
+        let (level, recency, part, through) = match parts.as_slice() {
+            [level, recency, through] => (level, recency, None, through),
+            [level, recency, part, through] => (level, recency, Some(part), through),
+            _ => return Err(invalid_storage_key(key)),
+        };
+        let level = signed_position(level.strip_prefix('l').ok_or_else(|| invalid_storage_key(key))?)?;
+        let recency = recency.strip_prefix('r').ok_or_else(|| invalid_storage_key(key))?;
         let recency = if recency == "c" {
             None
         } else {
             let recency = recency.strip_prefix('+').unwrap_or(recency);
             if !(5..=13).contains(&recency.len()) || !recency.bytes().all(|c| c.is_ascii_digit()) { return Err(invalid_storage_key(key)); }
-            let split = recency.len() - 4;
-            let year = recency[..split].parse::<i32>().map_err(|_| invalid_storage_key(key))?;
-            let month = recency[split..split + 2].parse::<u32>().map_err(|_| invalid_storage_key(key))?;
-            let day = recency[split + 2..].parse::<u32>().map_err(|_| invalid_storage_key(key))?;
+            let (year, day) = recency.split_at(recency.len() - 4);
+            let (month, day) = day.split_at(2);
+            let year = year.parse::<i32>().map_err(|_| invalid_storage_key(key))?;
+            let month = month.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
+            let day = day.parse::<u32>().map_err(|_| invalid_storage_key(key))?;
             if !(1..=12).contains(&month) || !(1..=31).contains(&day) { return Err(invalid_storage_key(key)); }
             Some(CivilDate::from_ymd(year, month, day.min(CivilDate::month_length(year, month))).map_err(|_| invalid_storage_key(key))?)
         };
-        let part = if parts.len() == 4 {
-            let digits = parts[2].strip_prefix('p').ok_or_else(|| invalid_storage_key(key))?;
+        let part = if let Some(part) = part {
+            let digits = part.strip_prefix('p').ok_or_else(|| invalid_storage_key(key))?;
             if digits.is_empty() || !digits.bytes().all(|c| (b'0'..=b'3').contains(&c)) { return Err(invalid_storage_key(key)); }
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
-        let through = parse_lex_hex(parts.last().unwrap().strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
+        let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
         Ok(Self::new(level, recency, part, Version(through))?.with_epoch(epoch))
     }
 }
@@ -533,7 +539,7 @@ impl FromStr for ObjectId {
             }
             let mut digest = [0; 32];
             for (i, byte) in digest.iter_mut().enumerate() {
-                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+                *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
             }
             Some(ObjectId {
                 database,

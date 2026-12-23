@@ -1243,7 +1243,7 @@ pub fn frame_transaction(
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
         return Ok(Some(tx));
     }
-    let Some(carried) = projection.local_transaction() else { return Ok(None); };
+    let Some(carried) = projection.local_transaction()? else { return Ok(None); };
     let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;
     Ok(Some(tx))
 }
