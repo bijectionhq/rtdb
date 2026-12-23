@@ -1,0 +1,68 @@
+{
+  "summary": "A request for a database whose writer this node holds. Only a head that names the tenure of the seat the request entered accepts it, a seat is released only after the head was seen to have left it, and each check of the head follows an entry of its own. `rank` and `posture` have no contract here. That every wait ends is not proved: the park wait and the release are bound by the request's budget.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::held_step::Asking::turn": "rust/crates/cell/src/residency/held_step.rs",
+    "proof::laws::a_released_seat_never_answers": "verification/verus/held_seat/laws.rs",
+    "proof::laws::an_answer_is_final": "verification/verus/held_seat/laws.rs"
+  },
+  "controls": {
+    "an_unchecked_seat_accepts": {
+      "defect": "A seat accepts a request though its head was not checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Entering, AskingNews::Entered) => Self::Checking,",
+          "replace": "(Self::Entering, AskingNews::Entered) => Self::Accepted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stale_seat_accepts": {
+      "defect": "A seat that the head left accepts the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Checking, AskingNews::Stale) => Self::Releasing,",
+          "replace": "(Self::Checking, AskingNews::Stale) => Self::Accepted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parking_seat_is_released": {
+      "defect": "A seat that parks is released as if the head had left it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "find": "(Self::Entering, AskingNews::Parking) => Self::AwaitingPark,",
+          "replace": "(Self::Entering, AskingNews::Parking) => Self::Releasing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/held_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

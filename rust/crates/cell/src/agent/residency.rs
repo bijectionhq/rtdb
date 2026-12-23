@@ -1,12 +1,15 @@
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, SegmentId};
+use futures::future::BoxFuture;
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, logkeeper_contract::effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
+use crate::residency::held_step::{Asking, AskingAct, AskingNews};
 use crate::residency::visit_step::{Owed, Pauses, SeatUse, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
@@ -91,6 +94,99 @@ impl Drop for InUse {
         if residency.residency.holdings.lock().leave(self.db_id, &self.attachment, tokio::time::Instant::from_std(residency.monotonic.now().into_std())) {
             residency.residency.rescheduled.notify_one();
         }
+    }
+}
+
+/// The held seat that a request entered, at the epoch it had then.
+struct EnteredSeat { hold: InUse, seat: Arc<Seat>, writer_epoch: u64 }
+
+/// One request for a database this node may hold ([`NodeServing::held_verdict`]). [`Asking`] decides.
+struct HeldDesk<'a> {
+    node: &'a NodeServing,
+    db_id: DatabaseId,
+    kind: WakeKind,
+    budget: &'a DispatchBudget,
+    /// `Some` from an entry until the seat proves stale.
+    entered: Option<EnteredSeat>,
+    /// What answers in place of the held seat. `None` lets the request go on from the head.
+    answer: Option<Result<(Verdict, Option<InUse>)>>,
+}
+
+impl Sources<Asking, AskingNews> for HeldDesk<'_> {
+    fn sources(&mut self, _: &Asking) -> Vec<((), BoxFuture<'_, AskingNews>)> { Vec::new() }
+}
+
+impl Desk<Asking, AskingNews> for HeldDesk<'_> {
+    fn hear(&mut self, news: AskingNews) -> AskingNews { news }
+
+    async fn carry_out(&mut self, act: AskingAct) -> AskingNews {
+        let done = match act {
+            AskingAct::Enter => self.enter(),
+            AskingAct::Check => self.check().await,
+            AskingAct::Release => {
+                self.entered = None;
+                self.node.acts.release_stale(Db(self.db_id.uuid()), self.budget).await.map(|()| AskingNews::LookAgain)
+            }
+            AskingAct::AwaitPark => self.await_park().await,
+            AskingAct::Follow => self.follow().await,
+        };
+        done.unwrap_or_else(|error| {
+            self.answer = Some(Err(error));
+            AskingNews::Settled
+        })
+    }
+}
+
+impl HeldDesk<'_> {
+    fn enter(&mut self) -> Result<AskingNews> {
+        let (entered, usage, withdrawn, writer_epoch, seat) = {
+            let mut holdings = self.node.residency.holdings.lock();
+            let entered = holdings.enter(self.db_id, matches!(self.kind, WakeKind::Erasure));
+            let Some((seated, current)) = holdings.get(&self.db_id) else { return Ok(AskingNews::Settled) };
+            (entered, current.usage, occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff, seated.writer_epoch(), Arc::clone(&seated.seat))
+        };
+        match entered {
+            Some(attachment) => {
+                let hold = InUse { residency: self.node.me.clone(), db_id: self.db_id, attachment: attachment? };
+                self.entered = Some(EnteredSeat { hold, seat, writer_epoch });
+                Ok(AskingNews::Entered)
+            }
+            None if usage == Usage::Parking => Ok(AskingNews::Parking),
+            None if withdrawn => Ok(AskingNews::Withdrawn),
+            None => Err(not_held()),
+        }
+    }
+
+    async fn check(&self) -> Result<AskingNews> {
+        let (node, db) = (self.node, Db(self.db_id.uuid()));
+        let Some(EnteredSeat { seat, writer_epoch, .. }) = &self.entered else { return Err(not_held()) };
+        let Some(observed) = node.seats.observe(db).await? else { return Ok(AskingNews::Stale) };
+        let serves = node.seats.serves(db, &observed, seat, *writer_epoch).await?.is_some()
+            && occupancy(seat).holds(*writer_epoch)
+            && node.residency.holdings.lock().get(&self.db_id).is_some_and(|(current, _)| {
+                Arc::ptr_eq(&current.seat, seat) && current.writer_epoch() == *writer_epoch
+            });
+        Ok(if serves { AskingNews::Serves } else { AskingNews::Stale })
+    }
+
+    /// Waits while the seat parks. A concurrent wake can seat the Cold successor after the idle park.
+    async fn await_park(&self) -> Result<AskingNews> {
+        let residency = &self.node.residency;
+        let finished = residency.parking_finished.notified();
+        tokio::pin!(finished);
+        // A park that ends after this look wakes the wait.
+        finished.as_mut().enable();
+        let parking = residency.holdings.lock().get(&self.db_id).is_some_and(|(_, current)| current.usage == Usage::Parking);
+        if parking { self.budget.run(finished).await.ok_or_else(dispatch_unavailable)?; }
+        Ok(AskingNews::LookAgain)
+    }
+
+    async fn follow(&mut self) -> Result<AskingNews> {
+        let node = self.node;
+        let writer = handed_off_writer(node.log(), Db(self.db_id.uuid()), node.seats.me()).await?.ok_or_else(not_held)?;
+        let to = node.presence.node_of(node.seats.cell(), writer, self.budget).await;
+        self.answer = Some(Ok((Verdict::Redirect { to }, None)));
+        Ok(AskingNews::Settled)
     }
 }
 
@@ -333,60 +429,13 @@ impl NodeServing {
     /// writer is released, and `None` lets the caller wake from the head as it is.
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
     async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
-        let db = Db(db_id.uuid());
-        loop {
-            let finished = self.residency.parking_finished.notified();
-            tokio::pin!(finished);
-            finished.as_mut().enable();
-            let (entered, usage, withdrawn, writer_epoch, serving) = {
-                let mut holdings = self.residency.holdings.lock();
-                let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));
-                let (seated, current) = holdings.get(&db_id)?;
-                (entered, current.usage, occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff, seated.writer_epoch(), Arc::clone(&seated.seat))
-            };
-            if let Some(entered) = entered {
-                let hold = match entered {
-                    Ok(attachment) => InUse { residency: self.me.clone(), db_id, attachment },
-                    Err(error) => return Some(Err(error)),
-                };
-                let serves = match self.seats.observe(db).await {
-                    Ok(Some(observed)) => self.seats.serves(db, &observed, &serving, writer_epoch).await,
-                    Ok(None) => Ok(None),
-                    Err(error) => Err(error),
-                };
-                match serves {
-                    Ok(Some(_))
-                        if occupancy(&serving).holds(writer_epoch)
-                            && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
-                                Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch() == writer_epoch
-                            }) =>
-                    {
-                        return Some(Ok((self.accept(db, writer_epoch), Some(hold))));
-                    }
-                    Ok(_) => {}
-                    Err(error) => return Some(Err(error)),
-                }
-                drop(hold);
-                if let Err(error) = self.acts.release_stale(db, budget).await { return Some(Err(error)); }
-                continue;
-            }
-            if usage == Usage::Parking {
-                // A concurrent wake can seat the Cold successor after the idle park.
-                if budget.run(finished).await.is_none() {
-                    return Some(Err(dispatch_unavailable()));
-                }
-                continue;
-            }
-            if !withdrawn {
-                return Some(Err(not_held()));
-            }
-            break;
+        let mut desk = HeldDesk { node: self, db_id, kind, budget, entered: None, answer: None };
+        match drive_exclusive(Asking::Entering, &mut desk, &mut ()).await {
+            Asking::Accepted => desk.entered.map(|entered| {
+                Ok((self.accept(Db(db_id.uuid()), entered.writer_epoch), Some(entered.hold)))
+            }),
+            _ => desk.answer,
         }
-        Some(match handed_off_writer(self.log(), db, self.seats.me()).await {
-            Ok(Some(writer)) => Ok((Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }, None)),
-            Ok(None) => Err(not_held()),
-            Err(error) => Err(error),
-        })
     }
 
     /// `Accept` at the serving scope of the held writer's tenure.

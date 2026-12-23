@@ -3993,6 +3993,13 @@ verification/verus/birth_release/area.json	-	verus	keep	r-w3-reclaim	RTDB.Erase.
 verification/verus/birth_release/area.json	birth_release	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
 verification/verus/birth_release/proof.rs	-	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
 verification/verus/birth_release/proof.rs	birth_release	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
+rust/crates/cell/src/residency/held_step.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/area.json	-	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/area.json	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/laws.rs	-	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/laws.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/proof.rs	-	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+verification/verus/held_seat/proof.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
 rust/crates/format/src/file_block.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active
 verification/verus/file_block/area.json	-	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active
 verification/verus/file_block/area.json	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active
