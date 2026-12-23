@@ -17,7 +17,7 @@ use futures::stream;
 use logkeeper_contract::KeyDigest;
 use logkeeper_contract::effects::WallClock;
 use rtdb_effects::actor::run_passes;
-use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
+use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
@@ -357,7 +357,7 @@ pub struct Agent {
 
 pub struct AgentParts {
     pub network: Arc<dyn rtdb_net::Network>,
-    pub job_client: MemberDialer<Job>,
+    pub job_client: MemberDialer<network_caps::Job>,
     pub monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     pub identity: NodeIdentity,

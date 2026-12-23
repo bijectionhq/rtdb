@@ -1405,6 +1405,10 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("maintain:{db}"));
         Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
     }
+    async fn wake_suspended_for_erases(&self, db: Db) -> Result<()> {
+        self.ops.lock().push(format!("suspended_erases:{db}"));
+        Ok(())
+    }
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
         self.ops.lock().push(format!("held_copies:{db}"));
         Ok(true)
@@ -1465,6 +1469,10 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn hold_fence_close(&self, issuer: rtdb_cell_due::due::HoldFenceClose) -> Result<rtdb_cell::peer::HoldCloseOutcome> {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
         Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::peer::HoldCloseOutcome::Nothing))
+    }
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+        self.ops.lock().push(format!("destroy_frames:{issuer}:{position}:{member}"));
+        Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
     }
     async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))

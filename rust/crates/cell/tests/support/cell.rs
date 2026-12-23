@@ -753,7 +753,7 @@ impl ScopedLogs {
 
     /// This cell's head registers, behind a port that can refuse head writes and the reads after one.
     pub fn refusing_heads(&self) -> Arc<RefusingHeads> {
-        Arc::new(RefusingHeads { inner: self.heads.clone(), refusals: AtomicUsize::new(0), reads: Mutex::new(HeadReads::Served) })
+        Arc::new(RefusingHeads { inner: self.heads.clone(), refusals: AtomicUsize::new(0), reads: Mutex::new(ReadGate::Served) })
     }
 
     pub fn node_with_registers(
@@ -783,20 +783,20 @@ impl ScopedLogs {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HeadReads { Served, UntilWrite, Refused }
+enum ReadGate { Served, UntilWrite, Refused }
 
 /// Refuses the next head writes `Busy`, which changes nothing in the register, or every read after the next head write.
 pub struct RefusingHeads {
     inner: Arc<logkeeper::MemoryRegisters>,
     refusals: AtomicUsize,
-    reads: Mutex<HeadReads>,
+    reads: Mutex<ReadGate>,
 }
 
 impl RefusingHeads {
     pub fn refuse(&self, writes: usize) { self.refusals.store(writes, Ordering::SeqCst); }
     pub fn outstanding(&self) -> usize { self.refusals.load(Ordering::SeqCst) }
-    pub fn refuse_reads_after_next_write(&self) { *self.reads.lock() = HeadReads::UntilWrite; }
-    pub fn refuses_reads(&self) -> bool { *self.reads.lock() == HeadReads::Refused }
+    pub fn refuse_reads_after_next_write(&self) { *self.reads.lock() = ReadGate::UntilWrite; }
+    pub fn refuses_reads(&self) -> bool { *self.reads.lock() == ReadGate::Refused }
 }
 
 impl logkeeper::Objects for RefusingHeads {
@@ -814,7 +814,7 @@ impl logkeeper::Objects for RefusingHeads {
         Box::pin(async move {
             let written = logkeeper::Objects::put_if(self.inner.as_ref(), key, bytes, condition).await?;
             let mut reads = self.reads.lock();
-            if head && *reads == HeadReads::UntilWrite { *reads = HeadReads::Refused; }
+            if head && *reads == ReadGate::UntilWrite { *reads = ReadGate::Refused; }
             Ok(written)
         })
     }
