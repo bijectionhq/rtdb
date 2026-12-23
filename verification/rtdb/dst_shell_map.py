@@ -133,6 +133,7 @@ OWN = re.compile(r"(?<![\w.])self\s*\.\Z")
 SEGMENT = re.compile(r"[A-Za-z_]\w*\Z")
 TITLE = re.compile(r"\b([A-Z]\w*)(?:::[A-Z]\w*)*")       # a variant after `Type::` is no type of its own
 CLOSURE = re.compile(r"\blet\s+(?:mut\s+)?([a-z_]\w*)\s*=\s*(?:async\s+)?(?:move\s+)?\|")
+BOUND = re.compile(r"\b([A-Z]\w*)\s*:(?!:)\s*((?:[^,<>{};()]|::|<[^<>]*>|\([^()]*\))+)")   # of a generic parameter
 PARAMETER = re.compile(r"([a-z_]\w*)\s*:(?!:)")
 WORD = re.compile(r"[A-Za-z_]\w*")
 USE = re.compile(r"\buse\s+([^;]+);")
@@ -187,6 +188,23 @@ def without_generics(text: str) -> str:
         elif depth == 0:
             out.append(c)
     return "".join(out)
+
+
+def after_generics(code: str, at: int) -> int:
+    """The bracket that opens the parameters of the function at `at`, after its generic ones."""
+    m = re.compile(r"fn\s+\w+\s*").match(code, at)
+    i = m.end() if m else at
+    if code[i:i + 1] == "<":
+        depth = 0
+        while i < len(code):
+            if code[i] == "<":
+                depth += 1
+            elif code[i] == ">" and code[i - 1] not in "-=":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+    return code.find("(", i)
 
 
 def impl_names(header: str) -> tuple[str, str]:
@@ -376,7 +394,7 @@ def read_file(path: str) -> dict:
                 self_type, trait = b["name"], b["name"]
             elif b["kind"] == "fn":
                 self_type = trait = ""
-        bracket = code.find("(", block["at"])
+        bracket = after_generics(code, block["at"])
         close = brackets.get(bracket, -1)
         params, has_self = None, False
         if kind == "fn" and 0 <= bracket < block["open"] and close > 0:
@@ -425,6 +443,9 @@ def read_file(path: str) -> dict:
             "own_test": whole_test or any(OWN_TEST_ATTR.search(a) for a in attrs_all),
             "trusted": any(TRUST_ATTR.search(a) for a in attrs_all),
             "calls": sorted(calls, key=repr), "names": frozenset(TITLE.findall(shape)), "span": (block["at"], block["end"]),
+            "bounds": {name: frozenset(TITLE.findall(traits)) for text in
+                       [code[b["at"]:b["open"]] for b in outer if b["kind"] == "impl"] + [code[block["at"]:block["open"]]]
+                       for name, traits in BOUND.findall(text)},
             "mods": tuple(b["name"] for b in outer if b["kind"] == "mod"),
         })
     gated = []
@@ -797,12 +818,12 @@ class Graph:
         visible = (self.ships_with if shipped else self.visible).get(crate, {crate})
         return [n for n in self.methods.get(name, ()) if self.fns[n]["crate"] in visible and self.fits(n, count, True)]
 
-    def dispatch(self, f: dict, name: str, count: int | None, traits) -> list:
+    def dispatch(self, f: dict, name: str, count: int | None, traits=None) -> list:
         """Implementations of a trait that the caller sees, in whatever crate they are. A crate above the caller, or
         the harness itself, may give the port its type, so `admits` decides for each harness."""
         visible = self.visible.get(f["crate"], {f["crate"]})
         return [(n, True, True) for n in self.dispatched.get(name, ())
-                if self.fns[n]["trait"] in traits and self.fns[n]["type"] != self.fns[n]["trait"]
+                if (traits is None or self.fns[n]["trait"] in traits) and self.fns[n]["type"] != self.fns[n]["trait"]
                 and self.trait_homes[self.fns[n]["trait"]] & visible and self.fits(n, count, True)]
 
     def resolve(self, f: dict, call, data: dict):
@@ -823,6 +844,8 @@ class Graph:
             owner = full[-1]
             if owner == "Self":
                 owner = f["type"]
+            if owner in f["bounds"]:             # `P::step(..)` runs the plan that the caller chose
+                return self.dispatch(f, name, None, f["bounds"][owner])
             if owner[:1].isupper():
                 found = [n for n in self.members.get((owner, name), ()) if self.fits(n, count, False)]
                 if owner in self.own_traits:
@@ -868,7 +891,8 @@ class Graph:
             wanted = next((externs[g[0]] for g in data["globs"] if g and g[0] in externs), None)
             pool = [n for n in pool if self.fns[n]["crate"] in (crate, wanted) and self.may_call(f, n)]
             return [(n, len(pool) == 1, False) for n in pool]
-        pool = [n for n in self.method_pool(crate, name, count, f["shipped"]) if self.may_call(f, n)]
+        pool = [n for n in self.method_pool(crate, name, count, f["shipped"]) if self.may_call(f, n)
+                and (name not in COMMON or self.fns[n]["shipped"] or not f["shipped"])]
         if how == "self" and f["type"]:
             own = [n for n in pool if f["type"] in (self.fns[n]["type"], self.fns[n]["trait"])
                    or (f["trait"] and f["trait"] == self.fns[n]["type"])]
@@ -882,7 +906,16 @@ class Graph:
                  or (self.fns[n]["trait"] and self.fns[n]["trait"] in data["scope"])]
         ports = self.dispatch(f, name, count, data["scope"])
         if named or ports:
-            return [(n, True, True) for n in named] + ports
+            # An iterator has a `next` too: a common name needs its type in this function or in a field of `self`.
+            close = f["uses"].union(*(self.type_parts.get(t, ()) for t in f["owner"]))
+            return [(n, name not in COMMON or bool(self.fns[n]["owner"] & close or self.fns[n]["trait"] in f["names"]), True)
+                    for n in named] + ports
+        if name not in COMMON:
+            # A field can hold a port whose trait only its own file names.
+            ports = self.dispatch(f, name, count)
+            if ports:
+                one = len({self.fns[n]["trait"] for n, _, _ in ports}) == 1
+                return [(n, one, True) for n, _, _ in ports]
         if name in COMMON or not pool or len(pool) > MAX_GUESSES:
             return []
         return [(n, len(pool) == 1, True) for n in pool]

@@ -293,6 +293,22 @@ class Boundaries(unittest.TestCase):
             m = built(estate(Path(home) / "x", "X", files, rows, [{"name": "h", "run": "r", **entry}, other], []))
             self.assertEqual({r["item"]: r["harnesses"] for r in m.rows}, {"one": ["X h"], "two": ["X h"], "three": ["X o"]})
 
+    def test_a_plan_behind_a_type_parameter_and_a_port_behind_a_field(self):
+        files = {
+            "app/Cargo.toml": '[package]\nname = "app"\n', "app/src/lib.rs": "pub mod walk; pub mod custody; pub mod hub;",
+            "app/src/walk.rs": "pub trait Plan { fn step_on(x: u8); } pub struct Mine; impl Plan for Mine { fn step_on(x: u8) { mine() } }\n"
+                               "fn mine() {}\npub fn walk<P: Plan, F: Fn(u8) -> bool>(x: u8, f: F) { P::step_on(x) }",
+            "app/src/custody.rs": "pub trait Duty { fn settle_duty(&self); } pub struct Local; impl Duty for Local { fn settle_duty(&self) {} }",
+            "app/src/hub.rs": "pub struct Hub { pub duty: Box<dyn crate::custody::Duty>, pub fields: Vec<u8> }\nimpl Hub { "
+                              "pub fn turn(&self) { settle(self.duty.as_ref()) } pub fn feed(&self) { self.fields.iter().next(); } }\n"
+                              "fn other(f: &Feed) {}\npub struct Feed; impl Feed { pub fn next(&self) {} }",
+            "app/src/hub/late.rs": "", "app/src/port_user.rs": "pub fn settle_all(h: &crate::hub::Hub) { h.duty.settle_duty() }",
+            "app/tests/sim_h.rs": "use app::{custody::Local, hub::{Hub, Feed}, port_user, walk::{Mine, walk}};\nfn go(h: Hub, l: Local) { "
+                                  "walk::<Mine, _>(1, |x| true); port_user::settle_all(&h); h.feed() } fn made(f: Feed) {}"}
+        rows = [("app/src/walk.rs", "mine", "shell"), ("app/src/custody.rs", "settle_duty", "shell"), ("app/src/hub.rs", "next", "shell")]
+        self.assertEqual(self.states(files, classified=rows),
+                         {"app mine": "mapped", "app settle_duty": "mapped", "app next": "guessed"})
+
     def test_a_parameter_hides_a_function_of_its_name(self):
         files = {
             "app/Cargo.toml": '[package]\nname = "app"\n', "app/src/lib.rs": "pub mod other;",
