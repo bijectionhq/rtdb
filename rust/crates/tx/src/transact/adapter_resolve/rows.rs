@@ -17,8 +17,7 @@ pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generat
     let erasures = view.head.snapshot().lineage_erasures();
     events.iter().filter_map(|event| match &event.operation {
         StoredOperation::Erase => Some(Cow::Borrowed(event)),
-        StoredOperation::Put(stored) if generation > 0
-            && cells::written_position(stored).is_none_or(|position| position < generation) => None,
+        StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => None,
         _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
             None => Some(Cow::Borrowed(event)),
             Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),

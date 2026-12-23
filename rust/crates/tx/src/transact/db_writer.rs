@@ -125,7 +125,7 @@ pub(crate) struct Version {
 
 impl Version {
     pub(super) fn in_generation(&self, generation: u64) -> bool {
-        generation == 0 || self.cells.is_none() || self.written().is_some_and(|basis| basis.position() >= generation)
+        self.cells.is_none() || !rtdb_fold_persisted::census::predates_generation(generation, self.written().map(|basis| basis.position()))
     }
 
     pub(super) fn visible_event(events: &[StoredEvent], generation: u64, at: Timestamp) -> Option<Self> {
@@ -133,8 +133,7 @@ impl Version {
             match &event.operation {
                 StoredOperation::Erase => break,
                 _ if !event.valid_time.contains(at) => continue,
-                StoredOperation::Put(cells) if generation > 0
-                    && crate::typed::cells::written_position(cells).is_none_or(|position| position < generation) => continue,
+                StoredOperation::Put(cells) if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)) => continue,
                 StoredOperation::Put(_) => return Self::from_event(event),
                 StoredOperation::Delete(_) | StoredOperation::Redacted => break,
             }
@@ -615,7 +614,7 @@ impl ReceiptKeyDefinition {
         let history = histories.history(table, iid)?;
         for event in history.iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase)) {
             let StoredOperation::Put(cells) = &event.operation else { continue; };
-            if crate::typed::cells::written_position(cells).unwrap_or(0) < generation
+            if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
                 || erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_some()
             {
                 continue;

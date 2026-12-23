@@ -259,7 +259,7 @@ fn carriers(
         for event in unerased_carriers(unmasked_generation(view, &table, 0, events)) {
             let (units, row) = match &event.operation {
                 StoredOperation::Put(stored) => {
-                    let current = generation == 0 || cells::written_position(stored).is_some_and(|position| position >= generation);
+                    let current = !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
                     match defined.filter(|_| current) {
                         Some(defined) => {
                             let row = cells::row(defined, id, event.valid_time, stored)?;

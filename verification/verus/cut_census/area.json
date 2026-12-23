@@ -11,6 +11,8 @@
   ],
   "required_functions": {
     "proof::counted::census_counts": "rust/crates/fold-persisted/src/census/counted.rs",
+    "proof::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
+    "proof::laws::a_row_of_the_defining_commit_stands": "verification/verus/cut_census/laws.rs",
     "proof::laws::a_later_commit_is_not_counted": "verification/verus/cut_census/laws.rs",
     "proof::laws::an_erase_is_always_counted": "verification/verus/cut_census/laws.rs"
   },
@@ -54,8 +56,42 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
-          "find": "    let stale = generation > 0 && match event.written { Some(at) => at < generation, None => true };",
-          "replace": "    let stale = generation > 0 && match event.written { Some(at) => at < generation, None => false };"
+          "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n#[cfg_attr",
+          "replace": "    generation > 0 && match written { Some(at) => at < generation, None => false }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "predates_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "defining_commit_lost": {
+      "defect": "A row that the commit of the definition wrote is taken for a row of the dropped table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n#[cfg_attr",
+          "replace": "    generation > 0 && match written { Some(at) => at <= generation, None => true }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "predates_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "generation_contract_dropped": {
+      "defect": "The generation rule promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "verus_spec(out => ensures out == stale(generation, written))",
+          "replace": "verus_spec(out => ensures true)"
         }
       ],
       "expect": [
@@ -63,6 +99,11 @@
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
           "function": "census_counts",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/cut_census/laws.rs",
+          "function": "a_row_of_the_defining_commit_stands",
+          "category": "assertion failed"
         }
       ]
     },

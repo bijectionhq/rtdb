@@ -51,7 +51,7 @@ pub(super) fn ended_labels(
         .filter(|event| slot(event) != Some(Slot::Erased))
         .filter(|event| match &event.operation {
             StoredOperation::Put(cells) =>
-                generation == 0 || crate::typed::cells::written_position(cells).is_some_and(|at| at >= generation),
+                !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)),
             _ => true,
         });
     let mut name = |event: &StoredEvent| {

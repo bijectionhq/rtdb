@@ -1616,7 +1616,7 @@ fn generation_at(head: &CapturedHead, table: &TableRef, at: u64) -> u64 {
 /// Whether `event` belongs to the table that began at `generation`. A drop deletes no stored row, so the rows of the
 /// dropped table still stand in the history, and a table defined again never held them.
 fn of_generation(event: &StoredEvent, generation: u64) -> bool {
-    generation == 0 || recorded_position(event).is_some_and(|written| written >= generation)
+    !rtdb_fold_persisted::census::predates_generation(generation, recorded_position(event))
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {

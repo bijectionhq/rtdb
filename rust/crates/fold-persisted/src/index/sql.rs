@@ -116,7 +116,7 @@ impl<'a> SqlImage<'a> {
             let position = event.position.filter(|event| event.transaction == private.tx_id)?;
             u64::try_from(position.transaction.0).ok()
         });
-        if key.generation > 0 && at.is_none_or(|at| at < key.generation) {
+        if crate::census::predates_generation(key.generation, at) {
             return Ok(None);
         }
         let place = put_place(&key.table, class, cells)?;

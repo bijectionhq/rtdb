@@ -39,10 +39,18 @@ pub open spec fn counted(erase: bool, put: bool, after_cut: bool, stale: bool) -
 
 }
 
+/// Whether an image written at `written` is of an earlier table of the same name. A drop deletes no stored row, so the images of
+/// the dropped table stay in the history, and the table that began at `generation` never held them. An image that names no
+/// position is of an earlier table wherever there was one. Each reader of a history asks here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stale(generation, written)))]
+pub fn predates_generation(generation: u64, written: Option<u64>) -> bool {
+    generation > 0 && match written { Some(at) => at < generation, None => true }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == counted(event.erase, event.put, event.after_cut, stale(generation, event.written)),
 ))]
 pub fn census_counts(event: CensusEvent, generation: u64) -> bool {
-    let stale = generation > 0 && match event.written { Some(at) => at < generation, None => true };
+    let stale = predates_generation(generation, event.written);
     (event.erase || !event.after_cut) && !(event.put && stale)
 }

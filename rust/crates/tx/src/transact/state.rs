@@ -922,17 +922,10 @@ impl RebindableAppend {
                             let generation = meta.table(table).map_or(0, |definition| definition.generation);
                             for event in reads.point(table, *iid)? {
                                 if matches!(event.operation, StoredOperation::Erase) { break; }
-                                if generation > 0
-                                    && let StoredOperation::Put(cells) = &event.operation
+                                if let StoredOperation::Put(cells) = &event.operation
+                                    && rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
                                 {
-                                    let written = cells.get(SystemColumn::WrittenBasis.name())
-                                        .and_then(|value| match value {
-                                            Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
-                                            _ => None,
-                                        });
-                                    if !written.is_some_and(|basis| basis.position() >= generation) {
-                                        continue;
-                                    }
+                                    continue;
                                 }
                                 if decide::crosses_valid_boundary(snapshot_cut.system_time, cut.system_time, event.valid_time) {
                                     return Ok(None);

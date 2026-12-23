@@ -111,7 +111,7 @@ fn asserted(
         let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
         if !erases && slot == Some(Slot::Erased) { continue; }
         let stored = match &event.operation {
-            StoredOperation::Put(stored) if generation > 0 && cells::written_position(stored).is_none_or(|at| at < generation) => continue,
+            StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => continue,
             StoredOperation::Put(stored) if slot.is_none() => Some(stored),
             StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
         };
@@ -734,7 +734,7 @@ fn derive_fork_events<'a>(
     let postings = events.iter().filter(|event| event.header().op == EventOp::Put)
         .map(|event| columnar_occupancy(defined, event, None)).collect::<Result<Vec<_>>>()?;
     let mut sections = derive_events(&indexes, &events, |_| Ok(true), |event| {
-        let in_generation = generation == 0 || cells::event_written_position(event).is_some_and(|written| written >= generation);
+        let in_generation = !rtdb_fold_persisted::census::predates_generation(generation, cells::event_written_position(event));
         if event.header().op == EventOp::Put && in_generation { columnar_image(defined, event).map(Some) } else { Ok(None) }
     })?;
     sections.insert(occupancy::key(defined.def.table.table_ref()), postings);
@@ -815,7 +815,7 @@ pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, tim
 /// The retained put as the typed projection reads it, excluding rows from an earlier table generation.
 fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Result<Option<Image>> {
     match &event.operation {
-        StoredOperation::Put(stored) if generation == 0 || cells::written_position(stored).is_some_and(|written| written >= generation) => {
+        StoredOperation::Put(stored) if !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => {
             image(defined, event, stored).map(Some)
         }
         _ => Ok(None),

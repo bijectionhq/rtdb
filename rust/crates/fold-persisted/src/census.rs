@@ -4,7 +4,7 @@ mod live;
 mod register;
 mod timeline;
 
-pub use counted::{CensusEvent, census_counts};
+pub use counted::{CensusEvent, census_counts, predates_generation};
 pub use fold::CensusFold;
 pub use live::LiveRows;
 pub use register::CensusHostRegister;

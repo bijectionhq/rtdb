@@ -81,7 +81,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         let access = self.scope.for_table(self.visibility.is_some());
         let generation = self.generation(&table);
         let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
-            cells::written_position(stored).is_none_or(|position| position >= generation)
+            !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))
                 && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
         };
         let slices = if def.def.valid_time() { usize::MAX } else { 1 };
