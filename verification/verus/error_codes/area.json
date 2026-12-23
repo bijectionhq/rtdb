@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind. The equality of `Kind`, which its declaration derives, is assumed to be equality of its values. Whether a code is one of several.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. The equality and the clone of `Kind`, which its declaration derives, are assumed to be those of its values. Nothing is claimed of the name that a kind gives itself.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -12,7 +12,9 @@
     "proof::code::same_kind": "rust/crates/value/src/error/code.rs",
     "proof::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
     "proof::laws::a_code_answers_for_itself_alone": "verification/verus/error_codes/laws.rs",
-    "proof::laws::a_code_is_among_those_that_name_it": "verification/verus/error_codes/laws.rs"
+    "proof::laws::a_code_is_among_those_that_name_it": "verification/verus/error_codes/laws.rs",
+    "proof::code::Kind::code": "rust/crates/value/src/error/code.rs",
+    "proof::laws::the_codes_of_two_kinds_stay_apart": "verification/verus/error_codes/laws.rs"
   },
   "controls": {
     "the_kind_is_forgotten": {
@@ -79,6 +81,23 @@
         {
           "file": "rust/crates/value/src/error/code.rs",
           "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_code_holds_a_kind_of_its_own": {
+      "defect": "The code that a kind answers holds another kind, so its caller is told what the other kind says.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "kind: self.clone() }",
+          "replace": "kind: Kind(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "code",
           "category": "postcondition not satisfied"
         }
       ]

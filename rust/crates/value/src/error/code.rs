@@ -1,5 +1,5 @@
-//! An error code, and whether two are the same. Verus area `error_codes`, which takes the equality that [`Kind`] derives
-//! for equality of its values.
+//! An error code, whether two are the same, and the code that a kind has of its own. Verus area `error_codes`, which
+//! takes the equality and the clone that [`Kind`] derives for those of its values, and claims nothing of a kind's name.
 
 #![allow(unexpected_cfgs)]
 
@@ -49,6 +49,15 @@ impl Code {
             at += 1;
         }
         false
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Kind {
+    /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.kind == *self))]
+    pub fn code(&self) -> Code {
+        Code { name: self.name(), kind: self.clone() }
     }
 }
 

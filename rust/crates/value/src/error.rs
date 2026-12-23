@@ -290,11 +290,6 @@ impl Kind {
             Self::Route(route) => route.code(),
         }
     }
-
-    /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
-    pub fn code(&self) -> Code {
-        Code::new(self.name(), self.clone())
-    }
 }
 
 impl Code {
