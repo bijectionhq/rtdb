@@ -2726,7 +2726,7 @@ async fn live_segment_priority_counts_pruned_segments_before_persisted_pages() {
     let mixed = put_overlay(older, 3, 5);
     let segments = mixed.segments(&table);
     assert_eq!(segments.len(), 3);
-    let paths: Vec<_> = segments[2].trie().leaves().into_iter().map(|leaf| leaf.path().as_slice()).collect();
+    let paths: Vec<_> = segments[2].trie().leaves().into_iter().map(|leaf| leaf.path()).collect();
     assert_eq!(paths.as_slice(), &[&[0u8][..], &[2u8][..]]);
 
     let (mut scan, execution, _) = descriptor_scan(mixed, table, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())));
@@ -2840,7 +2840,7 @@ async fn live_scan_admits_resolved_history_before_projecting_fragments() {
     assert_eq!(segments.len(), 1);
     let leaves = segments[0].trie().leaves();
     assert_eq!(leaves.len(), 1);
-    assert!(leaves[0].path().as_slice().is_empty());
+    assert!(leaves[0].path().is_empty());
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();

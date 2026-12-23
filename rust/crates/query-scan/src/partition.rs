@@ -539,7 +539,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             live_segment_count += 1;
             segment.trie().try_visit_leaves(|leaf| {
                 if leaf.is_empty() { return Ok(()); }
-                let (lower, upper) = path_range(leaf.path().as_slice())?;
+                let (lower, upper) = path_range(leaf.path())?;
                 if !self.path_matches(lower, upper) { return Ok(()); }
                 let rows = if let Some(iids) = self.read.scan.access.points()
                     .filter(|iids| iids.len().saturating_mul(LOCATED_IID_FRACTION) < leaf.len())

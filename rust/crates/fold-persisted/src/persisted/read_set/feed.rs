@@ -752,7 +752,7 @@ mod tests {
         StoredEvent { iid: Iid([iid; 16]), ..version(at, Interval::ALL, operation) }
     }
 
-    fn over<'a>(store: &'a Store, files: Vec<CatalogTrie>, storage: &'a BufferPool, admission: &'a mut Admission) -> FeedReader<'a> {
+    fn over<'a>(store: &'a Store, files: Vec<CatalogTrie>, storage: &'a Arc<BufferPool>, admission: &'a mut Admission) -> FeedReader<'a> {
         FeedReader {
             reader: Reader::whole(store.snapshot(files), storage, Arc::clone(&store.memory)), table: &store.table,
             columns: None, identity: vec!["_id".to_owned()], needs: Needs::default(), _projection: store.memory.reserve(0).unwrap(),
