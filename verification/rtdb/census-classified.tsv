@@ -223,11 +223,11 @@ rust/crates/cell/src/control.rs	edit_grant_root	shell	GrantRoots::apply decides;
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	open_authority_epoch	shell	passes the call to the records
 rust/crates/cell/src/control.rs	owns	shell	is_own decides over the leader that leader reads; open callees: is_own (this file), leader (this file)
-rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs), raise_stale_work_bound (cell/src/lifecycle/desk/admission.rs)
+rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs)
 rust/crates/cell/src/control.rs	receipt_birth	shell	data_pool, require_live_node and require_active_authority_cut decide; then the records are read; open callees: require_live_node (this file)
 rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to advance_operator, which decides
 rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and then carries the terminal revocations; open callees: carry_terminal_revocations (this file)
-rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
+rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), push_grant_roots (this file)
 rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/reclamation.rs	run_reclamation	shell	runs the reclamation as a job until it is stopped
@@ -300,50 +300,49 @@ rust/crates/cell/src/lifecycle/desk.rs	rotate_grant_root	shell	GrantRoots::rotat
 rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	cell_account_records decides; then the records set the state; open callees: cell_account_records (this file)
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_until	shell	passes the call to admit_publication without a publication; open callees: admit_publication (this file)
 rust/crates/cell/src/lifecycle/node_heads.rs	admit_loss	shell	passes the call to the seats, which decide; open callees: admit_loss (cell/src/lifecycle/seats/loss.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	append_history_window	shell	passes the call to the seats; open callees: append_history_window (cell/src/lifecycle/seats.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	append_history_window	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unborn_disposal	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	arm_unbound_birth	shell	passes the call to the seats; open callees: arm_unbound_birth (cell/src/lifecycle/seats/birth.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	arm_unbound_birth	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	passes the birth of the seats to within_birth_attempt; open callees: within_birth_attempt (this file), birth (cell/src/lifecycle/region_recovery/source.rs or cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	birth_began	shell	passes the call to the seats; open callees: birth_began (cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	birth_evidence	shell	passes the call to the seats; open callees: birth_evidence (cell/src/head_evidence.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	clear_unbound_birth	shell	passes the call to the seats; open callees: clear_unbound_birth (cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	database_end	shell	passes the call to the heads; open callees: database_end (cell/src/head_evidence.rs or cell/src/lifecycle/pool_heads.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	derive	shell	passes the call to the seats; open callees: derive (cell/src/lifecycle/seats.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	birth_evidence	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	clear_unbound_birth	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	database_end	shell	passes the call to the heads
+rust/crates/cell/src/lifecycle/node_heads.rs	derive	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	edit_census_register	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	fence_for_move	shell	passes the call to the seats; open callees: fence_for_move (cell/src/lifecycle/seats/movement.rs or cell/src/seat.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	fence_for_move	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	fork_birth	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	fork_time	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	forks_no_more	shell	passes the call to the seats; open callees: forks_no_more (cell/src/lifecycle/seats/fork.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	forks_no_more	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	give_up_lost_restore	shell	passes the call to the seats; open callees: give_up_lost_restore (cell/src/lifecycle/seats/restore.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	install_quarantine_successor	shell	passes the call to the seats; open callees: install_quarantine_successor (cell/src/lifecycle/seats/quarantine.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	is_unopened	shell	passes the call to the seats, which decide; open callees: is_unopened (cell/src/lifecycle/seats/parking.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	install_quarantine_successor	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	is_unopened	shell	passes the call to the seats, which decide
 rust/crates/cell/src/lifecycle/node_heads.rs	locate	shell	passes the call to the seats; open callees: locate (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	loss_holds	shell	passes the call to the records
-rust/crates/cell/src/lifecycle/node_heads.rs	loss_predecessor	shell	passes the call to the seats; open callees: loss_predecessor (cell/src/lifecycle/seats.rs or cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	loss_successor_status	shell	passes the call to the heads; open callees: loss_successor_status (cell/src/lifecycle/pool_heads.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	loss_predecessor	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	loss_successor_status	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	lost_erases	shell	reads the two flags of the database
 rust/crates/cell/src/lifecycle/node_heads.rs	prepare_fork	shell	require_source decides; then the fork of the seats runs in within_birth_attempt; open callees: require_source (this file), within_birth_attempt (this file), prepare_fork (cell/src/lifecycle/acts/birth.rs or cell/src/lifecycle/seats/fork.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	prepared_move_version	shell	passes the call to the heads; open callees: prepared_move_version (cell/src/lifecycle/pool_heads.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	prepared_move_version	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	read_standing	shell	passes the call to the heads; open callees: read_standing (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	recorded_forks	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	recorded_restore	shell	passes the call to the seats; open callees: recorded_restore (cell/src/lifecycle/seats/restore.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	release	shell	passes the call to the seats; open callees: release (cell/src/lifecycle/seats.rs or cell/src/peer/node.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	require_unused_media	shell	passes the call to the seats, which decide; open callees: require_unused_media (cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	resolve_restore_time	shell	passes the call to the seats; open callees: resolve_restore_time (cell/src/lifecycle/seats/restore.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	recorded_restore	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	release	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	require_unused_media	shell	passes the call to the seats, which decide
+rust/crates/cell/src/lifecycle/node_heads.rs	resolve_restore_time	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	restore_frontier	shell	passes the call to the seats; open callees: restore_frontier (cell/src/lifecycle/seats/restore.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	restore_points	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	retire_abandoned_unborn	shell	passes the call to the heads; open callees: retire_abandoned_unborn (cell/src/lifecycle/pool_heads.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	retire_moved_dues	shell	opens the log of the destination and passes the call to the seats; open callees: retire_moved_dues (cell/src/lifecycle/seats/movement.rs), destination (cell/src/lifecycle/region_recovery.rs or cell/src/lifecycle/region_recovery/partner.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	retire_unborn	shell	passes the call to the heads; open callees: retire_unborn (cell/src/lifecycle/pool_heads.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	retire_abandoned_unborn	shell	passes the call to the heads
+rust/crates/cell/src/lifecycle/node_heads.rs	retire_moved_dues	shell	opens the log of the destination and passes the call to the seats; open callees: destination (cell/src/lifecycle/region_recovery.rs or cell/src/lifecycle/region_recovery/partner.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	retire_unborn	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	roll	shell	passes the call to the seats; open callees: roll (cell/src/lifecycle/seats/wake.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	run_hygiene	shell	passes the call to the seats; open callees: hygiene (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	selected_drop	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	selected_loss	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	settle_standing_restore	shell	passes the call to the seats; open callees: settle_standing_restore (cell/src/lifecycle/seats/restore.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	surviving_cut	shell	passes the call to the seats; open callees: surviving_cut (cell/src/lifecycle/seats/loss.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	verify_discard_birth	shell	passes the call to the seats, which decide; open callees: verify_discard_birth (cell/src/lifecycle/seats/fork.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	surviving_cut	shell	passes the call to the seats
+rust/crates/cell/src/lifecycle/node_heads.rs	verify_discard_birth	shell	passes the call to the seats, which decide
 rust/crates/cell/src/lifecycle/node_heads.rs	verify_fork_log_cut	shell	passes the call to the seats, which decide
-rust/crates/cell/src/lifecycle/node_heads.rs	verify_quarantine_bound	shell	passes the call to the seats, which decide; open callees: verify_quarantine_bound (cell/src/lifecycle/seats/quarantine.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	verify_quarantine_bound	shell	passes the call to the seats, which decide
 rust/crates/cell/src/lifecycle/pool_heads.rs	selected_drop	shell	expect decides whether the head is at the version; open_drop reads the decision
 rust/crates/cell/src/lifecycle/pool_heads.rs	selected_loss	shell	expect decides whether the head is at the version; open_loss reads the decision; open callees: open_loss (this file)
 rust/crates/cell/src/lifecycle/region_recovery.rs	check_time	shell	takes one round of the clock; reader_live decides; open callees: reader_live (keys/src/family_head/recovery/cell.rs)
@@ -446,7 +445,7 @@ rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to th
 rust/crates/database/src/delivery/cleared.rs	under_recorded_masks	shell	confirm_recorded_masks decides; its region clears the value; open callees: confirm_recorded_masks (writer/src/pipeline/lineage_masks.rs)
 rust/crates/database/src/feeds/adapter_changes.rs	capture	shell	reads the time of the position and captures the registry at that cut; open callees: batch_time_at (this file), capture_indexed_registry (database/src/feeds/adapter_read.rs)
 rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
-rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives
 rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
 rust/crates/database/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
 rust/crates/database/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
@@ -1128,6 +1127,8 @@ rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and c
 rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
 rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
+rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
+rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
 rust/crates/read-tiers/src/cache.rs	get_decoded	shell	takes the value of get_decoded_held; open callees: get_decoded_held (this file)
 rust/crates/read-tiers/src/cache.rs	misses	shell	one atomic load
 rust/crates/read-tiers/src/cache.rs	page_decodes	shell	one atomic load
