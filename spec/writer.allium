@@ -440,6 +440,7 @@ rule ReleaseAbandonedPublication {
 -- A recovery that cannot settle a reservation on its segment leaves the same cause, so the next one rolls.
 -- `Busy` before the send means a full pipeline, and the group reserves again. After the send it means that every keeper refused, and the write is answered as not applied, like any other.
 -- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
+-- The writer keeps the report of the incident until the acting cell has it. A caller that goes away while it takes the report, or while it closes the writer, leaves the report to the next act on the database, which records it before it seats a writer.
 -- Before any claim, the sealed frames cover the input group's nonempty physical interval in order, exactly once.
 -- Every continuing capture names its own write position, even when parallel chunks finish in another order.
 -- Missing, repeated or exchanged positions or a missing final read-back hash refuse preparation.

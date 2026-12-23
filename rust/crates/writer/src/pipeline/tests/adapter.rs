@@ -5428,7 +5428,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
-    let report = writer.seat_lifecycle().take_equivocation().expect("the writer reports equivocation to the acting cell");
+    let report = writer.seat.equivocation.take().expect("the writer reports equivocation to the acting cell");
     assert!(!report.genesis.is_empty());
     assert!(report.held.is_some());
     assert!(!report.sent.is_empty());

@@ -101,6 +101,28 @@ pub struct EquivocationReport {
     pub recorded: bool,
 }
 
+/// The equivocation a writer withdrew over, shared with its handle until the acting cell takes it. It never travels in a
+/// reply: a report in the reply of a caller that has gone would be lost with it.
+#[derive(Clone, Default)]
+pub(crate) struct ReportedEquivocation(std::sync::Arc<std::sync::Mutex<Option<EquivocationReport>>>);
+
+impl ReportedEquivocation {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<EquivocationReport>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn report(&self, report: EquivocationReport) { *self.slot() = Some(report); }
+
+    /// The report, unless the recorder made its incident durable.
+    pub(crate) fn unrecorded(&self) -> Option<EquivocationReport> { self.slot().clone().filter(|report| !report.recorded) }
+
+    pub(crate) fn recorded(&self) {
+        if let Some(report) = self.slot().as_mut() { report.recorded = true; }
+    }
+
+    pub(crate) fn take(&self) -> Option<EquivocationReport> { self.slot().take() }
+}
+
 /// Where a writer makes an equivocation durable before it answers any write of the refused batch.
 ///
 /// A keeper that answers `Equivocated` stores nothing of the refused batch, and only the writer holds its seal. If the

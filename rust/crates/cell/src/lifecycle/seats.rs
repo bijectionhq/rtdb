@@ -82,6 +82,19 @@ use rtdb_cell_due::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
 
+/// A writer on its way out. The equivocation it reported moves to its tenancy however the way ends, also where the caller
+/// that gave the writer up is dropped at one of the waits: the seat goes with that caller, and the report would go with it.
+struct GivenUp<'a> {
+    tenancy: &'a Tenancy,
+    seat: &'a Seat,
+}
+
+impl Drop for GivenUp<'_> {
+    fn drop(&mut self) {
+        if let Some(report) = self.seat.writer().take_equivocation_now() { self.tenancy.owe_incident(report); }
+    }
+}
+
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
 
@@ -372,6 +385,7 @@ impl Seats {
         let prior = tenancy.swap_state(TenancyState::Released);
 
         if let TenancyState::Held(Seated { seat, .. }) = prior {
+            let _leaving = GivenUp { tenancy: &tenancy, seat: &seat };
             self.residency.stop_serving(db).await;
             self.close(&tenancy, &seat).await;
         }
@@ -381,6 +395,7 @@ impl Seats {
     /// tenancy first, where the next act under the turn records it: a closed writer reports nothing.
     pub(super) async fn close(&self, tenancy: &Tenancy, seat: &Seat) {
         let db = tenancy.db();
+        let _leaving = GivenUp { tenancy, seat };
         match seat.writer().take_equivocation().await {
             Ok(Some(report)) => tenancy.owe_incident(report),
             Ok(None) => {}

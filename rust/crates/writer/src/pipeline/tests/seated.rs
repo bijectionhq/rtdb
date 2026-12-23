@@ -4772,11 +4772,11 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     held.put(&mut held_bytes);
     let mut sent_bytes = Vec::new();
     sent.put(&mut sent_bytes);
-    let report = writer.seat_lifecycle().take_equivocation().expect("equivocation report captured for Standing");
+    let report = writer.seat.equivocation.take().expect("equivocation report captured for Standing");
     assert_eq!(report.genesis, writer.db_log.seat().unwrap().segment().genesis.bytes());
     assert_eq!(report.held, Some(held_bytes));
     assert_eq!(report.sent, sent_bytes);
-    assert!(writer.seat_lifecycle().take_equivocation().is_none());
+    assert!(writer.seat.equivocation.take().is_none());
     assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
     assert_eq!(writer.apply_transaction(&put(1, 1, "before")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
 }
@@ -4799,7 +4799,19 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = handle.transact(put(2, 2, "equivocated")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
-    let report = handle.take_equivocation().await.unwrap().expect("equivocation report returned on WriterHandle");
+    let mut polls = 0;
+    let report = 'taken: loop {
+        // The caller goes away after `polls` polls, also with the answer of the writer on its way to it.
+        let mut asking = Box::pin(handle.take_equivocation());
+        for _ in 0..polls {
+            if let std::task::Poll::Ready(report) = futures::poll!(&mut asking) {
+                break 'taken report.unwrap().expect("no caller that went away took the report");
+            }
+            tokio::task::yield_now().await;
+        }
+        polls += 1;
+    };
+    assert!(polls > 1, "no caller went away while it waited");
     assert_eq!(report.genesis, genesis);
     assert!(report.held.is_some());
     assert!(handle.take_equivocation().await.unwrap().is_none());
@@ -4893,7 +4905,7 @@ async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_a
         let asked = asks.try_recv().expect("the incident is recorded before the answer");
         assert_eq!((&asked.genesis, &asked.sent), (&genesis, &sent_bytes));
         assert!(asks.try_recv().is_err(), "one incident is recorded once");
-        assert!(writer.seat_lifecycle().take_equivocation().is_some_and(|report| report.recorded));
+        assert!(writer.seat.equivocation.take().is_some_and(|report| report.recorded));
         assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
     }
 }

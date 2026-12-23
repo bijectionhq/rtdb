@@ -43,7 +43,7 @@ impl WriterCore {
                 seal.put(&mut bytes);
                 bytes
             };
-            self.seat.equivocation = Some(super::EquivocationReport {
+            self.seat.equivocation.report(super::EquivocationReport {
                 genesis: seat.segment().genesis.bytes(),
                 held: held.map(bytes),
                 sent: bytes(sent),
@@ -58,11 +58,11 @@ impl WriterCore {
     }
 
     /// The writer already admits and acknowledges nothing, so waiting here holds back only its own replies.
-    async fn record_equivocation(&mut self) {
-        let Some(report) = self.seat.equivocation.as_mut().filter(|report| !report.recorded) else { return };
+    async fn record_equivocation(&self) {
+        let Some(report) = self.seat.equivocation.unrecorded() else { return };
         let Some(recorder) = self.options.equivocations.as_ref() else { return };
-        match recorder.record(Db(self.options.database), report).await {
-            Ok(()) => report.recorded = true,
+        match recorder.record(Db(self.options.database), &report).await {
+            Ok(()) => self.seat.equivocation.recorded(),
             Err(error) => tracing::error!(target: "rtdb::incident", database = %self.options.database, code = %error.code.name,
                 "An equivocation is not recorded yet; the cell retries while this process lives"),
         }

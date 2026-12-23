@@ -100,7 +100,7 @@ pub(super) struct WriterState {
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
     pub(super) grant: super::SeatGrant,
     /// Equivocation evidence captured for the acting side to record in `Standing` (Pass C T40).
-    pub(super) equivocation: Option<super::EquivocationReport>,
+    pub(super) equivocation: super::ReportedEquivocation,
     /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
@@ -124,7 +124,7 @@ impl WriterState {
             writer_opening: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
-            equivocation: None,
+            equivocation: Default::default(),
             segments_read: 0,
             log_pressure: Default::default(),
             fence_open: Default::default(),
@@ -895,12 +895,6 @@ impl SeatLifecycle<'_> {
             next.to_admission(rtdb_store::register::Db(self.database.options.database), epoch);
         let through = self.database.require_prefix()?.head.0;
         Ok(super::Drained { through })
-    }
-
-    /// Returns any equivocation report captured by this writer so the acting cell records
-    /// quarantine in `Standing` (Pass C T40).
-    pub fn take_equivocation(&mut self) -> Option<super::EquivocationReport> {
-        self.database.seat.equivocation.take()
     }
 
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.

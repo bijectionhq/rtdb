@@ -636,7 +636,6 @@ impl LifecycleActs {
         }
         let Some(report) = tenancy.owed_incident() else { return Ok(false) };
         self.record_equivocation_quarantine(db, tenancy, &report).await?;
-        tenancy.settle_incident();
         Ok(true)
     }
 
@@ -657,6 +656,8 @@ impl LifecycleActs {
                 mark: Quarantine { evidence_digest: digest, verified_through: None },
             }).await?;
         }
+        // Forgotten before anything else is waited for, so an incident that is recorded is not recorded again.
+        tenancy.settle_incident();
         self.release_sealed_tenancy(tenancy).await;
         Ok(())
     }

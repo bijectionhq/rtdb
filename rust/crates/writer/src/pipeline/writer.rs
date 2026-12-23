@@ -661,6 +661,8 @@ pub struct WriterHandle {
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     /// The head register the floor in force is read from (`CutView` CV1), published with the seat.
     register: Arc<std::sync::Mutex<Option<rtdb_log::DatabaseLog>>>,
+    /// Outlives the actor, so a report is not lost with it.
+    equivocation: super::ReportedEquivocation,
     status: watch::Receiver<WriterStatus>,
     /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
     snapshot: watch::Receiver<Option<Arc<PublishedSnapshot>>>,
@@ -1064,6 +1066,7 @@ impl WriterHandle {
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let register = Arc::new(std::sync::Mutex::new(database.seat_status().floor_register()));
+        let equivocation = database.seat.equivocation.clone();
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
@@ -1103,6 +1106,7 @@ impl WriterHandle {
             on_progress,
             fresh,
             register,
+            equivocation,
             status,
             snapshot,
             memory,

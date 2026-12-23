@@ -519,6 +519,9 @@ The transaction has now failed, and its commit is refused with `rtdb.session/tx-
 * The first write of a transaction that was refused while the transaction took its snapshot, for example for a missing right, left an empty transaction open.
 A later commit then succeeded without that write.
 The transaction has now failed, as after any other refused write. Roll it back and begin a new one.
+* A node that could not record a writer's equivocation at once lost the report if the call that fetched it, or that closed the writer, was cancelled.
+The database was then not quarantined.
+The report now stays until it is recorded, and no writer is seated before that.
 * A `BEGIN` in a failed transaction answered `rtdb.session/tx-already-open`. It now answers `rtdb.session/tx-failed`, or `40001` where an erase overtook the transaction.
 * A `SHOW` over Flight SQL or the C ABI, a change of settings over the C ABI, and `;` over the PostgreSQL protocol were answered in a transaction that an erase had overtaken while the client was idle.
 They now answer `40001`, as every other request does.

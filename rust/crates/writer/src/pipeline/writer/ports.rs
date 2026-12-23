@@ -111,7 +111,8 @@ pub(super) enum WriterControl {
     SeatGrant(Reply<SeatGrant>),
     Tenure { epoch: WriterEpoch, reply: Reply<(TenureSigner, TenureEvidence)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
-    TakeEquivocation(Reply<Option<EquivocationReport>>),
+    /// Answers once no equivocation is being recorded, since the writer records one before it goes on.
+    SettleEquivocation(Reply<()>),
     ReadFresh { probe: FreshProbe, reply: Reply<()> },
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
@@ -539,10 +540,7 @@ impl WriterControl {
                 let result = db.seat_lifecycle().restrict(narrowing);
                 finish(db, status, reply, result);
             }
-            Self::TakeEquivocation(reply) => {
-                let result = Ok(db.seat_lifecycle().take_equivocation());
-                finish(db, status, reply, result);
-            }
+            Self::SettleEquivocation(reply) => finish(db, status, reply, Ok(())),
             Self::ReadFresh { probe, reply } => {
                 db.seat_lifecycle().read_fresh(probe);
                 finish(db, status, reply, Ok(()));
@@ -1313,9 +1311,19 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::Restrict { narrowing, reply }).await
     }
 
+    /// Takes the equivocation this writer withdrew over, once it is recorded or refused by the recorder. A caller that is
+    /// dropped while it waits takes nothing. A writer that has ended still gives the report it left.
     pub async fn take_equivocation(&self) -> Result<Option<EquivocationReport>> {
-        self.call_control(WriterControl::TakeEquivocation).await
+        let settled = self.call_control(WriterControl::SettleEquivocation).await;
+        match self.equivocation.take() {
+            Some(report) => Ok(Some(report)),
+            None => settled.map(|()| None),
+        }
     }
+
+    /// Takes that report without waiting, for a caller that gives the writer up and can wait for nothing. It may say that
+    /// the incident is not recorded while the recorder still works on it: recording it again writes the same evidence.
+    pub fn take_equivocation_now(&self) -> Option<EquivocationReport> { self.equivocation.take() }
 
     pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {
         self.call_control(|reply| WriterControl::ReadFresh { probe, reply }).await

@@ -132,7 +132,10 @@ impl Seats {
         let (sealed_at, recorded) = (won.version, won.value.recorded());
         let (serving, opened) = self.open(db, log.clone(), won, writer, looked, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
-            self.close(&self.residency.tenancy(db), &serving).await;
+            // Owed until the act that asked records it, so a caller that leaves during the close loses nothing.
+            let tenancy = self.residency.tenancy(db);
+            tenancy.owe_incident(report.clone());
+            self.close(&tenancy, &serving).await;
             return Ok(SealOutcome::Equivocated(report));
         }
         let Role::Writer(WriterEpoch(opened_epoch)) = serving.writer().status().role else {
