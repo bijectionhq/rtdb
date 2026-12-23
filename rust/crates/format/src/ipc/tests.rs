@@ -866,6 +866,15 @@ fn complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_fu
 }
 
 #[test]
+fn a_buffer_with_a_negative_number_is_refused_before_its_prefix_is_read() {
+    for (offset, length) in [(-8, 16), (8, -16), (i64::MIN, 0)] {
+        let buffer = arrow_ipc::Buffer::new(offset, length);
+        let error = decoded_buffer_span(&buffer, 64, true, |_| panic!("no prefix is read")).unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("An Arrow buffer states a negative offset or length, or one too large to address"));
+    }
+}
+
+#[test]
 fn owned_stream_rejects_lz4_output_larger_than_its_declared_buffer() {
     use arrow_array::Int64Array;
 

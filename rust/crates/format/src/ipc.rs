@@ -5,6 +5,7 @@ use arrow_data::ArrayData;
 use rtdb_value::error::{Anomaly, Result};
 
 pub mod admission;
+mod buffer_layout;
 mod canonical;
 pub mod copy_input;
 pub mod copy_stream;

@@ -9,7 +9,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 
 use super::{
-    admission::{BufferLayoutError, FileLayout, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
+    admission::{BufferLayoutError, FileLayout, NOT_A_COUNT, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
+    buffer_layout::LayoutFault,
     funded::sole_grant,
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
@@ -174,11 +175,11 @@ fn message_allocation<R: Read + Seek>(
                 reader.read_exact(&mut value)?;
                 Ok::<_, io::Error>(i64::from_le_bytes(value))
             }).map_err(|error| match error {
-                BufferLayoutError::Integer(error) => read_error(error),
-                BufferLayoutError::ExtentOverflow | BufferLayoutError::OutsideBody => {
+                BufferLayoutError::Unfit(LayoutFault::NotACount) => read_error(NOT_A_COUNT),
+                BufferLayoutError::Unfit(LayoutFault::Overflow | LayoutFault::Outside) => {
                     CopyInputError::Framing("Arrow buffer exceeds IPC body")
                 }
-                BufferLayoutError::MissingPrefix => CopyInputError::Framing("Compressed Arrow buffer has no length"),
+                BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => CopyInputError::Framing("Compressed Arrow buffer has no length"),
                 BufferLayoutError::Read(error) => read_error(error),
             })?;
             bound = add(bound, scaled(decoded, 4, 512, "Arrow decompression allocation overflow")?)?;

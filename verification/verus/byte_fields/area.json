@@ -13,7 +13,7 @@
     "rust/crates/format/src/timeseries/retraction_frame.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/format/src/cow_page.rs",
-    "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/buffer_layout.rs",
     "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/format/src/parquet/schema.rs"
   ],

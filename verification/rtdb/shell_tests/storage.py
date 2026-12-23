@@ -534,3 +534,29 @@ class StorageShellTests(ShellCase):
              'format_tag::body(FRAGMENT, bytes)', 'bytes.get(FRAGMENT.len()..)'),
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
+
+    def test_arrow_buffer_layout_mutants(self):
+        for law, original, mutant in (
+            ("a buffer is cut from its body only at the judged place, and decodes to the judged length",
+             'placed(buffer.offset(), buffer.length(), body_length)',
+             'placed(buffer.offset(), buffer.length(), usize::MAX)'),
+            ("a buffer is cut from its body only at the judged place, and decodes to the judged length",
+             'let stated = compressed_length(span.start)',
+             'let stated = compressed_length(0)'),
+            ("an LZ4 frame is read block by block, and holds exactly the stated bytes",
+             'decoded_after(decoded, block, expected)',
+             'decoded_after(decoded, block, usize::MAX)'),
+            ("an LZ4 frame is read block by block, and holds exactly the stated bytes",
+             '    if decoded != expected { return Err(Lz4FrameError::Short); }\n',
+             ''),
+            ("a message is admitted only after each buffer that a codec makes was read to its stated length",
+             'if decompresses { validate_lz4_frame(within(body, span.start + 8..span.end)?, expected)?; }',
+             'let _ = (span, expected, decompresses);'),
+            ("a Flight message is admitted only after each buffer that a codec makes was read to its stated length",
+             'if !decompresses { continue; }',
+             'if span.start > 0 { continue; }'),
+            ("a COPY file is charged for the judged layout of each buffer, read from its own place",
+             'reader.seek(SeekFrom::Start(body + start as u64))?;',
+             'reader.seek(SeekFrom::Start(body))?;'),
+        ):
+            self.check_rejected_replacements("arrow-buffer-layout", law, original, (mutant,))
