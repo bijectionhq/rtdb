@@ -169,8 +169,17 @@ impl ConnectionDriver {
                 frame = receiver.recv() => match frame { Some(frame) => frame, None => break Ok(()) },
             };
             if frame.tag == b'X' { break Ok(()); }
-            let work = protocol.handle(frame, &mut writer);
-            let result = tokio::select! { biased; _ = self.cancellation.cancelled() => None, result = work => Some(result) };
+            let (watch, reads) = protocol.held_meanwhile();
+            let mut work = std::pin::pin!(protocol.handle(frame, &mut writer));
+            let result = tokio::select! {
+                biased;
+                _ = self.cancellation.cancelled() => None,
+                result = &mut work => Some(result),
+                () = watch.refused(&reads) => {
+                    watch.stop();
+                    self.cancellation.run_until_cancelled(work).await
+                }
+            };
             match result {
                 None => break Ok(()),
                 Some(Err(failure)) => break Err(failure.into_anomaly()),

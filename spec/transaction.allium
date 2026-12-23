@@ -1254,6 +1254,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A Flight SQL session takes the statement time of the node, and its own `statement_timeout` bounds only its commits.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
+-- The read that an open transaction keeps, and the read of each pgwire portal, is judged against later erases every 10 s, also while a statement of the session runs. So a statement of any length leaves the transaction and the other portals usable.
+-- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. A write that is with its writer is not stopped.
+-- An embedded session and a call of the C ABI judge the read of an open transaction only when a statement delivers rows.
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.
 -- A session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
 -- A submission that fails or whose outcome is unknown leaves the session's read floor and its latest submitted transaction as they were; a decided one raises the floor to its position, and no commit lowers it.

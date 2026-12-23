@@ -15,7 +15,7 @@ impl OpenWrite {
     pub fn new(staged: PlacedWrite) -> Self { Self { staged, read: false } }
 
     /// The read the transaction keeps between its statements.
-    pub(crate) fn held_read(&self) -> &HeldTransactionRead<Database> { self.staged.held_read() }
+    pub(crate) fn held_read(&self) -> &std::sync::Arc<HeldTransactionRead<Database>> { self.staged.held_read() }
 
     /// Whether this write opened against a quorum-confirmed linearizable read.
     pub fn is_confirmed(&self) -> bool { self.staged.is_confirmed() }

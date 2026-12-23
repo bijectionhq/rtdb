@@ -4,7 +4,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, HeldWatch, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::TransactionStatus;
 use rtdb_session::restart::{ReadRestarts, after_delivery};
 mod row_codec;
@@ -367,6 +367,10 @@ impl ProtocolSession {
             .flat_map(|portal| [portal.retention_deadline(), portal.judged_until()])
             .chain([self.session.state().held_read_judged_until().map(instant)])
             .flatten().min()
+    }
+    /// What this session holds while a message runs, which borrows the session.
+    pub fn held_meanwhile(&self) -> (HeldWatch, Vec<StatementRead>) {
+        (self.session.state().held_watch(), self.portals.values().filter_map(Portal::held_read).collect())
     }
     /// Drops each portal whose catalog lease has run out or whose read misses an erase that has, and fails the open
     /// transaction whose read does.

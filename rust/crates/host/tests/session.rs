@@ -355,6 +355,31 @@ async fn an_await_token_above_the_snapshot_of_a_transaction_asks_for_a_new_trans
 }
 
 #[tokio::test]
+async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let watch = state.held_watch();
+    assert!(!watch.holds());
+    for access in [TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() }, read_write()] {
+        state.renew_work();
+        state.begin_with(access).unwrap();
+        state.read_basis().await.unwrap();
+        assert!(watch.holds());
+        watch.judge().await.unwrap();
+        watch.stop();
+        assert!(state.work().is_cancelled());
+        state.rollback_tx().unwrap();
+        assert!(!watch.holds());
+    }
+    state.renew_work();
+    state.execute_operation(rtdb_tx::values::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }).await.unwrap();
+    watch.stop();
+    assert!(!state.work().is_cancelled(), "nothing stops a write that its writer has");
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_read_only_await_override_shadows_the_connection_token_only_within_its_transaction() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

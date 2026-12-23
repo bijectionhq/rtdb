@@ -1405,6 +1405,8 @@ class TrustShellTests(ShellCase):
              "self.monotonic.sleep_until(end)).await {", "std::future::pending::<()>()).await {"),
             ("a connection that waits for its client judges what it holds for it",
              "let release = protocol.release_held(", "let release = std::future::ready("),
+            ("a connection that waits for its client judges what it holds for it",
+             "() = watch.refused(&reads) => {", "() = std::future::pending() => {"),
             ("a held portal and an open transaction's read both go once their judgement refuses",
              "self.session.state_mut().judge_held_read().await;", ""),
             ("the release deadline and the grant's own deadline both bound the handoff",

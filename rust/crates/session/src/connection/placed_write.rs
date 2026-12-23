@@ -35,7 +35,7 @@ pub enum WriteReadMode {
 pub struct PlacedWrite {
     attachment: Weak<Database>,
     staged: Staged,
-    held: HeldTransactionRead<Database>,
+    held: Arc<HeldTransactionRead<Database>>,
 }
 
 struct Staged {
@@ -57,7 +57,7 @@ pub async fn open_placed_write(
         WriteReadMode::Optimistic => open_batch_optimistic(database.as_ref(), driver, options, visibility, now, cancellation).await?,
         WriteReadMode::Linearizable => open_batch(database.as_ref(), driver, options, visibility, now, cancellation).await?,
     };
-    let held = HeldTransactionRead::new(Arc::downgrade(database), staged.inflight.clone(), judgement);
+    let held = Arc::new(HeldTransactionRead::new(Arc::downgrade(database), staged.inflight.clone(), judgement));
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged, held }))
 }
 
@@ -65,7 +65,7 @@ impl PlacedWrite {
     pub(crate) fn is_confirmed(&self) -> bool {
         self.staged.confirmed
     }
-    pub(crate) fn held_read(&self) -> &HeldTransactionRead<Database> { &self.held }
+    pub(crate) fn held_read(&self) -> &Arc<HeldTransactionRead<Database>> { &self.held }
     pub(crate) async fn apply(&mut self, operation: TxOp) -> Result<()> {
         self.staged.batch.apply(operation).await
     }

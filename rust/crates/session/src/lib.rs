@@ -57,7 +57,7 @@ mod capture_context;
 pub use capture_context::open_captured_context;
 
 mod capture;
-pub use capture::{AdmittedQuery, LogQueryCapture, QueryCapture, TransactionCapture, admitted_snapshot};
+pub use capture::{AdmittedQuery, HeldWatch, LogQueryCapture, QueryCapture, TransactionCapture, admitted_snapshot};
 
 pub mod metadata;
 pub mod portable;

@@ -18,7 +18,7 @@ use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_query::HeldJudgement;
-use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +222,7 @@ impl TxnState {
 struct RetainedBasis {
     basis: QueryBasis<QueryCapture<Database>>,
     /// The captured read, judged while the transaction keeps it; a basis that captured none holds no rows.
-    held: Option<HeldTransactionRead<Database>>,
+    held: Option<Arc<HeldTransactionRead<Database>>>,
     _reservation: Arc<MemoryReservation>,
 }
 impl RetainedBasis {
@@ -236,7 +236,7 @@ impl RetainedBasis {
         }
         let reservation = memory.reserve(bytes)?;
         let held = match &basis.capture {
-            Some(QueryCapture::Log(log)) => Some(HeldTransactionRead::new(log.attachment.clone(), InflightBasis::of(&log.read), judgement)),
+            Some(QueryCapture::Log(log)) => Some(Arc::new(HeldTransactionRead::new(log.attachment.clone(), InflightBasis::of(&log.read), judgement))),
             // A write transaction's own capture is judged by the write that made it.
             Some(QueryCapture::Transaction(_)) | None => None,
         };
@@ -273,6 +273,7 @@ pub struct SessionState {
     cancellation: CancellationToken,
     /// What the statements run under: a child of `cancellation`, which the time of a statement cancels when it runs out.
     work: CancellationToken,
+    watch: HeldWatch,
 }
 
 impl SessionState {
@@ -281,7 +282,8 @@ impl SessionState {
         service.check_open()?;
         let initial = HeldSettings::charge(initial, service.memory())?;
         let cancellation = parent.child_token();
-        Ok(Self { service, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
+        let watch = HeldWatch::new(service.monotonic(), cancellation.clone());
+        Ok(Self { service, watch, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
             read_floor: None, sql_preparations: BTreeMap::new(), last_submitted: None, work: cancellation.child_token(), cancellation })
     }
     /// The session's settings.
@@ -363,6 +365,7 @@ impl SessionState {
     /// Lets the session go on after the time of a statement has run out.
     pub fn renew_work(&mut self) {
         if self.work.is_cancelled() { self.work = self.cancellation.child_token(); }
+        self.watch.runs(self.work.clone());
     }
     /// Starts a statement under the `statement_timeout` that is set now.
     pub fn begin_statement(&mut self) -> StatementTime {
@@ -602,7 +605,7 @@ impl SessionState {
     }
     /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back.
     pub fn fail_transaction(&mut self) { self.txn.fail(); }
-    fn held_read(&self) -> Option<&HeldTransactionRead<Database>> {
+    fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => basis.held.as_ref(),
             TxnState::Writing(WriteTxn { open: Some(open), .. }) => Some(open.held_read()),
@@ -611,8 +614,11 @@ impl SessionState {
     }
     /// When the read the open transaction keeps between statements must be judged again ([`Self::judge_held_read`]).
     pub fn held_read_judged_until(&self) -> Option<logkeeper_contract::effects::Tick> {
-        self.held_read().map(HeldTransactionRead::judged_until)
+        self.held_read().map(|held| held.judged_until())
     }
+    /// What judges that read while a statement runs and this state is lent to it.
+    pub fn held_watch(&self) -> HeldWatch { self.watch.clone() }
+    fn watch_transaction(&self) { if let Some(held) = self.held_read() { self.watch.keeps(held); } }
     /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
     /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
     pub async fn judge_held_read(&mut self) {
@@ -710,6 +716,7 @@ impl SessionState {
             } else if let TxnState::Reading(tx) = &mut self.txn {
                 tx.pin = ReadPin::Pinned { basis: retained, await_floor: options.await_floor };
             }
+            self.watch_transaction();
         }
         Ok(basis)
     }
@@ -898,6 +905,7 @@ impl SessionState {
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
         let opened = self.service.open_transaction(self.database(), options, mode, &self.work).await?;
         if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
+        self.watch_transaction();
         Ok(())
     }
     /// Puts a read-write transaction at a confirmed basis before it exposes rows or returns a resolution error.
@@ -931,6 +939,7 @@ impl SessionState {
         if let TxnState::Writing(tx) = &mut self.txn {
             tx.open = Some(reopened);
         }
+        self.watch_transaction();
         Ok(())
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
@@ -955,6 +964,7 @@ impl SessionState {
         self.service.check_submission_basis(&database, self.effective_read_floor())?;
         let current_floor = self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone());
         let next_floor = HeldReadFloor::reserve(current_floor, 1, self.service.memory())?;
+        self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
         let commit = CommitKey { key, statement_timeout: self.settings().statement_timeout() };

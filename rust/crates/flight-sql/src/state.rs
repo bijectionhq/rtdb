@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::connection::CallerOwner;
 use rtdb_session::node_runtime::{Database, registry::Leased};
 use rtdb_session::session::Session;
-use rtdb_session::PreparedSql;
+use rtdb_session::{HeldWatch, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_grpc::arrow::BoundParameters;
@@ -12,6 +12,7 @@ use crate::service::LeasePlace;
 
 pub(crate) struct ConnectionResource {
     native: tokio::sync::Mutex<Option<Session>>,
+    watch: HeldWatch,
     pub cancellation: CancellationToken,
     closed: AtomicBool,
 }
@@ -19,8 +20,10 @@ pub(crate) struct ConnectionResource {
 impl ConnectionResource {
     pub fn new(native: Session) -> Arc<Self> {
         let cancellation = native.state().cancellation().clone();
+        let watch = native.state().held_watch();
         Arc::new(Self {
             native: tokio::sync::Mutex::new(Some(native)),
+            watch,
             cancellation,
             closed: AtomicBool::new(false),
         })
@@ -35,12 +38,18 @@ impl ConnectionResource {
         if self.closed.load(Ordering::Acquire) {
             return Err(Status::not_found("connection closed"));
         }
-        tokio::sync::MutexGuard::try_map(guard, Option::as_mut).map_err(|_| Status::not_found("connection closed"))
+        let mut session = tokio::sync::MutexGuard::try_map(guard, Option::as_mut).map_err(|_| Status::not_found("connection closed"))?;
+        session.state_mut().renew_work();
+        Ok(session)
     }
 
-    /// Judges the read an open transaction keeps while no call uses it. A call in progress judges its own statements.
+    /// Judges the read an open transaction keeps. A call that uses the transaction is stopped once the read must go, and
+    /// the next round lets it go.
     pub async fn judge_held_read(&self) {
-        let Ok(mut native) = self.native.try_lock() else { return };
+        let Ok(mut native) = self.native.try_lock() else {
+            if self.watch.judge().await.is_err() { self.watch.stop(); }
+            return;
+        };
         if let Some(session) = native.as_mut() {
             session.state_mut().judge_held_read().await;
         }

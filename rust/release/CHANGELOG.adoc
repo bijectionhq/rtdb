@@ -355,6 +355,14 @@ The token stays set, so the new transaction sees the commit.
 A read-write transaction used to answer `rtdb/basis-ahead`, which asks for a retry of the statement, and no retry of it could help.
 A read-only transaction used to answer from its older snapshot without a word.
 
+=== A statement of more than 30 seconds no longer ends its transaction
+
+Over the PostgreSQL protocol and Flight SQL, an open transaction could fail with `rtdb.session/tx-failed` after one of its statements had run for more than 30 seconds.
+A portal that another statement had kept waiting for that long was gone too.
+The server checks the snapshot of a transaction every 10 seconds so that an erased row leaves memory in time, and it did not do so while a statement ran.
+It does now, and a transaction ends early only if an erase that its snapshot misses runs out, or if no check answers for 30 seconds.
+A statement that runs at that moment is cancelled (`57014`).
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

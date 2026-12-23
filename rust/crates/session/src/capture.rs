@@ -1,5 +1,6 @@
-use std::sync::{Arc, Weak};
+use std::{pin::pin, sync::{Arc, Weak}};
 
+use futures::{StreamExt, future::select, stream::FuturesUnordered};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
@@ -7,8 +8,12 @@ use rtdb_query::{DatabaseSnapshot, HeldJudgement};
 use rtdb_value::labels::ReaderScope;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
+use logkeeper_contract::effects::Monotonic;
+use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
+
+use crate::{StatementRead, node_runtime::Database};
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
@@ -84,6 +89,72 @@ impl<A: ServingAttachment> HeldTransactionRead<A> {
         self.judgement.judge(async {
             attachment.placed().check_erased_since(&self.inflight, cancellation).await.map(drop)
         }).await
+    }
+}
+
+/// Where a transport finds the read of a session's open transaction while a statement of the session runs. The transaction
+/// owns the read. This names it, with the work to stop when the read must go before the statement ends.
+#[derive(Clone)]
+pub struct HeldWatch {
+    watched: Arc<Mutex<Watched>>,
+    monotonic: Arc<dyn Monotonic>,
+    cancellation: CancellationToken,
+}
+
+struct Watched {
+    held: Weak<HeldTransactionRead<Database>>,
+    /// `None` once a write is with its writer, which nothing stops.
+    work: Option<CancellationToken>,
+}
+
+impl HeldWatch {
+    pub(crate) fn new(monotonic: Arc<dyn Monotonic>, cancellation: CancellationToken) -> Self {
+        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None })), monotonic, cancellation }
+    }
+
+    pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) { self.watched.lock().held = Arc::downgrade(held); }
+
+    pub(crate) fn runs(&self, work: CancellationToken) { self.watched.lock().work = Some(work); }
+
+    /// The writer judges what it commits.
+    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None }; }
+
+    fn held(&self) -> Option<Arc<HeldTransactionRead<Database>>> { self.watched.lock().held.upgrade() }
+
+    /// Whether the open transaction keeps a read.
+    pub fn holds(&self) -> bool { self.held().is_some() }
+
+    /// Judges the transaction's read if that is due. An error says that the transaction must let it go now.
+    pub async fn judge(&self) -> Result<()> {
+        match self.held() {
+            Some(held) if held.judged_until() <= self.monotonic.now() => held.judge(&self.cancellation).await,
+            _ => Ok(()),
+        }
+    }
+
+    /// Keeps the transaction's read and `reads` judged, and returns once one of them must go.
+    pub async fn refused(&self, reads: &[StatementRead]) {
+        let transaction = async {
+            loop {
+                let due = self.held().map_or_else(|| self.monotonic.now().saturating_add(HeldJudgement::EVERY), |held| held.judged_until());
+                self.monotonic.sleep_until(due).await;
+                if self.judge().await.is_err() { return; }
+            }
+        };
+        if reads.is_empty() { return transaction.await; }
+        let mut statements: FuturesUnordered<_> = reads.iter().map(|read| async move {
+            while let Some(due) = read.judged_until() {
+                self.monotonic.sleep_until(due).await;
+                if read.judge_held().await.is_err() { return; }
+            }
+            std::future::pending().await
+        }).collect();
+        select(pin!(transaction), statements.next()).await;
+    }
+
+    /// Ends the statement under way, as its time limit does, so that the session can let a refused read go.
+    pub fn stop(&self) {
+        if let Some(work) = &self.watched.lock().work { work.cancel(); }
     }
 }
 

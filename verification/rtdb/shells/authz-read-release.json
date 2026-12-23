@@ -185,7 +185,7 @@
         "rust/crates/pgwire/src/protocol.rs"
       ],
       "require": {
-        "a connection that waits for its client judges what it holds for it": "let held_until = protocol\\.held_until\\(\\);[\\s\\S]*?let release = protocol\\.release_held\\(",
+        "a connection that waits for its client judges what it holds for it": "let held_until = protocol\\.held_until\\(\\);[\\s\\S]*?let release = protocol\\.release_held\\([\\s\\S]*?let \\(watch, reads\\) = protocol\\.held_meanwhile\\(\\);[\\s\\S]*?\\(\\) = watch\\.refused\\(&reads\\) => \\{\\s*watch\\.stop\\(\\);",
         "a held portal and an open transaction's read both go once their judgement refuses": "if read\\.judge_held\\(\\)\\.await\\.is_err\\(\\) \\{ self\\.portals\\.remove\\(&name\\); \\}\\s*\\}\\s*if self\\.session\\.state\\(\\)\\.held_read_judged_until\\(\\)[\\s\\S]*?self\\.session\\.state_mut\\(\\)\\.judge_held_read\\(\\)\\.await;"
       }
     },
