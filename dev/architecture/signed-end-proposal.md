@@ -4,7 +4,7 @@
 
 One pool signs what it read of the end, and the system that deletes on it also looks at the End on the head by a way of its own.
 Both halves are required, and neither replaces the other.
-The owner approved this form, and `Cell/DatabaseEnd` serves the signed half. A tool of RTDB for the look at the head is still to come.
+The owner approved this form, and `Cell/DatabaseEnd` serves the signed half. `rtdb head-look` is a tool for the look at the head.
 "Disposal settled", further down, is not part of it and is not built.
 
 **The statement says what pool P states. It is no permission to delete.**
@@ -82,6 +82,8 @@ What it stops: a false statement under a leaked pool key, a node that reads or d
 What it does not stop: whoever may write the registers bucket and is a node of the pool can write a false End. Such a person can also destroy the database itself.
 
 - RTDB is to ship the reader, because a second reader of the format would drift, and a wrong reading deletes for good. Its answers are "ended", "living", "never born" and "unreadable", and nothing unreadable is ever told as ended.
+- `rtdb head-look` makes this look, and `rtdb_cell::head_look::look` is the same function for a program that has a client of its own. It reads the one key once with the caller's own credentials, needs no right to list, and decodes and checks the object as a node does. It takes the version and the position of the statement. Exit code 0 means that the database ended exactly there, and every other code means: delete nothing. A missing object, a refused read, a format that it does not know and a restore under way are "unreadable" and never an end.
+- The tool runs the same code as a node, so it does not protect against a mistake in that code. It protects against a leaked key, a node with another state or build, and a wrong record.
 - A head tells the kind of its End. It does not tell when a drop was admitted or whether it was ordered.
 - Head slots are never deleted today, so the look is possible at any later time. If RTDB ever deletes them, this half ends with them, and the kept record is the only source left.
 

@@ -27,6 +27,7 @@ Usage: rtdb --build-info\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
+       rtdb head-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID [--head-version N] [--position N]\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
@@ -187,6 +188,13 @@ On AWS, run both commands under the home control role. move-domain-media deletes
 may do only while the cell's Terraform input allow_domain_rebind is true. Without it the command is refused and changes\n\
 nothing. Set the input to false again after.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
+head-look reads the head of one database in the registers bucket, head/<domain>/<hh>/<id>, with the AWS credentials of its\n\
+own environment (RTDB_AWS_CREDENTIALS, RTDB_AWS_HTTPS_ORIGINS, RTDB_AWS_HTTPS_CA_PEM). It asks no pool and no node, so it is\n\
+the second look that a signed end (Cell/DatabaseEnd) requires before anything is deleted. Name the head version and the\n\
+position of the statement. It prints JSON and exits with 0 only if the database ended there. Every other code means: delete\n\
+nothing. 10 the database lives, 11 the id was retired before any birth, 12 it ended at another version or position,\n\
+13 the head could not be read, which says nothing, also for a missing object, 1 the command itself failed. It needs only\n\
+s3:GetObject on that key.\n\
 The edge serves one TLS port (5432 in the cell Terraform deployment). Offer exactly one ALPN.\n\
 For pgwire use direct TLS (sslnegotiation=direct, ALPN postgresql) and name the pool by SNI.\n\
 The edge splices to a member's advertised client front (default 6432).\n\
@@ -223,6 +231,7 @@ impl Arguments {
             "bind-pool-domain" => (&["config", "pool"], false),
             "move-domain-media" => (&["config", "from"], false),
             "pool-domains" => (&["config", "pools"], false),
+            "head-look" => (&["bucket", "region", "cell", "domain", "db-id", "head-version", "position"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();
@@ -321,6 +330,17 @@ mod tests {
         let fixed = parsed("move", &["--trust", "/t.pem", "--certificate", "/c.pem", "--private-key", "/k.der"]).unwrap().operator().unwrap().1;
         assert_eq!(fixed, IdentitySource::Certificate(CertificateFiles { certificate: "/c.pem".into(), private_key: "/k.der".into() }));
         assert!(parsed("move", &["--trust", "/t.pem"]).unwrap().operator().is_err());
+    }
+
+    #[test]
+    fn a_look_at_a_head_takes_no_configuration_and_no_operator() {
+        let look = ["--bucket", "b", "--region", "eu-west-1", "--cell", "c", "--domain", "d", "--db-id", "00000000-0000-4000-8000-000000000001"];
+        assert!(!parsed("head-look", &look).unwrap().present("position"));
+        assert_eq!(parsed("head-look", &["--position", "7"]).unwrap().required_number::<u64>("position").unwrap(), 7);
+        assert!(parsed("head-look", &["--position"]).unwrap().required_number::<u64>("position").is_err(), "a flag without its number is refused");
+        for flag in ["--config", "--trust", "--control", "--pool"] {
+            assert!(parsed("head-look", &[flag, "x"]).is_err(), "{flag}");
+        }
     }
 
     #[test]

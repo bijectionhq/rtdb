@@ -8,6 +8,8 @@
 //!
 //! [`state_end`] decides what a pool signs of an end. It signs only what the head itself says, and nothing where a record
 //! says otherwise. What it signs is no permission to delete: whoever deletes on it also looks at the head by a way of its own.
+//!
+//! [`own_look`] decides what such a look says, and [`exit_code`] how a program says it.
 
 #![allow(unexpected_cfgs)]
 
@@ -134,8 +136,45 @@ pub enum EndStatement {
     Sign(SignedCause),
 }
 
+/// The version and the position of an End on a head.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct EndPlace {
+    pub head_version: u64,
+    pub position: u64,
+}
+
+/// The place of the End that a statement names. `None` is not compared.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+pub struct NamedPlace {
+    pub head_version: Option<u64>,
+    pub position: Option<u64>,
+}
+
+/// What a look at the head alone says of a database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum OwnLook {
+    /// Nothing is known. A missing object is here as well, because without the right to list S3 refuses it like a forbidden one.
+    Unreadable,
+    /// The id was retired before any birth.
+    NeverBorn,
+    Living,
+    /// The head has an End, and not at the place that the caller named.
+    EndedElsewhere(EndRead),
+    /// The head has an End, at the place that the caller named if it named one.
+    Ended(EndRead),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Whether a named place says nothing else than `at`.
+pub open spec fn names(named: NamedPlace, at: EndPlace) -> bool {
+    (named.head_version matches Some(version) ==> version == at.head_version)
+        && (named.position matches Some(position) ==> position == at.position)
+}
 
 /// The End of a head that a cause names.
 pub open spec fn cause_of(end: EndRead, cause: SignedCause) -> bool {
@@ -216,6 +255,47 @@ pub fn told_end(end: EndRead, kept: bool, loss: LossRead, name: NameRead) -> Tol
         (_, NameRead::Idle) => ToldEnd::UnderWay,
         (_, NameRead::Freed) => ToldEnd::UnderWay,
         (_, NameRead::Own | NameRead::Successor) => ToldEnd::UnderWay,
+    }
+}
+
+/// What `look` says to somebody who deletes on it. `at` is the place of the End, and counts only where one was read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches OwnLook::Ended(end) ==> look == HeadLook::Read(end) && !(end is Silent) && names(named, at),
+    look matches HeadLook::Read(end) ==> (!(end is Silent) ==>
+        out == (if names(named, at) { OwnLook::Ended(end) } else { OwnLook::EndedElsewhere(end) })),
+    out is Living <==> look == HeadLook::Read(EndRead::Silent),
+    out is NeverBorn <==> look is Unborn,
+    out is Unreadable <==> look is Unread || look is Absent,
+))]
+pub fn own_look(look: HeadLook, at: EndPlace, named: NamedPlace) -> OwnLook {
+    let end = match look {
+        HeadLook::Unread | HeadLook::Absent => return OwnLook::Unreadable,
+        HeadLook::Unborn => return OwnLook::NeverBorn,
+        HeadLook::Read(EndRead::Silent) => return OwnLook::Living,
+        HeadLook::Read(end) => end,
+    };
+    let same_version = match named.head_version { Some(version) => version == at.head_version, None => true };
+    let same_position = match named.position { Some(position) => position == at.position, None => true };
+    if same_version && same_position { OwnLook::Ended(end) } else { OwnLook::EndedElsewhere(end) }
+}
+
+/// The exit code of a program that looks. Zero says that the database ended, at the named place. One is for a program that
+/// could not look at all.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 0 <==> look is Ended,
+    out != 1,
+    look is Living <==> out == 10,
+    look is NeverBorn <==> out == 11,
+    look is EndedElsewhere <==> out == 12,
+    look is Unreadable <==> out == 13,
+))]
+pub fn exit_code(look: OwnLook) -> u8 {
+    match look {
+        OwnLook::Ended(_) => 0,
+        OwnLook::Living => 10,
+        OwnLook::NeverBorn => 11,
+        OwnLook::EndedElsewhere(_) => 12,
+        OwnLook::Unreadable => 13,
     }
 }
 

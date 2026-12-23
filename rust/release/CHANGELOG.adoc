@@ -51,6 +51,7 @@ An earlier node answers `Unauthorized` for it.
 `Cell/DatabaseEnd` (`cell.database-end`) states how a database ended under the signature of the pool that answers: dropped, ended or lost, with the version and position of the End.
 It tells no more than `Cell/Route`, and only to a capability.
 It is no permission to delete: before a system deletes anything because of it, it also reads the End on the head of the database, with credentials of its own.
+`rtdb head-look` makes that look with `s3:GetObject` on one key, and `rtdb_cell::head_look::look` is the same for a program. Only exit code 0 says that the database ended at the version and position that were named.
 `rtdb_adapter_api::evidence::database_end` checks a statement, and `rtdb_conformance::DATABASE_END_VECTORS` has vectors for other languages.
 
 IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.

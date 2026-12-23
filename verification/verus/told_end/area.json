@@ -1,9 +1,10 @@
 {
-  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Who hears the end that disposal kept: never by the birth key alone. What a pool signs of an end: only the kind that the head states, for a caller that may hear it, and nothing where a record contradicts the head. Premises: a terminal End that names no database is a drop, and disposal records a drop only from such an End; the adapter judges the coverage and the kept digests name the audience of the birth.",
+  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Who hears the end that disposal kept: never by the birth key alone. What a pool signs of an end: only the kind that the head states, for a caller that may hear it, and nothing where a record contradicts the head. What a look at the head alone says to somebody who deletes on it, and its exit code: zero only for an End at the place that was named. Premises: a terminal End that names no database is a drop, and disposal records a drop only from such an End; the adapter judges the coverage and the kept digests name the audience of the birth.",
   "caller_sources": [
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/cell/src/head_access.rs",
-    "rust/crates/cell/src/head_access/ended.rs"
+    "rust/crates/cell/src/head_access/ended.rs",
+    "rust/crates/cell/src/head_look.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,7 +25,12 @@
     "proof::laws::a_record_alone_is_not_signed": "verification/verus/told_end/laws.rs",
     "proof::laws::only_a_dropped_head_is_signed_as_dropped": "verification/verus/told_end/laws.rs",
     "proof::laws::a_contradiction_is_reported": "verification/verus/told_end/laws.rs",
-    "proof::laws::a_stated_end_is_signed": "verification/verus/told_end/laws.rs"
+    "proof::laws::a_stated_end_is_signed": "verification/verus/told_end/laws.rs",
+    "proof::told_end::own_look": "rust/crates/cell-records/src/told_end.rs",
+    "proof::told_end::exit_code": "rust/crates/cell-records/src/told_end.rs",
+    "proof::laws::only_an_end_exits_with_zero": "verification/verus/told_end/laws.rs",
+    "proof::laws::an_end_elsewhere_exits_with_another_code": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs"
   },
   "controls": {
     "a_name_without_a_birth_is_a_drop": {
@@ -261,6 +267,142 @@
         {
           "file": "rust/crates/cell-records/src/told_end.rs",
           "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_head_is_an_end": {
+      "defect": "A head that could not be read, or a missing one, passes for ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "HeadLook::Unread | HeadLook::Absent => return OwnLook::Unreadable,",
+          "replace": "HeadLook::Unread | HeadLook::Absent => return OwnLook::Ended(EndRead::Unexplained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unborn_id_is_an_end": {
+      "defect": "An id that was retired before any birth passes for ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "HeadLook::Unborn => return OwnLook::NeverBorn,",
+          "replace": "HeadLook::Unborn => return OwnLook::Ended(EndRead::Dropped),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_head_is_an_end": {
+      "defect": "A living database passes for ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "HeadLook::Read(EndRead::Silent) => return OwnLook::Living,",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_version_is_the_named_end": {
+      "defect": "An End at another version of the head passes for the one that was named.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "if same_version && same_position {",
+          "replace": "if same_position {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_position_is_the_named_end": {
+      "defect": "An End at another position passes for the one that was named.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "if same_version && same_position {",
+          "replace": "if same_version {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_elsewhere_exits_with_zero": {
+      "defect": "The program exits with zero for an End at another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "OwnLook::EndedElsewhere(_) => 12,",
+          "replace": "OwnLook::EndedElsewhere(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "exit_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_database_exits_with_zero": {
+      "defect": "The program exits with zero for a living database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "OwnLook::Living => 10,",
+          "replace": "OwnLook::Living => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "exit_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreadable_head_exits_with_zero": {
+      "defect": "The program exits with zero where it knows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "OwnLook::Unreadable => 13,",
+          "replace": "OwnLook::Unreadable => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "exit_code",
           "category": "postcondition not satisfied"
         }
       ]

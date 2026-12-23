@@ -25,12 +25,14 @@ use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySour
 use crate::secret::Environment;
 
 mod evidence;
+mod head_look;
 mod key_home;
 mod object_token;
 mod keepers;
 mod recovery;
 mod registers;
 
+pub use head_look::look_at_head;
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
 pub use registers::{bind_pool_domain, move_domain_media, pool_domains};

@@ -1,8 +1,8 @@
 //! A reader deletes what it keeps of a database that is told as dropped, so only the proof of a drop is told as one.
 
 use super::told_end::{
-    AudienceRead, EndKind, EndRead, EndStatement, HeadLook, KeptEnd, LossRead, NameRead, SignedCause, ToldEnd, hears_end, read_end, state_end,
-    told_end,
+    AudienceRead, EndKind, EndPlace, EndRead, EndStatement, HeadLook, KeptEnd, LossRead, NameRead, NamedPlace, OwnLook, SignedCause, ToldEnd,
+    exit_code, hears_end, own_look, read_end, state_end, told_end,
 };
 use vstd::prelude::*;
 
@@ -97,6 +97,30 @@ fn a_stated_end_is_signed(kind: EndKind)
     let alone = state_end(true, HeadLook::Read(end), KeptEnd::Unrecorded);
     let kept = state_end(true, HeadLook::Read(end), KeptEnd::Recorded { kind: end, same_facts: true });
     assert(alone is Sign && kept is Sign);
+}
+
+/// TOLD-13: whoever deletes on exit code zero has an End on the head. A head that was not read, one that is missing, an id
+/// that was never born and a living database give another code.
+fn only_an_end_exits_with_zero(look: HeadLook, at: EndPlace, named: NamedPlace)
+    requires !(look matches HeadLook::Read(end) && !(end is Silent)),
+{
+    let code = exit_code(own_look(look, at, named));
+    assert(code != 0);
+}
+
+/// TOLD-14: an End at another version or position than the statement names is not the End that was stated.
+fn an_end_elsewhere_exits_with_another_code(look: HeadLook, at: EndPlace, version: u64, position: u64)
+    requires version != at.head_version || position != at.position,
+{
+    let code = exit_code(own_look(look, at, NamedPlace { head_version: Some(version), position: Some(position) }));
+    assert(code != 0);
+}
+
+/// TOLD-15: an End that the head states, at the place that was named, is told, whatever its kind.
+fn a_stated_place_is_found(kind: EndKind, at: EndPlace) {
+    let named = NamedPlace { head_version: Some(at.head_version), position: Some(at.position) };
+    let look = own_look(HeadLook::Read(read_end(kind)), at, named);
+    assert(look is Ended);
 }
 
 }
