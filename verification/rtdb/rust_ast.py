@@ -205,8 +205,7 @@ def parse_type(c: Cursor):
 
 
 def parse_path_type(c: Cursor):
-    c.take("::")
-    segments, assoc = [], {}
+    segments, assoc = [("::", ())] if c.take("::") else [], {}
     while True:
         name, args = c.ident(), ()
         if c.peek() == "::" and c.peek(1) == "<":
@@ -317,6 +316,7 @@ class Module:
         self.impls: list[Impl] = []
         self.fns: list[Fn] = []
         self.unread = 0
+        self.around: Module | None = None  # the module around a block that has its own `use` lines
 
     def add(self, name, item):
         self.items.setdefault(name, []).append(item)
@@ -599,14 +599,15 @@ class ItemReader:
             if self.tokens[c.i - 1][1] == ";":
                 return
 
-    def use(self, c: Cursor, module: Module, prefix: tuple[str, ...]):
+    @staticmethod
+    def use(c: Cursor, module: Module, prefix: tuple[str, ...]):
         if c.take("::"):
             prefix = ("::",)
         while True:
             if c.peek() == "{":
                 inner = c.group()
                 while not inner.done():
-                    self.use(inner, module, prefix)
+                    ItemReader.use(inner, module, prefix)
                     inner.take(",")
                 return
             if c.take("*"):
@@ -795,7 +796,8 @@ class ItemReader:
 #   ("call", path, args, turbofish)  ("method", E, name, args)
 #   ("struct", path, ((field, E), ...), base)  ("tuple", (E, ...))  ("array", (E, ...))
 #   ("ref", E)  ("deref", E)  ("try", E)  ("await", E)  ("macro", name, (E, ...), format)
-#   ("block", statements, tail)  ("async", block)
+#   ("block", statements, tail), where a first statement ("use", Module) holds the block's own `use` lines
+#    ("async", block)
 # Statements: ("let", P, type, E)  ("expr", E)  ("assign", E, E)
 
 def parse_pattern(c: Cursor):
@@ -813,6 +815,13 @@ def parse_pattern(c: Cursor):
                 parts.append(parse_pattern(inner))
             inner.take(",")
         return ("tuple", tuple(parts))
+    if c.peek() == "[":  # irrefutable for an array; `let ... else` is refused where it stands
+        inner, parts = c.group(), []
+        while not inner.done():
+            parts.append(None if inner.take("..") else parse_pattern(inner))
+            if not inner.take(",") and not inner.done():
+                raise Unreadable("an array pattern")
+        return ("array", tuple(parts))
     path = [c.ident()]
     while c.take("::"):
         path.append(c.ident())
@@ -820,10 +829,10 @@ def parse_pattern(c: Cursor):
         inner, parts, n = c.group(), [], 0
         while not inner.done():
             if inner.take(".."):
-                parts.append(("..", ("wild",)))
+                n = None  # the source does not say which field follows
             else:
-                parts.append((str(n), parse_pattern(inner)))
-            n += 1
+                parts.append((".." if n is None else str(n), parse_pattern(inner)))
+                n = None if n is None else n + 1
             inner.take(",")
         return ("fields", tuple(path), tuple(parts))
     if c.peek() == "{":
@@ -859,6 +868,9 @@ FORMAT_MACROS = {"format", "format_args", "write", "writeln"}
 TRACE_MACROS = {"trace", "debug", "info", "warn", "error"}
 
 
+NAMES = ("names",)  # the body of a table that names each case
+
+
 class BodyReader:
     def __init__(self, tokens, pairs, macros):
         self.tokens, self.pairs, self.macros = tokens, pairs, macros
@@ -870,14 +882,66 @@ class BodyReader:
         except (Unreadable, KeyError, IndexError) as error:
             raise Decides(f"has a construct outside the mechanical grammar ({error})")
 
+    def names_each_case(self, span) -> bool:
+        """Whether the body is one `match` that gives each variant its own text, no two alike.
+
+        Each arm is `Variant`, `Variant(..)` or `Variant { .. }`, whose parts it does not look
+        at, and answers one plain text. `_`, a guard, `|` and an escape are no part of it, so
+        the compiler's check that a `match` is complete makes the table complete."""
+        c = Cursor(self.tokens, self.pairs, span[0], span[1] + 1)
+        try:
+            body = c.group()
+            if not body.take("match"):
+                return False
+            body.take("*")
+            body.ident()
+            while body.take("."):
+                body.ident()
+            arms, texts = body.group(), []
+            if not body.done():
+                return False
+            while not arms.done():
+                arms.ident()
+                arms.need("::")  # a bare name could also be a binding, which takes every case
+                name = arms.ident()
+                while arms.take("::"):
+                    name = arms.ident()
+                if arms.peek() in ("(", "{"):
+                    parts = arms.group()
+                    while not parts.done():
+                        if not (parts.take("_") or parts.take("..") or parts.take(",")):
+                            return False
+                if not name[:1].isupper() or not arms.take("=>"):
+                    return False
+                inner = arms.group() if arms.peek() == "{" else arms
+                text = inner.t[inner.i][1] if inner.kind() == LIT else ""
+                inner.i += 1
+                if not re.fullmatch(r'b?"[^"\\]+"', text) or text in texts or (inner is not arms and not inner.done()):
+                    return False
+                texts.append(text)
+                if not arms.take(",") and not arms.done() and inner is arms:
+                    return False
+            return len(texts) > 1
+        except (Unreadable, KeyError, IndexError):
+            return False
+
     def block(self, c: Cursor):
         inner, statements = c.group(), []
+        # `use` lines hold in the whole block, wherever they stand, so they come first.
+        named = Module(None, (), None, None)
         while not inner.done():
             if inner.take(";"):
                 continue
             word = inner.peek()
             if word == "#":
                 raise Decides("has an attribute or conditional compilation in its body")
+            if word == "use":
+                inner.i += 1
+                ItemReader.use(inner, named, ())
+                inner.need(";")
+                if named not in (s[1] for s in statements if s[0] == "use"):
+                    statements.insert(0, ("use", named))
+                continue
             if word in ITEM_WORDS:
                 raise Decides(f"declares an item ({word}) in its body")
             if word == "let":
@@ -940,12 +1004,29 @@ class BodyReader:
             c.i += 1
             return ("deref", self.expr(c))
         if word in ("|", "||", "move"):
-            raise Decides("has a closure")
+            return self.closure(c)
         if word == "static" or kind == LIFE:
             raise Decides("has a labelled block or static closure")
         if word in KEYWORD_REASON or word in ("!", "-", "..", "..="):
             self.refuse(c)
         return self.postfix(c, self.primary(c))
+
+    def closure(self, c: Cursor):
+        """A closure is read like a function; `Judge.on_closure` says where one may stand."""
+        params, ret = [], None
+        c.take("move")
+        if not c.take("||"):
+            c.need("|")
+            while not c.take("|"):
+                if c.done():
+                    raise Unreadable("a closure's parameters")
+                pattern = parse_pattern(c)
+                params.append((pattern, parse_type(c) if c.take(":") else None))
+                c.take(",")
+        if c.take("->"):
+            ret = parse_type(c)
+        body = self.expr(c)
+        return ("closure", tuple(params), ret, body if body[0] == "block" else ("block", (), body))
 
     def primary(self, c: Cursor):
         word, kind = c.peek(), c.kind()
@@ -980,10 +1061,9 @@ class BodyReader:
             while c.take("::"):
                 segments.append((c.ident(), ()))
             return self.after_path(c, tuple(segments), (qself, trait))
-        if kind != IDENT:
+        if kind != IDENT and not (word == "::" and c.kind(1) == IDENT):
             self.refuse(c)
-        segments = []
-        c.take("::")
+        segments = [("::", ())] if c.take("::") else []
         while True:
             name, args = c.ident(), ()
             if c.peek() == "::" and c.peek(1) == "<":
@@ -994,6 +1074,8 @@ class BodyReader:
                 break
         if c.peek() == "!":
             c.i += 1
+            if segments[0][0] == "::":
+                segments = segments[1:]
             if len(segments) > 2 or (len(segments) == 2 and segments[0][0] not in ("tracing", "std", "log")):
                 raise Decides(f"expands {segments[-1][0]}! through a path")
             return self.macro(segments[-1][0], c)
@@ -1069,20 +1151,22 @@ class BodyReader:
                     e = ("field", e, c.t[c.i][1])
                     c.i += 1
                     continue
-                name = c.ident()
+                name, given = c.ident(), ()
                 if name == "await":
                     e = ("await", e)
                     continue
                 if c.peek() == "::":
                     c.i += 1
-                    parse_args(c)
+                    given, _ = parse_args(c)
                     if c.peek() != "(":
                         raise Unreadable("generic arguments without a call")
                 if c.peek() == "(":
-                    e = ("method", e, name, self.sequence(c.group()))
+                    e = ("method", e, name, self.sequence(c.group()), given)
                 else:
                     e = ("field", e, name)
             elif word == "(":
+                if e[0] == "closure":
+                    raise Decides("calls a closure where it stands")
                 if e[0] != "path":
                     raise Decides("calls a computed value")
                 e = ("call", e, self.sequence(c.group()))
@@ -1109,7 +1193,7 @@ def read_tree(text: str, macros) -> Tree | None:
     """The items of a file, or None when its brackets do not pair up. The tree does not say which
     crate, module or path the file is: `glue.Index` places it.
 
-    `body` of a function becomes its block, or the reason it decides something."""
+    `body` of a function becomes its block, `NAMES`, or the reason it decides something."""
     try:
         reader = ItemReader(text, "")
     except Unreadable:
@@ -1125,5 +1209,5 @@ def read_tree(text: str, macros) -> Tree | None:
                 try:
                     fn.body = bodies.body(fn.span)
                 except Decides as reason:
-                    fn.body = str(reason)
+                    fn.body = NAMES if bodies.names_each_case(fn.span) else str(reason)
     return Tree(module, reader)

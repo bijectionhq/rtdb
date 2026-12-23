@@ -14,6 +14,10 @@ A callee is never found by its name alone. When the source does not determine a
 receiver's type, or a path does not resolve, the function stays open and `reason` on its
 row says so. A call through a trait counts only when every production implementation does.
 Glue is the least fixpoint: recursion certifies nothing.
+
+One body with a `match` counts too, under its own basis: a table that gives each variant its
+own text, no two alike. The source shows all that there is to say about it, so it needs no
+proof. `BodyReader.names_each_case` is the whole rule.
 """
 
 from __future__ import annotations
@@ -24,10 +28,11 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Module, TRACE_MACROS, Trait, read_tree)
+from rust_ast import (NAMES, Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Module, TRACE_MACROS, Trait, read_tree)
 
 COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
+NAMES_BASIS = "mechanical: names each case, no two alike"
 
 # Attributes that leave a function's body as written. Any other may rewrite it.
 INERT_ATTRIBUTES = {
@@ -55,7 +60,9 @@ PRELUDE = {
 }
 STD_DERIVES = {"Clone", "Copy", "Debug", "Default", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"}
 # Library types whose methods reach the value they hold.
-DEREF = {"std:Arc", "std:Rc", "std:Box", "std:Pin", "std:Guard", "std:Cow"}
+# "std:Guard" is what a lock call answers. A function that hands a guard on names its real type.
+GUARDS = {"std:Guard", "std:MutexGuard", "std:RwLockReadGuard", "std:RwLockWriteGuard"}
+DEREF = {"std:Arc", "std:Rc", "std:Box", "std:Pin", "std:Cow"} | GUARDS
 COLLECTIONS = {"std:" + n for n in ("Vec", "VecDeque", "BTreeSet", "BTreeMap", "HashSet", "HashMap", "BinaryHeap",
                                     "String")}
 # Building a std collection decides nothing of its own (22 Dec coordinator ruling).
@@ -67,6 +74,7 @@ SAME_TYPE = {"clone", "cloned", "copied", "by_ref", "to_owned", "as_mut", "as_re
              "as_slice"}
 RESULT, OPTION, FUTURE = ("std", "result", "Result"), ("std", "option", "Option"), ("std", "future", "Future")
 UNIT = ("tuple", ())
+ITER = ("std", "iter", "Iter")  # any iterator of the library that gives each element it was made from
 
 
 # Types: ("repo", Adt, args) ("lib", path, args) ("param", name, traits) ("dyn", traits)
@@ -88,6 +96,13 @@ def show(ty) -> str:
     if ty[0] == "repo":
         return ty[1].name
     return ty[1][-1] if ty[0] == "lib" else ty[1] if ty[0] == "param" else "a " + ty[0] + " type"
+
+
+def known(ty) -> bool:
+    """A type the source gives whole. A function pointer, which may hold a closure, is none."""
+    if not ty or ty[0] not in ("repo", "lib", "tuple"):
+        return False
+    return ty[0] == "repo" or all(map(known, ty[1] if ty[0] == "tuple" else ty[2]))
 
 
 class Scope:
@@ -309,6 +324,8 @@ class Index:
                         out += self.find(target, name, inner)
                     elif isinstance(target, Adt) and name in target.variants:
                         out.append(("variant", target, name))
+        if not out and module.around:  # a block's own names come first
+            out = self.find(module.around, name, inner)
         unique = []
         for item in out:
             if not any(item is other or (isinstance(item, tuple) and item == other) for other in unique):
@@ -320,15 +337,18 @@ class Index:
     def path(self, names, module: Module, seen=frozenset()):
         """What a path means. Beyond a type or trait the rest is ("assoc", item, name)."""
         first, rest = names[0], names[1:]
+        home = module
+        while home.around:  # `self` and `super` start at the module, not at a block
+            home = home.around
         if first == "::":
             current = self.extern(module.crate, rest[0]) if rest else []
             rest = rest[1:]
         elif first == "crate":
             current = [self.crates[module.crate]]
         elif first == "self":
-            current = [module]
+            current = [home]
         elif first == "super":
-            current = [module.parent] if module.parent else []
+            current = [home.parent] if home.parent else []
         else:
             current = self.find(module, first, seen)
             if rest:
@@ -573,22 +593,27 @@ class Judge:
         self.outcome = ret[2][0] if ret and short(ret) == "std:Future" and ret[2] else ret
 
     def judge(self, block) -> list[Fn]:
+        """The functions that a body calls. A table of names calls none."""
         strange = [a for a in self.fn.attrs if a not in INERT_ATTRIBUTES and not a.startswith(("verifier", "verus"))]
         if strange:
             raise Decides(f"carries #[{strange[0]}], which may rewrite its body")
+        if block == NAMES:
+            return self.calls
         if block[2] is None or block[2][0] != "async":  # on_async judges its own answer
             self.answer(block)
         self.block(block, self.outcome if self.fn.is_async else self.ret)
         return self.calls
 
-    def answer(self, block):
-        """Refuse an answer the code fixes: a constant, or success with nothing done."""
+    def answer(self, block, around=frozenset()):
+        """Refuse an answer the code fixes: a constant, or success with nothing done.
+        `around` holds the locals outside the block whose value the code fixes."""
         _, statements, tail = block
+        statements = [s for s in statements if s[0] != "use"]
         if tail is None:
             if not statements:
                 raise Decides("does nothing")
             return
-        fixed = {n for s in statements if s[0] == "let" and s[1][0] == "bind" and self.closed(s[3], ()) for n in [s[1][1]]}
+        fixed = {n for s in statements if s[0] == "let" and s[1][0] == "bind" and self.closed(s[3], around) for n in [s[1][1]]} | around
         if not self.closed(tail, fixed):
             return
         if tail == ("tuple", ()) or (tail[0] == "call" and tail[1][1][-1][0] == "Ok" and tail[2] == (("tuple", ()),)):
@@ -628,26 +653,42 @@ class Judge:
             parts = ty[1] if ty and ty[0] == "tuple" and len(ty[1]) == len(pattern[1]) else [None] * len(pattern[1])
             for part, t in zip(pattern[1], parts):
                 if part:
+                    if part == ("wild",) and t and (t[0] == "poison" or short(t) in ("std:Result", "std:Future")):
+                        raise Decides("discards a value that may be an error")
                     self.bind(part, t)
+        elif kind == "array":
+            for part in pattern[1]:
+                if part:
+                    self.bind(part, ty[2][0] if short(ty) == "std:[]" and ty[2] else None)
         elif kind == "fields":
             fields = self.fields(ty) if ty and ty[0] == "repo" and ty[1].kind == "struct" else {}
             for name, part in pattern[2]:
                 self.bind(part, fields.get(name))
 
+    @classmethod
+    def names(cls, pattern) -> set:
+        """The locals that a pattern binds."""
+        if pattern[0] == "bind":
+            return {pattern[1]}
+        parts = pattern[1] if pattern[0] in ("tuple", "array") else [p for _, p in pattern[2]] if pattern[0] == "fields" else ()
+        return set().union(*(cls.names(p) for p in parts if p))
+
     def block(self, block, want=None):
-        outer = dict(self.locals)
+        outer, module, fixed = dict(self.locals), self.scope.module, set(self.fixed)
         _, statements, tail = block
         for s in statements:
-            if s[0] == "let":
+            if s[0] == "use":
+                self.enter(s[1])
+            elif s[0] == "let":
                 ty = self.x.type(s[2], self.scope) if s[2] else None
                 value = self.eval(s[3], ty)
                 if s[1] == ("wild",) or (s[1][0] == "bind" and s[1][1].startswith("_")):
                     self.discard(s[3], value)
                 self.bind(s[1], ty or value)
-                if s[1][0] == "bind":
-                    self.fixed -= {s[1][1]}
-                    if self.closed(s[3], self.fixed):
-                        self.fixed |= {s[1][1]}
+                constant = self.closed(s[3], self.fixed)
+                self.fixed -= self.names(s[1])
+                if constant:
+                    self.fixed |= self.names(s[1])
             elif s[0] == "assign":
                 place = self.eval(s[1])
                 if self.closed(s[2], self.fixed):
@@ -656,14 +697,25 @@ class Judge:
             else:
                 self.discard(s[1], self.eval(s[1]))
         ty = self.eval(tail, want) if tail else UNIT
-        self.locals = outer
+        self.locals, self.scope.module, self.fixed = outer, module, fixed
         return ty
+
+    def enter(self, named: Module):
+        """Read the names of a block with its own `use` lines, before those around it."""
+        around = self.scope.module
+        named.crate, named.path, named.parent, named.around = around.crate, around.path, around.parent, around
+        for glob in named.globs:
+            # A library's glob may hide a name of the module, and the source does not show which.
+            targets = self.x.path(glob, named)
+            if not targets or not all(isinstance(t, (Module, Adt)) for t in targets):
+                raise Decides("brings in names that the source does not show")
+        self.scope.module = named
 
     @staticmethod
     def discard(e, ty):
-        """Refuse to drop an error, or a future nothing awaits, or a call's unknown answer."""
+        """Refuse to drop an error, or a future or iterator nothing runs, or a call's unknown answer."""
         if ty is None and e[0] not in ("path", "field") or ty and (
-                ty[0] == "poison" or short(ty) in ("std:Result", "std:Future")):
+                ty[0] == "poison" or short(ty) in ("std:Result", "std:Future", "std:Iter")):
             raise Decides("discards a value that may be an error")
 
     # ------------------------------------------------------------ expressions
@@ -706,6 +758,127 @@ class Judge:
         ty = self.block(e[1], self.outcome)
         self.outcome = outer
         return lib(FUTURE, ty)
+
+    # ------------------------------------------------------------ closures
+
+    def on_closure(self, e, want):
+        raise Decides("has a closure that it does not hand to a call which runs it on every value")
+
+    def closure(self, e, types, want=None, whole=False):
+        """The answer of a closure whose arguments have `types`, judged like a function's body:
+        no branch, only covered calls, and an answer made from something it was given. With
+        `whole` that is its argument, so that an error is wrapped and never replaced."""
+        _, params, ret, body = e
+        if len(params) != len(types):
+            raise Decides("has a closure whose arguments the source does not give")
+        outer, outcome, fixed = dict(self.locals), self.outcome, set(self.fixed)
+        for (pattern, ast), given in zip(params, types):
+            ty, names = self.x.type(ast, self.scope) or given, self.names(pattern)
+            if whole and not self.derives(body, names):
+                raise Decides("replaces an error by one that does not hold it")
+            if not self.reads(body, names):
+                self.discard(("call",), ty)
+            self.bind(pattern, ty)
+            self.fixed -= names
+        self.outcome = want = self.x.type(ret, self.scope) if ret else want
+        self.answer(body, frozenset(self.fixed))
+        if not self.derives(body, self.locals.keys() - self.fixed):
+            raise Decides("answers a constant fixed in code")
+        ty = self.block(body, want)
+        self.locals, self.outcome, self.fixed = outer, outcome, fixed
+        return want or ty
+
+    @classmethod
+    def uses(cls, e, name) -> bool:
+        """Whether an expression reads the local `name`, which no `let` in it hides."""
+        if not isinstance(e, tuple):
+            return False
+        if e[:1] == ("block",) and any(s[0] == "let" and name in cls.names(s[1]) for s in e[1]):
+            return False
+        if e[:2] == ("path", ((name, ()),)):
+            return True
+        if e[:1] == ("macro",) and re.search(r"(?<!\{)(?:\{\{)*\{" + re.escape(name) + r"\b", e[3] or ""):
+            return True
+        return any(cls.uses(part, name) for part in e)
+
+    @classmethod
+    def reads(cls, e, names) -> bool:
+        return any(cls.uses(e, name) for name in names)
+
+    @classmethod
+    def derives(cls, block, names) -> bool:
+        """Whether a block's answer is made from one of `names`, also through its own locals.
+        A call on constants is a constant here. A block that answers nothing has none."""
+        names = set(names)
+        for s in block[1]:
+            if s[0] == "let":
+                made = cls.reads(s[3], names)
+                names -= cls.names(s[1])
+                if made:
+                    names |= cls.names(s[1])
+        return block[2] in (None, UNIT) or cls.reads(block[2], names)
+
+    def applied(self, e, given, want=None, whole=False):
+        """The answer of `e`, a closure or a named function, run on a value of type `given`."""
+        if e[0] == "closure":
+            return self.closure(e, [given], want, whole)
+        if e[0] != "path" or (len(e[1]) == 1 and e[1][0][0] in self.locals):
+            raise Decides("applies something other than a closure or a named function")
+        if e[2] is None:
+            name = e[1][-1][0]
+            kind, found = self.target(e[1])
+            if kind == "build":
+                return found[0]
+            if kind == "library" and name[:1].isupper():
+                return {"Some": lib(OPTION, given)}.get(name)
+            if kind == "member" and found[0] and name == "from" and not self.x.inherent.get((self.x.head(found[0]), name)):
+                self.convert(given, found[0])
+                return found[0]
+            if kind == "library" and found[0] == "std" and name in ("from", "into"):
+                target = want if found[-2] in ("From", "Into") else ("lib", found[:-1], ())
+                self.convert(given, target)
+                return target
+            listed = kind == "library" and name in self.config.get("methods", ()) and name != "into"
+            if listed or (kind == "member" and self.x.methods(found[0], name) == "derived"):
+                return self.method_on(given, name, (), want)
+        answer = self.eval(e)
+        return answer[2] if answer and answer[0] == "value" else None
+
+    def mapped(self, ty, kind, name, e, want):
+        """`map` and `and_then` of an Option or a Result: what `?` does, spelled out. An
+        absent value stays absent and an error stays the same error."""
+        held, rest = ty[2][0] if ty[2] else None, tuple(ty[2][1:])
+        same = want if want and short(want) == kind and len(want[2]) == len(ty[2]) else None
+        if name == "map":
+            return ("lib", ty[1], (self.applied(e, held, same[2][0] if same else None), *rest))
+        answer = self.applied(e, held, same)
+        return answer if answer and short(answer) == kind else same
+
+    def absent(self, ty, name, e, want):
+        """`ok_or` and `ok_or_else` name the error of an absent value. The error must be made
+        from something: which constant stands for an absence is a decision."""
+        inner = want[2] if want and short(want) == "std:Result" and len(want[2]) == 2 else (None, self.error())
+        if name == "ok_or":
+            if not self.reads(e, self.locals.keys() - self.fixed):
+                raise Decides("answers an error fixed in code for an absent value")
+            error = self.eval(e, inner[1])
+        elif e[0] == "closure":
+            error = self.closure(e, [], inner[1])
+        else:  # a named function is given nothing, so what it answers is fixed as well
+            raise Decides("answers an error fixed in code for an absent value")
+        return lib(RESULT, ty[2][0] if ty[2] else None, error)
+
+    def collected(self, want):
+        """The target of `collect` when it keeps every element in its order. A map or a set
+        drops elements, and an unknown target may be one."""
+        inner = want
+        if want and short(want) in ("std:Result", "std:Option") and want[2]:
+            inner = want[2][0]  # ends at the first error, as `?` does
+        if inner and short(inner) in ("std:Arc", "std:Rc", "std:Box") and inner[2] and short(inner[2][0]) == "std:[]":
+            return want
+        if short(inner) not in ("std:Vec", "std:VecDeque"):
+            raise Decides("collects into something that may drop an element")
+        return want
 
     def fields(self, ty) -> dict:
         adt, args = ty[1], ty[2]
@@ -751,7 +924,10 @@ class Judge:
             self.require(found)
             return ("value", found[0], self.x.result(found[0]))
         if kind == "const":
-            return self.x.type(found.ty, Scope(found.module))
+            ty = self.x.type(found.ty, Scope(found.module))
+            if not known(ty):
+                raise Decides(f"names {found.name}, a constant that holds code or whose type the source does not give")
+            return ty
         if kind == "build":
             return found[0]
         if kind == "library" and name[:1].isupper():
@@ -934,7 +1110,9 @@ class Judge:
             formals = fn.params[1:] if skip_self and fn.receiver else fn.params
             wants = [self.x.type(ast, scope) if ast else receiver for _, ast in formals]
         wants += [None] * (len(args) - len(wants))
-        return [self.eval(a, w) for a, w in zip(args, wants)]
+        # Our own function runs the closure, and it is covered or this call does not count.
+        return [self.closure(a, [None] * len(a[1])) if fn is not None and a[0] == "closure" else self.eval(a, w)
+                for a, w in zip(args, wants)]
 
     def run(self, fns, args, receiver, skip_self=False):
         self.require(fns)
@@ -1051,13 +1229,18 @@ class Judge:
         return ("lib", path[:-1], ())
 
     def on_method(self, e, want):
-        receiver, name, args = e[1], e[2], e[3]
-        return self.method_on(self.eval(receiver), name, args, want)
+        receiver, name, args, given = e[1:]
+        ty = self.eval(receiver)
+        if name == "collect" and not args and short(ty) == "std:Iter":
+            return self.collected(self.x.type(given[0], self.scope) if given else want)
+        return self.method_on(ty, name, args, want)
 
     def method_on(self, ty, name, args, want):
         x = self.x
         if ty and ty[0] == "poison" and (name, len(args)) in (("unwrap", 0), ("expect", 1)):
             self.arguments(args)
+            return ty[1]
+        if ty and ty[0] == "poison" and name == "unwrap_or_else" and self.takes_guard(args):
             return ty[1]
         for _ in range(8):
             if ty is None or ty[0] in ("value", "poison"):
@@ -1070,6 +1253,11 @@ class Judge:
             if name == "into" and not args:
                 self.convert(ty, want)
                 return want
+            if name == "to_string" and not args and ty[0] in ("repo", "lib"):
+                if ty[0] == "repo" and not (x.methods(ty, "fmt") or ty[1].derives & {"Display", "Error"}):
+                    raise Decides(f"formats {ty[1].name}, whose formatting the source does not show")
+                self.formatted(ty)
+                return lib(("std", "string", "String"))
             if ty[0] in ("param", "dyn"):
                 return self.bounded(ty, name, args)
             if ty[0] == "repo":
@@ -1089,11 +1277,26 @@ class Judge:
                 if name == "retain" and not (args and args[0][0] == "path" and not (
                         len(args[0][1]) == 1 and args[0][1][0][0] in self.locals)):
                     raise Decides("retains through a predicate that is not a named function")
-                self.arguments(args)
+                types = self.arguments(args)
+                if name == "extend" and (types[0] is None or short(types[0]) == "std:Result"):
+                    raise Decides("extends by a value that may be an error, which is then dropped")
                 return lib(("std", "bool")) if name == "insert" else UNIT
             if kind == "std:Result" and name == "map_err" and len(args) == 1:
                 return self.map_error(ty, args[0], want)
-            if kind in DEREF and (kind == "std:Guard" or name not in ("clone", "as_ref", "as_mut")):
+            if kind in ("std:Option", "std:Result") and name in ("map", "and_then") and len(args) == 1:
+                return self.mapped(ty, kind, name, args[0], want)
+            if kind == "std:Iter" and name == "map" and len(args) == 1:
+                return lib(ITER, self.applied(args[0], held))
+            if kind == "std:Option" and name in ("ok_or", "ok_or_else") and len(args) == 1:
+                return self.absent(ty, name, args[0], want)
+            if name == "transpose" and not args and kind in ("std:Option", "std:Result"):
+                outer, inner = (RESULT, OPTION) if kind == "std:Option" else (OPTION, RESULT)
+                if held and short(held) == "std:" + outer[-1] and held[2]:
+                    return ("lib", outer, (("lib", inner, (held[2][0], *ty[2][1:])), *held[2][1:]))
+                return want
+            if kind in ("std:Formatter", "std:DebugStruct"):
+                return self.shown(kind, name, args)
+            if kind in DEREF and (kind in GUARDS or name not in ("clone", "as_ref", "as_mut")):
                 ty = held
                 continue
             if name in self.config.get("methods", ()):
@@ -1101,6 +1304,24 @@ class Judge:
                 return self.trusted(ty, kind, held, name)
             raise Decides(f"calls {show(ty)}.{name}(), which is not a listed decision-free library operation")
         raise Decides(f"calls .{name}() through too many dereferences")
+
+    def shown(self, kind, name, args):
+        """What a hand-written `Debug` or `Display` hands to its formatter."""
+        types = self.arguments(args)
+        if kind == "std:Formatter" and (name, len(args)) in (("debug_struct", 1), ("debug_tuple", 1)):
+            return lib(("std", "fmt", "DebugStruct"))
+        if kind == "std:DebugStruct" and name == "field" and args:
+            self.formatted(types[-1])
+            return lib(("std", "fmt", "DebugStruct"))
+        if (kind, name, len(args)) in (("std:Formatter", "write_str", 1), ("std:DebugStruct", "finish", 0),
+                                       ("std:DebugStruct", "finish_non_exhaustive", 0)):
+            return lib(RESULT, UNIT, lib(("std", "fmt", "Error")))
+        raise Decides(f"calls {name}() of a formatter, which is not a listed decision-free library operation")
+
+    def takes_guard(self, args) -> bool:
+        """`PoisonError::into_inner` of `std` itself: it answers the guard, whatever the poison."""
+        return len(args) == 1 and args[0][0] == "path" and args[0][2] is None and (
+            self.target(args[0][1]) == ("library", ("std", "sync", "PoisonError", "into_inner")))
 
     def bounded(self, ty, name, args):
         """A library trait's method on a type parameter: every production impl must count."""
@@ -1131,7 +1352,15 @@ class Judge:
             return held
         if kind in ("std:Mutex", "std:RwLock", "std:Cell", "std:RefCell", "parking_lot:Mutex", "parking_lot:RwLock"):
             return held if name in ("into_inner", "borrow", "borrow_mut") and not kind.endswith(("Mutex", "RwLock")) else None
+        if name in ("iter", "iter_mut", "into_iter"):
+            if kind == "std:BTreeMap" and len(ty[2]) == 2:
+                return lib(ITER, ("tuple", ty[2]))
+            if kind in ("std:Vec", "std:VecDeque", "std:[]", "std:BTreeSet", "std:Option", "std:Iter"):
+                return lib(ITER, held)
+            return None  # a hash table gives its elements in no fixed order
         if name == "as_deref":
+            if held and short(held) == "std:String":
+                return lib(OPTION, lib(("std", "str")))
             return lib(OPTION, held[2][0]) if held and short(held) in DEREF and held[2] else None
         if name == "as_str":
             return lib(("std", "str"))
@@ -1140,9 +1369,11 @@ class Judge:
         return None
 
     def map_error(self, ty, e, want):
-        """`.map_err(f)` with a named `f` is the conversion `?` runs, spelled out."""
+        """`.map_err(f)` is the conversion `?` runs, spelled out. A closure must keep the error."""
         value = ty[2][0] if ty[2] else None
         target = want[2][1] if want and short(want) == "std:Result" and len(want[2]) == 2 else self.error()
+        if e[0] == "closure":
+            return lib(RESULT, value, self.closure(e, [ty[2][1] if len(ty[2]) > 1 else None], target, whole=True))
         if e[0] != "path" or (len(e[1]) == 1 and e[1][0][0] in self.locals):
             raise Decides("maps an error through something other than a named function")
         kind, found = self.target(e[1])
@@ -1173,6 +1404,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -
         for fn in index.fns.get((r["path"], r["line"], r["name"]), ()):
             fn.row = r
     calls: dict[int, tuple[dict, list[Fn]]] = {}
+    tables: dict[int, str] = {}  # id(row) -> the basis of a table of names
     for (path, line), r in wanted.items():
         r["reason"] = "is in a file no crate's module tree reaches, or could not be read"
         needs: list[Fn] = []
@@ -1183,11 +1415,13 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -
                 if isinstance(block, str):
                     raise Decides(block)
                 needs += Judge(index, config, fn).judge(block)
+                if block == NAMES:
+                    tables[id(r)] = NAMES_BASIS
             if fns:
                 calls[id(r)] = (r, needs)
         except Decides as reason:
             r["reason"] = str(reason)
-    settle(calls.values())
+    settle(calls.values(), tables)
     for r, needs in calls.values():
         if r["status"] == "glue":
             continue
@@ -1195,7 +1429,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -
         r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
 
 
-def settle(judged) -> None:
+def settle(judged, tables) -> None:
     """Mark each row whose every callee is covered, until no more follow: the least fixpoint."""
     waits: dict[int, tuple[dict, set[int]]] = {}
     users: dict[int, list[int]] = defaultdict(list)
@@ -1211,7 +1445,7 @@ def settle(judged) -> None:
     while ready:
         done = ready.pop()
         r = waits[done][0]
-        r["status"], r["basis"] = "glue", BASIS
+        r["status"], r["basis"] = "glue", tables.get(done, BASIS)
         r.pop("reason")
         for user in users.get(done, ()):
             waits[user][1].discard(done)

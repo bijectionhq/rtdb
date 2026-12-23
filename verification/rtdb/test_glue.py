@@ -40,7 +40,7 @@ impl Even for Near { fn even(&self, n: u64) -> u64 { checked(n) } }
 pub struct Shell {
     pub inner: Inner, pub shared: Arc<Inner>, pub locked: Mutex<Inner>, pub guarded: RwLock<Inner>,
     pub names: Vec<u64>, pub plain: parking_lot::Mutex<Inner>, pub remote: tokio::sync::Mutex<Inner>,
-    pub port: Arc<dyn Port>, pub even: Box<dyn Even>, pub open: bool, pub hook: fn(u64) -> u64,
+    pub port: Arc<dyn Port>, pub even: Box<dyn Even>, pub open: bool, pub hook: fn(u64) -> u64, pub maybe: Option<u64>,
 }
 pub fn checked(n: u64) -> u64 { if n > 3 { 3 } else { n } }
 pub fn unproved(n: u64) -> u64 { if n > 3 { 3 } else { n } }
@@ -128,6 +128,126 @@ class Rejected(unittest.TestCase):
             self.reject("fn f(&self, n: u64) -> u64 { " + body + " }", reason)
         self.reject("fn f(&self, g: impl Fn(u64) -> u64, n: u64) -> u64 { g(n) }", "local value")
 
+    def test_mapping_closures(self):
+        for body in ("self.inner.checked(n).map(|x| if x > 1 { x } else { 0 })",
+                     "self.inner.checked(n).map(|x| match x { 0 => 1, y => y })",
+                     "self.inner.checked(n).map(|x| x + 1)", "self.inner.checked(n).map(|x| x as u64)",
+                     "self.inner.checked(n).map(|x| x == 1 && self.open)",
+                     "self.inner.checked(n).map(|x| { while self.open { } x })",
+                     "self.inner.checked(n).map(|x| { if self.open { return 0 } x })",
+                     "self.inner.checked(n).map(|x| self.names[0])",
+                     "self.inner.checked(n).map(|x| unsafe { checked(x) })",
+                     "self.inner.checked(n).and_then(|x| if x > 1 { Err(Failure) } else { Ok(x) })",
+                     "self.inner.checked(n).and_then(|x| { let Some(y) = self.maybe else { return Err(Failure) }; Ok(y) })",
+                     # a choice between two ways, or a value put in place of an error
+                     "self.inner.checked(n).or_else(|e| self.inner.checked(1))", "self.inner.checked(n).or(Ok(n))",
+                     "Ok(self.inner.checked(n).unwrap_or(0))", "Ok(self.inner.checked(n).unwrap_or(n))",
+                     "Ok(self.inner.checked(n).unwrap_or_else(|_| n))", "Ok(self.inner.checked(n).unwrap_or_default())",
+                     "Ok(self.inner.checked(n).map_or(n, |x| x))", "Ok(self.inner.checked(n).map_or_else(|e| n, |x| x))",
+                     "Ok(self.inner.checked(n).ok().unwrap_or(n))", "Ok(self.inner.checked(n).expect(\"x\"))",
+                     "self.maybe.filter(|x| self.even.holds(x)).ok_or(Failure)", "self.maybe.ok_or(Failure)",
+                     "self.maybe.ok_or_else(|| Failure)"):
+            self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { " + body + " }", extra="use std::option::Option;")
+        # An answer that the closure fixes, also through a local of the function around it.
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(|x| 7) }", "fixed in code")
+        self.reject("fn f(&self, n: u64) -> Result<State, Failure> { let s = State::Open; self.inner.checked(n).map(|x| s) }",
+                    "fixed in code")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).and_then(|x| Err(Failure)) }",
+                    "fixed in code")
+        self.reject("fn f(&self, n: u64) -> Result<(), Failure> { self.inner.checked(n).map(|x| ()) }", "without doing")
+        self.reject("fn f(&self, n: u64) -> Result<(), Failure> { self.inner.checked(n).map(|x| {}) }", "does nothing")
+        # A callee that is not covered, and one whose receiver the source does not give.
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(|x| unproved(x)) }", "not covered")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(unproved) }", "not covered")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(|x| made(x).checked(x)) }")
+        # An error inside is dropped, or a function value is run.
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(|x| { self.inner.checked(x); x }) }",
+                    "discards")
+        self.reject("fn f(&self, x: Option<Result<u64, Failure>>, n: u64) -> Option<u64> { x.map(|_| n) }", "discards")
+        self.reject("fn f(&self, x: Option<Result<u64, Failure>>, n: u64) -> Option<u64> { x.map(|y| n) }", "discards")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(self.hook) }", "named function")
+        self.reject("fn f(&self, g: fn(u64) -> u64, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(g) }", "named function")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(|x| (self.hook)(x)) }", "computed value")
+        # `?` in a closure leaves the closure, whose error the source must give.
+        self.reject("fn f(&self, n: u64) -> Result<u64, Failure> { self.maybe.map(|x| Ok(self.inner.checked(x)?)); Ok(n) }")
+
+    def test_mapping_every_element(self):
+        for body in ("self.names.iter().map(|x| if self.open { *x } else { 0 }).collect()",
+                     "self.names.iter().map(|x| *x + 1).collect()", "self.names.iter().map(|x| 7).collect()",
+                     "self.names.iter().map(|x| unproved(*x)).collect()", "self.names.iter().copied().map(unproved).collect()",
+                     # one that may leave an element out, stop early or change the order
+                     "self.names.iter().copied().filter(|x| self.even.holds(x)).collect()",
+                     "self.names.iter().filter_map(|x| self.maybe).collect()", "self.names.iter().copied().take(n).collect()",
+                     "self.names.iter().copied().skip(n).collect()", "self.names.iter().copied().step_by(n).collect()",
+                     "self.names.iter().copied().take_while(|x| self.even.holds(x)).collect()",
+                     "self.names.iter().zip(self.names.iter()).map(|(a, _)| checked(*a)).collect()",
+                     "self.names.iter().copied().rev().collect()", "self.names.iter().flat_map(|x| self.maybe).collect()",
+                     "vec![self.names.iter().copied().map(checked).max().unwrap()]",
+                     "vec![self.names.iter().copied().map(checked).fold(n, |a, b| checked(b))]",
+                     "vec![self.names.iter().copied().map(checked).next().unwrap_or(n)]"):
+            self.reject("fn f(&self, n: u64) -> Vec<u64> { " + body + " }")
+        # A map or a set keeps one of two equal keys, and an unknown target may do so.
+        for target in ("BTreeMap<u64, u64>", "std::collections::HashMap<u64, u64>", "std::collections::BTreeSet<(u64, u64)>",
+                       "Unseen", "Result<BTreeMap<u64, u64>, Failure>"):
+            self.reject(f"fn f(&self) -> {target} {{ self.names.iter().map(|x| (*x, checked(*x))).collect() }}", "drop an element")
+        self.reject("fn f(&self, n: u64) -> u64 { let x = self.names.iter().map(|x| checked(*x)).collect(); n }", "drop an element")
+        self.reject("fn f(&self, n: u64) -> Vec<u64> { "
+                    "self.names.iter().map(|x| (*x, *x)).collect::<BTreeMap<u64, u64>>().into_iter().map(|(x, _)| x).collect() }",
+                    "drop an element")
+        self.reject("fn f(&self, all: std::collections::HashSet<u64>) -> Vec<u64> { all.iter().map(|x| checked(*x)).collect() }")
+        self.reject("fn f(&mut self, n: u64) { self.names.extend(self.inner.checked(n)); }", "may be an error")
+        self.reject("fn f(&mut self, n: u64) { self.names.extend(self.inner.checked(n).into_iter()); }", "may be an error")
+        # Nothing runs an iterator that is dropped.
+        self.reject("fn f(&self, n: u64) -> u64 { self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
+        self.reject("fn f(&self, n: u64) -> u64 { let _ = self.names.iter().map(|x| checked(*x)); checked(n) }", "discards")
+
+    def test_absent_values(self):
+        self.reject("fn f(&self) -> Result<u64, Failure> { self.maybe.ok_or(Failure) }", "fixed in code")
+        self.reject("fn f(&self) -> Result<u64, State> { self.maybe.ok_or(State::Closed(3)) }", "fixed in code")
+        self.reject("fn f(&self) -> Result<u64, State> { let e = State::Open; self.maybe.ok_or(e) }", "fixed in code")
+        self.reject("fn f(&self) -> Result<u64, State> { self.maybe.ok_or_else(|| State::Open) }", "fixed in code")
+        # A call on constants is a constant as well.
+        for error in ('std::io::Error::other("none")', "std::io::Error::new(std::io::ErrorKind::Other, \"none\")"):
+            self.reject("fn f(&self) -> std::io::Result<u64> { self.maybe.ok_or_else(|| %s) }" % error, "fixed in code")
+            self.reject("fn f(&self) -> std::io::Result<u64> { self.maybe.ok_or(%s) }" % error, "fixed in code")
+            self.reject("fn f(&self) -> std::io::Result<u64> { self.maybe.ok_or_else(|| { let e = %s; e }) }" % error, "fixed in code")
+        self.reject("fn f(&self) -> Option<std::time::Duration> { self.maybe.map(|_| std::time::Duration::from_secs(3)) }", "fixed in code")
+        self.reject("fn f(&self) -> Option<u64> { self.maybe.map(|_| checked(3)) }", "fixed in code")
+        self.reject("fn f(&self, n: u64) -> Result<u64, State> { self.maybe.ok_or_else(|| if n > 1 { State::Open } else { State::Closed(n) }) }", "if")
+        self.reject("fn f(&self, n: u64) -> Result<u64, u64> { self.maybe.ok_or_else(|| unproved(n)) }", "not covered")
+        self.reject("fn f(&self, g: fn() -> u64) -> Result<u64, u64> { self.maybe.ok_or_else(g) }", "fixed in code")
+        self.reject("fn f(&self) -> Result<u64, u64> { self.maybe.ok_or_else(arrives) }", "fixed in code", extra="fn arrives() -> u64 { 1 }")
+        self.reject("fn f(&self, x: Option<Result<u64, Failure>>) -> Result<Option<u64>, Failure> { "
+                    "x.map(|r| r.map(|y| unproved(y))).transpose() }", "not covered")
+        self.reject("fn f(&self, x: Option<Result<u64, Failure>>, n: u64) -> u64 { x.transpose(); n }", "discards")
+
+    def test_array_patterns(self):
+        self.reject("fn f(&self, x: &[u64]) -> Result<u64, Failure> { let [a, _] = x else { return Err(Failure) }; Ok(*a) }", "let-else")
+        self.reject("fn f(&self, x: [u64; 2]) -> u64 { let [a, 3] = x; a }", "outside the mechanical grammar")
+        self.reject("fn f(&self, x: [Inner; 2]) -> u64 { let [a, _] = x; a.unproved() }", "not covered")
+
+    def test_formatters(self):
+        for body in ('f.debug_struct("Shell").field("open", &(self.open == true)).finish()',
+                     'if self.open { f.write_str("open") } else { f.write_str("shut") }', 'f.pad("x")',
+                     'f.debug_struct("Shell").field("inner", &self.inner).finish()',
+                     'f.debug_list().entries(self.names.iter()).finish()', 'f.alternate(); f.write_str("x")',
+                     'f.write_str("x"); f.write_str("y")'):
+            self.reject("fn f(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { " + body + " }")
+
+    def test_a_closure_that_the_callee_may_not_run(self):
+        both = "pub fn run(g: impl Fn(u64) -> u64, n: u64) -> u64 { if n > 1 { g(n) } else { 0 } }"
+        self.reject("fn f(&self, n: u64) -> u64 { run(|x: u64| checked(x), n) }", "calls run", extra=both)
+        for call in ("std::thread::spawn(|| checked(n))", "self.names.iter().for_each(|x| self.note(x))",
+                     "self.names.sort_by_key(|x| checked(x))", "self.names.iter().filter(|x| self.even.holds(x))",
+                     "self.open.then(|| checked(n))", "Hook { run: |x| checked(x) }", "let g = &|x| checked(x);"):
+            self.reject("fn f(&self, n: u64) -> Hook { " + call + " }", extra="pub struct Hook { pub run: fn(u64) -> u64 }")
+
+    def test_a_block_does_not_change_what_a_local_outside_holds(self):
+        self.reject("fn f(&mut self, s: State) { let next = State::Open; { let next = s; drop(next); } "
+                    "self.inner.state = next; }", "fixed in code")
+        self.reject("fn f(&mut self) { let (next, _) = (State::Open, 1); self.inner.state = next; }", "fixed in code")
+        self.reject("fn f(&self, n: u64) -> u64 { let (x, _) = (n, self.inner.checked(n)); x }", "discards")
+
     def test_macros(self):
         for body in ("assert!(self.open); checked(n)", "debug_assert!(self.open); checked(n)", "panic!()", "todo!()",
                      "anyhow::ensure!(self.open); checked(n)", "tokio::select! { _ = x => 1 }", "choose!(n)"):
@@ -163,7 +283,17 @@ class Rejected(unittest.TestCase):
         self.reject("fn f(&self, x: Failure) -> Wide { x.into() }", "calls from")
         self.reject("fn f(&self, x: Failure) -> Wide { Wide::from(x) }", "calls from")
         self.reject("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(Wide::from) }")
-        self.reject("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| Wide(e)) }", "closure")
+        # A closure may wrap the error. It may not drop it, or run code that is not covered.
+        self.reject("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|_| Wide(Failure)) }", "replaces an error")
+        self.reject("fn f(&self, w: Wide, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|_| w) }", "replaces an error")
+        self.reject("fn f(&self, w: Wide, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| { let e = w; e }) }",
+                    "replaces an error")
+        self.reject("fn f(&self, w: Wide, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| { "
+                    'tracing::warn!("{e}"); w }) }', "replaces an error")
+        self.reject("fn f(&self, w: Wide, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| { let _x = Wide(e); w }) }",
+                    "replaces an error")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| Wide::from(e)) }", "calls from")
+        self.reject("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| e.into()) }", "calls from")
 
     def test_uncovered_callees(self):
         self.reject("fn f(&self, n: u64) -> u64 { unproved(n) }", "not covered")
@@ -200,6 +330,12 @@ class Rejected(unittest.TestCase):
         self.reject("fn f(&self) -> u64 { self.remote.lock().await.count }")
         self.reject("fn f(&self, n: u64) -> Option<u64> { self.plain.lock().unwrap() }")
         self.reject("fn f(&self, x: &spin::Mutex<Inner>) -> u64 { x.lock().count }")
+        # Only the guard itself may answer a poisoned lock.
+        self.reject("fn f(&self) -> u64 { self.locked.lock().unwrap_or_else(|p| p.into_inner()).count }")
+        self.reject("fn f(&self) -> u64 { self.locked.lock().unwrap_or_else(PoisonError::into_inner).count }",
+                    extra="pub struct PoisonError; impl PoisonError { pub fn into_inner(p: u64) -> u64 { p } }")
+        self.reject("fn f(&self) -> u64 { self.locked.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
+                    ".unproved() }", "not covered")
 
     def test_text(self):
         self.reject('fn f(&self) -> String { format!("{}", self.inner) }')
@@ -211,24 +347,64 @@ class Rejected(unittest.TestCase):
         self.reject("fn f(&self, n: u64) -> u64 { unsafe { checked(n) } }", "unsafe")
         self.reject("fn f(&self, n: u64) -> u64 { fn checked(n: u64) -> u64 { 0 } checked(n) }", "declares an item")
 
+    def test_names_of_a_block(self):
+        # The block's own name comes before the module's, wherever the line stands.
+        self.reject("fn f(&self, n: u64) -> u64 { use crate::unproved as checked; checked(n) }", "unproved")
+        self.reject("fn f(&self, n: u64) -> u64 { let x = checked(n); use crate::unproved as checked; x }", "unproved")
+        self.reject("fn f(&self, n: u64) -> u64 { use std::cmp::*; checked(n) }", "does not show")
+        self.reject("fn f(&self) -> State { use State::*; Open }", "constant fixed")
+        self.reject("fn f(&self) { use crate::checked; }", "does nothing")
+        # It ends with its block.
+        self.reject("fn f(&self, n: u64) -> u64 { let x = { use crate::checked as g; g(n) }; g(x) }", "g")
+
+    def test_a_path_from_the_root_is_no_module_of_the_same_name(self):
+        self.reject("fn f(&self, n: u64) -> u64 { ::anyhow::checked(n) }",
+                    extra="pub mod anyhow { pub use crate::checked; }")
+
+
+    def test_tables_that_are_no_names(self):
+        for arms in ('State::Open => "a", State::Closed(_) => "a"',            # two cases alike
+                     'State::Open => "a", _ => "b"', 'State::Open => "a", Rest => "b"',
+                     'State::Open | State::Closed(_) => "a"', 'State::Open => "a"',
+                     'State::Open => "a", State::Closed(3) => "b", State::Closed(_) => "c"',
+                     'State::Open => "a", State::Closed(n) if *n > 1 => "b", State::Closed(_) => "c"',
+                     'State::Open => "a", State::Closed(_) => { self.unproved(); "b" }',
+                     'State::Open => "a", State::Closed(_) => LABEL', 'State::Open => "a", State::Closed(_) => ""',
+                     'State::Open => "a", #[cfg(unix)] State::Closed(_) => "b"'):
+            self.reject("fn f(&self) -> &'static str { match self.inner.state { %s } }" % arms, "match")
+        self.reject('fn f(&self) -> bool { match self.inner.state { State::Open => "a", State::Closed(_) => "b" } == "a" }')
+        self.reject('#[memoize] fn f(&self) -> &str { match self.inner.state { State::Open => "a", State::Closed(_) => "b" } }',
+                    "may rewrite")
+
     def test_retain_predicate(self):
-        self.reject("fn f(&mut self) { self.names.retain(|x| true); }", "closure")
+        self.reject("fn f(&mut self) { self.names.retain(|x| true); }", "boolean")
+        self.reject("fn f(&mut self) { self.names.retain(|x| self.even.holds(x)); }", "predicate")
         self.reject("fn f(&mut self, keep: fn(&u64) -> bool) { self.names.retain(keep); }", "predicate")
+
+    def test_a_struct_pattern_it_cannot_read_ends(self):
+        for pattern in ("Inner { #[cfg(test)] count, state: _ }", "Inner { count: n @ 1, .. }", "Inner { count: 1 | 2, .. }"):
+            self.reject("fn f(&self, n: u64) -> u64 { let %s = self.inner; checked(n) }" % pattern, "outside the mechanical grammar")
+
+    def test_a_constant_that_holds_code_is_no_constant(self):
+        given = "pub fn stepping() -> u64 { unproved(1) }\npub fn given(g: Option<fn() -> u64>) -> u64 { checked(1) }\n"
+        for value in ("|| unproved(1)", "stepping"):
+            self.reject("fn f(&self, n: u64) -> u64 { given(STEP) }", "holds code",
+                        extra=given + "const STEP: Option<fn() -> u64> = Some(" + value + ");\n")
 
     def test_words_in_text_do_not_hide_a_branch(self):
         self.reject('fn f(&self, n: u64) -> u64 { /* } */ let s = "}"; if self.open { checked(n) } else { 0 } }', "if")
         self.reject("fn f(&self, n: u64) -> u64 { let c = '{'; if self.open { checked(n) } else { 0 } }", "if")
         self.reject('fn f(&self, n: u64) -> u64 { let s = r#""}"#; if self.open { checked(n) } else { 0 } }', "if")
 
+    def test_a_struct_pattern_it_cannot_read_ends(self):
+        for pattern in ("Inner { #[cfg(test)] count, state: _ }", "Inner { count: n @ 1, .. }", "Inner { count: 1 | 2, .. }"):
+            self.reject("fn f(&self, n: u64) -> u64 { let %s = self.inner; checked(n) }" % pattern, "outside the mechanical grammar")
+
 
 class Accepted(unittest.TestCase):
     def accept(self, function: str):
         row = certified(PRELUDE + "\nimpl Shell {\n" + function + "\n}\n")["f"]
         self.assertEqual(row["status"], "glue", f"{function}: {row.get('reason')}")
-
-    def test_a_struct_pattern_it_cannot_read_ends(self):
-        for pattern in ("Inner { #[cfg(test)] count, state: _ }", "Inner { count: n @ 1, .. }", "Inner { count: 1 | 2, .. }"):
-            self.reject("fn f(&self, n: u64) -> u64 { let %s = self.inner; checked(n) }" % pattern, "outside the mechanical grammar")
 
     def test_projection_and_construction(self):
         self.accept("fn f(&self) -> u64 { self.inner.count }")
@@ -239,6 +415,17 @@ class Accepted(unittest.TestCase):
         self.accept("fn f(&mut self, n: u64) { self.inner.count = n; }")
         self.accept("fn f(&self) -> Inner { self.inner.clone() }")
 
+    def test_tables_of_names(self):
+        self.accept("fn f(&self) -> &'static str { match self.inner.state { State::Open => \"a\", State::Closed(_) => \"b\" } }")
+        self.accept("fn f(s: &State) -> &'static str { match *s { State::Open => { \"a\" } State::Closed(..) => \"b\", } }")
+
+    def test_names_of_a_block(self):
+        self.accept("fn f(&self, n: u64) -> u64 { use crate::checked as g; g(n) }")
+        self.accept("fn f(&self, n: u64) -> u64 { let x = g(n); use crate::checked as g; x }")
+        self.accept("fn f(&self, n: u64) -> State { use State::*; Closed(checked(n)) }")
+        self.accept("fn f(&self, n: u64) -> u64 { use self::checked as g; { use crate::Inner; g(n) } }")
+        self.accept("fn f(&self, n: u64) -> String { ::std::string::String::from(n.to_string()) }")
+
     def test_forwarding(self):
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n) }")
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { let x = self.shared.checked(n)?; Ok(x) }")
@@ -248,10 +435,56 @@ class Accepted(unittest.TestCase):
         self.accept("fn f(&self, n: u64) -> u64 { self.even.even(n) }")
         self.accept('fn f(&self, n: u64) -> u64 { tracing::info!(count = n, "asked"); checked(n) }')
 
+    def test_mapping(self):
+        self.accept("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|e| Wide(e)) }")
+        self.accept("fn f(&self, n: u64) -> Result<u64, Wide> { self.inner.checked(n).map_err(|error| { "
+                    'tracing::warn!("no"); Wide(error) }) }')
+        self.accept("fn f(&self, n: u64) -> Result<State, Failure> { self.inner.checked(n).map(State::Closed) }")
+        self.accept("fn f(&self, n: u64) -> Result<State, Failure> { self.inner.checked(n).map(|x| State::Closed(x)) }")
+        self.accept("fn f(&self, n: u64) -> Result<Inner, Failure> { "
+                    "self.inner.checked(n).map(|count| Inner { count, state: self.inner.state.clone() }) }")
+        self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).and_then(|x| self.shared.checked(x)) }")
+        self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.inner.checked(n).map(checked) }")
+        self.accept("fn f(inner: Option<Arc<Inner>>) -> Option<u64> { inner.map(|x| x.count) }")
+        self.accept("fn f(inner: Option<Inner>) -> Option<State> { inner.map(|Inner { state, .. }| state) }")
+        self.accept("fn f(both: Option<(u64, Inner)>) -> Option<Inner> { both.map(|(_, inner)| inner) }")
+
+    def test_mapping_every_element(self):
+        self.accept("fn f(&self) -> Vec<u64> { self.names.iter().map(|x| checked(*x)).collect() }")
+        self.accept("fn f(all: Vec<Inner>) -> Vec<State> { all.into_iter().map(|x| x.state).collect() }")
+        self.accept("fn f(all: Vec<u64>) -> Vec<State> { all.into_iter().map(State::Closed).collect() }")
+        self.accept("fn f(&self) -> Result<Vec<u64>, Failure> { self.names.iter().map(|x| self.inner.checked(*x)).collect() }")
+        self.accept("fn f(&self) -> Result<Shell, Wide> { let all = self.names.iter().map(|x| self.inner.checked(*x))"
+                    ".collect::<Result<Vec<_>, _>>().map_err(|e| Wide(e))?; Ok(made(all)) }".replace("made(all)", "Shell { names: all }"))
+        self.accept("fn f(all: BTreeMap<u64, Inner>) -> Vec<State> { all.into_iter().map(|(_, x)| x.state).collect() }")
+
+        self.accept("fn f(&mut self, more: Vec<Inner>) { self.names.extend(more.iter().map(|x| x.count)); }")
+
+    def test_absent_values(self):
+        self.accept("fn f(&self, n: u64) -> Result<u64, State> { self.maybe.ok_or_else(|| State::Closed(n)) }")
+        self.accept("fn f(&self, n: u64) -> Result<u64, State> { self.maybe.ok_or(State::Closed(n)) }")
+        self.accept("fn f(&self) -> Result<Option<u64>, Failure> { self.maybe.map(|x| self.inner.checked(x)).transpose() }")
+        self.accept("fn f(&self) -> Result<Option<State>, Wide> { "
+                    "let x = self.maybe.map(|x| self.inner.checked(x)).transpose().map_err(|e| Wide(e))?; Ok(x.map(State::Closed)) }")
+
+    def test_array_patterns(self):
+        self.accept("fn f(x: [u64; 3]) -> (u64, u64) { let [a, .., b] = x; (a, b) }")
+
+    def test_formatters(self):
+        self.accept("fn f(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { "
+                    'f.debug_struct("Shell").field("open", &self.open).finish_non_exhaustive() }')
+        self.accept("fn f(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(\"Secret(..)\") }")
+
     def test_guards_and_collections(self):
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.locked.lock().unwrap().checked(n) }")
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.guarded.read().unwrap().checked(n) }")
         self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { self.plain.lock().checked(n) }")
+        self.accept("fn f(&self, n: u64) -> Result<u64, Failure> { "
+                    "self.locked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).checked(n) }")
+        self.accept("fn f(&self) -> std::sync::MutexGuard<'_, Inner> { "
+                    "self.locked.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }")
+        self.accept("fn f(&self, held: std::sync::MutexGuard<'_, Inner>, n: u64) -> Result<u64, Failure> { "
+                    "held.checked(n) }")
         self.accept("fn f(&mut self, n: u64) { self.names.push(n); }")
 
 
