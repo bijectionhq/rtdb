@@ -1,0 +1,136 @@
+//! When a row version holds: `[from, to)`, or from `from` on where it has no end.
+//!
+//! An index stores an open end as the greatest instant, so no version is made that would hold there alone.
+
+#![allow(unexpected_cfgs)]
+
+use crate::filter::instants;
+
+#[cfg(verus_keep_ghost)]
+use crate::filter::instants::{meets, shown};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A row version's valid time `[from, to)` in microseconds; a table without valid time keeps [`ValidTime::ALWAYS`].
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+pub struct ValidTime {
+    pub from: i64,
+    pub to: Option<i64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The version holds at `at`.
+pub open spec fn holds(valid: ValidTime, at: i64) -> bool { shown(valid.from, valid.to, at) }
+
+/// Where an index stores the end: the greatest instant for an open one.
+pub open spec fn stored_end(to: Option<i64>) -> i64 { match to { Some(end) => end, None => i64::MAX } }
+
+/// The version of these edges, where it holds at an instant before the greatest one.
+pub open spec fn made(from: i64, to: Option<i64>) -> Option<ValidTime> {
+    if from < stored_end(to) { Some(ValidTime { from, to }) } else { None }
+}
+
+pub open spec fn later(a: i64, b: i64) -> i64 { if a < b { b } else { a } }
+
+/// The earlier of two ends. An open end is later than every other.
+pub open spec fn sooner(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    match (a, b) {
+        (Some(left), Some(right)) => Some(if left < right { left } else { right }),
+        (Some(left), None) => Some(left),
+        (None, right) => right,
+    }
+}
+
+/// The part exists and holds at `at`.
+pub open spec fn part_holds(part: Option<ValidTime>, at: i64) -> bool {
+    match part { Some(valid) => holds(valid, at), None => false }
+}
+
+}
+
+impl ValidTime {
+    /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == made(from, to)))]
+    pub fn new(from: i64, to: Option<i64>) -> Option<Self> {
+        if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }
+    }
+
+    /// The first instant the version holds.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from))]
+    pub fn from(&self) -> i64 { self.from }
+
+    /// The instant the version stops holding (`None`: never).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.to))]
+    pub fn to(&self) -> Option<i64> { self.to }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(*self, instant)))]
+    pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == meets(self.from, self.to, other.from, other.to)))]
+    pub fn overlaps(&self, other: &Self) -> bool {
+        instants::overlaps(self.from, self.to, other.from, other.to)
+    }
+
+    /// What an overwrite by `edit` leaves of the version, before the edit and after it. A disjoint edit has no effect.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None ==> forall|at: i64| at < i64::MAX && #[trigger] holds(self, at) ==> !holds(edit, at),
+            out matches Some(edges) ==> forall|at: i64| at < i64::MAX ==>
+                (part_holds(edges@[0], at) || part_holds(edges@[1], at)) == (#[trigger] holds(self, at) && !holds(edit, at)),
+    ))]
+    pub fn overwrite_edges(self, edit: Self) -> Option<[Option<Self>; 2]> {
+        let overlap = self.intersection(edit)?;
+        let before = Self::new(self.from, Some(overlap.from));
+        let after = match overlap.to {
+            Some(end) => Self::new(end, self.to),
+            None => None,
+        };
+        Some([before, after])
+    }
+
+    /// The instants at which both versions hold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == made(later(self.from, other.from), sooner(self.to, other.to)),
+            out matches Some(both) ==> forall|at: i64| #[trigger] holds(both, at) == (holds(self, at) && holds(other, at)),
+            out is None ==> forall|at: i64| at < i64::MAX && #[trigger] holds(self, at) ==> !holds(other, at),
+    ))]
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let from = if self.from < other.from { other.from } else { self.from };
+        let to = match (self.to, other.to) {
+            (Some(left), Some(right)) => Some(if left < right { left } else { right }),
+            (Some(left), None) => Some(left),
+            (None, right) => right,
+        };
+        Self::new(from, to)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid(from: i64, to: Option<i64>) -> ValidTime { ValidTime { from, to } }
+
+    #[test]
+    fn an_overwrite_leaves_what_the_edit_does_not_cover() {
+        for from in -2..3 {
+            for to in [Some(1), Some(3), None] {
+                for edit in [valid(0, Some(2)), valid(-5, None), valid(1, None), valid(-5, Some(0)), valid(7, Some(9))] {
+                    let held = valid(from, to);
+                    let left = held.overwrite_edges(edit);
+                    for at in -4..12 {
+                        let kept = match left {
+                            Some(edges) => edges.iter().flatten().any(|edge| edge.contains(at)),
+                            None => held.contains(at),
+                        };
+                        assert_eq!(kept, held.contains(at) && !edit.contains(at), "{held:?} {edit:?} {at}");
+                    }
+                }
+            }
+        }
+    }
+}

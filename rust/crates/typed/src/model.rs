@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
 
-use crate::filter::instants;
+pub(crate) mod valid_time;
+
+pub use valid_time::ValidTime;
 
 /// The longest table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
@@ -951,47 +953,8 @@ impl Defined {
     }
 }
 
-/// A row version's valid time `[from, to)` in microseconds; a table without valid time keeps [`ValidTime::ALWAYS`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ValidTime {
-    pub from: i64,
-    pub to: Option<i64>,
-}
-
 impl ValidTime {
     pub const ALWAYS: Self = Self { from: i64::MIN, to: None };
-
-    /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
-    pub fn new(from: i64, to: Option<i64>) -> Option<Self> { (from < to.unwrap_or(i64::MAX)).then_some(Self { from, to }) }
-
-    /// The first instant the version holds.
-    pub fn from(&self) -> i64 { self.from }
-
-    /// The instant the version stops holding (`None`: never).
-    pub fn to(&self) -> Option<i64> { self.to }
-
-    pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }
-
-    pub fn overlaps(&self, other: &Self) -> bool {
-        instants::overlaps(self.from, self.to, other.from, other.to)
-    }
-
-    /// The changed endpoints of an overwritten slice. A disjoint edit has no effect.
-    pub fn overwrite_edges(self, edit: Self) -> Option<[Option<Self>; 2]> {
-        let overlap = self.intersection(edit)?;
-        Some([
-            Self::new(self.from, Some(overlap.from)),
-            overlap.to.and_then(|end| Self::new(end, self.to)),
-        ])
-    }
-
-    pub fn intersection(self, other: Self) -> Option<Self> {
-        let to = match (self.to, other.to) {
-            (Some(left), Some(right)) => Some(left.min(right)),
-            (left, right) => left.or(right),
-        };
-        Self::new(self.from.max(other.from), to)
-    }
 }
 
 impl Default for ValidTime {

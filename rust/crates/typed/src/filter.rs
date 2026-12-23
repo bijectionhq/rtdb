@@ -23,8 +23,10 @@ mod kernels;
 mod leaf;
 mod mask;
 mod meaning;
+mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};
+pub use valid::ValidSelect;
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -499,88 +501,6 @@ pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Which valid times a predicate selects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum ValidSelect {
-    All,
-    At(i64),
-    Overlaps(ValidTime),
-    /// The reader's present from this instant on. A read selects every version that holds at or after it, which is
-    /// what a read of the moving present needs to find its answer at the instant and the horizon after it.
-    /// A guard is judged at its commit's own instant (Bijection `Laws.Storage.Absence.atCommit`): an `absent` guard at
-    /// that instant alone ([`Self::at_commit`]), an `unchanged` guard by every changed version that holds from the
-    /// read's instant through it and by every stored version that holds at only one of the two
-    /// ([`crate::judge::unchanged::Question`]). No stored start needs a bound before the commit, and no version dated
-    /// after the commit refuses it. A commit ordered before the instant cannot be judged from the versions it selects, so it conflicts.
-    Present(i64),
-}
-
-impl ValidSelect {
-    pub fn section_window(self) -> rtdb_index::section::ValidSlice {
-        use rtdb_index::section::ValidSlice;
-        match self {
-            Self::All => ValidSlice { from: i64::MIN, to: i64::MAX },
-            Self::At(from) => ValidSlice { from, to: from.saturating_add(1) },
-            Self::Present(from) => ValidSlice { from, to: i64::MAX },
-            Self::Overlaps(interval) => ValidSlice { from: interval.from, to: interval.to.unwrap_or(i64::MAX) },
-        }
-    }
-
-    pub fn admits(&self, valid: &ValidTime) -> bool {
-        match self {
-            Self::All => true,
-            Self::At(instant) => valid.contains(*instant),
-            Self::Present(instant) => valid.to.is_none_or(|to| to > *instant),
-            Self::Overlaps(interval) => valid.overlaps(interval),
-        }
-    }
-
-    /// Every version `self` admits, `wider` admits.
-    pub fn within(&self, wider: &Self) -> bool {
-        match (self.span(), wider.span()) {
-            (_, Self::All) => true,
-            (Self::At(instant), Self::At(other)) => instant == other,
-            (Self::At(instant), Self::Overlaps(interval)) => interval.contains(instant),
-            (Self::Overlaps(inner), Self::Overlaps(outer)) => {
-                inner.from >= outer.from && outer.to.is_none_or(|end| inner.to.is_some_and(|to| to <= end))
-            }
-            _ => false,
-        }
-    }
-
-    /// The same selection with a present stated as the interval it admits.
-    fn span(self) -> Self {
-        match self {
-            Self::Present(from) => Self::Overlaps(ValidTime { from, to: None }),
-            other => other,
-        }
-    }
-
-    pub fn is_present(&self) -> bool { self.present().is_some() }
-
-    /// The read's instant, where the selection is the present.
-    pub fn present(&self) -> Option<i64> {
-        match self {
-            Self::Present(instant) => Some(*instant),
-            Self::All | Self::At(_) | Self::Overlaps(_) => None,
-        }
-    }
-
-    /// The selection an `absent` guard is judged with at a commit of time `commit`.
-    pub fn at_commit(self, commit: i64) -> Self {
-        match self {
-            Self::Present(_) => Self::At(commit),
-            other => other,
-        }
-    }
-
-    /// Whether a commit of time `commit` is ordered before a present selection's instant, where the versions it
-    /// selects cannot judge it.
-    pub fn before_present(&self, commit: i64) -> bool {
-        matches!(self, Self::Present(instant) if commit < *instant)
-    }
 }
 
 /// The rows of one table, at named places or at every place, that satisfy an optional filter.

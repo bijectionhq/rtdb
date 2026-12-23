@@ -5,10 +5,12 @@ pub mod columnar;
 pub mod decision;
 mod fit;
 pub mod global_changes;
+mod instant;
 pub mod reaction;
 mod recorded;
 
 pub use columnar::ColumnarSubmitBatch;
+pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
 
 use std::borrow::Cow;
@@ -307,28 +309,6 @@ pub enum Term {
     CommitTime { plus_micros: i64 },
     /// The batch's position, as an `Int64`.
     CommitPosition,
-}
-
-/// A literal instant or an offset from the assigned commit time.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum Instant {
-    At(i64),
-    CommitTime { plus_micros: i64 },
-}
-
-impl Instant {
-    pub fn at_commit(self, time: Timestamp) -> i64 {
-        match self {
-            Self::At(micros) => micros,
-            Self::CommitTime { plus_micros } => time.0.saturating_add(plus_micros),
-        }
-    }
-
-    pub fn retract_interval(from: Option<Self>, to: Option<Self>, time: Timestamp) -> Option<crate::model::ValidTime> {
-        let from = from.map_or(i64::MIN, |bound| bound.at_commit(time));
-        let to = to.map(|bound| bound.at_commit(time));
-        (from < to.unwrap_or(i64::MAX)).then_some(crate::model::ValidTime { from, to })
-    }
 }
 
 /// One row version to write.
