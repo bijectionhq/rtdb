@@ -382,19 +382,20 @@ impl<A> InterestIndex<A> {
         self.interests.get(&id).map(|registered| &registered.target)
     }
 
+    #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
     pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
-        // The postings only narrow the search. The registered target decides.
-        self.latest.iter().filter_map(move |&id| match self.target(id)? {
-            Target::LatestRows(rows) => Some(rows),
-            _ => None,
+        self.latest.iter().map(move |&id| match &self.live(id).target {
+            Target::LatestRows(rows) => rows,
+            _ => unreachable!("the latest index names a latest-row target"),
         })
     }
 
+    #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
     pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
-        self.keyed.iter().filter_map(move |&id| {
-            let registered = self.interests.get(&id)?;
-            let Target::Keyed(keyed) = &registered.target else { return None };
-            Some((id, keyed, self.held_admission(registered)))
+        self.keyed.iter().map(move |&id| {
+            let registered = self.live(id);
+            let Target::Keyed(keyed) = &registered.target else { unreachable!("the keyed index names a keyed target") };
+            (id, keyed, self.held_admission(registered))
         })
     }
 
@@ -411,14 +412,15 @@ impl<A> InterestIndex<A> {
 
     /// The witnesses a page judges at the ordered cut. `judged` is the keeper-witnessed lower bound the page judges at, when a keeper
     /// answered; `woken` is the node clock, which selects only witnesses whose recheck must be rescheduled.
+    #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
     pub fn witness_candidates<'a>(
         &'a self, activity: &rtdb_database::read_progress::FeedActivity,
         ordered: rtdb_value::timestamp::Timestamp, judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
     ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
-        self.witnesses.candidates(activity, ordered, judged, woken).into_iter().filter_map(move |id| {
-            let registered = self.interests.get(&id)?;
-            let Target::Witnessed(witness) = &registered.target else { return None };
-            Some((id, &witness.interest.evidence, &self.held_admission(registered).scope))
+        self.witnesses.candidates(activity, ordered, judged, woken).into_iter().map(move |id| {
+            let registered = self.live(id);
+            let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };
+            (id, &witness.interest.evidence, &self.held_admission(registered).scope)
         })
     }
 
@@ -442,6 +444,10 @@ impl<A> InterestIndex<A> {
             _ => ValidSelect::All,
         }
     }
+
+    /// The interest that a posting names.
+    #[allow(clippy::expect_used, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
+    fn live(&self, id: InterestId) -> &Registered { self.interests.get(&id).expect("a posting names a live interest") }
 
     #[allow(clippy::indexing_slicing, reason = "An authority leaves the index only after `end_authority` has removed its interests.")]
     fn held_admission(&self, registered: &Registered) -> &Admission<A> {
@@ -533,10 +539,11 @@ impl<A> InterestIndex<A> {
         Ok(columns)
     }
 
+    #[allow(clippy::expect_used, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
     pub fn range_completeness(&self, through: u64, partial: bool) -> impl Iterator<Item = proto::ChangeRangeCompleteness> + '_ {
         self.ranged.iter().copied()
-            .filter_map(move |interest| Some((interest, self.get(interest)?)))
-            .flat_map(move |(interest, selection)| {
+            .flat_map(move |interest| {
+                let selection = self.get(interest).expect("a range posting owns a row selection");
                 rtdb_typed::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
                     .map(move |bound| proto::ChangeRangeCompleteness {
                         interest,

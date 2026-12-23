@@ -5258,3 +5258,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   `folded_times` shows `HeadTimes` of every run, so that premise asks nothing of a run.
   The log of the witness takes any append: it shows no claim of a session and no checkpoint that a node opens.
   Nothing was elaborated. Owed: Lean `NodeClock` and `NodeClockWitness`, and the rendered index tables.
+- fix(adapter-server): the interest index stops again on a posting whose registration is gone or of another kind (`InterestIndex::live`). `daf3663eec` skipped such a posting, so a live interest would have lost its changes in silence. Nothing was compiled or run. Owes `cargo clippy --locked -p rtdb-adapter-server` and the crate's interest tests.
