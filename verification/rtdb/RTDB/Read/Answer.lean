@@ -19,6 +19,9 @@ physical path gives exactly that answer:
 * `filtered_scan_answers`, `filtered_index_answers`: the two reads with the filter that runs over what they resolve,
   stage by stage and group by group, hand on exactly the owed events (`filtered_is_where`).
 
+A transaction reads its own writes as one more file above the others, so each path answers it too. `owed_over_own_writes`
+says what that answer is: what the transaction wrote, and the committed rows that it did not touch.
+
 This is the statement the storage layer of Bijection's spine cites for the read verb: a kernel read answered through
 RTDB is `Owed` for the table at the read's frame, whichever path RTDB takes.
 -/
@@ -193,5 +196,55 @@ theorem filtered_index_answers {α : Type} (order : α → α → Ordering) (op 
     fun f found e row kept => reaches f found e row (meant_admits stages e kept _ answered)
   rw [filtered_is_where, mem_select, shown e, and_assoc]
   exact index_answers (meant stages) described sub opens nominates before fromValid fromCut e
+
+/-! ## The writes of the transaction that reads
+
+`TransactionBuffer::snapshot_over` lays the events of an open transaction over the snapshot that it reads, as one more
+segment that no reader skips. `later` holds because `StagedWrite::new` refuses a transaction at or before its base. -/
+
+/-- An entity shows what the transaction last wrote of it at the valid time, and the row beneath where it wrote none. -/
+theorem own_writes_show {base own : List Event} {valid cut : Int}
+    (later : ∀ b ∈ base, ∀ o ∈ own, o.iid = b.iid → b.order < o.order) (e : Event) :
+    Current (base ++ own) e valid cut ↔ Current own e valid cut ∨
+      (Current base e valid cut ∧ ∀ o ∈ own, o.iid = e.iid → ¬ o.Covers valid cut) := by
+  constructor
+  · intro ⟨member, covers, most⟩
+    by_cases written : ∃ o ∈ own, o.iid = e.iid ∧ o.Covers valid cut
+    · obtain ⟨o, om, same, oc⟩ := written
+      have bound := most o (List.mem_append_right _ om) same oc
+      have mine : e ∈ own := by
+        rcases List.mem_append.mp member with held | mine
+        · exact absurd bound (Rank.not_le_of_lt (later e held o om same))
+        · exact mine
+      exact Or.inl ⟨mine, covers, fun x xm => most x (List.mem_append_right _ xm)⟩
+    · have untouched : ∀ o ∈ own, o.iid = e.iid → ¬ o.Covers valid cut :=
+        fun o om same oc => written ⟨o, om, same, oc⟩
+      have held : e ∈ base := by
+        rcases List.mem_append.mp member with held | mine
+        · exact held
+        · exact absurd covers (untouched e mine rfl)
+      exact Or.inr ⟨⟨held, covers, fun x xm => most x (List.mem_append_left _ xm)⟩, untouched⟩
+  · rintro (⟨mine, covers, most⟩ | ⟨⟨held, covers, most⟩, untouched⟩)
+    · refine ⟨List.mem_append_right _ mine, covers, fun x xm same xc => ?_⟩
+      rcases List.mem_append.mp xm with old | new
+      · exact Rank.le_of_lt (later x old e mine same.symm)
+      · exact most x new same xc
+    · refine ⟨List.mem_append_left _ held, covers, fun x xm same xc => ?_⟩
+      rcases List.mem_append.mp xm with old | new
+      · exact most x old same xc
+      · exact absurd xc (untouched x new same)
+
+/-- **A read of a transaction over its own writes** owes the rows that it wrote and the committed rows that it did not
+touch, where the predicate is true of the row that shows. So the predicate is asked after the writes are laid over, never
+of a row that they replace. The paths above give this answer, with the own writes as the last file. -/
+theorem owed_over_own_writes {files : List File} {own : File} {valid cut : Int} (p : Event → Truth)
+    (later : ∀ b ∈ rowsOf files, ∀ o ∈ own.rows, o.iid = b.iid → b.order < o.order) (e : Event) :
+    Owed (files ++ [own]) p valid cut e ↔
+      (Current own.rows e valid cut ∨
+        (Current (rowsOf files) e valid cut ∧ ∀ o ∈ own.rows, o.iid = e.iid → ¬ o.Covers valid cut)) ∧
+      admits (p e) = true := by
+  have rows : rowsOf (files ++ [own]) = rowsOf files ++ own.rows := by simp [rowsOf]
+  unfold Owed
+  rw [rows, own_writes_show later e]
 
 end RTDB.Read.Answer
