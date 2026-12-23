@@ -121,10 +121,7 @@ impl ValidSelect {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Present)))]
     pub fn is_present(&self) -> bool {
-        match self {
-            Self::Present(_) => true,
-            Self::All | Self::At(_) | Self::Overlaps(_) => false,
-        }
+        matches!(self, Self::Present(_))
     }
 
     /// The read's instant, where the selection is the present.

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_adding_condition_erases",
+    "file": "rust/crates/typed/src/submit/erase_only.rs",
+    "find": "{ !adds && names && erases }",
+    "replace": "{ names && erases }",
+    "theorem": "link_erasure"
+  }
+]

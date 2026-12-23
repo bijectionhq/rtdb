@@ -3,6 +3,7 @@
 
 pub mod columnar;
 pub mod decision;
+mod erase_only;
 mod fit;
 pub mod global_changes;
 mod instant;
@@ -10,6 +11,7 @@ pub mod reaction;
 mod recorded;
 
 pub use columnar::ColumnarSubmitBatch;
+pub use erase_only::erases_only;
 pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
 
@@ -1415,19 +1417,6 @@ impl Submit {
     pub fn names_sweep(&self) -> Option<usize> {
         self.all_ops().position(|op| matches!(op, Mutation::SweepExpired(_)))
     }
-}
-
-/// Whether a submit of these branches asks only erasure: it has an operation, every operation of either branch is an
-/// erase, and its condition adds nothing. This is the one classification of erasure: the writer admits a submit as
-/// `RequestKind::Erasure` by it, and pool ingress wakes a parked suspended database for a submit by
-/// it, so a submit the writer would record while suspended always wakes the database to record it.
-pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool {
-    let (adds, on_false) = match alternative {
-        Some(alternative) => (matches!(alternative.condition, Condition::Adds(_)), alternative.on_false.as_slice()),
-        None => (false, &[][..]),
-    };
-    let every = || ops.iter().chain(on_false);
-    !adds && every().next().is_some() && every().all(|op| matches!(op, Mutation::Erase(_)))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

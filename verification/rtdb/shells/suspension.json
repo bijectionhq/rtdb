@@ -397,14 +397,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit.rs"
-      ],
-      "require": {
-        "a submit erases only when it has an operation and every operation of either branch erases": "pub\\s+fn\\s+erases_only\\(ops:\\s+&\\[Mutation\\],\\s+alternative:\\s+Option<&Alternative>\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+\\(adds,\\s+on_false\\)\\s+=\\s+match\\s+alternative\\s+\\{\\s+Some\\(alternative\\)\\s+=>\\s+\\(matches!\\(alternative\\.condition,\\s+Condition::Adds\\(_\\)\\),\\s+alternative\\.on_false\\.as_slice\\(\\)\\),\\s+None\\s+=>\\s+\\(false,\\s+&\\[\\]\\[\\.\\.\\]\\),\\s+\\};\\s+let\\s+every\\s+=\\s+\\|\\|\\s+ops\\.iter\\(\\)\\.chain\\(on_false\\);\\s+!adds\\s+&&\\s+every\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\s+&&\\s+every\\(\\)\\.all\\(\\|op\\|\\s+matches!\\(op,\\s+Mutation::Erase\\(_\\)\\)\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {

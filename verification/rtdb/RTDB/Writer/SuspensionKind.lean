@@ -49,8 +49,8 @@ Production correspondence (`shells/suspension.json`):
 - `tx/src/log_entry.rs` `effect_commits_beyond_erasure`, `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
 - `adapter-server/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
-  submit exchange wakes for erasure only on an erase-only first submit`; `tx/src/adapter_request.rs` `erases_only`
-  (`erasesOnly`): `a submit erases only when it has an operation and every operation of either branch erases`;
+  submit exchange wakes for erasure only on an erase-only first submit`; `typed/src/submit/erase_only.rs` `erases_only`
+  (`erasesOnly`), which Verus area `erase_only` proves and link area `erase_only` equates;
   `adapter-server/src/data/service.rs` `suspended_submit_purpose` over `adapter-protocol/src/native.rs` `lower_submit_branches`
   (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
   `adapter-server` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers

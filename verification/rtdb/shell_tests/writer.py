@@ -3566,19 +3566,6 @@ class WriterShellTests(ShellCase):
              "let forwarded = async_stream::stream! {\n            let _ = first;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
-        law = "a submit erases only when it has an operation and every operation of either branch erases"
-        for original, replacement in (
-            # Any submit containing an erase, a write beside it included, would wake and be admitted for erasure;
-            ("every().all(|op| matches!(op, Mutation::Erase(_)))", "every().any(|op| matches!(op, Mutation::Erase(_)))"),
-            # the alternative's operations unread;
-            ("let every = || ops.iter().chain(on_false);", "let every = || ops.iter();"),
-            # an adding condition, or a submit with no operation, taken for erasure;
-            ("!adds && every().next().is_some() && ", "every().next().is_some() && "),
-            ("!adds && every().next().is_some() && ", "!adds && "),
-            # or a primary operation required, which refuses an erase-only alternative (the defect of 8638548935).
-            ("!adds && every().next().is_some() && ", "!adds && !ops.is_empty() && "),
-        ):
-            self.check_rejected_replacements("suspension", law, original, (replacement,))
         law = "the wake and the writer classify erasure from the same decoded first frame"
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no

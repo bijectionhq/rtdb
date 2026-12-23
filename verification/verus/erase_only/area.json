@@ -1,0 +1,105 @@
+{
+  "summary": "A submit asks only erasure exactly where its condition adds nothing, it names an operation in either branch and every operation it names erases.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/adapter-server/src/data/adapter.rs",
+    "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/tx/src/family/request/recorded.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::erase_only::both_erase": "rust/crates/typed/src/submit/erase_only.rs",
+    "proof::erase_only::every": "rust/crates/typed/src/submit/erase_only.rs",
+    "proof::erase_only::erases_only": "rust/crates/typed/src/submit/erase_only.rs"
+  },
+  "controls": {
+    "a_write_beside_an_erase_is_erasure": {
+      "defect": "The operations of the alternative go unread, so a submit that can write is admitted while suspended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "find": "every(ops) && every(on_false)",
+          "replace": "every(ops)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "function": "erases_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adding_condition_is_erasure": {
+      "defect": "A submit whose condition adds is taken for erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "find": "!matches!(held.condition, Condition::Adds(_)) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "function": "erases_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_submit_is_erasure": {
+      "defect": "A submit with no operation is taken for erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "find": "None => !ops.is_empty() && every(ops),",
+          "replace": "None => every(ops),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "function": "erases_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_needs_a_primary_operation": {
+      "defect": "An erase-only alternative with no primary operation is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "find": "!(ops.is_empty() && on_false.is_empty())",
+          "replace": "!ops.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "function": "erases_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_erase_makes_an_erasure": {
+      "defect": "Operations after the first go unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "find": "        at += 1;\n    }\n    true",
+          "replace": "        return true;\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
