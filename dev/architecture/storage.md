@@ -668,13 +668,13 @@ An enrolled routed database parks by stopping admission, settling and flushing i
 The park exports that root's durable catalog closure as a complete base with an empty suffix.
 It records the keeper's tenure evidence and signs, seals and publishes that base in both regions before fencing.
 A certification failure before the fence leaves the writer available to retry the park.
-The witness binds the publication to the database, sealed segment, exact root digest and physical position.
+The witness binds the publication to the database, sealed segment, exact root digest and physical position, and keeps the family head that its certificate names.
 A candidate from an interrupted park is selectable only when a checked Cold checkpoint matches those coordinates.
 The census pins that exact publication in the barrier while its bucket is eligible, and the coordinator confirms both copies under the original tenure.
 A wake changes the head to Hot, which removes the previous park from future censuses, and the next park binds the new segment and root.
 Park publications live under `<root>/<cell>/park` while serving shipments have their own barrier prefixes.
 The manifest binds the common Cell history root, and the declared-loss session admits only the selected database certificate's parent prefix.
-When the successor bucket becomes current, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
+When the successor bucket becomes current, or the family head is no longer the one that the certificate names, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
 The new writer appends a beacon if its segment is empty, giving its own tenure a committed record at the final cut even when the last logical write time predates the new bucket.
 The signed bucket time is the floor of a keeper round at the park capture and preserves the actual recorded cut time separately.
 A routed Cold head with no matching eligible certificate takes the same refresh path.
@@ -685,7 +685,7 @@ After the Cell manifest commits, the shipper records each database's cut as its 
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
 `RegionalCustody` (`rtdb-keys` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
 The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
-A serving capture uses the cut's recorded time for bucket selection and borrows its signer through `ResidentTenures`.
+A serving capture uses the census time of its barrier for bucket selection and borrows its signer through `ResidentTenures`.
 A park capture receives the current keeper tenure directly from the writer's park operation.
 Each Cell has one designated recovery node: the one node of the pool that terraform names `recovery_node.pool`, pinned to exactly one task that stops before its successor starts.
 Every process's cloud document names `recoveryShipping`, whose `pool` names that pool, and every node role of the Cell reaches the serving-region recovery bucket, since each holder seals its own databases there.

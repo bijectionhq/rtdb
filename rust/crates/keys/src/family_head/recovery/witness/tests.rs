@@ -299,7 +299,9 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         covered_time: Timestamp(90),
         ..cut(1, 10)
     };
-    source.record_parked(CELL, &park, ShippedDatabaseCut::for_test(cut.clone())).await.unwrap();
+    let first = HeadIdentity { revision: 1, digest: [1; 32] };
+    source.compare_and_advance(&family(), None, first).await.unwrap();
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut.clone(), first)).await.unwrap();
     let observed = source.parked_cut(CELL, &park).await.unwrap().unwrap();
     assert_eq!(observed, cut);
     assert!(source.parked_cut(CELL, &ParkBinding { segment: 23, ..park }).await.unwrap().is_none());
@@ -331,6 +333,26 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
     assert!(publish_cell_cut(
         &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut::for_test(cut)], source.as_ref(),
     ).await.is_err());
+}
+
+#[tokio::test]
+async fn a_parked_image_is_reused_only_under_the_family_head_that_it_names() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let source = enrolled(&table, &Clock::at(150)).await;
+    let park = ParkBinding { database: Uuid::from_u128(1), segment: 22, root: [4; 32], through: 10 };
+    let [first, second] = [1, 2].map(|revision| HeadIdentity { revision, digest: [u8::try_from(revision).unwrap(); 32] });
+    source.compare_and_advance(&family(), None, first).await.unwrap();
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut(1, 10), first)).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(cut(1, 10)));
+
+    source.compare_and_advance(&family(), Some(first), second).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), None);
+
+    let again = DatabaseCut { certificate_digest: [9; 32], ..cut(1, 10) };
+    source.record_parked(CELL, &park, ShippedDatabaseCut::under(again.clone(), second)).await.unwrap();
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(again.clone()));
+    assert!(source.record_parked(CELL, &park, ShippedDatabaseCut::under(cut(1, 10), first)).await.is_err());
+    assert_eq!(source.parked_cut(CELL, &park).await.unwrap(), Some(again));
 }
 
 #[tokio::test]

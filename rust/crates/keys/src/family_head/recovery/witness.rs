@@ -48,6 +48,7 @@ use super::{
 };
 use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
 use crate::{
+    StorageDomain,
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
 };
@@ -555,6 +556,14 @@ struct NewestPublicationRecord {
     cut: DatabaseCut,
 }
 
+/// The certified image of one parked checkpoint, and the family head that its certificate names.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParkedRecord {
+    cut: DatabaseCut,
+    certified: HeadIdentity,
+}
+
 /// The recovery witness over its registers and clock. It holds no activation: the protocol steps that consume
 /// its ports demand the activation themselves.
 pub struct RecoveryWitness {
@@ -720,7 +729,7 @@ impl RecoveryWitness {
     /// Record the confirmed shipment before the writer may fence and publish the Cold head. An
     /// abandoned candidate is selectable only if a Cold head actually commits this segment and root.
     pub async fn record_parked(&self, cell: &str, park: &ParkBinding, cut: ShippedDatabaseCut) -> Result<()> {
-        let cut = cut.into_cut();
+        let (cut, certified) = cut.into_parts();
         if cut.bucket.database != park.database || cut.covered_position != park.through {
             return Err(fault("The recovery certificate disagrees with its park"));
         }
@@ -731,22 +740,28 @@ impl RecoveryWitness {
         let page = self.read_page(cell, bucket_page(cut.bucket.database)).await?;
         let live = page.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
         cut.check_live(&live.live(), now)?;
-        update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<DatabaseCut>| match held {
-            Some(held) if held.bucket == cut.bucket && held.covered_position == park.through => Ok(Step::Done(())),
-            Some(held) if held.bucket.epoch >= cut.bucket.epoch => Err(fault("A park certificate must advance its bucket")),
-            _ => Ok(Step::Write(cut.clone(), ())),
+        update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<ParkedRecord>| match held {
+            Some(held) if held.cut.bucket == cut.bucket && held.certified == certified => Ok(Step::Done(())),
+            Some(held) if held.cut.bucket.epoch > cut.bucket.epoch || held.certified.revision > certified.revision
+                || held.cut.bucket.epoch == cut.bucket.epoch && held.certified.revision == certified.revision =>
+                Err(fault("A park certificate must advance its bucket or its family head")),
+            _ => Ok(Step::Write(ParkedRecord { cut: cut.clone(), certified }, ())),
         }).await
     }
 
     /// The publication bound to this exact Cold checkpoint. Its live eligibility is checked by the census.
+    /// `None` also if the family head moved since its certificate, because a restore refuses an image without the effects
+    /// that a later head retired.
     pub async fn parked_cut(&self, cell: &str, park: &ParkBinding) -> Result<Option<DatabaseCut>> {
         let stored = self.registers.get(&WitnessKey::parked(cell, park)).await?;
-        let cut = stored.map(|stored| decode::<DatabaseCut>(&stored.value)).transpose()?;
-        if cut.as_ref().is_some_and(|cut| cut.bucket.database != park.database || cut.covered_position != park.through)
-        {
+        let Some(stored) = stored else { return Ok(None) };
+        let ParkedRecord { cut, certified } = decode(&stored.value)?;
+        if cut.bucket.database != park.database || cut.covered_position != park.through {
             return Err(fault("The witnessed park certificate disagrees with the Cold checkpoint"));
         }
-        Ok(cut)
+        let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
+        let unmoved = self.read_index(&family).await? == Some(certified);
+        Ok(unmoved.then_some(cut))
     }
 
     /// The number of the next pass. Each call gives a higher one, so a pass that never published leaves a gap.

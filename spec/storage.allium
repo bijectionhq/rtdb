@@ -566,9 +566,9 @@ entity PublicationReceipt {
 -- Parking closes admission, settles the writer and cuts a root at the final committed position.
 -- The parking writer exports the exact root's catalog closure, records its keeper tenure in the witness and publishes its signed certificate in both regions before the fence.
 -- The witness indexes a park certificate by the database, segment, root digest and position, and only a matching checked Cold checkpoint can select it.
--- A Cold database enters a barrier through its exact park certificate while that certificate's bucket and cut remain eligible.
+-- A Cold database enters a barrier through its exact park certificate while that certificate's bucket and cut remain eligible and its family head has not moved.
 -- A wake ends park reuse in future censuses, and a later park binds the new segment and root.
--- When a successor bucket becomes current, the routed pool briefly seats the exact Cold head and re-parks it under the new tenure.
+-- When a successor bucket becomes current or the family head moves, the routed pool briefly seats the exact Cold head and re-parks it under the new tenure.
 -- An empty segment appends a beacon before it parks, so the final position lies within the keeper-authenticated tenure of the new writer.
 -- A park certificate signs the floor of a keeper round that selects its bucket separately from its final cut's recorded time.
 -- A birth record without a route is left out only when its create-only head slot is read empty or fenced unborn. Its age proves nothing.

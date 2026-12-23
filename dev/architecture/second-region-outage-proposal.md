@@ -131,6 +131,7 @@ It grows with the size of the database, not with what was written.
 **What is saved already.** A database without a commit since its last image gets no new one until the next bucket starts.
 So an idle database of 10 GB adds 80 GB a day with `widthSeconds` of 6 hours, and still 480 GB with one hour, because then each pass meets a new bucket.
 A database that is written to before every pass saves nothing.
+A parked database gets a new image with each bucket too. An erase in a family, and any other move of its family head, makes one for each of its databases, parked or not, since an older image could not be restored.
 
 **The choice for the owner: who may delete ended images?**
 

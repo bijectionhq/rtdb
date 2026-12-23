@@ -203,6 +203,7 @@ impl WitnessBarriers {
         Err(uncertifiable(db, Uncertifiable::Parked))
     }
 
+    /// The certified image of this exact parked checkpoint, while its bucket lives, its family head stands and no floor passed it.
     async fn reusable_park(
         &self, db: Db, head: &HeadObservation, view: &CellRecoveryView,
     ) -> Result<Option<DatabaseCut>> {

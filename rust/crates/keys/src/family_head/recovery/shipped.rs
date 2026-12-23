@@ -17,17 +17,30 @@ use super::{
 
 /// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
 #[must_use]
-pub struct ShippedDatabaseCut(DatabaseCut);
+pub struct ShippedDatabaseCut {
+    cut: DatabaseCut,
+    /// The family head that its certificate names.
+    certified: HeadIdentity,
+}
 
 impl ShippedDatabaseCut {
     /// The confirmed cut, which the node holding the writer seat returns to the pass's coordinator.
     pub fn into_cut(self) -> DatabaseCut {
-        self.0
+        self.cut
+    }
+
+    pub(super) fn into_parts(self) -> (DatabaseCut, HeadIdentity) {
+        (self.cut, self.certified)
     }
 
     #[cfg(test)]
     pub(super) fn for_test(cut: DatabaseCut) -> Self {
-        Self(cut)
+        Self::under(cut, HeadIdentity { revision: 1, digest: [1; 32] })
+    }
+
+    #[cfg(test)]
+    pub(super) fn under(cut: DatabaseCut, certified: HeadIdentity) -> Self {
+        Self { cut, certified }
     }
 }
 
@@ -81,7 +94,9 @@ impl CertifiedShipment<'_> {
         let destination = RegisteredDestination { bucket, regional: partner, locator: &self.locator };
         ship_regional(active, custody, authority, destination, at, &signed).await?;
         authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
-        Ok(ShippedDatabaseCut(certified_cut(&self.body, &self.locator, &signed)))
+        Ok(ShippedDatabaseCut {
+            cut: certified_cut(&self.body, &self.locator, &signed), certified: self.body.certified,
+        })
     }
 }
 
@@ -92,8 +107,8 @@ impl CertifiedShipment<'_> {
 pub async fn confirm_shipped_cut(
     active: &RecoveryActivation, cut: DatabaseCut, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
 ) -> Result<ShippedDatabaseCut> {
-    certified_family(active, &cut, custody, authority).await?;
-    Ok(ShippedDatabaseCut(cut))
+    let certified = certified_family(active, &cut, custody, authority).await?;
+    Ok(ShippedDatabaseCut { cut, certified })
 }
 
 /// Confirm the cut of an earlier pass for a census that found its database at the same commit, so no new image is made.
@@ -113,7 +128,7 @@ pub async fn confirm_unchanged_cut(
     let certified = certified_family(active, &cut, custody, authority).await?;
     let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str())?, founder: bucket.founder };
     let unmoved = families.read_index(&family).await? == Some(certified);
-    Ok(unmoved.then_some(ShippedDatabaseCut(cut)))
+    Ok(unmoved.then_some(ShippedDatabaseCut { cut, certified }))
 }
 
 /// The family head that the certificate of `cut` names, once both regions gave back that exact certificate.
