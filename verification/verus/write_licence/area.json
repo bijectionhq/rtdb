@@ -10,6 +10,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::licence::names": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+    "proof::laws::a_row_that_no_operation_names_stands": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_record_without_an_arm_only_ends_rows": "verification/verus/write_licence/laws.rs",
     "proof::licence::licensed": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::an_admitted_put_replays": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_admitted_removal_replays": "verification/verus/write_licence/laws.rs",
@@ -26,6 +29,45 @@
     "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
+    "an_erase_needs_no_unit": {
+      "defect": "An erase of a row is taken for asked where an operation names the row and none names its units.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "    match change {\n        Change::Put => asks.row || asks.table || asks.copies,\n        Change::Erase => asks.units,",
+          "replace": "    match change {\n        Change::Put => asks.row || asks.table || asks.copies,\n        Change::Erase => asks.row,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_put_is_always_asked_for": {
+      "defect": "Every put of a batch counts as asked for, so a row changes that no operation names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "    ensures out == match change {\n        Change::Put => asks.row || asks.table || asks.copies,",
+          "replace": "    ensures out == match change {\n        Change::Put => true,"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "asks: Asks) -> bool {\n    match change {\n        Change::Put => asks.row || asks.table || asks.copies,",
+          "replace": "asks: Asks) -> bool {\n    match change {\n        Change::Put => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_licence/laws.rs",
+          "function": "a_row_that_no_operation_names_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_page_puts_a_row": {
       "defect": "A page of the expiry sweep may put a row into any table.",
       "mutate": [

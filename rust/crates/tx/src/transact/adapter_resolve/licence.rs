@@ -88,6 +88,42 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
     }
 }
 
+/// What the operations of an arm say about one row, in what they ask for by its key, its table and its units.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+pub(super) struct Asks {
+    /// An operation names the row by its key and asks for this change.
+    pub(super) row: bool,
+    /// An operation drops the table.
+    pub(super) table: bool,
+    /// An erase names the units under which the row is erased.
+    pub(super) units: bool,
+    /// An erase under a hold keeps copies in this table.
+    pub(super) copies: bool,
+}
+
+/// Whether an operation asks for `change` to a row of which the operations say `asks`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match change {
+        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Erase => asks.units,
+        Change::Drop => asks.table,
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
+        Change::EndExpiries => false,
+        Change::Declare => true,
+    },
+))]
+pub(super) fn names(change: Change, asks: Asks) -> bool {
+    match change {
+        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Erase => asks.units,
+        Change::Drop => asks.table,
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
+        Change::EndExpiries => false,
+        Change::Declare => true,
+    }
+}
+
 /// What explains `change` to a row of a table of `owner` in the frame of a decision `by`. `named` says that an operation of
 /// the batch asks for this change, and `bare` that the change depends on no erasure unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

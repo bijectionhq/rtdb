@@ -14,7 +14,7 @@
 // deadlines, folds, globals, condition adds, instant series and generation floors. The pairs alone also raise fences and add to owner
 // counters, which need an actor. No batch settles an owner counter.
 use crate::gate::{may_touch, Act, Caller, Owner};
-use crate::licence::{licensed, ruling, By, Change, Occasion};
+use crate::licence::{licensed, names, ruling, Asks, By, Change, Occasion};
 use crate::own_write::{Ended, OwnTable};
 use vstd::prelude::*;
 
@@ -42,6 +42,31 @@ fn a_client_s_row_changes_only_by_name(owner: Owner, change: Change, bare: bool)
     let remove = may_touch(Caller::Typed, owner, Act::Remove);
     let unnamed = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, false, bare));
     assert((put || remove) && !(change is Declare) ==> unnamed is Refuse);
+}
+
+/// A row that a client may write stands in a record whose operations do not name it by its key, unless the record has an erase
+/// of units of the row or a drop of its table, or RTDB keeps a copy in a table of held rows for an erase under a hold. A
+/// change that defines a table touches no row. `Asked` fills `asks` from the operations, which is read and not proved.
+fn a_row_that_no_operation_names_stands(owner: Owner, change: Change, asks: Asks, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, names(change, asks), bare));
+    if (put || remove) && !asks.row {
+        assert(change is Put && ruled is Pass ==> asks.table || asks.copies);
+        assert(change is Erase && ruled is Pass ==> asks.units);
+        assert(change is Drop && ruled is Pass ==> asks.table);
+        assert(!(change is Put) && !(change is Erase) && !(change is Drop) && ruled is Pass ==> change is Declare);
+    }
+}
+
+/// A record that applies no arm changes a row that a client may write only by its end, over all valid time and under no unit,
+/// and only as a page of the expiry sweep. That the row of the page is past its lifetime is what the judge decides.
+fn a_record_without_an_arm_only_ends_rows(by: By, owner: Owner, change: Change, named: bool, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let ruled = ruling(Occasion::BeforeAppend, licensed(by, owner, change, named, bare));
+    assert((put || remove) && !(by is Batch) && ruled is Pass ==>
+        by is Sweep && (change is RemoveAlways || change is EndExpiries || change is Fold));
 }
 
 /// What the judge writes on its own account lies in tables whose rows no client may put or remove, and names no unit when
