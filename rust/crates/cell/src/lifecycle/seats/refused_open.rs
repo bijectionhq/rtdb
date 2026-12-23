@@ -39,7 +39,7 @@ impl RefusedOpens {
         let next = if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
             "Its records are whole. A node of the build that wrote them, or a later one, opens it"
         } else if refused.code == rtdb_writer::errors::SEGMENT_FORGOTTEN {
-            "Leave the disks of its keepers as they are and report this line. Its keepers must be repaired first"
+            "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"
         } else {
             "Leave the disks of its keepers as they are. Bring back every keeper that is down"
         };

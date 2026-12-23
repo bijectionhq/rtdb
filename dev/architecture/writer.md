@@ -816,7 +816,7 @@ A wake that is refused because the old writer still speaks keeps its look for th
 A refusal leaves the head unchanged, so a later try, another node or another build can still open the database:
 
 - `rtdb/genesis-missing`: no keeper answers with a genesis on the way, or the head holds the last copy of one and no root covers the records below it.
-- `rtdb/segment-forgotten`: the keepers have forgotten the head's segment, so no quorum can fence it. It waits for the repair of the keepers.
+- `rtdb/segment-forgotten`: the keepers have forgotten the head's segment, so no quorum can fence it. No tool repairs it. The head has to be kept, and the developers have to be asked.
 - `rtdb.history/behind-schema`: this build does not read a schema that the database has admitted.
 - Any other error, such as a silent keeper or a bucket that does not answer. The caller tries again after a pause.
 
@@ -824,6 +824,9 @@ The seals that open nobody, for a Drop (`seal_unopened`) and for the fence of a 
 
 The pinned Logkeeper gives up an empty copy after `segment_expiry_secs`, also where it is the only way to records that no root covers.
 Takeovers that stop before their first record for that long therefore end in the refusal. `EMPTY_COPY_EXPIRES` in `seats/look_tests.rs` states this, and the pin that keeps such a copy turns it to `false`.
+
+A gap below an empty expired segment can be repaired exactly as long as the head still names that segment, and not after its successor replaced it, so this look is what keeps such a head repairable.
+From Logkeeper `d04e28ff0` on, expiry no longer leaves such a gap. The pinned revision is older.
 
 `DatabaseOpener::writerless_boundary` could put a root under such a head without a writer, and nothing uses it for that.
 It opens a reader at the end that the head's genesis records, replays the sealed predecessor exactly to that end, and certifies the root with the fence that the genesis carries (`Checkpoint::boundary`).
