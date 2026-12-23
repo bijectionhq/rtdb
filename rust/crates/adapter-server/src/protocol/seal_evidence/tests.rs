@@ -1322,6 +1322,34 @@ mod birth_cut {
         assert!(!served(&both, VERSION) && !ordinary(&both, VERSION), "a page carries one kind of evidence");
     }
 
+    #[test]
+    fn a_page_states_the_time_that_its_frame_signs() {
+        let signer = Signer::generate().unwrap();
+        let segment = genesis(&signer, 1, Predecessor::Empty);
+        let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, VERSION as i64);
+        let header = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap();
+        let signed = header.system_time().unwrap().unwrap().0;
+        let whole = Selection { tables: Vec::new(), windows: Vec::new() };
+        let own = proto::ReadCutEvidence {
+            sealed: Some(sealed), frame: Some(frame), ..crate::protocol::pages::cut_evidence(Some(header.digest()), None)
+        };
+        let at = |time_micros| proto::Cut { time_micros, ..cut(VERSION + 2) };
+        let read = |time_micros| verify_read_page(
+            &page(own.clone(), at(time_micros)), child().0, &whole, &ReadKind::Exact, &mut ClientState::default(),
+        );
+        let change = |time_micros| rtdb_adapter_api::evidence::certificate::verify_change_page(
+            &proto::RowChangePage {
+                after: VERSION, through: Some(at(time_micros)), sealed: own.sealed.clone(), frame: own.frame.clone(),
+                edep_evidence: no_custody(VERSION + 2), ..Default::default()
+            },
+            child().0, VERSION, &whole, &mut ClientState::default(),
+        );
+        assert!(read(Some(signed)).is_ok() && change(Some(signed)).is_ok());
+        for other in [None, Some(signed + 1), Some(signed - 1)] {
+            assert!(read(other).is_err() && change(other).is_err(), "{other:?}");
+        }
+    }
+
     /// An import counts its versions on from its cut, so version 42 is its log position 2.
     #[test]
     fn an_import_proves_its_own_later_positions_by_version() {

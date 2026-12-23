@@ -190,6 +190,15 @@ pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     digest.finalize().into()
 }
 
+/// Refuses a cut whose stated time is not the one its frame signs. A birth, a restore marker, an idle Beacon and any other
+/// record without a transaction sign none, and there the time is the server's word.
+fn stands_at_signed_time(header: &rtdb_history::frame_header::FrameHeader, cut: &proto::Cut) -> Result<()> {
+    if header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
+        return Err(Invalid::Judge.anomaly());
+    }
+    Ok(())
+}
+
 fn page_window(wire: &proto::CutCertificate) -> Option<CellRange> {
     wire.scan_window.as_ref().map(|window| CellRange { start: window.start, end: window.end })
 }
@@ -251,9 +260,7 @@ pub fn verify_read_page(
         }
         if let (ReadKind::ScanPage { .. }, Some(Opening::SingleLog(frame))) = (kind, &wire.opening) {
             let frame = decode_single_log_frame(frame)?.open().map_err(Invalid::anomaly)?;
-            if frame.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
-                return Err(Invalid::Judge.anomaly());
-            }
+            stands_at_signed_time(&frame.header, cut)?;
             verify_wire(wire, database, cut.position, selection, kind, state)?;
             return Ok(Some(Verdict::SingleLog { at: frame.at }));
         }
@@ -269,7 +276,9 @@ pub fn verify_read_page(
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
-            let evidence = CutEvidence::SingleLog { frame: Box::new(read_cut_frame(evidence)?) };
+            let frame = read_cut_frame(evidence)?;
+            stands_at_signed_time(&frame.opening.header, cut)?;
+            let evidence = CutEvidence::SingleLog { frame: Box::new(frame) };
             judge(&evidence, database, cut.position, selection, kind, &mut state.history).map(Some)
         }
         _ => Err(invalid()),
@@ -420,9 +429,7 @@ pub fn verify_owner_pass_cut(
         return verify_wire(certificate, database, cut.position, selection, &kind, state);
     }
     let frame = read_cut_frame(evidence)?;
-    if frame.opening.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
-        return Err(Invalid::Judge.anomaly());
-    }
+    stands_at_signed_time(&frame.opening.header, cut)?;
     core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
 }
 
@@ -448,7 +455,9 @@ pub fn verify_change_page(
         return Ok(None);
     }
     let sealed = page.sealed.as_ref().ok_or_else(invalid)?;
-    let evidence = CutEvidence::SingleLog { frame: Box::new(sealed_frame(sealed, required(&page.frame)?)?) };
+    let frame = sealed_frame(sealed, required(&page.frame)?)?;
+    stands_at_signed_time(&frame.opening.header, cut)?;
+    let evidence = CutEvidence::SingleLog { frame: Box::new(frame) };
     judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
 }
 
