@@ -58,6 +58,8 @@ struct Setup {
     grpc: Option<Grpc>,
     /// The node's side indexes, where they are not the default ones.
     side_indexes: Option<Arc<rtdb_query::SideIndexes>>,
+    /// What the node, the cell and the network run on; absent, the system's.
+    effects: Option<rtdb_effects::Effects>,
 }
 
 /// The gRPC services a fixture's listener serves beside Flight SQL, as the host runtime serves them.
@@ -128,7 +130,7 @@ impl Running {
     /// `options` is the node's.
     pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
         let grpc = Some(Grpc { native: Some(Native::default()), ..Grpc::default() });
-        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc, side_indexes: None }, placements, std::convert::identity)
+        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc, side_indexes: None, effects: None }, placements, std::convert::identity)
     }
     /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
     pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
@@ -146,23 +148,35 @@ impl Running {
         password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, grpc: Grpc, placements: &'a [&'a str],
         configure_cell: fn(HostedCell) -> HostedCell,
     ) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc), side_indexes: None };
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc), side_indexes: None, effects: None };
         Self::start_setup(setup, placements, configure_cell)
     }
     pub fn start_with_side_indexes<'a>(side_indexes: rtdb_query::SideIndexes) -> StartFuture<'a> {
         let setup = Setup {
             password: None, transport: FlightTransport::default(), ports: FlightPorts::default(), options: NodeOptions::default(),
-            tracer: None, grpc: None, side_indexes: Some(Arc::new(side_indexes)),
+            tracer: None, grpc: None, side_indexes: Some(Arc::new(side_indexes)), effects: None,
+        };
+        Self::start_setup(setup, &[], std::convert::identity)
+    }
+    /// Runs all of it, its network included, on the virtual time of `effects`.
+    pub fn start_simulated<'a>(effects: rtdb_effects::Effects, side_indexes: rtdb_query::SideIndexes) -> StartFuture<'a> {
+        let setup = Setup {
+            password: None, transport: FlightTransport::default(), ports: FlightPorts::default(), options: NodeOptions::default(),
+            tracer: None, grpc: None, side_indexes: Some(Arc::new(side_indexes)), effects: Some(effects),
         };
         Self::start_setup(setup, &[], std::convert::identity)
     }
     fn start_setup<'a>(setup: Setup, placements: &'a [&'a str], configure_cell: fn(HostedCell) -> HostedCell) -> StartFuture<'a> {
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-            let cell = HostedCell::new(Arc::new({
+            let read = Arc::new({
                 let clock = Arc::clone(&node_clock);
                 move || Timestamp(clock.now().as_micros())
-            }));
+            });
+            let cell = match &setup.effects {
+                Some(effects) => HostedCell::simulated(read, effects, crate::fixtures::hosted_cell::DEFAULT_MEMORY_BYTES, None),
+                None => HostedCell::new(read),
+            };
             let cell = Arc::new(configure_cell(cell));
             let running = Self::open(setup, cell, node_clock, Names::default()).await;
             for name in std::iter::once(DEFAULT_DATABASE).chain(placements.iter().copied().filter(|name| *name != DEFAULT_DATABASE)) {
@@ -191,7 +205,7 @@ impl Running {
             .then(FixtureTls::new);
         let tls = configured_tls.or_else(|| fixture_tls.as_ref().map(|tls| tls.server.as_ref().clone()));
         let memory = MemoryBudget::new(64 << 20);
-        let monotonic = rtdb_effects::system::monotonic();
+        let monotonic = setup.effects.as_ref().map_or_else(rtdb_effects::system::monotonic, |effects| Arc::clone(effects.monotonic()));
         let auth = match setup.grpc.as_ref().and_then(|grpc| grpc.configured_realm.as_ref().map(|realm| (grpc, realm))) {
             Some((grpc, realm)) => Authenticator::open_in_cell(
                 auth_config, memory, monotonic, None, realm.clone(),
@@ -202,6 +216,11 @@ impl Running {
         let mut services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
         if let Some(side_indexes) = &setup.side_indexes { services.side_indexes = Arc::clone(side_indexes); }
+        if let Some(effects) = &setup.effects {
+            services.monotonic = Arc::clone(effects.monotonic());
+            services.entropy = Some(Arc::clone(effects.entropy()));
+            services.cpu = effects.cpu().cloned();
+        }
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let transport = setup.transport.clone();
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
@@ -212,7 +231,12 @@ impl Running {
             ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
-        let (mut server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await.unwrap();
+        let memory_network = setup.effects.as_ref().map(|_| Arc::new(rtdb_net::MemoryNetwork::new(node.monotonic())));
+        let (mut server, driver, listener) = match &memory_network {
+            Some(network) => bind_flight_on(network.as_ref(), rtdb_net::NetAddress::memory("flight"), transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await,
+            None => bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await,
+        }.unwrap();
+        server.memory_network = memory_network;
         server.fixture_tls = fixture_tls;
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
@@ -354,6 +378,8 @@ pub struct FlightServer {
     pub flight: rtdb_flight_sql::ServerHandle,
     address: rtdb_net::NetAddress,
     fixture_tls: Option<FixtureTls>,
+    /// The network that the listener is bound on, where that is not the host's.
+    memory_network: Option<Arc<rtdb_net::MemoryNetwork>>,
 }
 
 impl FlightServer {
@@ -363,6 +389,16 @@ impl FlightServer {
         use rtdb_net::{Network, TcpNetwork};
         use tonic::transport::Channel;
 
+        if let Some(network) = &self.memory_network {
+            let (network, address) = (Arc::clone(network), self.address().clone());
+            return Channel::from_static("http://flight.fixture").connect_with_connector(tower::service_fn(move |_: http::Uri| {
+                let (network, address) = (Arc::clone(&network), address.clone());
+                async move {
+                    let stream = network.dial(&address, Duration::from_secs(5)).await.map_err(std::io::Error::other)?;
+                    Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(stream))
+                }
+            })).await.unwrap();
+        }
         let endpoint = Channel::from_shared(format!("http://{}", self.address())).unwrap();
         let Some(tls) = self.fixture_tls.as_ref().map(|tls| tls.client.clone()) else { return endpoint.connect().await.unwrap() };
         let address = self.address().clone();
@@ -455,7 +491,16 @@ pub async fn bind_flight(
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     tls: Option<rustls::ServerConfig>,
 ) -> Result<(FlightServer, FlightDriver, rtdb_net::listen::Listening)> {
-    use rtdb_net::{Acceptance, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+    let network = rtdb_net::TcpNetwork::new(sessions.monotonic());
+    bind_flight_on(&network, "127.0.0.1:0".parse().unwrap(), transport, ports, sessions, auth, wall, tls).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn bind_flight_on(
+    network: &dyn rtdb_net::Network, address: rtdb_net::NetAddress, transport: FlightTransport, ports: FlightPorts,
+    sessions: rtdb_session::host::SessionHost, auth: Arc<Authenticator>, wall: Arc<dyn WallClock>, tls: Option<rustls::ServerConfig>,
+) -> Result<(FlightServer, FlightDriver, rtdb_net::listen::Listening)> {
+    use rtdb_net::{Acceptance, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
     let mode = if let Some(mut tls) = tls {
         tls.alpn_protocols = vec![b"h2".to_vec()];
         ListenerMode::Tls { acceptance: Acceptance::Tls(Arc::new(tls)), alpn_protocols: vec![b"h2".to_vec()] }
@@ -463,15 +508,14 @@ pub async fn bind_flight(
         ListenerMode::Plain
     };
     let clock = sessions.monotonic();
-    let network = TcpNetwork::new(clock.clone());
-    let bound = network.bind("127.0.0.1:0".parse().unwrap()).await?;
+    let bound = network.bind(address).await?;
     let cancellation = sessions.node().cancellation().child_token();
     let address = bound.local_addr();
     let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(cancellation);
     let (flight, flight_driver) = rtdb_flight_sql::ServerDriver::with_clock(transport, ports, sessions, auth, wall)?;
     let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());
-    Ok((FlightServer { grpc, flight, address, fixture_tls: None }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
+    Ok((FlightServer { grpc, flight, address, fixture_tls: None, memory_network: None }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
 }
 
 /// Serves `router`, with Flight SQL mounted on it, until the server shuts down, then waits for Flight SQL to drain.

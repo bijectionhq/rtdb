@@ -1503,3 +1503,85 @@ async fn prepared_get_schema_returns_empty_for_updates_and_rejects_tx_control_sq
 
 #[path = "flight/v1_contract.rs"]
 mod v1_contract;
+
+/// A Flight SQL server on virtual time, its network in memory, with `notes` in a search index whose next read takes as long
+/// as a test says.
+async fn long_reads(effects: rtdb_effects::Effects) -> (Running, Arc<fixtures::lost_file::TakesLong>) {
+    let (reads, side_indexes) = fixtures::lost_file::long_search();
+    let running = Running::start_simulated(effects, side_indexes).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("CREATE SEARCH INDEX notes_title ON notes (title)", None).await;
+    client.update("INSERT INTO notes (_id, title) VALUES (1, 'note one'), (2, 'note two')", None).await;
+    running.flush(DEFAULT_DATABASE).await;
+    (running, reads)
+}
+
+fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    let det = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap();
+    let effects = det.effects();
+    det.block_on(Box::pin(test(effects)));
+}
+
+const LONG_READ: &str = "SELECT _id FROM notes WHERE MATCH(title, 'note') ORDER BY _id";
+
+#[test]
+fn a_flight_statement_longer_than_a_held_read_goes_unjudged_passes_and_its_transaction_commits() {
+    on_virtual_time(|effects| async move {
+        let monotonic = Arc::clone(effects.monotonic());
+        let (running, reads) = long_reads(effects).await;
+        let mut client = Client::connect(&running.server, None).await;
+        let transaction = client.begin().await;
+        let info = client.info("SELECT count(*) FROM notes", Some(transaction.clone())).await;
+        assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 2);
+        let long = 3 * rtdb_session::HeldJudgement::UNJUDGED;
+        reads.next_takes(long);
+        let started = monotonic.now();
+        let info = client.info(LONG_READ, Some(transaction.clone())).await;
+        let batches = client.redeem(&info).await;
+        assert_eq!(reads.begun.load(Ordering::SeqCst), 1, "the statement took the long read");
+        assert!(monotonic.now().saturating_duration_since(started) >= long);
+        assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+        client.update("INSERT INTO notes (_id, title) VALUES (3, 'later')", Some(transaction.clone())).await;
+        client.end(transaction, true).await.unwrap();
+        assert_eq!(integer(&client.query("SELECT count(*) FROM notes").await[0], 0, 0), 3);
+        drop(client);
+        running.stop().await;
+    });
+}
+
+#[test]
+fn an_erase_that_runs_out_during_a_long_flight_statement_cancels_it_and_fails_its_transaction() {
+    on_virtual_time(|effects| async move {
+        let monotonic = Arc::clone(effects.monotonic());
+        let (running, reads) = long_reads(effects).await;
+        let mut client = Client::connect(&running.server, None).await;
+        let mut eraser = Client::connect(&running.server, None).await;
+        let transaction = client.begin().await;
+        let info = client.info("SELECT count(*) FROM notes", Some(transaction.clone())).await;
+        assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 2);
+        reads.next_takes(Duration::from_secs(3600));
+        let started = monotonic.now();
+        let read = async {
+            let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: LONG_READ.into(), transaction_id: Some(transaction.clone()) }.as_any().encode_to_vec());
+            let request = client.request(descriptor);
+            let info = client.client.get_flight_info(request).await?.into_inner();
+            let request = client.request(info.endpoint[0].ticket.clone().unwrap());
+            client.client.do_get(request).await?.into_inner().try_collect::<Vec<_>>().await
+        };
+        let erase = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(reads.begun.load(Ordering::SeqCst), 1, "the statement is in the long read");
+            eraser.update("ERASE FROM notes WHERE _id = 1", None).await;
+            let erased = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut().system_time;
+            let cutoff = fixtures::lineage::erase_serve_cutoff(erased).0;
+            running.cell.set_keeper_interval(cutoff, cutoff + 1);
+        };
+        let (answer, ()) = tokio::join!(read, erase);
+        assert!(answer.is_err(), "the statement is cancelled");
+        assert!(monotonic.now().saturating_duration_since(started) < rtdb_session::HeldJudgement::UNJUDGED);
+        assert!(client.end(transaction, true).await.is_err(), "its transaction has failed");
+        drop((client, eraser));
+        running.stop().await;
+    });
+}

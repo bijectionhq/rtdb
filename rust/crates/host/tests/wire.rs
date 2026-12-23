@@ -4054,3 +4054,98 @@ async fn run_fixed_table(config: ServerConfig, args: &[&str], timeout: Duration)
     }
     running.stop().await;
 }
+
+/// A server on virtual time over a cell on it, with a client on a stream in memory, and `notes` with two rows in a search
+/// index whose next read takes as long as a test says.
+async fn long_reads(effects: &rtdb_effects::Effects) -> (Running, Arc<fixtures::lost_file::TakesLong>) {
+    let wall = Arc::clone(effects.wall());
+    let cell = fixtures::hosted_cell::HostedCell::simulated(
+        Arc::new({ let wall = Arc::clone(&wall); move || Timestamp(wall.now().as_micros()) }),
+        effects, fixtures::hosted_cell::DEFAULT_MEMORY_BYTES, None,
+    );
+    let (reads, side_indexes) = fixtures::lost_file::long_search();
+    let running = Running::start_on(wall, cell, ServerConfig::default(), support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |services| {
+        services.monotonic = Arc::clone(effects.monotonic());
+        services.entropy = Some(Arc::clone(effects.entropy()));
+        services.cpu = effects.cpu().cloned();
+        services.side_indexes = Arc::new(side_indexes);
+    }, 0).await;
+    let mut client = in_memory_client(&running).await;
+    for sql in ["CREATE SEARCH INDEX notes_title ON notes (title)", "INSERT INTO notes (_id, title) VALUES (1, 'note one'), (2, 'note two')"] {
+        assert_eq!(tags(&client.query(sql).await), b"CZ", "{sql}");
+    }
+    running.flush().await;
+    (running, reads)
+}
+
+async fn in_memory_client(running: &Running) -> Client<tokio::io::DuplexStream> {
+    let (near, far) = tokio::io::duplex(1 << 16);
+    let peer = rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 5432).into());
+    running.server.serve_connection(rtdb_net::NetStream::plain(far, peer, running.node.monotonic())).unwrap();
+    Client::startup_on(near, "rtdb", "rtdb", None, None).await
+        .unwrap_or_else(|error| panic!("Startup failed: {}", String::from_utf8_lossy(&error)))
+}
+
+fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    let epoch = logkeeper_contract::effects::WallTime::from_micros(1_000_000);
+    let det = DeterministicEffects::with_epoch(Seed(14), epoch, FaultPlan::empty()).unwrap();
+    let effects = det.effects();
+    det.block_on(Box::pin(test(effects)));
+}
+
+const LONG_READ: &str = "SELECT _id FROM notes WHERE MATCH(title, 'note') ORDER BY _id";
+
+#[test]
+fn a_statement_longer_than_a_held_read_goes_unjudged_passes_and_its_transaction_commits() {
+    on_virtual_time(|effects| async move {
+        let (running, reads) = long_reads(&effects).await;
+        let mut client = in_memory_client(&running).await;
+        assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
+        assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
+        let long = 3 * rtdb_session::HeldJudgement::UNJUDGED;
+        reads.next_takes(long);
+        let started = effects.monotonic().now();
+        client.send(b'Q', &cstring(LONG_READ)).await;
+        tokio::time::sleep(long + Duration::from_secs(5)).await;
+        let answer = client.through(b'Z').await;
+        assert_eq!(reads.begun.load(std::sync::atomic::Ordering::SeqCst), 1, "the statement took the long read");
+        assert!(effects.monotonic().now().saturating_duration_since(started) >= long);
+        assert_eq!(rows(&answer), [[Some(b"1".to_vec())], [Some(b"2".to_vec())]]);
+        assert_eq!(answer.last().unwrap().1, b"T", "the transaction is open after it");
+        assert_eq!(tags(&client.query("INSERT INTO notes (_id, title) VALUES (3, 'later')").await), b"CZ");
+        let committed = client.query("COMMIT").await;
+        assert_eq!((tags(&committed), committed.last().unwrap().1.as_slice()), (b"CZ".to_vec(), b"I".as_slice()));
+        assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"3".to_vec())]]);
+        drop(client);
+        running.stop().await;
+    });
+}
+
+#[test]
+fn an_erase_that_runs_out_during_a_long_statement_cancels_it_and_fails_its_transaction() {
+    on_virtual_time(|effects| async move {
+        let (running, reads) = long_reads(&effects).await;
+        let mut client = in_memory_client(&running).await;
+        let mut eraser = in_memory_client(&running).await;
+        assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
+        assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
+        reads.next_takes(Duration::from_secs(3600));
+        client.send(b'Q', &cstring(LONG_READ)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(reads.begun.load(std::sync::atomic::Ordering::SeqCst), 1, "the statement is in the long read");
+        assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
+        let erased_by = Timestamp(effects.wall().now().as_micros());
+        running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+        tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
+        let answer = client.through(b'Z').await;
+        let (_, refusal) = answer.iter().find(|frame| frame.0 == b'E').expect("the statement is cancelled");
+        assert_eq!(error_fields(refusal).0, "57014");
+        assert!(rows(&answer).is_empty());
+        assert_eq!(answer.last().unwrap().1, b"E", "its transaction has failed");
+        let ended = client.query("ROLLBACK").await;
+        assert_eq!((tags(&ended), ended.last().unwrap().1.as_slice()), (b"CZ".to_vec(), b"I".as_slice()));
+        drop((client, eraser));
+        running.stop().await;
+    });
+}
