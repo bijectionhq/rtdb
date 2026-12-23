@@ -29,7 +29,7 @@ use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
 
 use super::{
-    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, prefix_keys,
+    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits,
     reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
 };
 
@@ -154,13 +154,13 @@ impl RowDeadlineIndex<'_> {
             if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
-        rtdb_cow_tree::visit(&self.pages, &base, prefix_keys(KeyNamespace::NamedSlot.key()), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &base, KeyNamespace::NamedSlot.key(), self.memory, |row| {
             let (address, _): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &row.value)?;
             if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
         for namespace in [KeyNamespace::AutomaticByTime, KeyNamespace::AutomaticByRow] {
-            rtdb_cow_tree::visit(&self.pages, &base, prefix_keys(namespace.key()), self.memory, |row| {
+            rtdb_cow_tree::visit_prefix(&self.pages, &base, namespace.key(), self.memory, |row| {
                 edits.insert(row.key, None);
                 Ok(true)
             }).await?;

@@ -78,12 +78,6 @@ fn automatic_prefix(key: Vec<u8>) -> Vec<u8> {
     KeyNamespace::AutomaticByRow.retag(key)
 }
 
-fn prefix_keys(prefix: Vec<u8>) -> Range<Vec<u8>> {
-    let mut end = prefix.clone();
-    if let Some(last) = end.last_mut() { *last += 1; }
-    prefix..end
-}
-
 /// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
 /// the one the head names, home, and the target says which part of it owns the slot.
 ///
@@ -606,7 +600,7 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn automatic_expiry_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut rows = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(automatic_prefix(table_prefix(table))), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, automatic_prefix(table_prefix(table)), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             rows.push(deadline.row);
             Ok(true)
@@ -799,7 +793,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// What this database took of its parent's deadlines; `None` for one born of no parent.
     pub async fn birth(&self, roots: RowDeadlineRoots) -> Result<Option<DeadlineBirth>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::Birth.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::Birth.key(), self.memory).await?;
         rows.first().map(|row| decode_value(BIRTH_FORMAT, &row.value)).transpose()
     }
 
@@ -855,7 +849,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// The event of every arming an inherited lineage mask ended in `roots`.
     async fn masked_armings(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<Uuid>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()) };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::MaskedArming.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::MaskedArming.key(), self.memory).await?;
         rows.iter().map(|row| {
             row.key.strip_prefix(&[KeyNamespace::MaskedArming.byte()]).and_then(|event| Uuid::from_slice(event).ok())
                 .ok_or_else(|| invalid("Invalid masked arming key"))
@@ -883,8 +877,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let prefixes = removals.tables.iter().map(table_prefix)
                 .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
             for prefix in prefixes {
-                let keys = prefix_keys(automatic_prefix(prefix));
-                rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |row| {
+                rtdb_cow_tree::visit_prefix(&self.pages, root, automatic_prefix(prefix), self.memory, |row| {
                     let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
                     if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
                     edits.insert(row.key, None);
@@ -955,7 +948,7 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<BTreeSet<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticByRow.key()), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::AutomaticByRow.key(), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
             if moved(&deadline) { deadlines.insert(deadline); }
@@ -968,7 +961,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// An absent marker means the owner still needs its initial projection.
     pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticCoverage.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::AutomaticCoverage.key(), self.memory).await?;
         rows.first().map(|row| decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
     }
 

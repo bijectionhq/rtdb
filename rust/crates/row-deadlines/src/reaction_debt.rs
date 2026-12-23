@@ -11,7 +11,7 @@ use rtdb_value::{
     index_key::{ordered_instant, split_instant},
 };
 
-use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, TreeEdits, invalid, strictly_after};
 
 const COUNTS_FORMAT: u32 = 1;
 
@@ -47,7 +47,7 @@ impl RowDeadlineIndex<'_> {
     async fn first_armed_due(&self, root: &RootRef, place: &ReactionDebtSelection) -> Result<Option<i64>> {
         let prefix = due_prefix(place);
         let mut first = None;
-        rtdb_cow_tree::visit(&self.pages, root, prefix_keys(prefix.clone()), self.memory, |row| {
+        rtdb_cow_tree::visit_prefix(&self.pages, root, prefix.clone(), self.memory, |row| {
             let (at, _) = row.key.get(prefix.len()..).and_then(split_instant)
                 .ok_or_else(|| invalid("Invalid reaction armed due key"))?;
             first = Some(at);

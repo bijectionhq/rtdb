@@ -14,7 +14,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_value::object::PhysicalObjectName;
+use rtdb_value::{index_key::prefix_range, object::PhysicalObjectName};
 use rtdb_format::cow_page::{
     DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, encode,
@@ -487,20 +487,31 @@ pub async fn scan(
 ) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     let mut charge = memory.reserve(0)?;
-    visit(store, root, range, memory, |row| {
-        let allocation = Arc::get_mut(&mut charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
-        allocation.grow_to(
-            allocation
-                .bytes()
-                .saturating_add(128)
-                .saturating_add(row.key.len())
-                .saturating_add(row.value.len()),
-        )?;
-        rows.push(row);
-        Ok(true)
-    })
-    .await?;
+    visit(store, root, range, memory, |row| collect(&mut charge, &mut rows, row)).await?;
     Ok(rows)
+}
+
+/// [`scan`] of every key that begins with `prefix`.
+pub async fn scan_prefix(
+    store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<Row>> {
+    let mut rows = Vec::new();
+    let mut charge = memory.reserve(0)?;
+    visit_prefix(store, root, prefix, memory, |row| collect(&mut charge, &mut rows, row)).await?;
+    Ok(rows)
+}
+
+fn collect(charge: &mut Arc<MemoryReservation>, rows: &mut Vec<Row>, row: Row) -> Result<bool> {
+    let allocation = Arc::get_mut(charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
+    allocation.grow_to(
+        allocation
+            .bytes()
+            .saturating_add(128)
+            .saturating_add(row.key.len())
+            .saturating_add(row.value.len()),
+    )?;
+    rows.push(row);
+    Ok(true)
 }
 
 pub async fn visit(
@@ -513,8 +524,36 @@ pub async fn visit(
     if range.start >= range.end {
         return Ok(());
     }
-    visit_page(store, root, None, Some(&range), memory, &mut row).await?;
+    visit_page(store, root, None, Keys::In(&range), memory, &mut row).await?;
     Ok(())
+}
+
+/// [`visit`] of every key that begins with `prefix`.
+pub async fn visit_prefix(
+    store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
+    mut row: impl FnMut(Row) -> Result<bool> + Send,
+) -> Result<()> {
+    let (start, end) = prefix_range(prefix);
+    // No key lies above the ones that such a prefix begins.
+    if end.is_empty() {
+        visit_page(store, root, None, Keys::From(&start), memory, &mut row).await?;
+        return Ok(());
+    }
+    visit(store, root, start..end, memory, row).await
+}
+
+/// The keys that a visit selects.
+#[derive(Clone, Copy)]
+enum Keys<'a> {
+    All,
+    In(&'a Range<Vec<u8>>),
+    From(&'a [u8]),
+}
+
+impl<'a> Keys<'a> {
+    fn range(self) -> Option<&'a Range<Vec<u8>>> { if let Self::In(range) = self { Some(range) } else { None } }
+
+    fn reach(self, last: &[u8]) -> bool { if let Self::From(start) = self { last >= start } else { true } }
 }
 
 /// Visits every leaf row in key order without collecting the tree into memory.
@@ -522,7 +561,7 @@ pub async fn visit_all(
     store: &dyn PageReader, root: &RootRef, memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    visit_page(store, root, None, None, memory, &mut row).await?;
+    visit_page(store, root, None, Keys::All, memory, &mut row).await?;
     Ok(())
 }
 
@@ -530,7 +569,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     store: &'a dyn PageReader,
     root: &'a RootRef,
     edge: Option<&'a Edge>,
-    range: Option<&'a Range<Vec<u8>>>,
+    keys: Keys<'a>,
     memory: &'a Arc<MemoryBudget>,
     row: &'a mut F,
 ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
@@ -539,7 +578,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
         match page {
             DecodedPage::Leaf(rows) => {
                 // Release the page owner's storage reservation before the visitor does its own admission.
-                for value in rows.into_rows(range) {
+                for value in rows.into_rows(keys.range()).into_iter().filter(|row| keys.reach(&row.key)) {
                     if !row(value)? {
                         return Ok(false);
                     }
@@ -547,12 +586,13 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             }
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
-                let children = children.into_edges(range);
+                let mut children = children.into_edges(keys.range());
+                children.retain(|child| keys.reach(&child.last));
                 if rtdb_effects::buggify!("cow_tree::pause_branch_descent") {
                     rtdb_effects::yield_now().await;
                 }
                 for child in &children {
-                    if !visit_page(store, &child.root, Some(child), range, memory, row)
+                    if !visit_page(store, &child.root, Some(child), keys, memory, row)
                         .await?
                     {
                         return Ok(false);
@@ -1031,6 +1071,26 @@ mod tests {
                 .is_err()
         );
         assert_eq!(page_only.used_bytes(), 0);
+    }
+
+    /// A prefix whose last bytes are 0xff ends below its next sibling, and one of 0xff alone ends with the tree.
+    #[tokio::test]
+    async fn a_prefix_selects_exactly_the_keys_it_begins() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let firsts: [&[u8]; 6] = [&[1, 0], &[1, 0xff], &[1, 0xff, 0xff], &[2], &[0xfe, 0xff], &[0xff]];
+        let count = MAX_LEAF_ROWS as u32;
+        let keys: BTreeSet<Vec<u8>> = firsts.iter()
+            .flat_map(|first| (0..count).map(move |i| [*first, &i.to_be_bytes()[..]].concat()))
+            .chain([vec![0xff], vec![0xff, 0xff, 0xff]]).collect();
+        let rows = keys.iter().map(|key| Edit::Put(Row { key: key.clone(), value: vec![7] })).collect();
+        let root = apply(&store, None, rows, &memory).await.unwrap().unwrap();
+        let prefixes: [&[u8]; 9] = [&[], &[1], &[1, 0xff], &[1, 0xff, 0xff], &[2], &[3], &[0xfe, 0xff], &[0xff], &[0xff, 0xff]];
+        for prefix in prefixes {
+            let found: Vec<_> = scan_prefix(&store, &root, prefix.to_vec(), &memory).await.unwrap().into_iter().map(|row| row.key).collect();
+            let expected: Vec<_> = keys.iter().filter(|key| key.starts_with(prefix)).cloned().collect();
+            assert_eq!(found, expected, "{prefix:?}");
+        }
     }
 
     #[tokio::test]

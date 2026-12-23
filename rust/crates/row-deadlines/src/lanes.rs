@@ -11,7 +11,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, id::Iid};
 use uuid::Uuid;
 
-use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, TreeEdits, enrollments::edit_reaction_layout, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, TreeEdits, enrollments::edit_reaction_layout, invalid, strictly_after};
 
 const ORIGIN_FORMAT: u32 = 1;
 const PROGRESS_FORMAT: u32 = 2;
@@ -242,10 +242,8 @@ impl RowDeadlineIndex<'_> {
 
     pub(super) async fn withdraw_reaction_lanes(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
         let roots = self.withdraw_member_progress(roots, id).await?;
-        let prefix = progress_prefix(id);
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
-        let (start, end) = rtdb_value::index_key::prefix_range(prefix);
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, start..end, self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, progress_prefix(id), self.memory).await?;
         let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -328,7 +326,7 @@ impl RowDeadlineIndex<'_> {
                 }
                 waiting = unread;
             } else {
-                rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(progress_prefix(enrollment.interest.id)), self.memory, |row| {
+                rtdb_cow_tree::visit_prefix(&self.pages, &root, progress_prefix(enrollment.interest.id), self.memory, |row| {
                     if let Some(lanes) = waiting.remove(&row.key) { above = hold(&lanes, &decoded_progress(&row.value, at)?)?; }
                     Ok(above && !waiting.is_empty())
                 }).await?;
@@ -371,7 +369,7 @@ impl RowDeadlineIndex<'_> {
 
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::ReactionLaneOrigin.key()), self.memory).await?;
+        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::ReactionLaneOrigin.key(), self.memory).await?;
         rows.first().map(|row| decode_value(ORIGIN_FORMAT, &row.value)).transpose()
             .map(Option::unwrap_or_default)
     }
@@ -389,7 +387,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn edit_reaction_lanes(
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version, edits: &mut TreeEdits,
     ) -> Result<()> {
-        let range = prefix_keys(KeyNamespace::ReactionLaneProgress.key());
+        let range = KeyNamespace::ReactionLaneProgress.key()..KeyNamespace::ReactionLaneProgress.end();
         self.rewind_range(roots, historical, range, edits, |value| {
             let progress: LaneProgress<WriterChangeCursor> = decode_value(PROGRESS_FORMAT, value)?;
             if !progress.validates(marker) { return Err(invalid("Invalid checkpointed reaction progress")); }
@@ -654,14 +652,18 @@ mod tests {
     #[tokio::test]
     async fn the_hold_is_the_lowest_of_all_pending_lanes_however_many_places_wait() {
         let mut f = Fixture::new();
-        let table = f.interest.table.table_ref();
-        for places in [READ_ALONE, READ_ALONE + 5] {
+        let table = f.interest.table.clone();
+        let cases = [(READ_ALONE, 2), (READ_ALONE + 5, 2), (READ_ALONE + 5, 0xff), (READ_ALONE + 5, 0xffff), (READ_ALONE + 5, u128::MAX)];
+        for (db, (places, id)) in cases.into_iter().enumerate() {
+            f.interest = ReactionInterest::new_keyed(
+                Uuid::from_u128(id), table.clone(), None, KeySelector::RowId, LaneCount::try_from(2).unwrap(),
+            ).unwrap();
             let store = f.store.clone();
-            let index = RowDeadlineIndex::new(&store, &f.memory, "cell", Db(Uuid::from_u128(places as u128)))
+            let index = RowDeadlineIndex::new(&store, &f.memory, "cell", Db(Uuid::from_u128(db as u128 + 1)))
                 .with_lineage(&rtdb_keys::memory::lineage_keys());
             let mut roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), OWNER, f.interest.clone(), Version(2)).await.unwrap();
             for place in 0..places as u64 {
-                f.address = ReactionAddress::new(table.clone(), format!("place-{place}").as_bytes(), f.interest.id).unwrap();
+                f.address = ReactionAddress::new(table.table_ref(), format!("place-{place}").as_bytes(), f.interest.id).unwrap();
                 let progress = LaneProgress::new(WriterChangeCursor::commit(Version(50 - place)));
                 roots = index.write_reaction_progress(roots, &f.address, &progress).await.unwrap();
                 let row = f.address.lane(Version(2), 0).row().clone();
