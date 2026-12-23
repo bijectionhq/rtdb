@@ -70,6 +70,7 @@
         "crate::history::Erasure",
         "crate::history::GenerationFloorSection",
         "crate::history::GroupedExpiryCarries",
+        "crate::history::IndexRows",
         "crate::history::HeadCut",
         "crate::history::HeadWitness",
         "crate::history::Lineage",

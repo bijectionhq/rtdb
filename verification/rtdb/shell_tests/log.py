@@ -1262,6 +1262,8 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
+            ("a split receipt preserves the asked cause and verifies its parent Exact seal",
+             "verified.seal().previous_last.0 >= cut.0", "false"),
             ("a dropped terminal database replays through its retained decision",
              "read: LifecycleRead::ReplayTerminal { db },",
              "read: LifecycleRead::Head { db },"),

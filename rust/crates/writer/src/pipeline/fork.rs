@@ -279,7 +279,9 @@ impl Forks<'_> {
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
             let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
             let (census, birth_census) = birth_census.finish(fork.birth_time)?;
-            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_instant_series(series);
+            // The child has the entries of its rows as far as the parent has them.
+            let whole = meta.index_rows_whole();
+            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_index_rows(whole).with_instant_series(series);
             let meta = match fork.witnessed_floor {
                 Some(floor) => meta.witnessed(floor),
                 None => meta,

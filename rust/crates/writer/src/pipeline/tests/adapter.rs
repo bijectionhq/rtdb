@@ -1855,8 +1855,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let [(_, definition)] = registry.as_slice() else { panic!("the selected table has one definition") };
     assert_eq!(rtdb_tx::typed::cells::decode_definition(definition).unwrap().def.table, adapter_table());
     assert_eq!(census.aggregate.ungrouped(), recount(
-        rows.iter().filter(|(key, _)| free.admits(&adapter_table().table_ref(), key)).chain(registry.iter()),
-    ), "the filtered image counts its ungrouped rows and selected definition");
+        rows.iter().filter(|(key, _)| free.admits(&adapter_table().table_ref(), key)).chain(registry.iter()).chain(&all_index_entries(&cold_child).await),
+    ), "the filtered image counts its ungrouped rows, their index entries and the selected definition");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
     let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
@@ -1886,6 +1886,114 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let opened = writer.db_log.open_frame(&page, at, &segment).await.unwrap().unwrap();
     assert_filtered_genesis(&writer.db_log, at, &opened, &fork, range);
     assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
+}
+
+/// The entries that `database`'s head reads in the index tables of the adapter table.
+async fn index_entries(database: &WriterCore, index: rtdb_typed::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    stored_table_rows_at(database, index.of(&adapter_table()), database.head().cut()).await
+}
+
+async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    let mut entries = Vec::new();
+    for index in rtdb_typed::seek::Index::ALL { entries.extend(index_entries(database, index).await); }
+    entries
+}
+
+/// Opens a writer over a child of the parked parent that holds what `filter` selects at `cut`.
+async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &rtdb_history::fork_filter::ForkFilter) -> WriterCore {
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+    use rtdb_history::lineage::{Audience, BirthStatement};
+
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    cell.writer(CHILD, 1).await
+}
+
+/// Unrun. A filter names the data table alone. The child finds its inherited rows by family, by expiry and by unit all the
+/// same, and no entry names a row that it lacks.
+#[tokio::test]
+async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits() {
+    use rtdb_typed::seek::{Index, ROW_CELL};
+    use rtdb_value::coord::TimedCut;
+
+    let expiring = |name: &[u8], units: &[&[u8]], expires| {
+        let adapter::Mutation::Put { table, mut row } = put_in_family(name, b"row", units) else { unreachable!() };
+        row.expires = Some(adapter::Instant::At(expires));
+        adapter::Mutation::Put { table, row }
+    };
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let written = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring(b"left/soon", &[], 5_000), expiring(b"left/held", &[UNIT], 90_000),
+        expiring(b"right/soon", &[UNIT], 4_000),
+    ]);
+    let written = submit(&mut parent, epoch, written).await;
+    parent.flush_writer().park().await.unwrap();
+    let filter = rtdb_history::fork_filter::ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
+    let mut child = filtered_child(&cell, TimedCut { basis: written.basis, system_time: written.system_time }, &filter).await;
+
+    assert!(child.head().meta.index_rows_whole());
+    let left = |key: &[u8]| rtdb_value::place::split_key(key).unwrap().1.starts_with(b"left/");
+    for (index, held) in [(Index::Places, 2), (Index::Units, 1), (Index::Expires, 2), (Index::Changes, 2)] {
+        let entries = index_entries(&child, index).await;
+        assert_eq!(entries.len(), held, "{index:?}");
+        assert!(entries.iter().all(|(_, cells)| matches!(cells.get(ROW_CELL), Some(Value::Binary(row)) if left(row))), "{index:?}");
+    }
+
+    let epoch = child.writes().adapter_writer().await.unwrap().epoch;
+    let absent = |name: &[u8]| Guard::Absent { predicate: rtdb_typed::filter::Predicate {
+        table: adapter_table(), places: Default::default(), families: [name.to_vec()].into(),
+        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+    } };
+    let guarded = submission(&cell, &child, 1, vec![absent(b"left")], vec![put_in_family(b"other/a", b"row", &[])]);
+    assert!(matches!(submit(&mut child, epoch, guarded).await.adapter, Some(Evidence::Refused(_))), "the family has inherited rows");
+    let guarded = submission(&cell, &child, 2, vec![absent(b"right")], vec![put_in_family(b"other/a", b"row", &[])]);
+    assert!(matches!(submit(&mut child, epoch, guarded).await.adapter, Some(Evidence::Applied { .. })), "the filter left this family out");
+
+    assert_eq!(child.row_expiry_due(), Some(5_000));
+    cell.at(5_000);
+    assert!(child.sweep_row_expiry_page().await.unwrap());
+    let ids = |rows: Vec<(Vec<u8>, Vec<u8>)>| rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(adapter_rows(&child).await), [b"left/held".to_vec(), b"other/a".to_vec()]);
+
+    let erase = submission(&cell, &child, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut child, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(ids(adapter_rows(&child).await), [b"other/a".to_vec()]);
+}
+
+/// Unrun. One place holds a selected and an excluded row, and its entry names the one written last. The child finds the
+/// place, under the name of the row it has.
+#[tokio::test]
+async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
+    use rtdb_typed::seek::{Index, ROW_CELL};
+    use rtdb_value::coord::TimedCut;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &parent, 1, vec![], vec![put_value(b"a/1", b"selected"), put_value(b"z/1", b"excluded")]);
+    submit(&mut parent, epoch, first).await;
+    let last = submission(&cell, &parent, 2, vec![], vec![put_value(b"z/2", b"excluded")]);
+    let last = submit(&mut parent, epoch, last).await;
+    parent.flush_writer().park().await.unwrap();
+    let filter = rtdb_history::fork_filter::ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"b"))))]).unwrap();
+    let child = filtered_child(&cell, TimedCut { basis: last.basis, system_time: last.system_time }, &filter).await;
+
+    assert_eq!(adapter_rows(&child).await, [(b"a/1".to_vec(), b"selected".to_vec())]);
+    for index in [Index::Places, Index::Changes] {
+        let entries = index_entries(&child, index).await;
+        let named: Vec<_> = entries.iter().map(|(_, cells)| cells.get(ROW_CELL).cloned()).collect();
+        assert_eq!(named, [Some(Value::Binary(adapter_key(b"a/1")))], "{index:?}");
+    }
 }
 
 /// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
@@ -2115,7 +2223,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
     assert_eq!(aggregate.groups().len(), 0);
     let registry = stored_table_rows_at(&child, rtdb_tx::typed::cells::definitions(), child_head.cut()).await;
-    assert_eq!(aggregate.ungrouped(), recount(rows.iter().chain(&registry)));
+    assert_eq!(aggregate.ungrouped(), recount(rows.iter().chain(&registry).chain(&all_index_entries(&child).await)));
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;

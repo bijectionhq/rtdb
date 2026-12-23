@@ -195,6 +195,7 @@ impl IndexHead {
             limits: _, // keep: configuration
             structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
             decided_through, // advance: the marker changes what the database answers
+            index_rows: _, // keep: a restore takes and leaves an inherited row together with its entries
             cold_index: _, // keep: cold manifests stay referenced and inherited runs are clipped by the restore's ForkCap
             instant_series, // rewind: drop RTDBTS03 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;

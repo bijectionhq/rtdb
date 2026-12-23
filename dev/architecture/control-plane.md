@@ -183,6 +183,7 @@ Cell.SealTerminal admits the requested head and cause as typed terminal evidence
 It checks the time carried by the observation of the requested physical position.
 The cut of a split is a version instead: the parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
 The ending node records the exact seal of the cut's batch in the evidence, outside the digest of the order.
+It checks that the batch holds the cut's record, at the log position that its stream maps. The reply check knows only the version, so it refuses the seal of another database and of a batch that begins past the cut (`split_seal`).
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 Terminal evidence is create-only at the database and Cold predecessor version.

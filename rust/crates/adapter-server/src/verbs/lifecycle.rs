@@ -61,11 +61,7 @@ pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
     match &sealed.evidence {
         Some(Evidence::Exact(evidence)) if !fence_context => {
             if matches!(asked.cause, Some(proto::seal_terminal_request::Cause::Split(_))) {
-                let (genesis, _) = crate::protocol::seal_evidence::decode(evidence, None)
-                    .map_err(|_| internal("adapter split receipt has invalid Exact evidence"))?;
-                if sealed.database_id.as_ref() != genesis.db.db.0.to_be_bytes() {
-                    return Err(internal("adapter split receipt carries evidence of another database"));
-                }
+                return split_seal(evidence, &sealed.database_id, Version(at));
             }
             custody_seal(Some(evidence), at)
         }
@@ -74,6 +70,24 @@ pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
         None if at == 0 && !fence_context => Ok(()),
         _ => Err(internal("adapter terminal decision has inconsistent cut evidence")),
     }
+}
+
+/// The seal in a split's receipt is an exact one of the ended database, of a batch that begins at or below the cut.
+///
+/// The cut is a version and the seal names log positions. A version is never below its log position, and in a database
+/// imported from another region, or a fork of one, it lies above. The receipt carries no frame that states the distance, so
+/// this refuses only a batch that begins past the cut. That the batch holds the cut's record is checked where the distance is
+/// known, when the ending node finds the seal (`Seats::terminal_cut_seal`). A caller that needs it proved opens the closing
+/// frame under this seal.
+fn split_seal(evidence: &proto::SealEvidence, database_id: &[u8], cut: Version) -> Result<(), Status> {
+    let (writer, verified) = verified_exact_seal(evidence)?;
+    if database_id != writer.genesis.db.db.0.to_be_bytes() {
+        return Err(internal("adapter split receipt carries evidence of another database"));
+    }
+    if verified.seal().previous_last.0 >= cut.0 {
+        return Err(internal("adapter split receipt seals a batch past its cut"));
+    }
+    Ok(())
 }
 
 pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
@@ -611,6 +625,38 @@ mod seal_terminal_tests {
         let earlier = seal(&writer, &segment, 0, 2, chain_base(segment.id()), two, 2);
         let other_batch = seal_evidence::seal_evidence(&segment, Some(&earlier), proto::SealKind::Exact);
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(other_batch.clone())), ..sealed }, &asked).is_err());
+
+        let split = |database_id: &[u8], position, exact: &proto::SealEvidence| {
+            let asked = proto::SealTerminalRequest {
+                database_id: database_id.to_vec().into(),
+                cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
+                    children: vec![
+                        proto::SplitChild { database_id: vec![4; 16].into(), filter_digest: vec![9; 32].into() },
+                        proto::SplitChild { database_id: vec![5; 16].into(), filter_digest: vec![8; 32].into() },
+                    ],
+                    source: None,
+                })),
+                expected_head: Some(proto::Cut { database_id: database_id.to_vec().into(), position, time_micros: Some(40) }),
+                ..request()
+            };
+            let sealed = proto::TerminalSealed {
+                database_id: asked.database_id.clone(),
+                cause: asked.cause.as_ref().map(proto::terminal_sealed::Cause::from),
+                r#final: asked.expected_head.clone(),
+                capture_digest: asked.capture_digest.clone(),
+                evidence: Some(Evidence::Exact(exact.clone())),
+                retain_for: asked.retain_for,
+                ..Default::default()
+            };
+            terminal_sealed(&sealed, &asked)
+        };
+        let parent = segment.db.db.0.to_be_bytes();
+        assert!(split(&parent, 4, &exact).is_ok());
+        assert!(split(&parent, 1_004, &exact).is_ok(), "the versions of an imported database run ahead of its log");
+        assert!(split(&parent, 2, &exact).is_err(), "the batch (2, 5] begins past version 2");
+        assert!(split(&[6; 16], 4, &exact).is_err(), "the seal of another database");
+        let covering = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Covering);
+        assert!(split(&parent, 4, &covering).is_err());
 
         let fork = |position, parent_seal| proto::ForkRequest {
             purpose: proto::ForkPurpose::Branch.into(),

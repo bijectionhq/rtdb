@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
     head::{HeadState, Rewritten},
     history::DbHead,
     live::coverage::{Cover, Covered},
-    persisted::{AccountedRows, SelectedLabels},
+    persisted::{AccountedRows, SelectedLabels, SelectedPlaces},
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
@@ -104,10 +104,12 @@ impl<'a> Projection<'a> {
             Selection::Filter(filter, ..) => Some(*filter),
             Selection::Whole => None,
         };
+        // An index table follows the table it indexes, so the places of the selected rows are known when their entries are read.
+        let mut places = SelectedPlaces::default();
         // The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
         let registry = rtdb_tx::typed::cells::definitions();
         let definitions = if tables.contains(&registry) {
-            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, cut).await?.rows)?
+            rtdb_tx::typed::derive::registry_live_definitions(&self.rows(head, &registry, filter, &places, cut).await?.rows)?
         } else {
             std::collections::BTreeMap::new()
         };
@@ -121,7 +123,7 @@ impl<'a> Projection<'a> {
                 Selection::Filter(filter, _, labels) if *table == batches => rtdb_fold_persisted::persisted::filtered_batch_times(
                     head, self.buffers, self.memory, filter, labels, cut.basis.position(), cut.system_time,
                 ).await?,
-                _ => self.rows(head, table, filter, cut).await?,
+                _ => self.rows(head, table, filter, &places, cut).await?,
             };
             let AccountedRows { rows, account } = rows;
             if rows.row_count() == 0 {
@@ -130,6 +132,7 @@ impl<'a> Projection<'a> {
             }
             if let Selection::Filter(_, census, labels) = &mut selection {
                 labels.add_rows(&head.meta, &rows)?;
+                places.add_rows(&rows)?;
                 census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             }
             let (keys, output) = self.units.publication(self.tag.clone());
@@ -170,15 +173,15 @@ impl<'a> Projection<'a> {
         Ok(Rebuilt { empty, catalog, covered, units: self.units, tag: self.tag })
     }
 
-    /// One table's rows at `cut`: those `filter` selects, or every row.
+    /// One table's rows at `cut`: those `filter` selects, where an index entry goes with the row it names, or every row.
     async fn rows(
-        &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, cut: Cut,
+        &self, head: &HeadState, table: &rtdb_value::id::TableRef, filter: Option<&ForkFilter>, places: &SelectedPlaces, cut: Cut,
     ) -> Result<AccountedRows> {
         use rtdb_fold_persisted::persisted::{filtered_fork_rows, whole_rows_at_cut};
 
         let (position, time) = (cut.basis.position(), cut.system_time);
         match filter {
-            Some(filter) => filtered_fork_rows(head, self.buffers, self.memory, table, filter, position, time).await,
+            Some(filter) => filtered_fork_rows(head, self.buffers, self.memory, table, filter, places, position, time).await,
             None => whole_rows_at_cut(head, self.buffers, self.memory, table, position, time).await,
         }
     }

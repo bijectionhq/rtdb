@@ -72,6 +72,23 @@ impl Index {
 
     /// The ordinary table holding this index of `table`. A declared name never holds `$`, so no typed table collides.
     pub fn of(self, table: &TableName) -> TableRef { TableRef::new(&table.schema, &format!("{}${}", table.name, self.suffix())) }
+
+    /// The index that `table` holds and the typed table it indexes, the inverse of [`Self::of`]. `None` for any other table.
+    pub fn named(table: &TableRef) -> Option<(Self, TableName)> {
+        let (name, suffix) = table.table.rsplit_once('$')?;
+        let index = Self::ALL.into_iter().find(|index| index.suffix() == suffix)?;
+        Some((index, TableName::new(&table.schema, name)?))
+    }
+
+    /// The storage key of the row that the entry at `key` names. A `places` entry stands for every row of its place, so its
+    /// key names none.
+    pub fn row_of(self, key: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Places => None,
+            Self::Units => unit_row(key),
+            Self::Expires | Self::Changes => entry_row(key, 8),
+        }
+    }
 }
 
 /// The cell of an index entry naming the row's storage key.

@@ -690,7 +690,10 @@ impl Seats {
         } else {
             Lsn(evidence.cut_position)
         };
-        let sealed = self.cut_seal_at_observation(db, &log, &observed, at).await?.and_then(|seal| seal.bytes());
+        // The receipt states the cut as a version, so this is the last place that can compare the seal with its record.
+        let sealed = self.cut_seal_at_observation(db, &log, &observed, at).await?
+            .filter(|witness| !evidence.is_split() || witness.seal.is_some_and(|seal| seal.holds(at)))
+            .and_then(|seal| seal.bytes());
         if evidence.is_split() && sealed.is_none() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The exact seal of the split parent's cut is unavailable; retry the seal"));
         }

@@ -3359,11 +3359,12 @@ pub(super) mod publication_tests {
         let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let (position, time) = (cut.basis.position(), cut.system_time);
-        let selected = filtered_fork_rows(&parked.head(), &parked.buffers(), &memory, &table(), &filter, position, time).await.unwrap();
+        let places = rtdb_fold_persisted::persisted::SelectedPlaces::default();
+        let selected = filtered_fork_rows(&parked.head(), &parked.buffers(), &memory, &table(), &filter, &places, position, time).await.unwrap();
         assert!(selected.account.closes(u64::from(selected.rows.row_count())), "each file's other rows were left out for the filter");
         let selected = selected.rows;
         let bare = parked.head().clone().with_meta(Arc::new(parked.head().meta.rebuilt()));
-        let without = filtered_fork_rows(&bare, &parked.buffers(), &memory, &table(), &filter, position, time).await.unwrap().rows;
+        let without = filtered_fork_rows(&bare, &parked.buffers(), &memory, &table(), &filter, &places, position, time).await.unwrap().rows;
         assert!(without.row_count() < selected.row_count(), "the archive alone holds the first version");
 
         let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(position)).await.unwrap();

@@ -169,13 +169,15 @@ pub async fn unmasked_row_keys(
     Ok(reader.stored_keys(table, &iids).await?.into_values().collect())
 }
 
-/// Rebuilds one table's inherited events at the exact cut.
+/// Rebuilds one table's inherited events at the exact cut: the rows that `filter` selects, or the entries of an index table
+/// whose rows it selects. `places` holds the places of the rows selected before, those of the indexed table among them.
+#[allow(clippy::too_many_arguments)]
 pub async fn filtered_fork_rows(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
+    table: &TableRef, filter: &ForkFilter, places: &SelectedPlaces, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     filter.check()?;
-    rows_at_cut(head, storage, memory, table, Some((filter, &SelectedLabels::default())), position, time).await
+    rows_at_cut(head, storage, memory, table, Some(Filtered { filter, labels: &SelectedLabels::default(), places }), position, time).await
 }
 
 /// Every batch time through the exact cut, each with those of its labels that `labels` holds for it. A batch names the
@@ -186,7 +188,7 @@ pub async fn filtered_batch_times(
     filter: &ForkFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     filter.check()?;
-    rows_at_cut(head, storage, memory, &batches_table(), Some((filter, labels)), position, time).await
+    rows_at_cut(head, storage, memory, &batches_table(), Some(Filtered { filter, labels, places: &SelectedPlaces::default() }), position, time).await
 }
 
 /// The labels of the rows and samples a filter selects, by the batch that wrote, ended or replaced each.
@@ -275,7 +277,7 @@ pub async fn whole_rows_at_cut(
 
 async fn rows_at_cut(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: Option<(&ForkFilter, &SelectedLabels)>, position: u64, time: Timestamp,
+    table: &TableRef, filter: Option<Filtered<'_>>, position: u64, time: Timestamp,
 ) -> Result<AccountedRows> {
     use crate::live::{IndexBatch, TableWrite};
     use rtdb_format::trie::TrieConfig;
@@ -296,12 +298,9 @@ async fn rows_at_cut(
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
-    let by_row = filter.filter(|_| !batch_times);
-    if let Some((filter, _)) = by_row {
-        use crate::typed_definition::{DEFINITION_CELL, decode_definition, definitions};
-
-        let registry = *table == definitions();
-        let columns = [if registry { DEFINITION_CELL } else { "_id" }.to_owned()];
+    let mut by_row = filter.filter(|_| !batch_times).map(|filtered| Selector::of(filtered, table));
+    if let Some(selector) = &mut by_row {
+        let columns = selector.columns();
         // The account of a table of which the filter selects no row.
         let mut without = sources.clone();
         reader.visit_judged(table, span, Some(&columns), None, None, |file, row| {
@@ -310,19 +309,10 @@ async fn rows_at_cut(
                 Err(why) => return without.leave(file, &why),
             };
             without.leave(file, &RebuildReason::Unselected)?;
-            if iids.contains(&event.iid) { return Ok(()); }
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let selected = if registry {
-                // A selected typed table needs its own definition to serve and accept rows.
-                let defined = decode_definition(cells)?.def.table.table_ref();
-                filter.entries().iter().any(|entry| entry.table == defined)
-            } else {
-                binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(table, key))
-            };
-            if selected {
-                held = held.saturating_add(64);
+            if iids.contains(&event.iid) && !selector.weighs_versions() { return Ok(()); }
+            if selector.selects(&event)? && iids.insert(event.iid) {
+                held = held.saturating_add(if selector.weighs_versions() { 256 } else { 64 });
                 grow(&mut scratch, held)?;
-                iids.insert(event.iid);
             }
             Ok(())
         }).await?;
@@ -331,7 +321,7 @@ async fn rows_at_cut(
         }
         // A put can select the versions of its row that were read before it, so they are counted once every put was read.
         reader.visit_judged(table, span, Some(&columns), None, None, |file, row| match row.and_then(at_cut) {
-            Ok(event) if iids.contains(&event.iid) => sources.keep(file),
+            Ok(event) if iids.contains(&event.iid) && selector.takes(&event) => sources.keep(file),
             Ok(_) => sources.leave(file, &RebuildReason::Unselected),
             Err(why) => sources.leave(file, &why),
         }).await?;
@@ -366,6 +356,10 @@ async fn rows_at_cut(
             if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }
             sources.keep(file)?;
         }
+        if let Some(selector) = &by_row {
+            if !selector.takes(&event) { return Ok(()); }
+            selector.settle(&mut event);
+        }
         held = held.saturating_add(event_bytes(&event)?);
         grow(&mut scratch, held)?;
         event.recency = None;
@@ -385,7 +379,7 @@ async fn rows_at_cut(
             grow(&mut scratch, held)?;
             events.push(event);
         }
-        if let Some((_, labels)) = filter { events.iter_mut().for_each(|event| labels.restrict(event)); }
+        if let Some(Filtered { labels, .. }) = filter { events.iter_mut().for_each(|event| labels.restrict(event)); }
     }
     let account = sources.settle(&scope)?;
     newest_first(&mut events);

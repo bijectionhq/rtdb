@@ -1465,7 +1465,7 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
     -- The parent may stand past the cut that the children fork. The seal parks it first and then compares: it ends only when everything after the cut is an expiry sweep or a record that changes no answer (DecidedThrough), and any other record refuses the seal as a moved head.
-    -- Each child sweeps for itself the rows that the parent swept after the cut. It is born with every row alive at the cut that its filter admits, held on the parent or not, and arms their expiries from its own rows when it first opens.
+    -- Each child sweeps for itself the rows that the parent swept after the cut. It is born with every row alive at the cut that its filter admits, held on the parent or not, and with the index entries of those rows (AFilteredBirthTakesTheIndexRowsOfItsRows). Its first opening arms their expiries from the entries.
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
     -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
     -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
@@ -1494,6 +1494,18 @@ rule ControlEntryFoldsAtTheHead {
 
     ensures:
         fold.last_control = frame.version
+}
+
+rule AFilteredBirthTakesTheIndexRowsOfItsRows {
+    -- A filter names data tables. An index table beside a typed one is selected by the row that each entry names: a units, expires or changes entry goes with its row, by the same place and id.
+    -- The places index keeps one entry for all rows of a place, so its versions are judged by the selected rows. The child takes each version that names a selected row, and before the first of those the oldest one written since the first selected put. It then finds the place at every readable cut from that put on.
+    -- A version it takes that names an excluded row is rewritten to name the first selected one, so no entry of the child names a row that the filter excludes.
+    -- An entry is selected by its row's key alone. One can name a row that the birth left out for another reason, such as an erase or the valid-time limit, and a reader finds no row there.
+    -- The birth census counts the entries, as every census counts index tables.
+    -- The root records whether the entries are whole. A filtered birth whose root says nothing comes from a build that left them out, and so does every fork of it. There an erase by unit is refused `rtdb/index-rows-missing` before anything is written: it would miss inherited rows and report success.
+    when: FilteredForkBorn(child, parent)
+    ensures:
+        child.index_rows_whole = parent.index_rows_whole
 }
 
 rule DecidedThrough {

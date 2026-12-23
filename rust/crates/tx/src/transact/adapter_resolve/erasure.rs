@@ -230,10 +230,12 @@ fn carrying_versions(
 }
 
 /// Each typed table, a dropped one without its definition, and the storage keys the `units` index entries in `ranges` name.
+/// Every erase by unit finds its rows here, so a database that lacks entries of inherited rows is refused before the seek.
 #[allow(clippy::type_complexity)]
 fn carrying_keys<'d>(
     view: &View<'_>, definitions: &'d BTreeMap<TableName, Defined>, dropped: &'d [TableName], ranges: &[KeyRange],
 ) -> Result<Vec<(&'d TableName, Option<&'d Defined>, BTreeSet<Vec<u8>>)>> {
+    if !ranges.is_empty() { view.meta().require_index_rows()?; }
     let tables = definitions.iter().map(|(name, defined)| (name, Some(defined))).chain(dropped.iter().map(|name| (name, None)));
     all_read(tables.map(|(name, defined)| {
         let entries = seeks(view, &Index::Units.of(name), ranges.iter().cloned())?;

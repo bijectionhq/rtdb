@@ -45,6 +45,8 @@ pub const HELD_COPIES_LATER: Code = Code::new("rtdb/held-copies-later", Kind::Bu
 pub const HISTORY_FLOOR_LOWERED: Code = Code::new("rtdb.history/floor-lowered", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const HORIZON_ABOVE_HOLDS: Code = Code::new("rtdb/horizon-above-holds", Kind::Incorrect(IncorrectKind::Invalid));
+/// A filtered birth of an earlier build left out the index entries of its rows. An erase by unit cannot find those rows.
+pub const INDEX_ROWS_MISSING: Code = Code::new("rtdb/index-rows-missing", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const INSTALL_REFUSED: Code = Code::new("rtdb.fold/install-refused", Kind::Fault(FaultKind::Internal));
 pub const INVALID_FLUSH: Code = Code::new("rtdb.replication/invalid-flush", Kind::Fault(FaultKind::Internal));
 pub const INVALID_FOLD: Code = Code::new("rtdb.history/invalid-fold", Kind::Incorrect(IncorrectKind::Invalid));

@@ -28,6 +28,7 @@ mod filtered;
 mod fork_child;
 mod generation_floors;
 mod global_generations;
+mod index_rows;
 mod owner_counters;
 mod group_counts;
 mod held_copies;
@@ -85,6 +86,7 @@ pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesMa
 pub use decided_through::DecidedThrough;
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
+pub use index_rows::IndexRows;
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
     decode_owner_counter_settlement, encode_owner_counter_add, encode_owner_counter_settlement};
 pub use fence_floors::FenceFloors;
@@ -180,6 +182,8 @@ pub struct IndexHead {
     pub(crate) structural_epochs: StructuralEpochHistory,
     /// The newest version whose record can have changed an answer, RTDB's own expiry sweeps aside.
     pub(crate) decided_through: DecidedThrough,
+    /// Whether the index tables hold an entry for every inherited row.
+    pub(crate) index_rows: IndexRows,
     /// Compact per-table hierarchical cold manifest summaries (spec/catalog.allium).
     pub(crate) cold_index: ColdArchiveIndex,
     /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and roaring retraction deltas.
@@ -353,6 +357,7 @@ impl IndexHead {
         CustodyEdepHistory::NAME,
         StructuralEpochHistory::NAME,
         DecidedThrough::NAME,
+        IndexRows::NAME,
         ColdArchiveIndex::NAME,
         InstantSeriesManifest::NAME,
     ];
@@ -399,6 +404,7 @@ impl IndexHead {
             limits: crate::meta::HeadLimits::default(),
             structural_epochs: StructuralEpochHistory::default(),
             decided_through: DecidedThrough::at(cut.basis.version()),
+            index_rows: IndexRows::default(),
             cold_index: ColdArchiveIndex::default(),
             instant_series: InstantSeriesManifest::default(),
         }
@@ -876,6 +882,9 @@ impl IndexHead {
         if self.decided_through.is_known() {
             sections.push(Framed::encode(&self.decided_through)?);
         }
+        if self.index_rows.is_known() {
+            sections.push(Framed::encode(&self.index_rows)?);
+        }
         if !self.cold_index.is_empty() {
             sections.push(Framed::encode(&self.cold_index)?);
         }
@@ -971,6 +980,7 @@ impl IndexHead {
             limits: crate::meta::HeadLimits::default(),
             structural_epochs,
             decided_through: snapshots.decode_section()?.unwrap_or_default(),
+            index_rows: snapshots.decode_section()?.unwrap_or_default(),
             cold_index,
             instant_series,
         })

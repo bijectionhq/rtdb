@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Whether the index tables of a database hold an entry for every row that its birth took from a parent. A checkpoint of a
+// filtered birth without this section comes from a build that left the entries out.
+message IndexRows {
+  // Always present.
+  optional bool whole = 1;
+}
