@@ -1,7 +1,8 @@
 {
-  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on.",
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records/fork.rs"
+    "rust/crates/cell-records/src/records/fork.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -12,7 +13,10 @@
     "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::over_fork": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::no_end_is_told_on_a_guess": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::a_lost_fork_is_never_called_spent": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
     "an_attach_goes_on_with_another_binding": {
@@ -96,6 +100,74 @@
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_fork_is_told_as_the_named_one": {
+      "defect": "The end of another fork is told as the end of the one that the order names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(ForkShown::Another, _) => OverFork::Another,",
+          "replace": "(ForkShown::Another, _) => OverFork::Told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "over_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_fork_is_told_as_the_named_one": {
+      "defect": "A fork is told as the one that the order names, where nothing names it any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Spent,",
+          "replace": "(ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "over_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_born_fork_is_told_as_unborn": {
+      "defect": "A fork that was born is told as never born.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Told,",
+          "replace": "(ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Unborn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "over_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_birth_is_final": {
+      "defect": "A birth that could not be read gives a final answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Unknown,",
+          "replace": "(ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Spent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "over_fork",
           "category": "postcondition not satisfied"
         }
       ]

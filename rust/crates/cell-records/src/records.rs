@@ -41,7 +41,7 @@ pub use authority_cut::AuthorityEpoch;
 mod drop;
 mod ended;
 mod fork;
-mod fork_step;
+pub mod fork_step;
 mod founder_authority;
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 mod domain_media;

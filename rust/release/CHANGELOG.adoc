@@ -45,6 +45,9 @@ A drop from before this release never tells when it was admitted.
 The end of a database that was disposed of before this release is told to no capability any more, because nothing says whose the database was.
 An earlier node still tells it to every capability that names the id and the birth key, which is the id itself where the creator named none.
 
+A `DiscardFork` of a fork whose reservation expired first, or that ended in another way, was refused as if it named a foreign fork.
+Now it says that the fork was never born (`BirthEndedUnborn`), how it ended (`Gone`), or, once its records are disposed of, that its id is spent (`ForkIdSpent`).
+
 A lost database whose name has passed on to its successor is told to a capability as lost, with the successor.
 An earlier node answers `Unauthorized` for it.
 

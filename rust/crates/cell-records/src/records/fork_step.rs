@@ -3,6 +3,8 @@
 //! The register is a compare-and-set, so the tag alone lets a writer put any value over the one it read. A fork is
 //! attached or discarded, never both, and an attach publishes exactly the binding it claimed: its audience admits the
 //! fork's readers for life. The Verus area `fork_step` proves both of this decision.
+//!
+//! [`over_fork`] decides what a discard says of a fork that something else ended.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,8 +24,70 @@ pub enum Phase {
     Discarded,
 }
 
+/// What is still kept about the fork that a discard names: its parent, cut, birth key and whether it has a filter.
+#[derive(Clone, Copy)]
+pub enum ForkShown {
+    /// The birth record or the signed birth names exactly this fork.
+    Named,
+    /// Something names another fork under the id.
+    Another,
+    /// Nothing that is left names all of it.
+    Forgotten,
+    /// The signed birth could not be read, and nothing else names the fork. A later try may find it.
+    Unread,
+}
+
+/// How a fork ended that its discard did not end.
+#[derive(Clone, Copy)]
+pub enum ForkEnd {
+    /// Its id was retired before any birth.
+    Unborn,
+    /// It was dropped, or other databases carry its data on.
+    Ended,
+    /// It was lost, so a successor continues it.
+    Lost,
+}
+
+/// What the discard of an ended fork answers.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum OverFork {
+    /// The order names another fork.
+    Another,
+    /// The fork that the order names was never born and never will be.
+    Unborn,
+    /// The fork that the order names was born, and its end is told.
+    Told,
+    /// No fork exists under the id and none ever will. Whether it was the one that the order names is not known.
+    Spent,
+    /// Nothing is told. Ask again.
+    Unknown,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Which fork it was is told only where the evidence names it.
+pub proof fn no_end_is_told_on_a_guess(shown: ForkShown, end: ForkEnd)
+    ensures
+        (over(shown, end) is Unborn || over(shown, end) is Told) ==> shown is Named,
+        over(shown, end) is Told ==> !(end is Unborn),
+        over(shown, end) is Unborn ==> end is Unborn,
+{}
+
+/// A lost fork has a successor, so its id is never told as one under which nothing was left.
+pub proof fn a_lost_fork_is_never_called_spent(shown: ForkShown)
+    ensures !(over(shown, ForkEnd::Lost) is Spent),
+{}
+
+pub open spec fn over(shown: ForkShown, end: ForkEnd) -> OverFork {
+    match shown {
+        ForkShown::Another => OverFork::Another,
+        ForkShown::Unread => OverFork::Unknown,
+        ForkShown::Named => if end is Unborn { OverFork::Unborn } else { OverFork::Told },
+        ForkShown::Forgotten => if end is Lost { OverFork::Unknown } else { OverFork::Spent },
+    }
+}
 
 /// The dispositions that hold the fork's binding.
 pub open spec fn bound(phase: Phase) -> bool { phase is Attaching || phase is Attached || phase is Ended }
@@ -77,5 +141,17 @@ pub const fn may_follow(prior: Option<Phase>, next: Phase, keeps: bool) -> bool 
         (Some(Phase::Claimed | Phase::Attaching | Phase::Attached | Phase::Ended), Phase::Ended) => keeps,
         (Some(Phase::Discarding), Phase::Discarded) => keeps,
         _ => false,
+    }
+}
+
+/// What a discard says of a fork that ended without it, by its expiry, a drop or a loss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == over(shown, end)))]
+pub const fn over_fork(shown: ForkShown, end: ForkEnd) -> OverFork {
+    match (shown, end) {
+        (ForkShown::Another, _) => OverFork::Another,
+        (ForkShown::Named, ForkEnd::Unborn) => OverFork::Unborn,
+        (ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Told,
+        (ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Spent,
+        (ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Unknown,
     }
 }

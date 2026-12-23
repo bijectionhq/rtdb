@@ -586,10 +586,18 @@ impl LifecycleActs {
             // The discard may come before any birth. An earlier preparation's record keeps its statement.
             ..NamedRecord::at_birth(None, None)
         };
-        // The disposal of a fork that ended may have deleted its birth record. No timer would end one that is written now.
+        // The disposal of a fork that ended may have deleted its birth record, and the attach that ended may be forgotten too.
+        // No timer would end a birth record that is written now.
         let observed = self.records.fork_disposition(&self.pool, child).await?;
-        if matches!(&observed, Some(ended) if matches!(ended.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {
-            return Err(conflict());
+        let ends_itself = matches!(&observed, Some(state) if matches!(state.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired));
+        if ends_itself || observed.is_none() {
+            if self.heads.fork_id_spent(child).await? || self.heads.database_end(child).await?.is_some() {
+                // The caller learns from the evidence whether this was its fork (`fork_step::over_fork`).
+                return Err(fork_id_spent(child));
+            }
+            if ends_itself {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("The end of the fork {child} has not finished; retry")));
+            }
         }
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}

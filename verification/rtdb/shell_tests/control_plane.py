@@ -1281,9 +1281,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
-            "ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {\n            return Err(conflict());",
-            ("ForkDisposition::Ended { .. })) {\n            return Err(conflict());",
-             "ForkDisposition::Ended { .. } | ForkDisposition::Expired)) {"),
+            "if ends_itself || observed.is_none() {", ("if ends_itself {", "if observed.is_none() {", "if false {"),
         )
         self.check_rejected_replacements(
             "fork-filter-opening", "fork filter lookup requires feed or current child read authority",

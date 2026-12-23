@@ -47,6 +47,8 @@ impl ActDispatcher for RecordingDispatcher {
                 pool: pool.clone(),
                 birth_bytes: Vec::new(),
             }),
+            LifecycleAct::DiscardFork { child, .. } if self.fork.lock().is_some() =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, format!("{child} is spent"))),
             LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
             LifecycleAct::SealTerminal { db, evidence, .. } if evidence.is_split() => {
                 Ok(LifecycleOutcome::TerminalSplit {
@@ -103,7 +105,11 @@ impl ActDispatcher for RecordingDispatcher {
                 standing: Standing::default(),
             }))),
             LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
-            LifecycleRead::ForkBirth { .. } => Ok(self.fork.lock().clone().expect("the test sets the answer")),
+            // A pool answers for a fork that was never born and never will be with this refusal.
+            LifecycleRead::ForkBirth { .. } => match self.fork.lock().clone().expect("the test sets the answer") {
+                LifecycleReadAnswer::ForkBirth(None) => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT, "the id is spent")),
+                answer => Ok(answer),
+            },
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
@@ -913,6 +919,50 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     }
     *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread: true });
     assert_eq!(caller.fork(replay(unknown)).await, Err(Reason::NoDecision(Empty {})), "the birth that was not read may be the caller's");
+}
+
+/// The expiry or a drop won over the discard. The caller learns which end it was only where the evidence names its fork.
+#[tokio::test]
+async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_names_that_fork() {
+    use crate::protocol::decode::cell::DecodedFork;
+    use rtdb_cell_records::records::{EndedAccess, EndedAt, EndedDatabase, ForkRetryKey, NamedRecord};
+
+    let (api, dispatcher, records) = api_harness();
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let id = |id| Db(Uuid::from_u128(id));
+    let (parent, cut, cell) = (id(1), TerminalCut { position: 7, time_micros: None }, Cell::new("cell-1"));
+    let birth = |parent| NamedRecord {
+        feed_key: vec![9], fork_source: Some(ForkSource { parent, cut }),
+        ..NamedRecord::new(Uuid::from_u128(77).to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    };
+    let (recorded, forgotten, disposed, foreign) = (id(11), id(12), id(13), id(14));
+    records.create_named(&cell, recorded, &birth(parent)).await.unwrap();
+    for (child, of) in [(disposed, parent), (foreign, id(2))] {
+        let access = EndedAccess::of(child, &Pool::new("pool-1"), &Default::default());
+        records.record_end(&cell, child, &EndedDatabase::of(child, &birth(of), DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
+    }
+    let key = std::sync::atomic::AtomicU8::new(1);
+    let discard = async |child| {
+        let nonce = key.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        api.dispatch(&caller, None, None, Request::DiscardFork(DecodedFork {
+            custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut,
+            filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], evidence: vec![],
+            retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [nonce; 8], [nonce; 8], [nonce; 8]].concat()).unwrap(),
+        })).await.unwrap_err()
+    };
+
+    *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkBirth(None));
+    assert_eq!(discard(recorded).await, Reason::BirthEndedUnborn(Empty {}));
+    assert_eq!(discard(forgotten).await, Reason::ForkIdSpent(Empty {}));
+
+    let ended = |unread| Some(LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread });
+    *dispatcher.fork.lock() = ended(false);
+    assert!(matches!(discard(recorded).await, Reason::Gone(told) if told.cause == i32::from(GoneCause::Dropped)));
+    assert_eq!(discard(disposed).await, Reason::ForkIdSpent(Empty {}), "the kept end does not name the cut");
+    let another = Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation");
+    assert_eq!(discard(foreign).await, refusal(&another), "it was forked from another database");
+    *dispatcher.fork.lock() = ended(true);
+    assert_eq!(discard(forgotten).await, unavailable(), "the birth that was not read may name this fork");
 }
 
 /// The verbs that make a child of a database, publish it or split the database.

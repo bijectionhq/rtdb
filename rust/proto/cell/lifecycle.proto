@@ -372,6 +372,13 @@ message ForkReply {
 // Disposal can answer Unavailable while that settlement or reclamation runs. Retry the original request.
 // An unborn receipt can settle while durable collection still owns the fenced child's staging.
 // A retry returns the saved receipt even after the fork retry key expires.
+// A fork that something else ended, such as the expiry of its reservation, gets no discard receipt. The answer is final for
+// the child id, and there is nothing left to discard:
+// - BirthEndedUnborn: the fork that the order names was never born and never will be.
+// - Gone, with its cause and the successor of a lost fork: the fork that the order names was born and ended so.
+// - ForkIdSpent: no fork exists under the id and none ever will, and RTDB keeps too little to say which fork it was. After
+//   the disposal of a fork this replaces the two others.
+// Unavailable means that the end is not finished or could not be read. Send the same order again.
 
 message ForkDiscardReply {
   bytes database_id = 100;

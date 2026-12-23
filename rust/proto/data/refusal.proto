@@ -794,6 +794,7 @@ message Refusal {
     // NOT_APPLIED: the birth that this caller reserved with this request ended before its database was born. No database exists
     // under the id and none ever will, so there is nothing to delete, and the name is free for another birth. Told only to
     // the caller that reserved the birth and repeats its request, under any retry key. It is final. Create under another id.
+    // A DiscardFork gets it for the fork that its order names, where the expiry of the reservation came first.
     Empty birth_ended_unborn = 169;
   }
   reserved 139;

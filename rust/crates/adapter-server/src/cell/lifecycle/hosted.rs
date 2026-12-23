@@ -13,6 +13,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell_records::gone_answer::HeadSeen;
 use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::fork_step::{ForkEnd, ForkShown, OverFork, over_fork};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
@@ -27,7 +28,7 @@ use rtdb_log::terminal_register::TerminalSource;
 use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
@@ -294,6 +295,64 @@ impl LifecycleApi {
         }
     }
 
+    /// What a discard answers for a fork that ended without it: how the fork ended where the kept evidence shows that it is the
+    /// one that `target` names, and otherwise only that its id is spent.
+    async fn discard_of_ended(
+        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, child: Db, target: &ForkDiscardTarget,
+    ) -> Result<Reason> {
+        let read = LifecycleReadRequest { pool: self.pool.clone(), read: LifecycleRead::ForkBirth { child, log_cut: None } };
+        let (end, birth, unread) = match self.desk.read(caller, read).await {
+            Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => (Some(end), birth, unread),
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) => (None, None, false),
+            Ok(_) => return Ok(unavailable()),
+            Err(error) => return Err(error),
+        };
+        let fate = match &end {
+            None => ForkEnd::Unborn,
+            Some(DatabaseEnd::Dropped | DatabaseEnd::Ended) => ForkEnd::Ended,
+            Some(DatabaseEnd::Lost(_)) => ForkEnd::Lost,
+        };
+        Ok(match (over_fork(self.shown_fork(child, target, birth.as_deref(), unread).await?, fate), &end) {
+            (OverFork::Another, _) if capability.is_some() => Reason::Forbidden(Empty {}),
+            (OverFork::Another, _) => refusal(&Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")),
+            (OverFork::Unborn, _) => Reason::BirthEndedUnborn(Empty {}),
+            (OverFork::Told, Some(end)) => told_end(child, end),
+            (OverFork::Spent, _) => Reason::ForkIdSpent(Empty {}),
+            (OverFork::Told, None) | (OverFork::Unknown, _) => unavailable(),
+        })
+    }
+
+    /// Whether what is kept of the ended `child` names the fork of `target`. The end that disposal keeps holds the parent and
+    /// the birth key, and not the cut, so it can only show that the fork is another one.
+    async fn shown_fork(&self, child: Db, target: &ForkDiscardTarget, birth: Option<&[u8]>, unread: bool) -> Result<ForkShown> {
+        let birth_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        let (records, cell) = (self.desk.records(), self.desk.cell());
+        // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
+        let recorded = records.named(cell, child).await?.map(|record| record.value);
+        if let Some(record) = &recorded
+            && (record.feed_key != birth_key || record.fork_source != Some(ForkSource { parent: target.parent, cut: target.cut }))
+        {
+            return Ok(ForkShown::Another);
+        }
+        if let Some(bytes) = birth {
+            let signed = SealedBirth::decode_with_replication(bytes, self.replication)?;
+            let point = signed.branch(self.frame_facts)?;
+            let same = signed.witness.genesis.feed_key.as_bytes() == birth_key && point.is_some_and(|point| {
+                point.cut.basis.database.0 == target.parent.0.into_bytes()
+                    && point.cut.basis.version().0 == target.cut.position
+                    && point.time_micros() == target.cut.time_micros
+                    && point.filter.is_some() == target.filtered
+            });
+            return Ok(if same { ForkShown::Named } else { ForkShown::Another });
+        }
+        if recorded.is_some() { return Ok(ForkShown::Named); }
+        Ok(match records.ended(cell, child).await? {
+            Some(ended) if ended.forked_from != Some(target.parent) || !ended.was_born_with(child, &birth_key) => ForkShown::Another,
+            _ if unread => ForkShown::Unread,
+            _ => ForkShown::Forgotten,
+        })
+    }
+
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
     /// so it learns nothing of a child that is not the fork it asks about.
     async fn recorded_source(
@@ -430,6 +489,7 @@ impl LifecycleApi {
                     filtered: req.filter.is_some(),
                     feed_key: req.feed_key.clone(),
                 };
+                let named = target.clone();
                 let cell_req = LifecycleRequest::DiscardFork {
                     child: child_name,
                     pool: self.pool.clone(),
@@ -441,6 +501,8 @@ impl LifecycleApi {
                 self.recorded_source(capability, child, parent, cut).await?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_discard(&outcome, &req.feed_key, order).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) =>
+                        Err(self.discard_of_ended(caller, capability, child, &named).await.unwrap_or_else(|error| refusal(&error))),
                     Err(error) => Err(refusal(&error)),
                 }
             }

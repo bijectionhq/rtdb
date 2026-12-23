@@ -61,6 +61,8 @@ struct Trace {
     births: Mutex<Vec<(Db, (BirthPlan, rtdb_history::lineage::BirthTerms))>>,
     windows: Mutex<Vec<(Db, Duration)>>,
     retired: Mutex<Vec<Db>>,
+    /// The head slot of every fork holds an unborn fence or a drop.
+    fork_spent: Mutex<bool>,
     quiet_waits: Mutex<usize>,
     derived: Mutex<Vec<(Db, Disposition)>>,
     /// The head version that each of `derived` was read at.
@@ -524,6 +526,8 @@ impl HeadAuthority for Trace {
     async fn recorded_restore(&self, _db: Db, _retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
         Ok(None)
     }
+
+    async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(*self.fork_spent.lock()) }
 
     async fn verify_discard_birth(&self, _child: Db, _target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         unreachable!("the trace only retires unborn forks")
@@ -1966,9 +1970,15 @@ async fn a_discard_after_the_expiry_writes_no_birth_record() {
         filtered: false,
         feed_key: Vec::new(),
     };
-    let refused = acts.discard_fork(child, ForkDiscard { reservation: [1; 32], decision: [2; 32] }, target).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::errors::FORK_DISPOSITION);
-    assert!(records.named(&cell, child).await.unwrap().is_none());
+    let discard = async |child| acts.discard_fork(child, ForkDiscard { reservation: [1; 32], decision: [2; 32] }, target.clone()).await.unwrap_err().code;
+    assert_eq!(discard(child).await, rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, "the expiry has not retired the id yet");
+    *trace.fork_spent.lock() = true;
+    let forgotten = Db(Uuid::from_u128(81));
+    for child in [child, forgotten] {
+        assert_eq!(discard(child).await, rtdb_cell_records::errors::FORK_ID_SPENT);
+        assert!(records.named(&cell, child).await.unwrap().is_none());
+    }
+    assert!(records.fork_disposition(&pool, forgotten).await.unwrap().is_none(), "nothing would end a claim of this discard");
     assert!(trace.retired.lock().is_empty());
 }
 
