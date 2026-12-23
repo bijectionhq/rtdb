@@ -127,6 +127,10 @@ impl KeeperPublicKeys {
     }
 }
 
+fn unknown_keeper(keeper: KeeperId) -> Anomaly {
+    Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
+}
+
 /// The in-process port signs for its fixed caller under this keeper set's private authority.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct WriterIdentity {
@@ -218,7 +222,7 @@ impl SharedKeepers {
         let identity = KeeperIdentity::signed(
             member.zone.clone(),
             Some(self.cell.clone()),
-            self.signers[&member.keeper].clone(),
+            self.signers.get(&member.keeper).ok_or_else(|| unknown_keeper(member.keeper))?.clone(),
             self.verifier.clone(),
         );
         let next = StoreIncarnation(member.store.0.wrapping_add(1 << 64));
@@ -237,6 +241,7 @@ impl SharedKeepers {
 }
 
 #[cfg(any(test, feature = "sim"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod simulated;
 #[cfg(any(test, feature = "sim"))]
 pub use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
@@ -315,10 +320,8 @@ impl KeeperSet {
                     .members()
                     .into_iter()
                     .find(|m| m.keeper == keeper)
-                    .ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
-                    })?;
-                let mut current = shared.slots[&keeper].write();
+                    .ok_or_else(|| unknown_keeper(keeper))?;
+                let mut current = shared.slots.get(&keeper).ok_or_else(|| unknown_keeper(keeper))?.write();
                 if current.is_some() {
                     return Err(Anomaly::from_code(crate::errors::KEEPER_OPEN, "The in-process keeper is already running"));
                 }
@@ -455,7 +458,8 @@ impl KeeperPort for InProcessKeeperPort {
     }
 
     fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
-        let pool = self.caller.pool().expect("an in-process port is scoped to a data pool");
+        let pool = self.caller.pool()
+            .ok_or_else(|| io::Error::other("an in-process keeper port has no data pool"))?;
         let identity = serde_json::to_vec(&WriterIdentity {
             key: self.caller.key,
             node: self.caller.node.0,
@@ -512,7 +516,8 @@ impl KeeperPort for InProcessKeeperPort {
                 let asked = request.clone();
                 match call.decide(|store| store.hold(&self.caller, asked))? {
                     Held::Answer(reply) => return Ok(reply),
-                    Held::Key(_) => unreachable!("only a drop waits for a key"),
+                    // Only a drop waits for a key, and `drop_segment` answered every drop.
+                    Held::Key(_) => return Err(PortError::Unreachable),
                     Held::Wait(wake) => {
                         tokio::select! {
                             biased;
@@ -549,7 +554,8 @@ impl InProcessKeeperPort {
         let name = match call.clone().blocking(move |store| store.hold(&caller, request)).await? {
             Held::Answer(reply) => return Ok(reply),
             Held::Key(name) => name,
-            Held::Wait(_) => unreachable!("a drop waits for nothing but its key"),
+            // A drop waits for nothing but its key.
+            Held::Wait(_) => return Err(PortError::Unreachable),
         };
         let Some(key) = self.shared.keys.retired(name).await else {
             return Ok(SegReply::Refused(SegRefusal::KeyNotRetired));
@@ -575,7 +581,7 @@ impl KeeperCall {
     }
 
     fn decide<T>(&self, decision: impl FnOnce(&KeeperStore) -> io::Result<T>) -> std::result::Result<T, PortError> {
-        let slot = self.shared.slots[&self.keeper].read();
+        let slot = self.shared.slots.get(&self.keeper).ok_or(PortError::Unreachable)?.read();
         let store = slot.as_ref().filter(|store| Weak::ptr_eq(&Arc::downgrade(store), &self.incarnation))
             .ok_or(PortError::Unreachable)?;
         decision(store).map_err(|_| PortError::Unreachable)
@@ -676,9 +682,10 @@ fn open_keepers(
     let root = root_guard.path().to_path_buf();
     let mut members = Vec::with_capacity(keeper_count);
     for idx in 0..keeper_count {
-        let keeper = KeeperId(u128::try_from(idx + 1).expect("keeper index fits u128"));
+        let keeper = KeeperId(idx as u128 + 1);
         let zone_idx = (idx % zone_count) + 1;
-        let zone = Zone::new(format!("euw1-az{zone_idx}")).expect("valid in-process AZ ID");
+        let zone = Zone::new(format!("euw1-az{zone_idx}"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_KEEPERS, "Invalid in-process zone name"))?;
         // Generation 0: each keeper's first store is drawn from it when `open_one` creates it below.
         members.push(Member { keeper, zone, store: StoreIncarnation::volatile(keeper) });
     }
@@ -689,8 +696,11 @@ fn open_keepers(
     let writer_authority = signer_for(KeeperId(0))?;
     let verifier: Arc<KeeperPublicKeys> = Arc::new(KeeperPublicKeys {
         keepers: members.iter()
-            .map(|member| (member.keeper, (signers[&member.keeper].signer.public_key(), member.zone.clone())))
-            .collect(),
+            .map(|member| {
+                let signer = signers.get(&member.keeper).ok_or_else(|| unknown_keeper(member.keeper))?;
+                Ok((member.keeper, (signer.signer.public_key(), member.zone.clone())))
+            })
+            .collect::<Result<_>>()?,
         writer_authority: writer_authority.public_key(),
     });
     let mut shared = SharedKeepers {
@@ -725,6 +735,7 @@ fn open_keepers(
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod fixture;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fixture::{KeeperCell, WalSample, WalSyncTotals, file_key_copies};

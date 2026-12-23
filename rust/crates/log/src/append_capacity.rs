@@ -269,6 +269,7 @@ impl AppendCapacity {
         if elapsed.is_zero() {
             return;
         }
+        #[allow(clippy::indexing_slicing, reason = "The index is a remainder by the length of the array.")]
         let bucket = &mut state.buckets[(second % WINDOW_SECONDS as u64) as usize];
         if bucket.second != second {
             *bucket = Bucket { second, ..Bucket::default() };

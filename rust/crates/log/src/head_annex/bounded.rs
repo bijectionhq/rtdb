@@ -73,9 +73,8 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
 
 pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     let mut flags = CONTROL;
+    // The flags stand before the fields that set them, so the fields are written apart.
     let mut out = Vec::with_capacity(MAX_BYTES);
-    out.extend_from_slice(TAG);
-    out.extend_from_slice(&[0; 2]);
     out.extend_from_slice(&annex.floor.position.to_be_bytes());
 
     fn write<const N: usize>(out: &mut Vec<u8>, flags: &mut u16, flag: u16, value: Option<[u8; N]>) {
@@ -99,7 +98,7 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     }
     out.push(control.kind.wire());
     out.extend_from_slice(&control.digest);
-    out[TAG.len()..TAG.len() + 2].copy_from_slice(&flags.to_be_bytes());
+    let out = [TAG, &flags.to_be_bytes(), out.as_slice()].concat();
     debug_assert!(out.len() <= MAX_BYTES);
     out.into()
 }

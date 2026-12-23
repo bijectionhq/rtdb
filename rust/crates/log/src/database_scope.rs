@@ -1590,7 +1590,11 @@ impl DatabaseLog {
                 attempts += 1;
                 register(segment).await?;
                 self.check_retirement_head(auth).await?;
-                let port = self.segment_key_reconciliation.as_ref().expect("unretired listing has a port");
+                // Only a port lists an unretired key. Without one, nothing shows that this key is gone.
+                let Some(port) = &self.segment_key_reconciliation else {
+                    page_unfinished = true;
+                    continue;
+                };
                 if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) {
                     page_unfinished = true;
                     continue;

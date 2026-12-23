@@ -52,6 +52,7 @@ impl SealedRows {
     pub fn as_slice(&self) -> &[(Lsn, Record)] { &self.0 }
 
     /// The rows of one of `append_group_ranges`' ranges over these rows.
+    #[allow(clippy::indexing_slicing, reason = "`append_group_ranges` gives ranges within the rows it was given.")]
     pub fn group(&self, range: Range<usize>) -> SealedGroup<'_> { SealedGroup(&self.0[range]) }
 
     /// Any records, for a test of what the log does with records that are no frames.

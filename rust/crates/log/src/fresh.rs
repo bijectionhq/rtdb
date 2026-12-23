@@ -90,8 +90,11 @@ impl Inner {
             }
             inner.log.head_reads.fresh(&inner.log.db).await
         }.boxed().shared();
-        let registered = RegisteredRound { id, read: round.downgrade().expect("an unpolled round is pending") };
-        if joined == Join::Queue { rounds.next = Some(registered) } else { rounds.sent = Some(registered) }
+        // A round that is not registered still answers its caller; no other read joins it.
+        if let Some(read) = round.downgrade() {
+            let registered = RegisteredRound { id, read };
+            if joined == Join::Queue { rounds.next = Some(registered) } else { rounds.sent = Some(registered) }
+        }
         round
     }
 }

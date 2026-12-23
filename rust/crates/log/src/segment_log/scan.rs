@@ -151,7 +151,7 @@ where
             // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
             page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), ends: next.ends.into_iter(), tail: next.tail });
         }
-        let current = page.as_mut().expect("the scan fetched a page");
+        let Some(current) = page.as_mut() else { return Err(ScanError::Gap) };
         let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
         let (payload, cursor) = match replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes) {
             Delivery::Regressed => return Err(ScanError::Regressed),

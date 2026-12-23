@@ -42,8 +42,7 @@ impl TerminalMemo {
         if rest.len() != MEMO_LEN - 1 {
             return None;
         }
-        let successor = Uuid::from_slice(&rest[..16]).ok()?;
-        let capture_digest = rest[16..].try_into().ok()?;
-        Some(Self { successor, capture_digest })
+        let (successor, capture_digest) = rest.split_first_chunk::<16>()?;
+        Some(Self { successor: Uuid::from_bytes(*successor), capture_digest: capture_digest.try_into().ok()? })
     }
 }

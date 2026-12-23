@@ -25,6 +25,7 @@ use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineO
 mod held;
 mod owed;
 mod owned;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 mod settlement;
 
@@ -1848,6 +1849,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
+#[allow(clippy::unwrap_used, reason = "Only tests link it.")]
 pub mod test_support {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};

@@ -34,7 +34,7 @@ pub struct Scale {
 impl Default for Scale {
     fn default() -> Self {
         Self {
-            node_buckets: NonZeroUsize::new(NODE_BUCKETS).expect("positive default bucket count"),
+            node_buckets: const { NonZeroUsize::new(NODE_BUCKETS).unwrap() },
             pipeline_depth: None,
             burst_capacity: crate::append_capacity::DEFAULT_BURST_CAPACITY,
         }
@@ -261,11 +261,13 @@ impl LogTier {
         self
     }
 
+    #[allow(clippy::expect_used, reason = "It runs while the node is built, before a log or a head read shares the registers.")]
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").facts = facts;
         self
     }
 
+    #[allow(clippy::expect_used, reason = "It runs while the node is built, before a log or a head read shares the registers.")]
     pub fn with_feed_key_lookup(mut self, lookup: Arc<dyn crate::scoped_head::FeedKeyLookup>) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed_keys = Some(lookup);
         self

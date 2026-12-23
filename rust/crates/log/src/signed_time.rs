@@ -4,6 +4,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::lapse::WitnessedLower;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod carried_marks;
 mod witness_step;
 
@@ -100,6 +101,7 @@ impl FoldedWitness {
     /// Widens raw pre-sync or fresh keeper `stamps` ONCE using each stamp's
     /// authenticated signed `clock_bounds` joined with the `bounds` floor into
     /// a Tier 3 [`FoldedWitness`].
+    #[allow(clippy::expect_used, reason = "The bounds are a union of valid bounds or the valid floor, and `raised` never goes below `safe_lo`.")]
     pub(crate) fn from_stamps_with_bounds(
         through: Lsn,
         stamps: &Stamps,

@@ -4,6 +4,8 @@
 //! refusals become RTDB's anomalies ([`refusal`]).
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 // The scoped head and its annex share the same integer codec.
 use rtdb_value::big_endian as head_word;
 
@@ -75,6 +77,7 @@ pub use logkeeper_contract::{
     SafeLowerBound, SignedReading,
 };
 
+#[allow(clippy::unwrap_used, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;
 pub mod keeper;
 #[cfg(any(test, feature = "memory"))]

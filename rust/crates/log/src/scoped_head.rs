@@ -1,14 +1,20 @@
 mod annex_records;
 mod annex_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cut;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod evidence;
 mod installed_keepers;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod marks;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ownership;
 mod replaced;
 mod replaced_members;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod restore;
 mod restore_debt;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod revision;
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
@@ -743,7 +749,7 @@ impl ScopedHeadRegisters {
     pub fn simulate_lost_cursor(
         &self, db: logkeeper_contract::DbId, targets: &[SegmentId],
     ) -> ReadResult<tokio::sync::oneshot::Receiver<SegmentId>> {
-        let mut cut = self.lost_cursor.lock().expect("cursor simulation");
+        let mut cut = self.lost_cursor.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if cut.is_some() {
             return Err(Refusal::Busy);
         }
@@ -1782,7 +1788,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
             let tag = self.store.put_if(&key, bytes, condition).await?;
             #[cfg(feature = "sim")]
             if let Some(last) = last
-                && let Some((_, _, hit)) = self.lost_cursor.lock().expect("cursor simulation")
+                && let Some((_, _, hit)) = self.lost_cursor.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
                     .take_if(|(database, ids, _)| *database == db.db && ids.contains(&last))
             {
                 let _ = hit.send(last);

@@ -200,20 +200,26 @@ impl std::error::Error for SegmentLogError {}
 /// `MAX_APPEND_RECORDS` rows and truncates the verified ones to the caller's limit. A smaller page discards verified
 /// rows and transfers them again with the next page.
 const PAGE_SIZE: usize = logkeeper_contract::MAX_APPEND_RECORDS;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
 pub mod commitment;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod charge;
 pub use charge::retained_charge;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cover;
 use cover::advance_cover;
 mod entry;
 pub use entry::Entry;
 mod packet;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod prepared;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod record_frame;
 pub mod replay_order;
 mod consumed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod image_end;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
@@ -1488,8 +1494,7 @@ impl SegmentLog {
         let outcome = async move {
             let mut landed = Landed::open(first_at);
             let _ = async {
-                if sent.len() == 1 && !holds && refused.is_none() {
-                    let pending = sent.pop().expect("one sent group");
+                if sent.len() == 1 && !holds && refused.is_none() && let Some(pending) = sent.pop() {
                     landed.group(pending.await)?;
                     return Ok::<(), ()>(());
                 }
@@ -1519,7 +1524,7 @@ impl SegmentLog {
                     let group = records.group(range);
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
                     // seat in order, never waiting for the capability while still holding it.
-                    if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
+                    if group.first().is_some_and(|(_, record)| commitment::StoredFrame::bound_segment(&record.bytes).is_some()) {
                         loop {
                             match seat.send_group(group, kind, max_wall_us).await {
                                 Ok(pending) => inflight.push_back(pending),
@@ -1879,7 +1884,7 @@ impl SettlementPrefix {
         let covering = self.next_index(&incoming).ok_or(SegmentLogError::Corrupted)?;
         self.packets.push(incoming.observe().packet);
         self.covering = covering;
-        Ok(self.packets.last().expect("just observed a packet"))
+        self.packets.last().ok_or(SegmentLogError::Corrupted)
     }
 }
 
@@ -1967,6 +1972,7 @@ impl Drop for VerifiedGroupObservation {
 }
 
 impl VerifiedGroupObservation {
+    #[allow(clippy::expect_used, reason = "Only `observe` takes the reply, and it consumes `self`.")]
     const fn reply(&self) -> &VerifiedAppend {
         self.verified.as_ref().expect("unobserved reply")
     }
@@ -2011,6 +2017,7 @@ impl VerifiedGroupObservation {
 
     /// Folds this verified append group into its bound sending seat's observed clock bounds
     /// and pending witness state without granting current authority if rolled or fenced.
+    #[allow(clippy::expect_used, reason = "Only `observe` takes the reply, and it consumes `self`.")]
     pub fn observe(mut self) -> ObservedGroup {
         let authority = self.origin.authority(self.end());
         let verified = self.verified.take().expect("unobserved reply");
@@ -2109,6 +2116,7 @@ impl CompletedAppend {
 
     /// Fold only the contiguous verified committed prefix on its bound sending seat before
     /// returning the batch's exact error or verified head and authority status.
+    #[allow(clippy::expect_used, reason = "Only this method takes the landed groups, and it consumes `self`.")]
     pub fn observe(mut self) -> std::result::Result<ObservedAppend, AppendFailure> {
         self.landed
             .take()

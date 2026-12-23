@@ -65,8 +65,8 @@ pub(crate) struct VoteLedger(Vec<(SegmentId, KeptVotes)>);
 impl VoteLedger {
     /// Whether the ledger changed: a set at or below the segment's stored one adds nothing.
     pub(crate) fn keep(&mut self, segment: SegmentId, kept: &KeptVotes) -> bool {
-        if let Some(at) = self.0.iter().position(|(held, _)| *held == segment) {
-            if self.0[at].1.last >= kept.last { return false; }
+        if let Some((at, (_, stored))) = self.0.iter().enumerate().find(|(_, (held, _))| *held == segment) {
+            if stored.last >= kept.last { return false; }
             self.0.remove(at);
         }
         self.0.push((segment, kept.clone()));

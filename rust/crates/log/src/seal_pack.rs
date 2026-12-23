@@ -8,9 +8,12 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cuts;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod header;
 mod seek;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window;
 pub use header::{HEADER_BYTES, Header, MAX_RECORDS};
 use header::INDEX_STRIDE;
@@ -176,7 +179,8 @@ pub fn evidence(
     });
     let suffix = batches.get(first..).filter(|words| !words.is_empty()).ok_or_else(malformed)?;
     let window = Window { before: Lsn(header.first.0 - 1), at: position, through: header.last };
-    window.collect(&suffix[..max.min(suffix.len())], |bytes| {
+    let (offered, _) = suffix.split_at(max.min(suffix.len()));
+    window.collect(offered, |bytes| {
         VerifiedSeal::verify(&genesis, &BatchSeal::decode(bytes)?).ok()
     }, |verified| {
         Ok(WriterSeal { genesis: genesis.clone(), seal: Some(*verified.seal()) })

@@ -76,6 +76,7 @@ impl Witnessed {
     }
 
     /// Already-widened Tier 2 [`SafeLowerBound`] (`<= t_end`).
+    #[allow(clippy::expect_used, reason = "The only constructor refuses bounds that do not cover the policy, and only valid bounds cover one.")]
     pub const fn lower_bound(self) -> SafeLowerBound {
         SafeLowerBound::from_widened(self.lower.0, self.bounds)
             .expect("Witnessed validates ClockBounds at construction")
@@ -498,8 +499,8 @@ fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, span: RealTimeBou
 /// of the winning floor, including a covering older policy on an exact tie.
 fn retain_floor(retained: &mut Option<(i64, ClockBounds)>, fresh: i64, policy: ClockBounds) -> i64 {
     let prior = (*retained).filter(|(_, prior_policy)| prior_policy.covers(policy));
-    let lower = logkeeper_contract::meet_floor(prior.map(|(lo, _)| lo), Some(fresh))
-        .expect("a fresh floor is present");
+    // The meet of two floors is absent only when both are, and `fresh` is a sound floor by itself.
+    let lower = logkeeper_contract::meet_floor(prior.map(|(lo, _)| lo), Some(fresh)).unwrap_or(fresh);
     *retained = prior.filter(|(lo, _)| *lo == lower).or(Some((lower, policy)));
     lower
 }

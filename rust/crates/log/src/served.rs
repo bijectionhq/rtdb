@@ -258,7 +258,8 @@ impl Revocations {
     }
 
     async fn append(&self, turn: &mut MutexGuard<'_, Option<ServedLog>>, records: &[ServedRecord]) -> Result<()> {
-        let log = turn.take().expect("the turn opened and replayed the served log");
+        let log = turn.take()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The served log is not open"))?;
         match log.append(records).await {
             Ok(()) => {}
             // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
@@ -468,7 +469,7 @@ pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contrac
     hasher.update(Uuid::from_u128(node.0).to_string().as_bytes());
     let digest = hasher.finalize();
     let mut id = [0; 16];
-    id.copy_from_slice(&digest[..16]);
+    for (byte, digest_byte) in id.iter_mut().zip(digest) { *byte = digest_byte; }
     DbRef { cell, pool, db: DbId(u128::from_le_bytes(id)) }
 }
 
