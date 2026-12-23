@@ -73,6 +73,156 @@ rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes o
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
+rust/crates/database/src/adapter.rs	adapter_answer	shell	copies the fields of the answer that Receipt::into_answer gives
+rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	passes the submission to the writer and copies its answer; open callees: adapter_submit_with_fences (writer/src/pipeline/writer.rs)
+rust/crates/database/src/adapter.rs	publish_publication	shell	passes the publication to the writer and copies its answer; open callees: publish_publication_with_edep (writer/src/pipeline/writer/ports.rs)
+rust/crates/database/src/adapter.rs	recorded_adapter_answer	shell	asks the writer for the receipt of the key and for its frame
+rust/crates/database/src/adapter.rs	recover_adapter_receipt_at	shell	passes the key and the fingerprint to the writer's anchored_receipt, which decides
+rust/crates/database/src/attached/driver.rs	detach	shell	sends one command and waits for its reply
+rust/crates/database/src/attached/driver.rs	try_reserve_open	shell	one try_acquire; each answer of the semaphore keeps its meaning
+rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirmed_head gives
+rust/crates/database/src/delivery.rs	deliver	shell	passes the deadline of release_deadline to the inner deliver; open callees: release_deadline (this file)
+rust/crates/database/src/delivery.rs	from_clock_sample	shell	DeliveryDeadline::from_clock_sample decides
+rust/crates/database/src/delivery.rs	from_sample	shell	DeliveryDeadline::from_sample decides
+rust/crates/database/src/delivery.rs	grant	shell	takes one grant and has judged decide on it; open callees: judged (this file)
+rust/crates/database/src/delivery.rs	relayed	shell	DeliveryDeadline::relayed decides
+rust/crates/database/src/delivery.rs	relayed_window	shell	DeliveryDeadline::relayed_window decides
+rust/crates/database/src/delivery.rs	release_cutoff	shell	wraps the answer of release_deadline; open callees: release_deadline (this file)
+rust/crates/database/src/delivery.rs	require_current	shell	passes the basis and the report to check_current_family, which decides; open callees: check_current_family (database/src/read.rs)
+rust/crates/database/src/delivery.rs	transport_deadline	shell	wraps the deadline of the inner delivery
+rust/crates/database/src/delivery/cleared.rs	clear	shell	takes one grant and keeps it with the value
+rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to the caller's renderer and keeps the delivery
+rust/crates/database/src/delivery/cleared.rs	under_recorded_masks	shell	confirm_recorded_masks decides; its region clears the value; open callees: confirm_recorded_masks (writer/src/pipeline/lineage_masks.rs)
+rust/crates/database/src/feeds/adapter_changes.rs	capture	shell	reads the time of the position and captures the registry at that cut; open callees: batch_time_at (this file), capture_indexed_registry (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
+rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
+rust/crates/database/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
+rust/crates/database/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
+rust/crates/database/src/feeds/adapter_read.rs	read_typed_at	shell	passes the call to read_typed_at_mode_inner without statistics; open callees: read_typed_at_mode_inner (this file)
+rust/crates/database/src/feeds/adapter_read.rs	registry_definitions	shell	opens the definitions at the cut and passes them to registered; open callees: open (database/src/ordered_reads.rs or database/src/read_capture.rs), registered (this file)
+rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of visibility_at_cut; open callees: visibility_at_cut (database/src/visibility.rs)
+rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
+rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
+rust/crates/database/src/lib.rs	ensure_follower_runtime	shell	passes the call to follower_runtime and drops the bundle
+rust/crates/database/src/lib.rs	follow	shell	passes the call to spawn_followed without a scope
+rust/crates/database/src/lib.rs	follow_pool	shell	passes the scope to spawn_followed and then opens the runtime
+rust/crates/database/src/lib.rs	replayed	shell	takes the head of replayed_head
+rust/crates/database/src/lib.rs	spawn_followed	shell	asks the writer for a follower's seed and starts the replica with it; open callees: assign_follower (writer/src/pipeline.rs), assembled (this file)
+rust/crates/database/src/lib.rs	view	shell	replays the log once and serves that head; open callees: assembled (this file)
+rust/crates/database/src/ordered_reads.rs	grouped_carries	shell	passes the cut to grouped_carries_at
+rust/crates/database/src/ordered_reads.rs	seek_iid_window	shell	passes the call to persisted::seek_iid_window
+rust/crates/database/src/ordered_reads.rs	seek_projected	shell	passes each seek unchanged to persisted::seek_projected and traces its work
+rust/crates/database/src/ordered_reads.rs	text_statistics	shell	passes the cut to published_text_statistics_at_clock; open callees: published_text_statistics_at_clock (fold-persisted/src/read.rs)
+rust/crates/database/src/ordered_reads.rs	vector_routers	shell	passes the call to committed_vector_routers; open callees: committed_vector_routers (tx/src/typed/routers.rs)
+rust/crates/database/src/ordered_reads.rs	written_at	shell	passes the call to batch_written_at; open callees: batch_written_at (database/src/read_files.rs)
+rust/crates/database/src/read.rs	admit_speculative_read	shell	speculative_read_admission decides and require_cut decides the position
+rust/crates/database/src/read.rs	certify_read_index	shell	takes the basis of the read index that the writer certifies
+rust/crates/database/src/read.rs	clear_family	shell	check_current_family decides; its region clears the value; open callees: check_current_family (this file)
+rust/crates/database/src/read.rs	follower_head	shell	takes the head of the replica that followed_handle gives
+rust/crates/database/src/read.rs	follower_progress	shell	asks the replica that followed_handle gives; open callees: progress (database/src/replica.rs or database/src/serving.rs)
+rust/crates/database/src/read.rs	mask	shell	opens the head under the masks of family_closure
+rust/crates/database/src/read.rs	observe_family_mask	shell	takes the masks of read_masks
+rust/crates/database/src/read.rs	require_follows	shell	passes the call to followed_handle, which decides
+rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
+rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
+rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
+rust/crates/database/src/read_capture.rs	open_admitted	shell	passes the selector to admit
+rust/crates/database/src/read_capture.rs	opened	shell	puts the masks on the head; open callees: with_lineage_erasures (fold-persisted/src/snapshot/snapshot.rs)
+rust/crates/database/src/read_capture.rs	opened_as_owner	shell	passes the masks to admit_lineage_erasures, which decides; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
+rust/crates/database/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
+rust/crates/database/src/read_capture.rs	pin_register	shell	passes the witnessed time to pin_register
+rust/crates/database/src/read_capture.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (database/src/read_files.rs)
+rust/crates/database/src/read_capture.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; open callees: narrow_to_read_labels (value/src/labels.rs)
+rust/crates/database/src/read_capture.rs	with_system_time_cap	shell	passes the cap to the inner cut, which decides
+rust/crates/database/src/read_files.rs	projection	shell	takes a typed read admission from the same budget
+rust/crates/database/src/read_files.rs	read_budget	shell	takes a typed read admission from the read memory
+rust/crates/database/src/read_files.rs	read_under	shell	passes the call to persisted::prefetch
+rust/crates/database/src/read_files.rs	read_with_limit	shell	passes the call to persisted::read_with_limit
+rust/crates/database/src/read_files.rs	seek_ranges	shell	passes the call to persisted::seek_ranges
+rust/crates/database/src/read_files.rs	seek_row_window	shell	passes the call to persisted::seek_row_window; open callees: seek_row_window (database/src/ordered_reads.rs)
+rust/crates/database/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
+rust/crates/database/src/read_progress.rs	place_digest	shell	WatchChange::post decides what the change does to the digests; open callees: amend (this file), post (this file)
+rust/crates/database/src/read_progress.rs	probe	shell	takes one quorum head; open callees: quorum_head (log/src/fresh.rs)
+rust/crates/database/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
+rust/crates/database/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
+rust/crates/database/src/read_tokens.rs	open_family_subject_cursor	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/database/src/read_tokens.rs	open_owner_counter_cursor	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/database/src/read_tokens.rs	open_pending_dues	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/database/src/read_tokens.rs	open_place_census_cursor	shell	open_read_token decides whether the token is authentic; PlaceCensusCursor::decode reads it; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/database/src/read_tokens.rs	open_witness	shell	open_derived_witness decides whether the token is authentic and check_context whether it fits the reader; open callees: check_context (index-witness/src/witness.rs)
+rust/crates/database/src/read_tokens.rs	resume_page_in	shell	passes the token to tokens::resume_page_in, which decides
+rust/crates/database/src/read_tokens.rs	seal_claim	shell	passes the evidence to tokens::seal_claim
+rust/crates/database/src/read_tokens.rs	seal_family_subject_cursor	shell	seals the payload and returns it only after check_readable
+rust/crates/database/src/read_tokens.rs	seal_owner_counter_cursor	shell	seals the payload and returns it only after check_readable
+rust/crates/database/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim with the current issuer
+rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of the head that head gives; open callees: head (this file)
+rust/crates/database/src/replica.rs	attach_push	shell	sends one command
+rust/crates/database/src/replica.rs	cut_evidence	shell	sends one command and waits for its reply
+rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
+rust/crates/database/src/replica.rs	published_count	shell	one atomic load
+rust/crates/database/src/replica.rs	read_cut_opening	shell	sends one command and waits for its reply
+rust/crates/database/src/replica.rs	recv	shell	one receive; each answer of the channel keeps its meaning
+rust/crates/database/src/replica.rs	spawn	shell	passes the call to spawn_inner without a push subscription; open callees: spawn_inner (this file)
+rust/crates/database/src/replica.rs	spawn_with_push	shell	passes the subscription to spawn_inner; open callees: spawn_inner (this file)
+rust/crates/database/src/replica.rs	subscribe	shell	subscribes once to the channel
+rust/crates/database/src/replica.rs	subscriber_count	shell	reads the receiver count of the channel
+rust/crates/database/src/serving.rs	adapter_abandon	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle inside serve; open callees: read_cut_opening (database/src/adapter.rs)
+rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
+rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation; open callees: adapter_exact_seal (database/src/adapter.rs)
+rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
+rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle inside serve
+rust/crates/database/src/serving.rs	adapter_publish	shell	passes the publication to the handle inside serve_keyed; open callees: serve_keyed (this file)
+rust/crates/database/src/serving.rs	adapter_stage_publication	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	passes the submission to the handle inside serve_keyed; open callees: serve_keyed (this file)
+rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer inside serve; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
+rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_witnessed_lower	shell	reads the lower bound of one witnessed time
+rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the handle inside serve
+rust/crates/database/src/serving.rs	admit	shell	runs admitted, which decides, under the caller's cancellation; open callees: admitted (this file)
+rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
+rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
+rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
+rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
+rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs), fence_incarnation (fold-persisted/src/history/fence_floors.rs)
+rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
+rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve; open callees: finish_block (database/src/lib.rs)
+rust/crates/database/src/serving.rs	follower	shell	require_follows decides
+rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
+rust/crates/database/src/serving.rs	live_feed_hold	shell	passes the witnessed time to named_feed_hold of the linearizable head; open callees: named_feed_hold (database/src/read_capture.rs)
+rust/crates/database/src/serving.rs	lookup_reaction_layout	shell	passes the call to the writer inside serve
+rust/crates/database/src/serving.rs	open_reaction_lane	shell	passes the call to the writer inside serve
+rust/crates/database/src/serving.rs	pin_feed	shell	passes the pin to the handle inside serve
+rust/crates/database/src/serving.rs	pin_register	shell	reads the witnessed time and the linearizable head and passes them to pin_register
+rust/crates/database/src/serving.rs	plan_join_order_at_least	shell	passes the minimum cut to plan_join_order_cut; open callees: plan_join_order_cut (this file)
+rust/crates/database/src/serving.rs	raise_floor	shell	passes the requested floor to the handle inside serve
+rust/crates/database/src/serving.rs	reaction_lane_for_firing	shell	passes the call to the writer inside serve
+rust/crates/database/src/serving.rs	recorded_adapter_answer	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	redeem_adapter_conflict	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to the handle inside serve
+rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle inside serve
+rust/crates/database/src/serving.rs	reopen_adapter_frame	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
+rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
+rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
+rust/crates/database/src/serving.rs	serve	shell	enter decides; the permit is held while the operation runs; open callees: enter (this file)
+rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
+rust/crates/database/src/serving.rs	transact	shell	passes the request and the route to transact_via; open callees: transact_via (database/src/writes.rs), anchor_route (this file)
+rust/crates/database/src/serving.rs	tx_status_anchored	shell	passes the key and the route to tx_status_anchored_via; open callees: anchor_route (this file)
+rust/crates/database/src/serving.rs	tx_status_at	shell	passes the key and the route to tx_status_at_via; open callees: tx_status_at_via (database/src/writes.rs), anchor_route (this file)
+rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle inside serve
+rust/crates/database/src/serving/work_gate.rs	close	shell	one atomic store
+rust/crates/database/src/serving/work_gate.rs	wait_drained	shell	waits until every permit is back
+rust/crates/database/src/transaction.rs	with_permit_provenance	shell	passes the provenance to the request, which decides
+rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_via without a route; open callees: transact_via (this file)
+rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
+rust/crates/database/src/writes.rs	tx_status	shell	takes the answer of the writer's receipt
+rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to tx_status_anchored_via without a route
+rust/crates/database/src/writes.rs	tx_status_anchored_via	shell	derives the place through Anchor::place and passes it on; open callees: place (database/src/read_progress.rs), tx_status_at_via (this file)
+rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
+rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
 rust/crates/deploy/src/config.rs	decode	shell	passes the text to decode_with_environment; open callees: decode_with_environment (this file)
 rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
