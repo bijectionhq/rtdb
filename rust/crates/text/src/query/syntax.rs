@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::expr::Expr;
-use crate::{Analyzer, errors::INVALID_SEARCH_QUERY};
+use crate::{Analyzer, errors::INVALID_SEARCH_QUERY, letters};
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(INVALID_SEARCH_QUERY, message)
@@ -65,26 +65,84 @@ pub(super) enum Pattern {
 }
 
 impl Pattern {
-    /// What each token that the pattern matches starts with.
-    pub(super) fn lead(&self) -> &str {
+    /// Each token that the pattern matches starts with one of these. None of them starts with another.
+    pub(super) fn leads(&self) -> &[String] {
+        static ANYTHING: [String; 1] = [String::new()];
         match self {
-            Self::Wildcard(pattern) => &pattern.lead,
-            Self::Fuzzy(..) => "",
+            Self::Wildcard(pattern) => &pattern.leads,
+            Self::Fuzzy(..) => &ANYTHING,
         }
     }
 
     pub(super) fn matches(&self, token: &str) -> bool {
-        token.strip_prefix(self.lead()).is_some_and(|rest| match self {
+        self.leads().iter().find_map(|lead| token.strip_prefix(lead.as_str())).is_some_and(|rest| match self {
             Self::Wildcard(pattern) => pattern.matches(rest),
             Self::Fuzzy(word, distance) => fuzzy(word, *distance, rest),
         })
     }
 }
 
+/// One position of a wildcard pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Symbol {
+    /// Zero or more characters.
+    Many,
+    /// One character.
+    One,
+    Letter(char),
+    /// The lowercase of a capital sigma that may or may not end its word, because an operator hides what stands beside it.
+    Sigma,
+}
+
+const SIGMAS: [char; 2] = ['σ', 'ς'];
+
+impl Symbol {
+    fn is_operator(self) -> bool {
+        match self {
+            Self::Many | Self::One => true,
+            Self::Letter(_) | Self::Sigma => false,
+        }
+    }
+
+    /// The character in the name of the pattern. No normalized letter is an operator or a capital sigma.
+    fn name(self) -> char {
+        match self {
+            Self::Many => '*',
+            Self::One => '?',
+            Self::Letter(letter) => letter,
+            Self::Sigma => 'Σ',
+        }
+    }
+}
+
+/// The letters that a part of a word has in the tokens of `analyzer`, or `None` when the part is not within one word.
+/// `starts` and `ends` say whether the part starts and ends its word.
+fn letters_of(analyzer: Analyzer, part: &str, starts: bool, ends: bool) -> Option<Vec<Symbol>> {
+    if analyzer != Analyzer::Simple {
+        // The other analyzers fold both sigmas into one, so no letter depends on what stands beside it.
+        let words = analyzer.tokens(part);
+        let [word] = words.as_slice() else { return None };
+        return Some(word.chars().map(Symbol::Letter).collect());
+    }
+    let mut words = part.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty());
+    let (word, None) = (words.next()?, words.next()) else { return None };
+    let lowered = |text: &str| {
+        let mut characters = Vec::new();
+        letters::lowercase_word(text, |character| characters.push(character));
+        characters
+    };
+    // A cased letter before a sigma can make it final, and one after it cannot. So the word with only the first and the
+    // word with only the second have the two forms of each sigma that something hidden decides.
+    let (before, after) = (if starts { "" } else { "a" }, if ends { "" } else { "a" });
+    let last = lowered(&format!("{before}{word}")).into_iter().skip(before.len());
+    let inner = lowered(&format!("{word}{after}")).into_iter();
+    Some(last.zip(inner).map(|(last, inner)| if last == inner { Symbol::Letter(last) } else { Symbol::Sigma }).collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Wildcard {
-    /// The characters before the first operator. The masks speak of the pattern after them.
-    lead: String,
+    /// What can stand before the first operator. The masks speak of the pattern after it.
+    leads: Vec<String>,
     literals: BTreeMap<char, u128>,
     stars: u128,
     single: u128,
@@ -92,20 +150,25 @@ pub(super) struct Wildcard {
 }
 
 impl Wildcard {
-    fn new(pattern: &[char]) -> Self {
-        let (lead, pattern) = pattern.split_at(pattern.iter().position(|character| matches!(character, '*' | '?')).unwrap_or(pattern.len()));
+    fn new(pattern: &[Symbol]) -> Self {
+        let (lead, pattern) = pattern.split_at(pattern.iter().position(|symbol| symbol.is_operator()).unwrap_or(pattern.len()));
+        let lead_with = |sigma: char| lead.iter().map(|&symbol| if symbol == Symbol::Sigma { sigma } else { symbol.name() }).collect::<String>();
+        let mut leads: Vec<_> = SIGMAS.map(lead_with).into();
+        leads.dedup();
         let mut wildcard = Self {
-            lead: lead.iter().collect(),
+            leads,
             literals: BTreeMap::new(),
             stars: 0,
             single: 0,
             end: 1 << pattern.len(),
         };
-        for (index, &character) in pattern.iter().enumerate() {
-            match character {
-                '*' => wildcard.stars |= 1 << index,
-                '?' => wildcard.single |= 1 << index,
-                _ => *wildcard.literals.entry(character).or_default() |= 1 << index,
+        for (index, &symbol) in pattern.iter().enumerate() {
+            let mut admit = |letter| *wildcard.literals.entry(letter).or_default() |= 1 << index;
+            match symbol {
+                Symbol::Many => wildcard.stars |= 1 << index,
+                Symbol::One => wildcard.single |= 1 << index,
+                Symbol::Letter(letter) => admit(letter),
+                Symbol::Sigma => SIGMAS.into_iter().for_each(admit),
             }
         }
         wildcard
@@ -384,16 +447,16 @@ impl Parser<'_> {
             let end = rest.find(['*', '?']).unwrap_or(rest.len());
             let (fragment, tail) = rest.split_at(end);
             if !fragment.is_empty() {
-                let words = normalize.tokens(fragment);
-                let [word] = words.as_slice() else {
+                let Some(letters) = letters_of(normalize, fragment, pattern.is_empty(), tail.is_empty()) else {
                     return Err(invalid("A wildcard fragment requires one normalized word"))
                 };
                 literal = true;
-                pattern.extend(word.chars());
+                pattern.extend(letters);
             }
             let mut tail = tail.chars();
             if let Some(operator) = tail.next() {
-                if operator != '*' || pattern.last() != Some(&'*') {
+                let operator = if operator == '*' { Symbol::Many } else { Symbol::One };
+                if operator != Symbol::Many || pattern.last() != Some(&Symbol::Many) {
                     pattern.push(operator);
                 }
                 rest = tail.as_str();
@@ -403,7 +466,7 @@ impl Parser<'_> {
         }
         require(literal && pattern.len() <= MAX_PATTERN_CHARS, format!("A wildcard requires a literal and at most {MAX_PATTERN_CHARS} characters"))?;
         Ok(Expr::Term(self.term(
-            pattern.iter().collect(),
+            pattern.iter().map(|symbol| symbol.name()).collect(),
             Some(Pattern::Wildcard(Wildcard::new(&pattern))),
         )?))
     }
@@ -470,10 +533,34 @@ mod tests {
         ] {
             let query = Syntax::parse(analyzer, text).unwrap();
             let [(_, pattern)] = query.patterns.as_slice() else { panic!("expected one pattern") };
-            assert_eq!(pattern.lead(), lead, "{text}");
+            assert_eq!(pattern.leads(), [lead], "{text}");
             for token in matched { assert!(pattern.matches(token), "{text} and {token}"); }
             for token in refused { assert!(!pattern.matches(token), "{text} and {token}"); }
         }
+    }
+
+    #[test]
+    fn a_capital_sigma_beside_an_operator_matches_both_of_its_lowercase_forms() {
+        for (text, name, leads, matched, refused) in [
+            ("ΟΣ*", "οΣ*", &["οσ", "ος"][..], &["ΟΣ", "ΟΣΑ", "ΟΣ1"][..], &["ΟΑ", "Ο"][..]),
+            ("*ΟΣ", "*ος", &[""], &["ΟΣ", "ΑΟΣ"], &["ΟΣΑ"]),
+            ("ΑΣΟ*", "ασο*", &["ασο"], &["ΑΣΟ", "ΑΣΟΣ"], &["ΑΣ"]),
+            ("Σ*", "σ*", &["σ"], &["Σ", "ΣΑ"], &["ΑΣ"]),
+            ("Α?Σ", "α?Σ", &["α"], &["ΑΑΣ", "Α1Σ"], &["ΑΣ"]),
+            ("*Σ*Α", "*Σ*α", &[""], &["ΣΑ", "ΑΣ1Α", "ΑΣΑ"], &["ΑΣ"]),
+            ("1Σ*", "1σ*", &["1σ"], &["1Σ", "1ΣΑ"], &["ΑΣ"]),
+        ] {
+            let query = parse(text);
+            assert_eq!(query.terms, [name]);
+            let [(_, pattern)] = query.patterns.as_slice() else { panic!("expected one pattern") };
+            assert_eq!(pattern.leads(), leads, "{text}");
+            let finds = |word: &str| Analyzer::Simple.tokens(word).iter().any(|token| pattern.matches(token));
+            for word in matched { assert!(finds(word), "{text} and {word}"); }
+            for word in refused { assert!(!finds(word), "{text} and {word}"); }
+        }
+        // A small sigma is written as it stands, and the other analyzers store one form.
+        assert_eq!(parse("οσ* ΟΣ*").terms, ["οσ*", "οΣ*"]);
+        assert_eq!(Syntax::parse(Analyzer::Standard, "ΟΣ*").unwrap().terms, ["οσ*"]);
     }
 
     #[test]

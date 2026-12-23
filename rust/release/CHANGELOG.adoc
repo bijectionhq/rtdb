@@ -938,6 +938,14 @@ A database that was filled by a build with Rust 1.100.0 from before this change 
 Both were errors before, a `CutRetired` and an `Invalid`, which a consumer had to tell from others by their code.
 Acknowledging or releasing a lapsed pin is still refused with `CutRetired`.
 
+=== A wildcard after a Greek capital sigma finds longer words
+
+With the analyzer `simple`, `ΟΣ*` found `ΟΣ` and not `ΟΣΑ`.
+A sigma at the end of a word has a lowercase form of its own, and the part before the `*` was taken for a whole word.
+A sigma beside `*` or `?` matches both forms now.
+No stored token and no index changes, and the other analyzers have one form for both.
+A query that writes the small `σ` or `ς` finds that letter only, as before.
+
 === A dropped table ends the native change feed
 
 A native `Changes` follower of a table that was dropped got no word of it and kept every row of the table.
