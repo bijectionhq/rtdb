@@ -135,6 +135,11 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- One observation reads the cell set and signer slot together and advances the monitor's register positions.
 -- A refresh requested by admission and a scheduled backstop use the same register read.
 -- A notification can raise the minimum acceptable versions and stale the old observation.
+-- An observation serves for thirty seconds after its read began, so a root that was removed admits no read and releases no answer later than that, and the drift of one clock (Lean RTDB.Trust.RootStaleness).
+-- A write is refused by data as well: the writer decides it only if its Permit stands at the root-set version that the node observes at the decision, or a later one.
+-- So a write that waited for its turn while the node read a new root set is refused as unavailable grant roots and has to be admitted again, also where the change was of another root.
+-- A configured grant stands at the version that recorded the policy, so another root's change refuses none of its writes.
+-- The root-set version does not name the pool signer, so a write under a replaced signer is stopped by the thirty seconds alone.
 -- Reads that fail or time out leave the monitor stale until a successful observation reaches the required versions.
 -- A follower publishes verification material before opening a matching signer in custody.
 -- The register read and signer opening share a one-second deadline.

@@ -571,6 +571,8 @@ use "./read.allium" as read
 -- An append lost with its predecessor or epoch is judged again under a fresh attempt.
 -- A failed background observation is retried while the writer owns the seat.
 -- The next writer resumes polling on reopen or takeover.
+-- A fresh decision with a recorded Permit compares its position with the grant roots that the node observes then, and refuses an earlier one to retry.
+-- An exact retry of a recorded decision is answered without that comparison.
 -- Covered-root predecessor recovery (`walk_through_mode` and `walk_covered_predecessors`) walks both `Predecessor::Segment` chains and same-database `Predecessor::Checkpoint` links without scanning the key home or blocking covered-root service, persisting authentic observed tombstoned extents before keepers purge them.
 -- A drop destroys the keys of a segment's records oldest first and the segment's own key last, so a drop that stops partway leaves the log to begin at any record, where no root need be kept.
 -- Replay checks the records under its root from the root kept at their predecessor.

@@ -92,6 +92,10 @@ pub enum Observed {
 pub trait FiringAuthority: Send + Sync {
     async fn decide(&self, target: FiringTarget<'_>, sources: &[RecordedSource<'_>]) -> Result<Observed>;
 
+    /// Refuses, to retry, a write whose Permit was given under earlier grant roots than this node observes now. The
+    /// versions decide, so the time that the write waited for its turn does not matter (Lean `RTDB.Trust.RootStaleness`).
+    fn require_current(&self, admission: &EventAdmission) -> Result<()>;
+
     /// The retryable refusal every transient Withhold answers: the grant roots are not yet observed.
     fn withheld(&self) -> Anomaly;
 }
@@ -175,6 +179,8 @@ pub mod test_support {
             })
         }
 
+        fn require_current(&self, _: &EventAdmission) -> Result<()> { Ok(()) }
+
         fn withheld(&self) -> Anomaly {
             Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The grant roots are not observed")
         }
@@ -209,6 +215,8 @@ mod tests {
             self.calls.lock().unwrap().push(sources.len());
             self.answer.lock().unwrap().take().expect("the authority is consulted at most once")
         }
+
+        fn require_current(&self, _: &EventAdmission) -> Result<()> { Ok(()) }
 
         fn withheld(&self) -> Anomaly {
             Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "grant roots")

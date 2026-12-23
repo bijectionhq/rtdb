@@ -14,8 +14,9 @@ use rtdb_fold_persisted::history::{RecordedRevision, RetirementObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_trust::{
     authorization::{ReactionAuthority, ReactionObservation, ReactionTarget, RecordedWriteCoverage, authorize_keyed_reaction},
+    capability::PoolRoots,
     receipt_namespace::ExactBirth,
-    trust_roots::TrustRootFreshness,
+    trust_roots::{TrustRootFreshness, unavailable},
 };
 use rtdb_value::error::{Anomaly, Kind, Result};
 use rtdb_writer::writer::firing_gate::{FiringAuthority, FiringTarget, Observed, RecordedSource, SourceClass};
@@ -44,10 +45,23 @@ impl CellFiringAuthority {
     }
 }
 
-/// The observation does not predate the Submit's own admission in the same authority (G4).
-fn covers(current: AuthorityPosition, admitted: AuthorityPosition) -> bool {
-    current.epoch() == admitted.epoch() && current.source() == admitted.source()
-        && current.incarnation() == admitted.incarnation() && current.version() >= admitted.version()
+/// `position` is in the same authority as `floor` and does not predate it. An observation has to cover the Submit's own
+/// admission (G4), and a fresh write's admission has to cover the observation at its decision.
+fn covers(position: AuthorityPosition, floor: AuthorityPosition) -> bool {
+    position.epoch() == floor.epoch() && position.source() == floor.source()
+        && position.incarnation() == floor.incarnation() && position.version() >= floor.version()
+}
+
+/// Where a Permit of `origin` given under `observed` would stand: a capability at the version of the root set, and a
+/// configured grant at the version that recorded the policy.
+fn standing(observed: &PoolRoots, origin: &PermitOrigin) -> Result<AuthorityPosition> {
+    match origin {
+        PermitOrigin::Capability { .. } => observed.position().ok_or_else(unavailable)?,
+        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => {
+            let policy = observed.roots().configured_policy().ok_or_else(unavailable)?;
+            observed.stream().ok_or_else(unavailable)?.position(policy.version())
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -111,7 +125,13 @@ impl FiringAuthority for CellFiringAuthority {
         })
     }
 
-    fn withheld(&self) -> Anomaly { rtdb_trust::trust_roots::unavailable() }
+    fn require_current(&self, admission: &rtdb_format::event::EventAdmission) -> Result<()> {
+        let admitted = self.open(admission)?.provenance;
+        let observed = self.roots.observed().map_err(|_| unavailable())?;
+        if covers(admitted.position(), standing(&observed, admitted.origin())?) { Ok(()) } else { Err(unavailable()) }
+    }
+
+    fn withheld(&self) -> Anomaly { unavailable() }
 }
 
 #[cfg(test)]
@@ -125,5 +145,27 @@ mod tests {
         assert!(covers(position(2, 8), position(2, 7)));
         assert!(!covers(position(2, 6), position(2, 7)), "an observation behind the Submit's admission withholds");
         assert!(!covers(position(3, 9), position(2, 7)), "another incarnation is never a later observation");
+    }
+
+    #[test]
+    fn a_permit_stands_only_under_the_roots_that_are_observed_at_its_decision() {
+        use rtdb_domain::tenant::{AccountIncarnation, TenantSelector};
+        use rtdb_trust::capability::{RootSet, RootStream};
+
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let roots = |set| PoolRoots::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), set, None);
+        let stream = RootStream::new([1; 32], [2; 16]).unwrap();
+        let actor = TenantSelector::Local {
+            realm: realm.clone(), subject: "alice".to_owned(), incarnation: AccountIncarnation::new([5; 16]).unwrap(),
+        };
+        let capability = PermitOrigin::Capability { actor: actor.clone(), member: [3; 32] };
+        let configured = PermitOrigin::Configured { actor, grant: [3; 32] };
+
+        let first = RootSet::genesis();
+        let admitted = standing(&roots(first.clone()).in_stream(stream), &capability).unwrap();
+        assert_eq!(admitted, stream.position(first.version()).unwrap());
+        assert!(!covers(admitted, stream.position(first.version() + 1).unwrap()), "a later root set refuses the earlier Permit");
+        assert!(standing(&roots(first.clone()), &capability).is_err(), "no Permit stands outside an authority epoch");
+        assert!(standing(&roots(first).in_stream(stream), &configured).is_err(), "no policy is recorded yet");
     }
 }

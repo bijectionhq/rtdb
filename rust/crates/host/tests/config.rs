@@ -592,6 +592,10 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
             Ok(rtdb_writer::writer::firing_gate::Observed::Withhold)
         }
 
+        fn require_current(&self, _: &rtdb_format::event::EventAdmission) -> rtdb_value::error::Result<()> {
+            Err(rtdb_trust::trust_roots::unavailable())
+        }
+
         fn withheld(&self) -> rtdb_value::error::Anomaly { rtdb_trust::trust_roots::unavailable() }
     }
 

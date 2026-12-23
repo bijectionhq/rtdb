@@ -22,6 +22,8 @@ use crate::{
 
 pub mod follower;
 
+/// How long one read of the root registers admits, counted from its start through a host suspend: a removed root admits no
+/// longer than this after its removal (Lean `RTDB.Trust.RootStaleness.thirty_seconds`).
 pub const ROOT_SET_REFRESH: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 

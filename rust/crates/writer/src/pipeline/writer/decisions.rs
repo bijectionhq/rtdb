@@ -1490,6 +1490,10 @@ impl WriterCore {
             }
             order => (order, false),
         };
+        // A writer without this port is in no cell, so no roots admitted the write.
+        if let (Some(admission), Some(authority)) = (&request.write_admission, &self.options.firing_authority) {
+            authority.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
+        }
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             Box::pin(self.require_granted_scope(request, epoch, erases)).await.map_err(Anomaly::with_prior_use_unknown)?;
             self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;

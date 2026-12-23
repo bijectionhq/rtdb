@@ -207,6 +207,7 @@ import RTDB.Trace.Temporal
 import RTDB.Query.All
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
+import RTDB.Trust.RootStaleness
 import RTDB.Transaction.ClaimPair
 import RTDB.Transaction.SeriesInstant
 import RTDB.Transaction.StagedPresent
