@@ -11,7 +11,7 @@ rust/crates/auth/src/oidc.rs	principal	shell	authenticate_token and admit decide
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
-rust/crates/blob/src/io_region.rs	read_async_sized	shell	keeps the owner and the target in the context and runs the work through run_async_sized; open callees: with_held_view (this file), run_until_cancelled (this file)
+rust/crates/blob/src/io_region.rs	read_async_sized	shell	keeps the owner and the target in the context and runs the work through run_async_sized; open callees: with_held_view (this file)
 rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: run_admitted_unclassified (this file), classify (blob/src/read_lease.rs)
 rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: classify (blob/src/read_lease.rs)
 rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it; open callees: run_async_admitted (this file), admit_scheduled (this file)
@@ -634,6 +634,22 @@ rust/crates/grpc/src/server.rs	poll_shutdown	shell	shuts the stream down after c
 rust/crates/grpc/src/server.rs	poll_write	shell	writes to the stream after check, which tells whether the connection ended; open callees: check (this file)
 rust/crates/grpc/src/server.rs	run	shell	passes the router to the incoming connections; open callees: serve (this file)
 rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
+rust/crates/history/src/admission.rs	apply	shell	require_reads decides for both sides; then the schemas are joined; open callees: require_reads (this file)
+rust/crates/history/src/admission.rs	fold	shell	decodes the section and passes it to apply
+rust/crates/history/src/admission.rs	require_readable_by	shell	require_reads decides; open callees: require_reads (this file)
+rust/crates/history/src/admission.rs	restore	shell	require_reads decides over the decoded section; open callees: require_reads (this file)
+rust/crates/history/src/basis.rs	finish	shell	check_time_floor decides; open callees: check_time_floor (this file)
+rust/crates/history/src/basis.rs	open_basis	shell	select_basis and finish decide around the caller's read; open callees: select_basis (this file), open (history/src/certificate.rs)
+rust/crates/history/src/basis.rs	open_basis_async	shell	select_basis and finish decide around the caller's read; open callees: select_basis (this file)
+rust/crates/history/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
+rust/crates/history/src/fork_filter.rs	try_from	shell	check decides; open callees: check (this file)
+rust/crates/history/src/frame_facts.rs	birth	shell	require_aligned decides; open callees: require_aligned (this file), birth (history/src/certificate.rs or history/src/frame_header.rs)
+rust/crates/history/src/frame_facts.rs	home_version	shell	require_aligned decides; the version line names the version; open callees: require_aligned (this file), coordinates (history/src/frame_header.rs)
+rust/crates/history/src/frame_facts.rs	verify	shell	authenticate_frame decides; open callees: authenticate_frame (history/src/writer_evidence.rs)
+rust/crates/history/src/history_pin.rs	past_fence	shell	lapse::lapsed decides
+rust/crates/history/src/writer_evidence.rs	holds	shell	the seal's holds decides; open callees: holds (history/src/history_pin.rs)
+rust/crates/history/src/writer_evidence.rs	verify_writer	shell	certificate::verify_writer decides; open callees: verify_writer (history/src/certificate.rs)
+rust/crates/history/src/writer_evidence/path.rs	verify	shell	checked decides over the fields of the header
 rust/crates/host/src/config/bounded.rs	visit_some	shell	passes the call to deserialize
 rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
 rust/crates/host/src/config/hosted.rs	check	shell	passes the document and the embedded contract to check_value, which decides; open callees: check_value (this file)
