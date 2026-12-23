@@ -1251,7 +1251,7 @@ pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob:
 /// through here, so none takes a late root. The name has a register of its own, apart from the root register of the
 /// database, so the answer stands where that one is lost. The name is asked after the read: an object that arrived late is
 /// read after the close.
-pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead) -> rtdb_blob::error::Result<Option<Bytes>> {
+pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Option<Bytes>> {
     let bytes = store.read_object(key, read).await?;
     if store.name_is_closed(key).await? {
         tracing::debug!(object = %key, "Passing over a root object whose name is closed");
