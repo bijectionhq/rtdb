@@ -1413,6 +1413,8 @@ In the embedded store an erase now also takes the place, the series id and the l
 The embedded feed gives the edits of a series within one commit in the order of the submission, as the hosted feed does.
 The embedded snapshot has format 9, and an engine of this release refuses an earlier one by name.
 A snapshot that an earlier build wrote after an erase can still hold them. No engine takes it over any more, and the old file is the owner's to delete.
+In the embedded store a series that loses its last sample to a delete or a trim now leaves the state with that commit. Until now its place and its series id stayed there without a sample, where no erase found them, and every later snapshot held them.
+A snapshot file that an earlier build exported can still hold them. This engine opens it without such a series, and the next export is free of it. Export again and delete the old file.
 An erase in the embedded store that reached a row is now answered as pending with `family_masked`, also past `erase_by`. It was answered as purged, although the key of the row stays in the row history, in the feed and in every later snapshot.
 The key goes when `MemoryDatabase::reclaim` raises the floor to the commit of the erase or above it, and the erase is answered as purged from then on. No further commit is needed, so an idle database settles too.
 The receipt of a write that ended a deadline, such as the drop of a table, lists the key of its row. An erase of that row now takes the answer of that receipt too, and a retry gets `RetryUnverifiable`.

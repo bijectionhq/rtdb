@@ -588,6 +588,8 @@ fn decode_entry_with_mode(
             if version.0 > at || sample.is_erased(|unit| closed.contains(unit)) { return Err(invalid()); }
             if rows.insert(sample.at_micros, (version, sample)).is_some() { return Err(invalid()); }
         }
+        // An earlier build kept the address of a series that had lost every sample.
+        if rows.is_empty() { continue; }
         let series = read::series::IndexedTimeline::from_timeline(rows);
         if state.instant_series.insert(key, Arc::new(series)).is_some() { return Err(invalid()); }
     }

@@ -804,6 +804,28 @@ mod tests {
         clean.require_history(Version(6), 0, std::iter::empty())
     }
 
+    /// A trimmed sample keeps its slot, and with it its units, after the floor has passed the trim. So an erase finds the series.
+    #[test]
+    fn a_series_trimmed_and_settled_before_the_erase_leaves_no_address() -> Result<()> {
+        let person = |edit: Edit| Edit { place: b"place-person".to_vec(), series_id: b"series-person".to_vec(), ..edit };
+        let trim = Edit { op: Op::Span { from: 0, to: None }, ..put(1, 1) };
+        let table = trim.table.table_ref();
+        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let mut manifest = InstantSeriesManifest::replay(&[
+            tx(1, vec![person(put(1, 1)), person(put(2, 1))]), tx(2, vec![person(trim)]), tx(3, vec![put(5, 2)]),
+        ])?;
+        manifest.compact_through(Version(3))?;
+        let names = |manifest: &InstantSeriesManifest| -> Result<bool> {
+            let bytes = manifest.encode_standalone()?;
+            Ok([b"place-person".as_slice(), b"series-person"].iter().any(|part| bytes.windows(part.len()).any(|window| window == *part)))
+        };
+        assert!(names(&manifest)?);
+        let (clean, _) = manifest.close_at(Version(4), &[UnitDigest::of(&[1; 8])].into())?;
+        assert!(!names(&clean)?);
+        assert_eq!(clean.series.len(), 1);
+        Ok(())
+    }
+
     /// Unrun.
     #[test]
     fn a_fork_with_a_valid_time_cap_names_no_sample_that_it_does_not_hold() -> Result<()> {

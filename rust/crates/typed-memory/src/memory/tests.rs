@@ -12764,6 +12764,53 @@ fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
 }
 
 #[test]
+fn a_series_that_lost_its_last_sample_before_the_erase_leaves_no_address() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+
+    let key = || (table(), b"place-person".to_vec(), b"series-person".to_vec());
+    let edit = |op| {
+        let (table, place, series_id) = key();
+        Mutation::InstantSeries(Edit { table, place, series_id, key_payload: vec![7], label: vec![1], op })
+    };
+    let put = |at_micros| edit(Op::Put(Sample {
+        at_micros, value: vec![1], label: vec![1], units: [b"unit/gone".to_vec()].into(),
+        accepted_micros: None, expires_micros: None, expires_after_micros: None,
+    }));
+    for last in [Op::Point(20), Op::Span { from: 0, to: None }] {
+        let mut db = series_hold_database();
+        apply(&mut db, 2, vec![put(10), put(20)]);
+        apply(&mut db, 3, vec![edit(Op::Point(10))]);
+        assert_eq!(db.state.instant_series[&key()].len(), 1);
+        apply(&mut db, 4, vec![edit(last)]);
+        assert!(!db.state.instant_series.contains_key(&key()));
+
+        apply(&mut db, 5, vec![erase_unit(b"unit/gone")]);
+        for bytes in [db.export_full_snapshot_bytes(), db.export_snapshot_bytes()] {
+            let bytes = bytes.unwrap();
+            for part in [b"place-person".as_slice(), b"series-person"] {
+                assert!(!bytes.windows(part.len()).any(|window| window == part));
+            }
+        }
+    }
+}
+
+/// The state of an earlier build, which kept the address of a series without samples.
+#[test]
+fn a_snapshot_with_an_empty_series_opens_without_its_address() {
+    let mut db = series_hold_database();
+    let key = (table(), b"place-person".to_vec(), b"series-person".to_vec());
+    Arc::make_mut(&mut db.state).instant_series.insert(key, Arc::default());
+    let head = db.head;
+    Arc::make_mut(db.history.get_mut(&head).unwrap()).state = Arc::clone(&db.state);
+
+    let names = |bytes: &[u8]| bytes.windows(13).any(|window| window == b"series-person");
+    let (full, materialized) = (db.export_full_snapshot_bytes().unwrap(), db.export_snapshot_bytes().unwrap());
+    assert!(names(&full) && names(&materialized));
+    assert!(!names(&MemoryDatabase::from_full_snapshot_bytes([9; 32], &full).unwrap().export_full_snapshot_bytes().unwrap()));
+    assert!(!names(&MemoryDatabase::from_snapshot_bytes([9; 32], &materialized).unwrap().export_snapshot_bytes().unwrap()));
+}
+
+#[test]
 fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     use rtdb_typed::instant::{Edit, Op, Sample};
     use rtdb_value::labels::LabelScope;

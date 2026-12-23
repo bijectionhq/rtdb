@@ -2155,6 +2155,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A block summary cannot establish which individual samples survive.
 -- A physical rewrite keeps the original creation version and projects the compacted base and every later retraction through the same surviving slot order.
 -- The same closure removes payloads from retained change delivery and from every embedded snapshot.
+-- A series without a sample is absent from the state of an embedded cut, because an erase finds the address of a series only by its samples.
 -- An embedded purge takes the address from each retained edit of an instant series that put or removed an erased sample, as the persisted rewrite does.
 -- Such an edit keeps an address only where it ended a sample that stands, and otherwise it names its table alone.
 -- A removal in the oldest retained cut can have removed an erased sample that no cut shows, so there too it keeps its address only for a sample that stands.
