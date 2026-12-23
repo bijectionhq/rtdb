@@ -69,6 +69,11 @@ impl AnswerReplays {
         }
     }
 
+    /// Whether the judge asked for an answer that [`Self::read_pending`] has not compared yet.
+    pub(crate) fn awaits_reads(&self) -> bool {
+        self.reads().values().any(|read| matches!(read, Read::Requested(_)))
+    }
+
     pub async fn read_pending(&self, buffers: &Arc<BufferPool>, admission: &mut Admission) -> Result<()> {
         let Some((head, time)) = self.predecessor.get() else { return Ok(()); };
         let pending: Vec<_> = {

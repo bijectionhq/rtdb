@@ -198,13 +198,20 @@ pub fn dispatch_request(
         Request::Write(write) => write.adapter_submit().map(|(_, submit)| submit),
         _ => None,
     };
+    let replays = context.write.answer_replays;
     let resolved = state::prepare(head, memory, reads, submit, RequestDecision { request, context })?;
     Ok(match resolved {
         Resolved::Answered(receipt) => Dispatched::Answered(receipt),
         Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
-        Resolved::NeedReads(keys) => Dispatched::NeedReads(keys),
+        Resolved::NeedReads(keys) => Dispatched::NeedReads(progressing(keys, replays.is_some_and(|replays| replays.awaits_reads()))?),
         Resolved::Decided(prepared) => Dispatched::Decided(prepared),
     })
+}
+
+/// The reads of one more round. A round that names no key and no answer to replay would decide the same for ever, so it is refused.
+fn progressing(keys: BTreeSet<ReadKey>, awaits_answers: bool) -> Result<BTreeSet<ReadKey>> {
+    if keys.is_empty() && !awaits_answers { return Err(crate::errors::invalid_record()); }
+    Ok(keys)
 }
 
 struct RequestDecision<'a> {
@@ -383,6 +390,16 @@ mod tests {
             request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_round_that_asks_for_nothing_is_refused_unless_an_answer_is_awaited() {
+        let key = BTreeSet::from([ReadKey::BatchTime { pos: 1 }]);
+        for awaits_answers in [false, true] {
+            assert_eq!(progressing(key.clone(), awaits_answers).unwrap(), key);
+        }
+        assert!(progressing(BTreeSet::new(), true).unwrap().is_empty());
+        assert_eq!(progressing(BTreeSet::new(), false).unwrap_err(), crate::errors::invalid_record());
     }
 
     #[tokio::test]
