@@ -384,8 +384,6 @@ pub struct MetadataBuilder {
 enum SketchFold {
     Off,
     Folding(BTreeMap<String, Vec<u8>>),
-    /// A leaf was installed from prepared statistics, whose page the builder never saw, so the file carries none.
-    Incomplete,
 }
 
 struct LeafMetadata {
@@ -393,25 +391,6 @@ struct LeafMetadata {
     rows: usize,
     temporal: crate::trie::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
-}
-
-/// L0 page statistics with page-relative child offsets and a retained allocation.
-#[derive(Clone)]
-pub struct PreparedLeafMetadata(Arc<(LeafMetadata, StatsSeed, Arc<MemoryReservation>)>);
-
-impl PreparedLeafMetadata {
-    pub fn new(batch: &RecordBatch, memory: &Arc<MemoryBudget>, seed: StatsSeed) -> Result<Self> {
-        let mut reservation = memory.reserve(page_metadata_reservation(batch, false)?)?;
-        let page = LeafMetadata::measure(batch, false, Blooms { all: false, seed }, 0)?;
-        retain_leaf_metadata(&mut reservation, &page.columns)?;
-        Ok(Self(Arc::new((page, seed, reservation))))
-    }
-}
-
-fn retain_leaf_metadata(reservation: &mut Arc<MemoryReservation>, columns: &LeafColumns) -> Result<()> {
-    let retained = retained_node_bytes(&MetadataNode::Leaf { data_page_index: 0, columns: columns.clone() })?;
-    let reserved = crate::ipc::funded::sole_grant(reservation)?;
-    if retained > reserved.bytes() { reserved.grow_to(retained) } else { reserved.shrink_to(retained) }
 }
 
 fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize> {
@@ -531,39 +510,20 @@ impl MetadataBuilder {
         let sketched = match &self.sketches {
             SketchFold::Folding(sketches) =>
                 Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
-            SketchFold::Off | SketchFold::Incomplete => None,
+            SketchFold::Off => None,
         };
-        let index = self.append_leaf(&page, page.columns.clone())?;
+        let index = self.append_leaf(page)?;
         if let Some(sketches) = sketched { self.sketches = SketchFold::Folding(sketches); }
         Ok(index)
     }
 
-    /// Installs earlier L0 statistics at their actual position in the metadata file.
-    pub fn write_prepared_leaf(&mut self, prepared: &PreparedLeafMetadata, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
-        let (page, seed, retained) = prepared.0.as_ref();
-        if self.recency_branches || self.blooms.all { return Err(invalid("Prepared statistics require L0 metadata")); }
-        if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
-        if matches!(self.sketches, SketchFold::Folding(_)) { self.sketches = SketchFold::Incomplete; }
-        let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let LeafSource::Page(columns, physical, _) = page.columns.0.as_ref() else { return Err(invalid("Prepared statistics are not from a page")); };
-        if base == 0 || !crate::statistics::has_child_offsets(columns) {
-            return Ok((self.append_leaf(page, page.columns.clone())?, Arc::clone(retained)));
-        }
-        let mut reservation = memory.reserve(retained.bytes())?;
-        let columns = crate::statistics::offset_page_children(columns, base)?;
-        let columns = LeafColumns(Arc::new(LeafSource::Page(columns, Arc::clone(physical), self.column_count)));
-        retain_leaf_metadata(&mut reservation, &columns)?;
-        let index = self.append_leaf(page, columns)?;
-        Ok((index, reservation))
-    }
-
-    fn append_leaf(&mut self, page: &LeafMetadata, columns: LeafColumns) -> Result<usize> {
-        let LeafSource::Page(records, _, _) = columns.0.as_ref() else { return Err(invalid("A new leaf requires page statistics")); };
+    fn append_leaf(&mut self, page: LeafMetadata) -> Result<usize> {
+        let LeafSource::Page(records, _, _) = page.columns.0.as_ref() else { return Err(invalid("A new leaf requires page statistics")); };
         let column_count = self.column_count.checked_add(records.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
         i32::try_from(column_count).map_err(invalid)?;
         let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
         i32::try_from(self.page_count).map_err(invalid)?;
-        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns })?;
+        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns: page.columns })?;
         self.column_count = column_count;
         self.page_count += 1;
         self.row_count = row_count;
@@ -606,7 +566,7 @@ impl MetadataBuilder {
 
     /// Admits schema construction and serialization for the accumulated metadata.
     pub fn serialization_bound(&self) -> Result<usize> {
-        let held = match &self.sketches { SketchFold::Folding(sketches) => Some(sketches), SketchFold::Off | SketchFold::Incomplete => None };
+        let held = match &self.sketches { SketchFold::Folding(sketches) => Some(sketches), SketchFold::Off => None };
         let sketches = held.into_iter().flatten().try_fold(0usize, |bytes, (name, sketch)| {
             name.len().checked_add(sketch.len()).and_then(|size| size.checked_mul(4)).and_then(|size| size.checked_add(64))
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)
@@ -656,7 +616,7 @@ impl MetadataBuilder {
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {
             SketchFold::Folding(sketches) => file.with_column_sketches(sketches)?,
-            SketchFold::Off | SketchFold::Incomplete => file,
+            SketchFold::Off => file,
         };
         Ok((file, metadata))
     }

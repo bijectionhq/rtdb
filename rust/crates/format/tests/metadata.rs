@@ -292,11 +292,11 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 }
 
 #[test]
-fn prepared_membership_covers_repeated_deletes_erases_and_both_iid_extremes() {
+fn the_membership_of_a_page_covers_repeated_deletes_erases_and_both_iid_extremes() {
     use std::io::Cursor;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file,
-        metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory, run_index::RunIndexRef};
+        metadata::MetadataBuilder, page_directory::PageDirectory, run_index::RunIndexRef};
     use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let event = |iid, operation| StoredEvent { admission: None, position: None, origin: None, commit_position: 0,
@@ -310,8 +310,7 @@ fn prepared_membership_covers_repeated_deletes_erases_and_both_iid_extremes() {
     let data = write_file(&batch.schema(), &[batch.clone()]).unwrap();
     let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
     let mut builder = MetadataBuilder::new(false, false, seed);
-    let prepared = PreparedLeafMetadata::new(&batch, &memory, seed).unwrap();
-    let (_, _charge) = builder.write_prepared_leaf(&prepared, &memory).unwrap();
+    builder.write_leaf(&batch).unwrap();
     let metadata = builder.finish(1).unwrap().0;
     for children in [None, Some([Some(0), Some(0), None, None])] {
         let mut builder = MetadataBuilder::new(false, false, seed);
@@ -387,7 +386,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use std::io::Cursor;
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, ipc::write_file, metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_value::{id::Iid, time::Interval};
 
     let put = |iid: u8, value: i64| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
@@ -395,7 +394,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
         operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
     let columns = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::I64))]);
     let first = copy_event_batch_with_recency(&[put(1, 10), put(2, 20)], Some(columns.clone()), None, true).unwrap();
-    let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], Some(columns.clone()), None, true).unwrap();
+    let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], Some(columns), None, true).unwrap();
     let data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
     let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
@@ -419,13 +418,6 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let mut flushed = MetadataBuilder::new(true, true, seed);
     flushed.write_leaf(&first).unwrap();
     assert_eq!(flushed.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a builder not asked to sketch, as a flush's, carries none");
-
-    let without_recency = StoredEvent { recency: None, ..put(1, 10) };
-    let batch = copy_event_batch_with_recency(&[without_recency], Some(columns), None, false).unwrap();
-    let prepared = PreparedLeafMetadata::new(&batch, &memory, seed).unwrap();
-    let mut unseen = MetadataBuilder::new(false, false, seed).sketching();
-    unseen.write_prepared_leaf(&prepared, &memory).unwrap();
-    assert_eq!(unseen.finish(35 * 86_400_000_000).unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");
 }
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.

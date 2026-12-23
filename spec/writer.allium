@@ -1180,7 +1180,6 @@ rule FlushOnBytesOrAge {
     -- When the opened root already includes the own cut, material replay needs only the retained singleton projections.
     -- Native entry authentication and equality of the complete opened root publication remain separate obligations.
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
-    -- Prepared leaf statistics retain the same funded membership through serialization.
     -- The writer resolves lineage erases after upload and selects the exact table erase witnesses required by the current catalog.
     -- That one resolution supplies both the plan's observed erase mark and the masks of any repeated upload, with no ledger read between them.
     -- A policy worker repeats an overtaken upload under those masks, records every selected keyring's names in order and encodes the whole table group before any table append.
