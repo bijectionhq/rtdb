@@ -44,6 +44,19 @@ const INVERT: usize = 2;
 const IJ_TO_POS: [[u64; 4]; 4] = [[0, 1, 3, 2], [0, 3, 1, 2], [2, 3, 1, 0], [2, 1, 3, 0]];
 const POS_TO_IJ: [[u64; 4]; 4] = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]];
 const POS_TO_ORIENTATION: [usize; 4] = [SWAP, 0, 0, SWAP | INVERT];
+/// The two tables are inverse in each orientation, so each step of `face_ij`
+/// undoes the step of `from_face_ij` at that level and both go on in the same
+/// orientation.
+const _: () = {
+    let mut at = 0;
+    while at < 16 {
+        let (orientation, step) = (at / 4, at % 4);
+        assert!(POS_TO_IJ[orientation][IJ_TO_POS[orientation][step] as usize] == step as u64);
+        assert!(IJ_TO_POS[orientation][POS_TO_IJ[orientation][step] as usize] == step as u64);
+        assert!(orientation ^ POS_TO_ORIENTATION[step] < 4);
+        at += 1;
+    }
+};
 
 /// Padding of every cell test in face coordinates s and t: 2^-40, against a
 /// direction's rounding in s of about 1e-15 and a leaf's width of 2^-27.

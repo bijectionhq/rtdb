@@ -106,7 +106,8 @@ impl KeyTypes {
 }
 /// Whether comparing keys of these types is a total preorder that never fails.
 /// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.
-/// Interval comparisons can refuse months, and integers compare exactly among themselves but through doubles against inexact numbers.
+/// Interval comparisons can refuse months, so they are left out.
+/// Numbers of every type compare by their exact values, so a key that mixes integers with other numbers is a total preorder too. It is left out here, and such a sort reads all its input.
 fn orders_consistently(types: &[LogicalType]) -> bool {
     use rtdb_value::logical::ScalarType as S;
     types.iter().all(|ty| {

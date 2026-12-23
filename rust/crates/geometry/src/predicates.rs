@@ -338,12 +338,11 @@ pub enum CoverPredicate {
 impl CoverPredicate {
     /// Metres beyond the region's bounds that hold every row this predicate
     /// accepts when the row's accuracy is at most `accuracy_m` (zero for a
-    /// shape). Non-decreasing in `accuracy_m`. Rows accepted within
-    /// [`crate::TOLERANCE`] degrees are held by the cover's larger degree pad,
-    /// not by these metres.
+    /// shape). Non-decreasing in `accuracy_m`. The rounding of a direction to
+    /// its cell is held by the padding of each cell, not by these metres.
     pub fn reach(self, accuracy_m: f64) -> f64 {
         match self {
-            // Membership and touching are decided within TOLERANCE degrees.
+            // Membership and touching are decided exactly on the directions.
             Self::Touches => 0.0,
             // `classify` and `classify_box` report "uncertain" through
             // `within_slack(boundary, accuracy)`, and a position outside the
