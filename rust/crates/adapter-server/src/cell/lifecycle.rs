@@ -374,6 +374,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_context("name", taken.name.clone().into()),
         Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
+        Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
         Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
         Reason::FounderUndeclared(_) => Anomaly::from_code(Kind::NotFound(NotFoundKind::FounderUndeclared).code(), "The founder has no committed declaration entry"),
         Reason::FounderAuthorityIntegrity(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity).code(), "The founder entry could not be authenticated"),

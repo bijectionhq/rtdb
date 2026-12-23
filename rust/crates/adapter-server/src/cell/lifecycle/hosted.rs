@@ -16,7 +16,7 @@ use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
-    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NameRecord, Pool, ScopeRef,
+    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NameRecord, NamedRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty, TerminalDecision};
@@ -155,13 +155,7 @@ impl LifecycleApi {
         holds: HoldStatement,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
-        let db = match self.desk.records().name(&self.pool, name.as_str()).await.map_err(|e| refusal(&e))? {
-            Some(observed) => match observed.value {
-                NameRecord::Bound { db, .. } | NameRecord::Dropped { db, .. } => db,
-                _ => return Err(gone(GoneCause::Unspecified)),
-            },
-            None => return Err(gone(GoneCause::Unspecified)),
-        };
+        let db = self.installed(&name, holds.dropped).await?;
         let holds = DropHolds::ordered(holds, db).map_err(|e| refusal(&e))?;
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
@@ -179,6 +173,40 @@ impl LifecycleApi {
         match self.desk.admit(caller, &key, now, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
+        }
+    }
+
+    /// The database that `name` serves or served in this pool, read from the cell's route and from the binding in the pool of
+    /// that route. A name that a move just left is read again through its new route. `asked` is the database that the caller
+    /// means. It decides what a name without a route is told, because a birth binds its name last.
+    async fn installed(&self, name: &DatabaseName, asked: Db) -> Reply<Db> {
+        let records = self.desk.records();
+        for _ in 0..2 {
+            let route = records.read_named_route(self.desk.cell(), name.as_str()).await.map_err(|error| refusal(&error))?;
+            let Some(route) = route.map(|route| route.value) else {
+                return Err(self.unserved(asked, |birth| birth.name.as_deref() == Some(name.as_str())).await);
+            };
+            let state = records.name(&route.pool, name.as_str()).await.map_err(|error| refusal(&error))?;
+            match state.map(|observed| observed.value) {
+                Some(NameRecord::Moved { .. }) => {}
+                Some(NameRecord::Bound { db, .. } | NameRecord::Dropped { db }) if route.pool == self.pool => return Ok(db),
+                Some(NameRecord::Bound { .. } | NameRecord::Dropped { .. }) =>
+                    return Err(crate::cell::heads::moved(route.pool, route.generation)),
+                Some(NameRecord::Retiring { db, .. }) => return Err(self.unserved(db, |_| true).await),
+                None => return Err(self.unserved(route.database, |_| true).await),
+            }
+        }
+        Err(unavailable())
+    }
+
+    /// The answer about a database that no head or name shows. It is gone only without a birth record, which disposal deletes
+    /// last. While that record stands, the birth or the disposal is under way, and the caller asks again. `tells` says whether
+    /// the caller may learn from the birth record that it stands.
+    async fn unserved(&self, db: Db, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
+        match self.desk.records().binding(self.desk.cell(), db).await {
+            Ok(Some(binding)) if tells(&binding.birth) => unavailable(),
+            Ok(_) => gone(GoneCause::Unspecified),
+            Err(error) => refusal(&error),
         }
     }
 
@@ -232,7 +260,7 @@ impl LifecycleApi {
             };
             let view = match self.desk.read(caller, read).await {
                 Ok(LifecycleReadAnswer::Forks(Some(view))) => view,
-                Ok(LifecycleReadAnswer::Forks(None)) => return Err(gone(GoneCause::Unspecified)),
+                Ok(LifecycleReadAnswer::Forks(None)) => return Err(self.unserved(scope.database_id, |_| true).await),
                 Ok(_) => return Err(unavailable()),
                 Err(error) => return Err(refusal(&error)),
             };
@@ -634,6 +662,7 @@ impl LifecycleApi {
                     };
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(self.decided_end(db, &decision).await),
+                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(self.unserved(db, |_| true).await),
                         Ok(LifecycleReadAnswer::Terminal(replay)) => {
                             render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(refusal(&e)))
                         }
@@ -675,10 +704,10 @@ impl LifecycleApi {
                     Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView { standing: Standing::Ended(decision), .. }))) =>
                         Err(self.decided_end(scope.database_id, &decision).await),
                     Ok(LifecycleReadAnswer::Head(Some(view))) => {
-                        render_standing_read(scope, &view.standing, &self.pool, self.desk.cell())
+                        render_standing_read(scope, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
                             .unwrap_or_else(|error| Err(refusal(&error)))
                     }
-                    Ok(LifecycleReadAnswer::Head(None)) => Err(gone(GoneCause::Unspecified)),
+                    Ok(LifecycleReadAnswer::Head(None)) => Err(self.unserved(scope.database_id, |_| true).await),
                     Ok(_) => Err(unavailable()),
                     Err(error) => Err(refusal(&error)),
                 }
@@ -942,14 +971,18 @@ fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
 }
 
 /// Answers for the scope `asked`. A retired epoch is gone, whatever stands now, unless it is the suspended one: a caller that
-/// asks what became of its suspension must not be told that its scope still runs. A suspension of another epoch is refused
-/// with its own scope.
-fn render_standing_read(asked: ScopeRef, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<Done>> {
+/// asks what became of its suspension must not be told that its scope still runs. That refusal carries the scope of the
+/// `current` epoch, so that nobody takes the database for an ended one. A suspension of another epoch is refused with its own
+/// scope.
+fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<Done>> {
     if let Standing::Live { service, .. } = standing
         && asked.writer_epoch <= service.retired_through()
         && service.suspension_identity().is_none_or(|identity| identity.writer_epoch != asked.writer_epoch)
     {
-        return Ok(Err(gone(GoneCause::Unspecified)));
+        return Ok(Err(Reason::Gone(proto::refusal::Gone {
+            cause: GoneCause::Unspecified.into(), rescope: None,
+            current_scope: Some(placed_scope(ScopeRef { writer_epoch: current, ..asked }, pool, cell)),
+        })));
     }
     Ok(match standing {
         Standing::Live { service: Service::Suspended { identity, fence: cut, .. }, .. } if identity.writer_epoch != asked.writer_epoch => {
@@ -983,7 +1016,7 @@ fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell: &Cell) ->
     use proto::forks_page::More;
 
     let receipt = if view.head.standing.is_ended() { None } else {
-        match render_standing_read(asked, &view.head.standing, pool, cell)? {
+        match render_standing_read(asked, view.head.writer_epoch, &view.head.standing, pool, cell)? {
             Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))) => Some(receipt),
             Ok(_) => None,
             Err(reason) => return Ok(Err(reason)),
@@ -1054,7 +1087,8 @@ fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Reply<Done>
             render_terminal_sealed(db, evidence).map(|reply| reply.map(Done::TerminalSealed))
         }
         TerminalReplay::Ended(decision) => Ok(Err(told_end(db, &DatabaseEnd::decided(decision, None)))),
-        TerminalReplay::Gone => Ok(Err(gone(GoneCause::Unspecified))),
+        // Only the birth record tells whether an absent head is an end (`LifecycleApi::unserved`).
+        TerminalReplay::Gone => Ok(Err(unavailable())),
     }
 }
 
@@ -1171,7 +1205,7 @@ mod tests {
             quarantine: None,
             retired_move: None,
         };
-        let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &suspended, &pool, &cell).unwrap().unwrap();
+        let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, 4, &suspended, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Suspended(receipt)) = read else {
             panic!("expected suspended read");
         };
@@ -1182,15 +1216,16 @@ mod tests {
         })));
         assert_eq!(super::super::placed_ref(receipt.scope.as_ref()).map(|s| s.writer_epoch), Some(4));
 
-        let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, &suspended, &pool, &cell).unwrap();
+        let other = render_standing_read(ScopeRef { database_id: db, writer_epoch: 3 }, 4, &suspended, &pool, &cell).unwrap();
         assert!(matches!(other, Err(Reason::Suspended(_))), "a scope that is not the suspended one gets no receipt");
 
         let resumed = suspended.after_restore(4).unwrap().expect("a restore ends the suspension");
-        let ended = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, &resumed, &pool, &cell).unwrap();
-        assert!(matches!(ended, Err(Reason::Gone(_))), "the suspended epoch is retired, so its scope does not run");
+        let ended = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, 5, &resumed, &pool, &cell).unwrap();
+        let Err(Reason::Gone(retired)) = ended else { panic!("the suspended epoch is retired, so its scope does not run") };
+        assert_eq!(super::super::placed_ref(retired.current_scope.as_ref()).map(|scope| scope.writer_epoch), Some(5), "the database lives");
 
         let asked = ScopeRef { database_id: db, writer_epoch: 5 };
-        let running = render_standing_read(asked, &resumed, &pool, &cell).unwrap().unwrap();
+        let running = render_standing_read(asked, 5, &resumed, &pool, &cell).unwrap().unwrap();
         let Done::SuspensionRead(SuspensionRead::Running(scope)) = running else {
             panic!("expected running read");
         };
@@ -1201,7 +1236,7 @@ mod tests {
             (TerminalDecision::Split { children: Vec::new(), end_position: 9, evidence_digest: [0; 32] }, GoneCause::Ended),
             (TerminalDecision::Lost { successor: uuid::Uuid::from_u128(8), end_position: 9 }, GoneCause::Lost),
         ] {
-            let Err(Reason::Gone(told)) = render_standing_read(asked, &Standing::Ended(decision), &pool, &cell).unwrap() else {
+            let Err(Reason::Gone(told)) = render_standing_read(asked, 5, &Standing::Ended(decision), &pool, &cell).unwrap() else {
                 panic!("an ended database has no suspension");
             };
             assert_eq!(told.cause, i32::from(cause), "each end is told as what it is");

@@ -219,6 +219,16 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("invisible-name", law, original, (mutant,))
 
+    def test_a_delete_answers_gone_only_without_a_birth_record(self):
+        law = "a delete answers gone only without a birth record, and follows the route of the name"
+        for original, mutants in (
+            ("Some(NameRecord::Retiring { db, .. }) => return Err(self.unserved(db, |_| true).await),",
+             ("Some(NameRecord::Retiring { .. }) => return Err(gone(GoneCause::Unspecified)),",)),
+            ("| NameRecord::Dropped { db }) if route.pool == self.pool =>", ("| NameRecord::Dropped { db }) =>",)),
+            ("Ok(Some(binding)) if tells(&binding.birth) => unavailable(),", ("",)),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", law, original, mutants)
+
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (
             ("pgwire checks installation through the admitted session",

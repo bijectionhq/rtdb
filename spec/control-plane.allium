@@ -1456,6 +1456,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An operator's act on a name reads the route of the name and its binding in that pool from the registers, never from a cache.
 -- A name that a move just left is read again through its new route, and one whose move has no published route yet answers move-in-flight.
 -- So only a name that serves no database answers as gone, and only then does an operator's drop answer as done.
+-- DeleteInstallation reads the same route and binding. A name that another pool binds answers Moved with that pool and its route generation.
+-- A name that is moving, retiring or not bound yet answers Unavailable while the birth record of its database stands, because a birth binds its name last and a disposal deletes that record last. Gone is answered only without that record.
+-- A suspension read, a fork list and a terminal replay that find no head answer by the birth record in the same way.
+-- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives.
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.

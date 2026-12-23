@@ -621,6 +621,9 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     let ended = owner.list_forks(DecodedListForks { after: None, ..later }).await.unwrap();
     assert_eq!(ended.more, Some(More::Never(Empty {})));
 
+    dispatcher.forks.lock().clear();
+    assert_eq!(owner.list_forks(list(None)).await, Err(Reason::Unavailable(Empty {})), "a birth without a head yet is no end");
+
     let reads = dispatcher.reads.lock().len();
     assert_eq!(stranger.list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(bound(8, Access::SHAPE).list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
@@ -1076,4 +1079,44 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(matches!(bound.fork(replay(other, source)).await, Err(Reason::Forbidden(_))));
     assert!(matches!(bound.fork(replay(source, other)).await, Err(Reason::Forbidden(_))));
     assert!(matches!(api.authorize_copy_parent(&capability, &actor, other).await, Err(Reason::Forbidden(_))));
+}
+
+#[tokio::test]
+async fn a_delete_answers_gone_only_once_no_record_of_the_installation_stands() {
+    use rtdb_cell_records::records::{HoldDecision, NamedRecord, RouteClaim};
+
+    let (api, dispatcher, records) = api_harness();
+    let (cell, here, there) = (Cell::new("cell-1"), Pool::new("pool-1"), Pool::new("pool-2"));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: here.clone() };
+    let id = |id| Db(Uuid::from_u128(id));
+    let delete = |name: &str, db| {
+        let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2 };
+        let (api, caller) = (&api, &caller);
+        async move { api.delete_installation(caller, &request, HoldStatement { dropped: db, decision: HoldDecision::NoInstallation }).await }
+    };
+    let retry = Err(Reason::Unavailable(Empty {}));
+    let absent = Err(gone(GoneCause::Unspecified));
+    for (db, name) in [(id(1), "moved"), (id(2), "retiring"), (id(3), "unborn")] {
+        records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    }
+
+    records.bind_name(&cell, &here, "moved", id(1), RouteClaim::Claim).await.unwrap();
+    let bound = records.name(&here, "moved").await.unwrap();
+    records.put_name(&here, "moved", bound.as_ref(), &NameRecord::Moved { db: id(1), pool: there.clone() }).await.unwrap();
+    assert_eq!(delete("moved", id(1)).await, retry, "its new route is not published yet");
+    records.bind_name(&cell, &there, "moved", id(1), RouteClaim::Keep).await.unwrap();
+    records.move_route(&cell, "moved", &here, &there, id(1)).await.unwrap();
+    assert!(matches!(delete("moved", id(1)).await, Err(Reason::Moved(moved)) if moved.pool == "pool-2"));
+
+    records.bind_name(&cell, &here, "retiring", id(2), RouteClaim::Claim).await.unwrap();
+    let bound = records.name(&here, "retiring").await.unwrap();
+    records.put_name(&here, "retiring", bound.as_ref(), &NameRecord::Retiring { db: id(2), route: None }).await.unwrap();
+    assert_eq!(delete("retiring", id(2)).await, retry, "its disposal is under way");
+    records.forget_named(&cell, id(2)).await.unwrap();
+    assert_eq!(delete("retiring", id(2)).await, absent);
+
+    assert_eq!(delete("unborn", id(3)).await, retry, "a birth binds its name last");
+    assert_eq!(delete("unborn", id(4)).await, absent);
+    assert_eq!(delete("another", id(3)).await, absent, "a caller is not told of a database under another name");
+    assert!(dispatcher.acts.lock().is_empty());
 }

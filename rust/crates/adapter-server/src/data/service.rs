@@ -1119,9 +1119,18 @@ impl DataService {
         Ok(())
     }
 
-    /// The database this node's catalog serves under `name`, held for the call and checked attached.
+    /// The database this node's catalog serves under `name`, held for the call and checked attached. Behind pool ingress a
+    /// missing attachment says only that the writer left this node, so the caller asks again.
     fn attachment(&self, admitted: &Admitted, name: &str, ingress: Option<Box<dyn Send + Sync>>) -> Result<(Arc<dyn ServingAttachment>, Held), Status> {
-        let unavailable = || pre(Anomaly::gone("The pool has no binding for this database"));
+        let placed = ingress.is_some();
+        let unavailable = || pre(if placed {
+            Anomaly::from_code(
+                rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(),
+                "The database is not attached on this node, retry",
+            )
+        } else {
+            Anomaly::gone("The pool has no binding for this database")
+        });
         let database = self.0.catalog.serving(name).map_err(|_| unavailable())?;
         database.placed().authorize_provisioned(admitted.principal().tenant_member()).map_err(|_| unavailable())?;
         let held = Held { _ingress: ingress };

@@ -24,7 +24,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/service.rs"],
       "require": {
-        "Data catalog uses the same missing binding reply for absence and tenant denial": "let unavailable = \\|\\| pre\\(Anomaly::gone\\(\"The pool has no binding for this database\"\\)\\);\\s*let database = self\\.0\\.catalog\\.serving\\(name\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;\\s*database\\.placed\\(\\)\\.authorize_provisioned\\(admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;"
+        "Data catalog uses the same missing binding reply for absence and tenant denial": "let placed = ingress\\.is_some\\(\\);\\s*let unavailable = \\|\\| pre\\(if placed \\{\\s*Anomaly::from_code\\([^;]*?UnavailableKind::Unavailable\\)\\.code\\(\\),[^;]*?\\} else \\{\\s*Anomaly::gone\\(\"The pool has no binding for this database\"\\)\\s*\\}\\);\\s*let database = self\\.0\\.catalog\\.serving\\(name\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;\\s*database\\.placed\\(\\)\\.authorize_provisioned\\(admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;"
       }
     },
     {

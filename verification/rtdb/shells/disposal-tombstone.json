@@ -303,6 +303,14 @@
       "require": {
         "the readers of a database are read from its closed register first and from the family register last": "async fn relatives\\([\\s\\S]*?lineage::forks_of_closed\\(store, member\\)\\.await\\?[\\s\\S]*?lineage::Forks::Open if member == database => return Ok\\(Relatives::Open\\),[\\s\\S]*?lineage::descendants\\(store, founder\\)\\.await\\?[\\s\\S]*?if !living\\.is_subset\\(&members\\) \\{ return Ok\\(Relatives::UnderWay\\); \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?Some\\(NameRecord::Moved \\{ \\.\\. \\}\\) => \\{\\}\\s*Some\\(NameRecord::Bound \\{ db, \\.\\. \\} \\| NameRecord::Dropped \\{ db \\}\\) if route\\.pool == self\\.pool => return Ok\\(db\\),[\\s\\S]*?Some\\(NameRecord::Retiring \\{ db, \\.\\. \\}\\) => return Err\\(self\\.unserved\\(db, \\|_\\| true\\)\\.await\\),\\s*None => return Err\\(self\\.unserved\\(route\\.database, \\|_\\| true\\)\\.await\\),[\\s\\S]*?Ok\\(Some\\(binding\\)\\) if tells\\(&binding\\.birth\\) => unavailable\\(\\),"
+      }
     }
   ]
 }
