@@ -391,7 +391,7 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |`RtdbEraseHistoryTooLong`
 
 |`rtdb_erase_page_too_large_total`
-|An erase was refused before it was recorded, because a page of a file that it has to go through takes more than the 512 MiB that one erase may hold for such a page. Only a file written before pages were cut by their size can hold one. No setting raises this limit. A merge that rewrites the file cuts the page, and then the erase succeeds. The log line names the database and the bytes.
+|An erase was refused before it was recorded, because a page of a file that it has to go through takes more than the 512 MiB that one erase may hold for such a page. Only a file written before pages were cut by their size can hold one. No setting raises this limit. A merge that rewrites the file cuts the page, and then the erase succeeds. The log line names the database and the bytes. These limits are the same on every node, so that an erase is judged alike everywhere. A node whose memory limit is below 768 MiB (the 256 MiB and the 512 MiB together) still starts and warns: "The memory limit of this node is below what the largest erase may hold", with the missing bytes. Such an erase goes beyond the limit of that node, and the operating system can then end the process. A repeat of the erase there can end it again. Raise the memory limit of the node by the missing bytes, or move the database to a larger node.
 |`RtdbErasePageTooLarge`
 
 |`rtdb_erase_parts_stalled_total`
