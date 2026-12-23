@@ -8,7 +8,7 @@ use rtdb_typed::submit::reaction::{
 };
 use rtdb_value::{
     error::{Anomaly, Kind, Result, UnavailableKind},
-    index_key::ordered_instant,
+    index_key::{ordered_instant, split_instant},
 };
 
 use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
@@ -48,11 +48,9 @@ impl RowDeadlineIndex<'_> {
         let prefix = due_prefix(place);
         let mut first = None;
         rtdb_cow_tree::visit(&self.pages, root, prefix_keys(prefix.clone()), self.memory, |row| {
-            let at = row.key.get(prefix.len()..prefix.len() + 8)
-                .and_then(|bytes| bytes.try_into().ok())
-                .map(u64::from_be_bytes)
+            let (at, _) = row.key.get(prefix.len()..).and_then(split_instant)
                 .ok_or_else(|| invalid("Invalid reaction armed due key"))?;
-            first = Some((at ^ (1 << 63)) as i64);
+            first = Some(at);
             Ok(false)
         }).await?;
         Ok(first)

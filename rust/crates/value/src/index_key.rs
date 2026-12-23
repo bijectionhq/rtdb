@@ -51,7 +51,7 @@ mod ordered;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
-pub use field::{Scalar, append_scalar, ordered_instant};
+pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
 
@@ -218,8 +218,7 @@ fn split_field(key: &[u8], float: fn(u64) -> f64) -> Option<(OrderedField, &[u8]
             (OrderedField::Bool(value), end)
         }
         3 | 7 => {
-            let (bits, end) = word()?;
-            let value = (bits ^ (1 << 63)) as i64;
+            let (value, end) = split_instant(rest)?;
             (if *tag == 3 { OrderedField::Int64(value) } else { OrderedField::Timestamp(value) }, end)
         }
         4 => {
@@ -266,8 +265,8 @@ pub fn split_wide_field(key: &[u8]) -> Option<(WideField, &[u8])> {
             (WideField::Decimal(*precision, *scale, value), rest)
         }
         11 => {
-            let (bytes, rest) = rest.split_first_chunk::<8>()?;
-            (WideField::Day((u64::from_be_bytes(*bytes) ^ (1 << 63)) as i64), rest)
+            let (day, rest) = split_instant(rest)?;
+            (WideField::Day(day), rest)
         }
         12 => (WideField::Unordered, rest),
         _ => return None,

@@ -264,7 +264,7 @@ impl EntityId {
             Self::String(value) => (0, value.as_bytes()),
             Self::Keyword(value) => (1, value.as_str().as_bytes()),
             Self::Integer(value) => {
-                *integer = ((*value as u64) ^ (1 << 63)).to_be_bytes();
+                *integer = crate::index_key::ordered_instant(*value);
                 (2, integer)
             }
             Self::Uuid(value) => (3, value),
@@ -291,7 +291,10 @@ impl EntityId {
                 let value = std::str::from_utf8(payload).map_err(|_| invalid())?.to_owned();
                 Ok(if *tag == 0 { Self::String(value) } else { Self::Keyword(Keyword::from_name(value)) })
             }
-            2 => Ok(Self::Integer((u64::from_be_bytes(payload.try_into().map_err(|_| invalid())?) ^ (1 << 63)) as i64)),
+            2 => match crate::index_key::split_instant(payload) {
+                Some((value, [])) => Ok(Self::Integer(value)),
+                _ => Err(invalid()),
+            },
             3 => Ok(Self::Uuid(payload.try_into().map_err(|_| invalid())?)),
             4 => Ok(Self::Binary(payload.to_vec())),
             _ => Err(invalid()),

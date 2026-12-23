@@ -13,7 +13,7 @@ use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
+    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{KeyRange, ordered_place, prefix_range, split_instant, split_ordered_place, successor},
     numeric, time::TemporalBounds, value::Value,
 };
 
@@ -321,10 +321,9 @@ fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geom
             Ok(true)
         }
         (&COVERING_GEOMETRY, posting) => {
-            let (key, id) = posting.split_first_chunk::<8>().ok_or_else(corrupt)?;
+            let (key, id) = split_instant(posting).ok_or_else(corrupt)?;
             let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
             if !rest.is_empty() { return Err(corrupt()); }
-            let key = (u64::from_be_bytes(*key) ^ (1 << 63)) as i64;
             // candidate_ranges merges sorted closed intervals. Only the
             // first interval not ending before the key can contain it.
             Ok(cover.is_none_or(|ranges| {

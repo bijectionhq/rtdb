@@ -12,7 +12,11 @@
     "rust/crates/database/src/feeds/adapter_read.rs",
     "rust/crates/format/src/ordered_index_key.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
-    "rust/crates/sql-indexes/src/ordered.rs"
+    "rust/crates/sql-indexes/src/ordered.rs",
+    "rust/crates/value/src/id.rs",
+    "rust/crates/columnar/src/entity_id.rs",
+    "rust/crates/sql-indexes/src/spatial.rs",
+    "rust/crates/row-deadlines/src/reaction_debt.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -118,7 +122,9 @@
     "proof::position::settle": "rust/crates/typed/src/ordered_merge/position.rs",
     "proof::position::Ties::carried": "rust/crates/typed/src/ordered_merge/position.rs",
     "proof::position::Ties::kept": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::Ties::same": "rust/crates/typed/src/ordered_merge/position.rs"
+    "proof::position::Ties::same": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::field::split_instant": "rust/crates/value/src/index_key/field.rs",
+    "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs"
   },
   "controls": {
     "compare_numbers_backwards": {
@@ -650,6 +656,23 @@
           "file": "rust/crates/typed/src/ordered_merge/position.rs",
           "function": "settle",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "read_a_number_without_its_sign": {
+      "defect": "Read an ordered number without moving its sign back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "Some(((word ^ 0x8000_0000_0000_0000) as i64, rest))",
+          "replace": "Some((word as i64, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "function": "split_instant",
+          "category": "postcondition not satisfied"
         }
       ]
     }

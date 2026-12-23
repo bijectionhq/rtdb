@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet};
-use rtdb_value::{error::{Anomaly, Result}, index_key::split_ordered_place, labels::ReaderScopeToken, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, index_key::{signed_order, split_ordered_place}, labels::ReaderScopeToken, timestamp::Timestamp};
 
 use crate::{projection::VersionId, section::{SectionKey, Sign, SignedEntry}};
 
@@ -235,7 +235,7 @@ impl Deadlines {
         Ok(())
     }
 
-    fn key(at: Timestamp) -> u64 { (at.0 as u64) ^ (1 << 63) }
+    fn key(at: Timestamp) -> u64 { signed_order(at.0) }
 }
 
 impl DeadlineNode {

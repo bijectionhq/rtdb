@@ -480,6 +480,25 @@ pub fn signed_order(number: i64) -> u64 { (number as u64) ^ 0x8000_0000_0000_000
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == big_endian::bytes(signed_spec(micros))))]
 pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)) }
 
+/// Reads the number that [`ordered_instant`] wrote, and the bytes after it. Fewer than eight bytes hold no number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> key@.len() >= 8,
+        out matches Some((number, rest)) ==> key@ == big_endian::bytes(signed_spec(number)) + rest@,
+))]
+pub fn split_instant(key: &[u8]) -> Option<(i64, &[u8])> {
+    match big_endian::split(key) {
+        Some((word, rest)) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(((((word ^ 0x8000_0000_0000_0000u64) as i64) as u64) ^ 0x8000_0000_0000_0000u64) == word) by (bit_vector);
+            };
+            Some(((word ^ 0x8000_0000_0000_0000) as i64, rest))
+        }
+        None => None,
+    }
+}
+
 /// A signed wide number as its two order words, the high one first.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(out)@ == old(out)@ + wide_bytes(number),

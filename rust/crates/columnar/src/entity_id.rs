@@ -28,7 +28,7 @@ impl<'a> EntityIdRef<'a> {
             Self::String(value) => (0, value.as_bytes()),
             Self::Keyword(value) => (1, value.as_bytes()),
             Self::Integer(value) => {
-                *integer = ((*value as u64) ^ (1 << 63)).to_be_bytes();
+                *integer = rtdb_value::index_key::ordered_instant(*value);
                 (2, integer)
             }
             Self::Uuid(value) => (3, value),
@@ -42,7 +42,10 @@ impl<'a> EntityIdRef<'a> {
         match tag {
             0 => Ok(Self::String(std::str::from_utf8(payload).map_err(|_| invalid())?)),
             1 => Ok(Self::Keyword(std::str::from_utf8(payload).map_err(|_| invalid())?)),
-            2 => Ok(Self::Integer((u64::from_be_bytes(payload.try_into().map_err(|_| invalid())?) ^ (1 << 63)) as i64)),
+            2 => match rtdb_value::index_key::split_instant(payload) {
+                Some((value, [])) => Ok(Self::Integer(value)),
+                _ => Err(invalid()),
+            },
             3 => Ok(Self::Uuid(payload.try_into().map_err(|_| invalid())?)),
             4 => Ok(Self::Binary(payload)),
             _ => Err(invalid()),

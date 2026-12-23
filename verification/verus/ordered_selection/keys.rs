@@ -1,6 +1,7 @@
+use crate::big_endian;
 use crate::bound::within;
 use crate::comparison::{Comparison, admits, compared_range};
-use crate::field::{Key, Scalar, code, key, key_before, keys_split, row_before, row_code, rows_split, split_extends, tuple_before, tuple_code};
+use crate::field::{Key, Scalar, code, key, key_before, keys_split, row_before, row_code, rows_split, signed_spec, signed_words, split_extends, tuple_before, tuple_code};
 use crate::order::compare_scalars;
 use crate::ordered::ordered_spec;
 use crate::float_bits;
@@ -11,6 +12,21 @@ use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
+
+/// A signed number is read back from its ordered bytes, whatever follows them.
+pub proof fn a_number_is_read_back(number: i64, rest: Seq<u8>, read: i64, left: Seq<u8>)
+    requires big_endian::bytes(signed_spec(number)) + rest == big_endian::bytes(signed_spec(read)) + left,
+    ensures read == number, left == rest,
+{
+    let (one, other) = (big_endian::bytes(signed_spec(number)), big_endian::bytes(signed_spec(read)));
+    assert((one + rest).take(8) =~= one);
+    assert((other + left).take(8) =~= other);
+    assert((one + rest).skip(8) =~= rest);
+    assert((other + left).skip(8) =~= left);
+    big_endian::value_bytes(signed_spec(number));
+    big_endian::value_bytes(signed_spec(read));
+    signed_words(number, read);
+}
 
 // LAW READ-KEY-1-IDENTITY. Suffixes of one index are equal only for the same values and id. Otherwise they differ inside both.
 pub proof fn suffixes_are_one_or_apart(a: Seq<Key>, id: Seq<u8>, b: Seq<Key>, other: Seq<u8>)

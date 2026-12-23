@@ -2,7 +2,7 @@ pub mod armings;
 
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use rtdb_value::{id::TableRef, index_key::ordered_instant, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use serde::{Deserialize, Serialize};
@@ -431,9 +431,8 @@ struct FiredPosition {
 
 impl FiredPosition {
     fn key(self) -> [u8; 24] {
-        let time = (self.fired_at_micros as u64) ^ (1 << 63);
         let mut key = [0; 24];
-        key[..8].copy_from_slice(&time.to_be_bytes());
+        key[..8].copy_from_slice(&ordered_instant(self.fired_at_micros));
         key[8..].copy_from_slice(self.event_id.as_bytes());
         key
     }
