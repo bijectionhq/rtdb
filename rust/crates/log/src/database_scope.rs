@@ -624,8 +624,7 @@ pub struct PoolLog {
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
     /// Measures this host's wall clock at each round. Only a serving node sets it.
     pub(crate) wall_gap: Option<Arc<crate::wall_gap::WallGap>>,
-    /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`]; a pool log
-    /// built alone keeps its own served log.
+    /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`].
     claims: ClaimKeeper,
 }
 
@@ -641,7 +640,8 @@ enum LossRead {
 impl PoolLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
 
-    /// `scope`'s pool, through `log`, the pool's handle.
+    /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
         let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
@@ -649,7 +649,12 @@ impl PoolLog {
         pool
     }
 
-    /// Assembles separately supplied log roles with the key home that serves their segments.
+    /// Assembles separately supplied log roles with the key home that serves their segments, for a test.
+    ///
+    /// The served log is one database of the node, and its claim keeper is its only writer. This makes a keeper of its own, so
+    /// of two pool logs of one node the later one fences the earlier, whose next landed write is answered as unknown. Give
+    /// the second one the keeper of the first ([`Self::with_claims`]). A process has one keeper ([`Self::for_node`]).
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
@@ -662,6 +667,13 @@ impl PoolLog {
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
         )));
         Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims)
+    }
+
+    /// This pool log with the claim keeper that the node's other pool logs of a test have.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn with_claims(mut self, claims: ClaimKeeper) -> Self {
+        self.claims = claims;
+        self
     }
 
     /// The host has one claim keeper across all routed pools.
@@ -1089,11 +1101,13 @@ impl DatabaseLog {
         Ok(())
     }
 
-    /// `db` of `scope`'s pool, through `log`, the pool's handle.
+    /// `db` of `scope`'s pool, through `log`, the pool's handle, for a test ([`PoolLog::over`]).
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
         PoolLog::new(log, verifier, limits, scope.clone()).database(db)
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,

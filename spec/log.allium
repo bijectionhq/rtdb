@@ -1086,7 +1086,8 @@ rule DeclaredLossRestsOnItsCertificate {
     -- A certificate of another segment, membership or round admits nothing; Logkeeper's seal refuses one judged over another version before its CAS.
     -- Each member is the store incarnation it joined with, so a store that replaced a member under the same KeeperId answers for no member (law::store_answer_counts); a holder of the certificate (every RTDB process that read the End) counts no answer for the segment at all, because it reads the segment only through the End, whose settlement answers Lost.
     -- Toward a process that counted answers without the certificate (the lost segment's writer before it reads the End, a replica of its unended tail) the claims the loss revokes are exactly those above the End's durable point (Logkeeper LostClaim.covered through law::claim_survives_loss, read by log/src/seat.rs settlement_agrees).
-    -- The served database is addressed by cell and canonical node UUID. A standalone log takes its bound LogNode;
+    -- The served database is addressed by cell and canonical node UUID. Only a test assembles a log that takes its bound LogNode;
+    -- no production build has that constructor, because a second owner of the served log fences the first;
     -- a routed host supplies its single owner from the node certificate in the home pool. Neither draws a new id on reopen.
     -- The scoped register selects opaque records for the exact served database of its bound node, cell and pool.
     -- The host accepts the register's address only for the bound client and the certificate node.
