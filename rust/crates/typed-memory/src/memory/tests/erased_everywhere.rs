@@ -56,7 +56,13 @@ fn written() -> MemoryDatabase {
 
 fn found(bytes: &[u8]) -> Vec<&'static str> {
     ERASED.into_iter().chain([KEPT])
-        .filter(|marker| bytes.windows(marker.len()).any(|window| window == marker.as_bytes())).collect()
+        .filter(|marker| holds(bytes, marker)).collect()
+}
+
+/// A receipt is stored as JSON, which writes a byte string as a list of numbers.
+fn holds(bytes: &[u8], marker: &str) -> bool {
+    let listed = marker.bytes().map(|byte| byte.to_string()).collect::<Vec<_>>().join(",");
+    [marker, &listed].iter().any(|form| bytes.windows(form.len()).any(|window| window == form.as_bytes()))
 }
 
 fn erase(db: &mut MemoryDatabase, time: u8) -> [u8; 16] {
@@ -109,7 +115,7 @@ fn names_the_row(db: &MemoryDatabase) -> bool {
 }
 
 fn holds_key(bytes: &[u8]) -> bool {
-    [PLACE, ID].iter().any(|part| bytes.windows(part.len()).any(|window| window == part.as_bytes()))
+    [PLACE, ID].iter().any(|part| holds(bytes, part))
 }
 
 fn standing_rows(db: &MemoryDatabase) -> usize {
