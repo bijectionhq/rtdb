@@ -45,6 +45,13 @@ impl Docs {
     fn name() -> TableName { TableName::new("app", "docs").unwrap() }
 
     async fn decide(&mut self, typed: Vec<Mutation>, sql: Effects) -> Result<Option<TextWriteUpdates>> {
+        let (outcome, counts) = self.answer(typed, sql).await?;
+        assert_eq!(outcome, Outcome::Then);
+        Ok(counts)
+    }
+
+    /// A refusal that the log records takes a position like any other decision.
+    async fn answer(&mut self, typed: Vec<Mutation>, sql: Effects) -> Result<(Outcome, Option<TextWriteUpdates>)> {
         let at = self.position + 1;
         let key = u8::try_from(at).unwrap();
         let request = if self.typed {
@@ -66,9 +73,9 @@ impl Docs {
         };
         let TransactionRecord::Tx(tx) = append.record();
         let counts = tx.text_writes().cloned();
-        assert_eq!(self.seats.adopt_and_replay_prepared(append, at).await?.outcome, Outcome::Then);
+        let outcome = self.seats.adopt_and_replay_prepared(append, at).await?.outcome;
         self.position = at;
-        Ok(counts)
+        Ok((outcome, counts))
     }
 
     fn definition(indexed: bool) -> TableDef {
@@ -344,10 +351,8 @@ async fn a_sql_row_with_a_history_takes_each_kind_of_write_from_the_versions_tha
     for text in ["one", "two words", "one", "three more words", "two"] { docs.decide(Vec::new(), put(text, None, false)).await?; }
     docs.decide(Vec::new(), delete(None)).await?;
     docs.decide(Vec::new(), put("again", None, true)).await?;
-    let before = docs.seats.author.cut();
-    let refused = docs.decide(Vec::new(), put("twice", None, true)).await.err().expect("the row is there");
-    assert_eq!(refused.code, crate::errors::ALREADY_PRESENT);
-    assert_eq!(docs.seats.author.cut(), before);
+    let (refused, _) = docs.answer(Vec::new(), put("twice", None, true)).await?;
+    assert!(matches!(&refused, Outcome::Refused { error } if error.code == crate::errors::ALREADY_PRESENT), "the row is there: {refused:?}");
     docs.decide(Vec::new(), put("past", Some(Interval::from_micros(90, 130)?), false)).await?;
     docs.decide(Vec::new(), delete(Some(Interval::from_micros(100, 110)?))).await?;
     docs.decide(Vec::new(), put("later", Some(Interval::from_micros(10_000, i64::MAX)?), false)).await?;
