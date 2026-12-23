@@ -2506,7 +2506,6 @@ verification/rtdb/shells/control-only-after-prepare.json	-	shell	retire	s3e	GONE
 verification/rtdb/shells/control-stream-sites.json	-	shell	keep	r-shard-xact	Control reserves its own stream ordinal [rtdb-tx, rtdb-history, rtdb-fold-persisted, rtdb-log]	design	active
 verification/rtdb/shells/control-writer.json	-	shell	keep	r-shard-xact	Control allocates its address from the granted top and its own ordinal (R87 HC1, HC2) [rtdb-log]	design	active
 verification/rtdb/shells/coordinator-trim-x9.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/copied-tail.json	-	shell	keep	r-shard-xact	a copied Adopted folds only the giver frames at or below its Place [rtdb-tx]	design	active
 verification/rtdb/shells/cross-coordinator.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/cross-fold.json	-	shell	keep	r-shard-xact	outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds [rtdb-tx]	design	active
 verification/rtdb/shells/cursor-hold.json	-	shell	keep	r-shard-xact	a cursor hold only moves up (SHARD-v2 R62) [rtdb-writer, rtdb-history]	design	active

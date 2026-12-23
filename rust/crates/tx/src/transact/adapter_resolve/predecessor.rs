@@ -586,12 +586,6 @@ pub(super) fn read_bound_rows(
     }
     let read = all_read(fresh.into_iter().map(|(table, key)| {
         let defined = definitions.get(&table).ok_or_else(invalid_record)?;
-        if table == rtdb_typed::bound::bounds_table().table {
-            let cell = crate::typed::placer::declared_cell(view.head, &table.table_ref(), &key);
-            if view.head.catalog().pending_merges().values().any(|moved| moved.holds(cell)) {
-                return Err(Anomaly::from_code(crate::errors::MERGE_FOLDING, "The bound parent is still being adopted by home"));
-            }
-        }
         let found = entity_rows(view, defined, &key)?;
         Ok(((table, key), found))
     }))?;

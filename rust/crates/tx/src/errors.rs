@@ -6,19 +6,10 @@ pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Confli
 pub const ANCHOR_UNSUPPORTED: Code =
     Code::new("rtdb.place/anchor-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Incorrect(IncorrectKind::Invalid));
-/// A borrow or reclaim reached a bound listing an owner whose escrow is moving to home (R87 §2.7.3–§2.7.4).
-pub const MERGE_FOLDING: Code = Code::new("rtdb.shard/merge-folding", Kind::Busy(BusyKind::Busy));
-/// A writer whose decision visibility does not clear the constraint domain of a table every branch of its request writes
-/// (SHARD-v2 R45): refused before any hold is taken or any effect held, disclosing no count. The text is
-/// the kind's own, as the decision refuses it.
-pub const CONSTRAINT_ABOVE_WRITER: Code =
-    Code::new("rtdb.error/forbidden-constraint-above-writer", Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter));
 pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Conflict(ConflictKind::ClockRefused));
 pub const INDEX_BUILDING: Code = Code::new("rtdb.adapter/index-building", Kind::Busy(BusyKind::Busy));
 pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::Busy(BusyKind::Busy));
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
-pub const COPIED_FRAME_AMBIGUOUS: Code =
-    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));

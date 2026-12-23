@@ -167,13 +167,6 @@ pub struct Window {
     pub before: Option<Timestamp>,
 }
 
-/// A capacity reservation for an all-owner grant, issued at home outside the ordered queues.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SpanGrant {
-    pub principal: [u8; 32],
-    pub ticket: u64,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Span {
     Requested,

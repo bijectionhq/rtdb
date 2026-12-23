@@ -105,6 +105,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | The four laws of the constraint domain read from the definitions (R45) | The check before a hold had no caller and is gone. `Candidate::check_constraints` clears every constraint that the decision moves, before the record exists. |
 | `Stage registrations are opaque digests at exact cells` | One writer admits a stage, so no coordinator receives registrations. `StageUnits` holds the units alone. |
 
+| Prior law of `copied-tail` | What enforces it now |
+| --- | --- |
+| `COPIED_FRAME_AMBIGUOUS is declared ...` | Nothing: no code raised it, so the constant and the shell are deleted. |
+
 | Prior law of `inherited-restore` | What enforces it now |
 | --- | --- |
 | `scoped cold restore replay compares the restored root and marker in physical log positions` | The Verus contract of `RestorePlace::agrees` in area `control_order`, whose positions are all of the log. |

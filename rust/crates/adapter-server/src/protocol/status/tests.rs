@@ -460,7 +460,7 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         (code, expected)
     };
     let mut cases = vec![
-        (rtdb_tx::errors::MERGE_FOLDING, coded("rtdb.shard/merge-folding")),
+        generic(AnomalyCode::new("rtdb.shard/merge-folding", Kind::Busy(BusyKind::Busy))),
         generic(AnomalyCode::new("rtdb.shard/floor-untaken", Kind::Busy(BusyKind::Busy))),
         generic(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
         (rtdb_writer::errors::STAGING_EXHAUSTED, Reason::StagingExhausted(Empty {})),
