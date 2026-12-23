@@ -58,7 +58,7 @@ impl KeySeek<'_> {
 
     pub(super) fn meets(&self, keys: Option<&(Vec<u8>, Vec<u8>)>) -> bool {
         let Some((lo, hi)) = self.payload() else { return true };
-        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), lo, hi))
+        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_sums_meet((min.as_slice(), max.as_slice()), lo, hi))
     }
 
     /// Recompute after each nomination. Equal live keys and equal truncated

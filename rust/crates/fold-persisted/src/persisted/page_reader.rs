@@ -29,7 +29,7 @@ use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::I
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use crate::live::IndexBatch;
 
 /// Default number of persisted pages prefetched concurrently ahead of the active page.
@@ -954,7 +954,7 @@ impl PageReader {
         let footer = footer_place(file_size, trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
         let bytes = self.read_range(footer.clone(), memory).await?;
         let length = bytes.as_slice().len();
-        let bound = ByteBound::of(length).times(16).plus(65_536).get()
+        let bound = ByteSum::of(length).times(16).plus(65_536).get()
             .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
         let opening = memory.reserve(bound)?;
         let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer.start, None)?;
@@ -1373,8 +1373,8 @@ impl RoutedPages {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
             if !self.pages.contains_key(data_page_index) { continue; }
             let stats = columns.statistics()?;
-            let possible = stats.root_column("_id").and_then(|column| column.byte_bounds())
-                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi)));
+            let possible = stats.root_column("_id").and_then(|column| column.byte_sums())
+                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_sums_meet(bounds, lo, hi)));
             *admitted.entry(*data_page_index).or_insert(false) |= possible;
         }
         self.pages.retain(|page, _| admitted.get(page).copied().unwrap_or(true));
@@ -1976,9 +1976,9 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
     for node in metadata.nodes() {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let statistics = columns.statistics()?;
-        let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
+        let keys = statistics.root_column("_id").and_then(|column| column.byte_sums())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
-        let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
+        let iids = statistics.root_column("_iid").and_then(|column| column.byte_sums())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
         let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
         let valid = statistics.root_column("_valid_from").and_then(|column| column.min_timestamp())
@@ -2471,7 +2471,7 @@ impl CachedLayout {
     #[doc(hidden)]
     pub fn add_builder_bound(&self, bound: usize) -> Result<usize> {
         self.decoder.schema().fields().iter().try_fold(bound, |bound, field| {
-            let schema_bytes = ByteBound::of(from_field(field)?.retained_bytes()?).times(4).plus(4096);
+            let schema_bytes = ByteSum::of(from_field(field)?.retained_bytes()?).times(4).plus(4096);
             schema_bytes.plus(bound).get()
                 .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))
         })

@@ -1,6 +1,6 @@
 //! What an allocation is funded with: a sum of byte counts that is refused once it exceeds addressable memory.
 //!
-//! A bound that went over stays over, so the caller asks once at the end. The Verus area `byte_bound` mounts this file.
+//! A sum that went over stays over, so the caller asks once at the end. The Verus area `byte_sum` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -8,7 +8,7 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-pub(crate) struct ByteBound {
+pub(crate) struct ByteSum {
     bytes: Option<usize>,
 }
 
@@ -19,14 +19,14 @@ pub open spec fn addressable(total: nat) -> Option<usize> {
     if total <= usize::MAX { Some(total as usize) } else { None }
 }
 
-impl ByteBound {
-    /// This bound was computed for exactly `total` bytes.
+impl ByteSum {
+    /// This sum was computed for exactly `total` bytes.
     pub closed spec fn stands_for(self, total: nat) -> bool { self.bytes == addressable(total) }
 }
 
 }
 
-impl ByteBound {
+impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands_for(bytes as nat)))]
     pub(crate) fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }
 
@@ -51,7 +51,7 @@ impl ByteBound {
         }
     }
 
-    /// This many of what the bound counts. Nothing at all of an unaddressable size stays refused.
+    /// This many of what the sum counts. Nothing at all of an unaddressable size stays refused.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|total: nat| #[trigger] self.stands_for(total) && count > 0 ==> out.stands_for(total * count as nat),
     ))]
@@ -81,15 +81,15 @@ impl ByteBound {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::ByteBound;
+    use super::ByteSum;
 
     #[test]
-    fn a_bound_is_exact_up_to_addressable_memory_and_refused_from_there_on() {
-        assert_eq!(ByteBound::of(3).times(32).plus(1024).with(ByteBound::of(5).times(2)).get(), Some(1130));
-        let last = ByteBound::of(usize::MAX - 1).plus(1);
+    fn a_sum_is_exact_up_to_addressable_memory_and_refused_from_there_on() {
+        assert_eq!(ByteSum::of(3).times(32).plus(1024).with(ByteSum::of(5).times(2)).get(), Some(1130));
+        let last = ByteSum::of(usize::MAX - 1).plus(1);
         assert_eq!(last.get(), Some(usize::MAX));
         assert_eq!(last.plus(1).get(), None);
         assert_eq!(last.times(2).plus(0).get(), None);
-        assert_eq!(ByteBound::of(1).with(last.plus(1)).with(ByteBound::of(0)).get(), None);
+        assert_eq!(ByteSum::of(1).with(last.plus(1)).with(ByteSum::of(0)).get(), None);
     }
 }

@@ -18,7 +18,7 @@ use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
 };
 
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};
@@ -192,8 +192,8 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     pub fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> {
         let columns: Vec<_> = columns.into_iter().collect();
-        let table_bytes = ByteBound::of(table.schema.capacity()).plus(table.table.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared table size overflow"))?;
-        let bytes = columns.iter().try_fold(table_bytes, |bytes, name| ByteBound::of(bytes).plus(name.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared schema size overflow")))?;
+        let table_bytes = ByteSum::of(table.schema.capacity()).plus(table.table.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared table size overflow"))?;
+        let bytes = columns.iter().try_fold(table_bytes, |bytes, name| ByteSum::of(bytes).plus(name.capacity()).plus(4096).get().ok_or_else(|| invalid("Declared schema size overflow")))?;
         let reservation = self.budget.reserve(bytes)?;
         let pending = self.tables.entry(table).or_default();
         for name in columns { pending.declared.entry(name).or_insert(LogicalType::Nothing); }
@@ -326,7 +326,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let document_bytes = match &event.operation { StoredOperation::Put(document) => Value::document_retained_bytes(document)?,
             StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
             StoredOperation::Erase | StoredOperation::Redacted => 0 };
-        let bytes = ByteBound::of(document_bytes).plus(event.entity_key.as_ref().map_or(0, |key| key.len()))
+        let bytes = ByteSum::of(document_bytes).plus(event.entity_key.as_ref().map_or(0, |key| key.len()))
             .plus(event.admission.as_ref().map_or(0, |admission| admission.encoded().len()))
             .plus(4096).plus(table.schema.len()).plus(table.table.len())
             .get().ok_or_else(|| invalid("Transaction event size overflow"))?;

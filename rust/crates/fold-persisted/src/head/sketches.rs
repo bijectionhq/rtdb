@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_catalog::CatalogTrie;
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use crate::catalog::OutputSketches;
 use rtdb_store::ObjectRead;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget, rtdb_format::table_keys::TableSlug};
@@ -36,6 +36,6 @@ impl OutputSketches for PublishedSketches {
 /// What reading one output's meta file for its column sketches is funded with: the stored bytes, and the decoded
 /// statistics and directory, which `MetadataFile::read_reserved` bounds by a multiple of them.
 fn sketch_read_bound(length: u64) -> Result<usize> {
-    usize::try_from(length).ok().and_then(|length| ByteBound::of(length).times(8).plus(1 << 20).get())
+    usize::try_from(length).ok().and_then(|length| ByteSum::of(length).times(8).plus(1 << 20).get())
         .ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_READ_BOUND, "An output's meta file exceeds addressable memory"))
 }

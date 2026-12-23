@@ -72,15 +72,15 @@ impl PendingTable {
         let event_count = batches.iter().try_fold(events.len(), |count, page| {
             count.checked_add(page.batch.len()).ok_or_else(size_error)
         })?;
-        let mut scratch = ByteBound::of(event_count).times(512).plus(4096);
+        let mut scratch = ByteSum::of(event_count).times(512).plus(4096);
         for event in events {
             if let StoredOperation::Put(document) = &event.operation {
-                scratch = scratch.with(ByteBound::of(Value::document_retained_bytes(document)?).times(4));
+                scratch = scratch.with(ByteSum::of(Value::document_retained_bytes(document)?).times(4));
             }
         }
         for page in batches {
             for (name, ty) in page.batch.put_types() {
-                scratch = scratch.with(ByteBound::of(ty.retained_bytes()?).plus(name.len()).times(4));
+                scratch = scratch.with(ByteSum::of(ty.retained_bytes()?).plus(name.len()).times(4));
             }
         }
         let _scratch = budget.reserve(scratch.get().ok_or_else(size_error)?)?;

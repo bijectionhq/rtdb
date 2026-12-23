@@ -1,4 +1,4 @@
-use crate::byte_bound::{addressable, ByteBound};
+use crate::byte_sum::{addressable, ByteSum};
 use vstd::prelude::*;
 
 verus! {
@@ -8,7 +8,7 @@ fn a_reservation_is_the_whole_sum(rows: usize, width: usize, extra: usize) -> (o
     requires width > 0,
     ensures out == addressable(rows as nat * width as nat + extra as nat),
 {
-    let rows_bytes = ByteBound::of(rows).times(width);
+    let rows_bytes = ByteSum::of(rows).times(width);
     assert(rows_bytes.stands_for(rows as nat * width as nat));
     rows_bytes.plus(extra).get()
 }

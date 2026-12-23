@@ -18,7 +18,7 @@ use {
     rtdb_value::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use crate::live::prepared_order::shift_metadata_position;
 use crate::live::coverage::Leaving;
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
@@ -72,7 +72,7 @@ fn identical_type(left: &LogicalType, right: &LogicalType) -> bool {
 }
 
 pub fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalType>) -> Result<usize> {
-    ByteBound::of(ty.retained_bytes()?).plus(previous.map_or(Ok(0), LogicalType::retained_bytes)?).plus(name.len()).plus(512)
+    ByteSum::of(ty.retained_bytes()?).plus(previous.map_or(Ok(0), LogicalType::retained_bytes)?).plus(name.len()).plus(512)
         .times(8).get().ok_or_else(|| invalid("Declared schema size overflow"))
 }
 

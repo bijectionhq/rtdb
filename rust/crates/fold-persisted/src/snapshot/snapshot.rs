@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 use super::{CatalogCheckpoint, CatalogCut, CatalogPublication};
 
@@ -402,10 +402,10 @@ impl Snapshot {
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
         let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
-        let mut bytes = ByteBound::of(std::mem::size_of::<Self>());
+        let mut bytes = ByteSum::of(std::mem::size_of::<Self>());
         for (table, segments) in self.visible.layered.iter() {
             bytes = bytes.plus(table.schema.len()).plus(table.table.len())
-                .with(ByteBound::of(segments.len()).times(std::mem::size_of::<LayeredTable>())).plus(512);
+                .with(ByteSum::of(segments.len()).times(std::mem::size_of::<LayeredTable>())).plus(512);
         }
         bytes.get().ok_or_else(overflow)
     }
@@ -829,7 +829,7 @@ fn schema_sources_bound<'a>(
     sources: impl Iterator<Item = (&'a TableRef, &'a StructFields<LogicalType>)>,
 ) -> Result<usize> {
     let overflow = || Anomaly::from_code(crate::errors::SCHEMA_SIZE, "Schema allocation bound exceeds addressable memory");
-    let mut bytes = ByteBound::of(4096);
+    let mut bytes = ByteSum::of(4096);
     for (table, types) in sources {
         bytes = bytes.plus(database.len()).plus(table.schema.len()).plus(table.table.len()).plus(1024);
         for (name, ty) in types {

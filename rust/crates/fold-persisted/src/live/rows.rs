@@ -2,7 +2,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
-use crate::byte_bound::ByteBound;
+use crate::byte_sum::ByteSum;
 use super::relation::{self, MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Stack};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
@@ -301,8 +301,8 @@ impl IndexBatch {
         if strings.null_count() != 0 || strings.len() < 128 { return None; }
         // Cover the bounded training map and ranking vector, borrowed slices,
         // offsets, and worst-case escaped payload including Vec growth.
-        let bytes = ByteBound::of(strings.value_data().len()).times(4)
-            .with(ByteBound::of(strings.len()).times(32)).plus(2 << 20).get()?;
+        let bytes = ByteSum::of(strings.value_data().len()).times(4)
+            .with(ByteSum::of(strings.len()).times(32)).plus(2 << 20).get()?;
         let mut lease = self.arrow_reservation().budget().try_reserve(bytes)?;
         let rows: Vec<_> = (0..strings.len()).map(|i| strings.value(i).as_bytes()).collect();
         let column = rtdb_format::fsst::FsstStringColumn::new(&rows);
