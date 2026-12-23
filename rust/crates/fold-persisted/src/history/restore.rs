@@ -200,7 +200,7 @@ impl IndexHead {
             instant_series, // rewind: drop RTDBTS03 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;
         if !cold_index.lies_under(rtdb_value::coord::Version(at)) {
-            return Err(super::invalid("The cold archive reaches past the restore that would cap it"));
+            return Err(cold_index.past_marker(rtdb_value::coord::Version(at)));
         }
         lineage.restore(restore)?;
         definitions.restore(position, changed);

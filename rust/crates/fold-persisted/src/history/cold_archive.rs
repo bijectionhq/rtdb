@@ -11,7 +11,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary, CompartmentRetirement};
 use rtdb_value::{
     coord::Version,
-    error::Result,
+    error::{Anomaly, Result},
     id::TableRef,
     schema::{Schema, SchemaId},
     timestamp::Timestamp,
@@ -63,6 +63,17 @@ impl ColdArchiveIndex {
     /// `cold_skip`).
     pub(super) fn lies_under(&self, marker: Version) -> bool {
         self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| manifest.max_through <= marker)
+    }
+
+    /// The refusal of a cap at `marker` that would hold only a part of the archive. The archive holds committed rows only and
+    /// `marker` is at or past the whole head, so the head is damaged and no other target helps. An older root can still be forked.
+    pub(super) fn past_marker(&self, marker: Version) -> Anomaly {
+        let newest = self.0.values().flat_map(|archive| &archive.manifests).map(|manifest| manifest.max_through.0).max();
+        super::invalid(format!(
+            "The cold archive holds rows up to version {}, past the head's own version {}. The head is damaged: another \
+             target time meets the same refusal. Fork this database from an older root",
+            newest.unwrap_or_default(), marker.0,
+        ))
     }
 
     /// All live immutable cold-manifest object keys referenced across every table in this head.
@@ -263,6 +274,8 @@ mod tests {
         let index = decode(vec![wire_summary("tables/1/cold/a.rcm", 3, 200, 900), newer])?;
         assert!(index.lies_under(Version(12)) && !index.lies_under(Version(11)));
         assert!(ColdArchiveIndex::default().lies_under(Version(0)));
+        let refused = index.past_marker(Version(11)).to_string();
+        assert!(refused.contains("version 12") && refused.contains("version 11"), "{refused}");
         Ok(())
     }
 

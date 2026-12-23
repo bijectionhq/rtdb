@@ -299,8 +299,8 @@ impl DbHead {
                     valid_time: Some(vt),
                 })
             });
-        if cap.is_some_and(|cap| !cold_index.lies_under(Version(cap.at))) {
-            return Err(super::invalid("The cold archive reaches past the fork that would cap it"));
+        if let Some(cap) = &cap && !cold_index.lies_under(Version(cap.at)) {
+            return Err(cold_index.past_marker(Version(cap.at)));
         }
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
