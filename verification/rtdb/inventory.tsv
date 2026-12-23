@@ -4181,6 +4181,7 @@ verification/verus/decimal20/laws.rs	decimal20	verus	keep	r-w2-fold	twenty decim
 verification/verus/decimal20/proof.rs	-	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
 verification/verus/decimal20/proof.rs	decimal20	verus	keep	r-w2-fold	twenty decimal digits in the name of a stored object spell one number, and the names are listed in the order of the numbers	design	active
 rust/crates/typed/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+rust/crates/typed/src/fence/spans.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/laws.rs	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active

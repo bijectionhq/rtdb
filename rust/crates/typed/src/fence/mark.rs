@@ -43,6 +43,14 @@ pub open spec fn join(one: Mark, other: Mark) -> Mark {
     }
 }
 
+/// The receipt of a seal at `at` over a lineage that was sealed at `old`.
+pub open spec fn sealed(old: Option<u64>, at: u64, join: bool) -> u64 {
+    match old {
+        None => at,
+        Some(old) => if join { later(old, at) } else { old },
+    }
+}
+
 /// The mark after a raise to `held` at `at`. One that is as high already keeps its receipt.
 pub open spec fn raise(current: Option<Mark>, held: Held, at: u64) -> Option<Mark> {
     match current {
@@ -87,10 +95,7 @@ pub fn joined(one: Mark, other: Mark) -> (bool, u64) {
 
 /// The receipt of a seal at `at` over a lineage that was sealed at `old`. A new seal keeps the old receipt, and the join of two
 /// registers takes the later one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match old {
-    None => at,
-    Some(old) => if join { later(old, at) } else { old },
-}))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == sealed(old, at, join)))]
 pub fn sealed_at(old: Option<u64>, at: u64, join: bool) -> u64 {
     match old {
         None => at,

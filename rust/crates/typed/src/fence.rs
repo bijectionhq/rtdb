@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 mod authority;
 mod mark;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod spans;
+use spans::{Stretch, sealed_runs};
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
@@ -369,29 +372,18 @@ impl LedgerFences {
         for &(from, (upper, _)) in &touching {
             cuts.extend([FenceUpper::To(from), upper]);
         }
-        let mut pieces: Vec<(FenceSpan, Version)> = Vec::new();
-        let mut cuts = cuts.into_iter().peekable();
-        while let (Some(FenceUpper::To(from)), Some(&upper)) = (cuts.next(), cuts.peek()) {
-            let old = self.seal_at(from);
-            let raised_at = if span.contains(from) {
-                Some(Version(mark::sealed_at(old.map(|old| old.0), at.0, join)))
-            } else {
-                old
-            };
-            if let Some(raised_at) = raised_at {
-                if let Some((previous, previous_at)) = pieces.last_mut()
-                    && previous.upper == FenceUpper::To(from)
-                    && *previous_at == raised_at
-                {
-                    previous.upper = upper;
-                } else {
-                    pieces.push((FenceSpan { from, upper }, raised_at));
-                }
-            }
-        }
-        let sealed = pieces
+        let cuts: Vec<_> = cuts.into_iter().collect();
+        // The open end is the last cut, so every stretch begins at a lineage.
+        let starts: Vec<_> = cuts.iter().zip(cuts.iter().skip(1)).map_while(|(cut, _)| match cut {
+            FenceUpper::To(from) => Some(*from),
+            FenceUpper::IdEnd => None,
+        }).collect();
+        let stretches: Vec<_> = starts.iter()
+            .map(|&from| Stretch { old: self.seal_at(from).map(|old| old.0), covered: span.contains(from) })
+            .collect();
+        let sealed = sealed_runs(&stretches, at.0, join)
             .into_iter()
-            .map(|(span, at)| (span.from, (span.upper, at)))
+            .filter_map(|run| Some((*starts.get(run.from)?, (*cuts.get(run.to)?, Version(run.at)))))
             .collect::<Vec<_>>();
         if touching == sealed {
             return false;

@@ -1,5 +1,5 @@
 {
-  "summary": "How the mark of one fence moves. FenceRegister::raise, the seal of a span and the join of two registers ask these steps. A raise that changes a fence passes its old holder, a sealed fence stays sealed, a retry keeps the first receipt, and registers join to the same marks in any order.",
+  "summary": "How the mark of one fence moves. FenceRegister::raise, the seal of a span and the join of two registers ask these steps. A raise that changes a fence passes its old holder, a sealed fence stays sealed, a retry keeps the first receipt, and registers join to the same marks in any order. The spans of a ledger after one more seal are in order and apart, hold every lineage that was sealed or that the new seal takes, and hold no other.",
   "caller_sources": [
     "rust/crates/typed/src/fence.rs"
   ],
@@ -16,7 +16,10 @@
     "proof::laws::a_sealed_fence_stays_sealed": "verification/verus/fence_mark/laws.rs",
     "proof::laws::a_retry_keeps_the_receipt": "verification/verus/fence_mark/laws.rs",
     "proof::laws::registers_meet_in_any_order": "verification/verus/fence_mark/laws.rs",
-    "proof::laws::a_join_loses_no_raise": "verification/verus/fence_mark/laws.rs"
+    "proof::laws::a_join_loses_no_raise": "verification/verus/fence_mark/laws.rs",
+    "proof::spans::sealed_runs": "rust/crates/typed/src/fence/spans.rs",
+    "proof::laws::a_seal_loses_none_and_adds_its_span": "verification/verus/fence_mark/laws.rs",
+    "proof::laws::a_seal_moves_no_old_receipt": "verification/verus/fence_mark/laws.rs"
   },
   "controls": {
     "a_sealed_fence_is_raised": {
@@ -101,6 +104,40 @@
           "file": "rust/crates/typed/src/fence/mark.rs",
           "function": "sealed_at",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_seal_drops_the_old_one_beside_it": {
+      "defect": "A seal forgets a lineage that was sealed outside its span, and a fenced writer comes in again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/spans.rs",
+          "find": "} else { stretch.old };\n        if let Some(held) = held {",
+          "replace": "} else { None };\n        if let Some(held) = held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/spans.rs",
+          "function": "sealed_runs",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_run_takes_the_gap_before_it": {
+      "defect": "Two spans under one receipt become one across a gap, and a lineage that nobody sealed is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/spans.rs",
+          "find": "if last.to == next && last.at == held {",
+          "replace": "if last.at == held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/spans.rs",
+          "function": "sealed_runs",
+          "category": "assertion failed"
         }
       ]
     }
