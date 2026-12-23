@@ -7,9 +7,9 @@ use rtdb_typed::{
     interest::Selection,
     query::Query,
     recorded_answer::AnswerObservation,
-    submit::{Evidence, Submit},
+    submit::{Evidence, Guard, Submit},
 };
-use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
+use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness};
 use rtdb_value::{
     coord::{TimedCut, Version},
     epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
@@ -20,6 +20,8 @@ use rtdb_value::{
 struct Embedded(MemoryDatabase);
 
 impl Reference for Embedded {
+    type Watch = RegisteredWitness;
+
     fn create(id: [u8; 16]) -> Self { Self(MemoryDatabase::create(id, [9; 32])) }
 
     fn cut(&self) -> TimedCut { self.0.cut() }
@@ -54,6 +56,15 @@ impl Reference for Embedded {
         groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
             (group.at.0, Selected { change: event.change, replaced: event.replaced })
         })).collect()
+    }
+
+    fn watch(&self, held: &Guard, scope: &ReaderScope) -> RegisteredWitness {
+        let Guard::Answer { sealed, recipe } = held else { panic!("a guard over an answer") };
+        self.0.register_held_witness(sealed, Some(recipe), scope, false).unwrap()
+    }
+
+    fn ended(&self, watch: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Option<u64> {
+        self.0.witness_changes(watch, scope, now).unwrap().map(|at| at.0)
     }
 }
 
@@ -110,6 +121,26 @@ fn a_feed_follows_a_row_through_a_change_of_its_label() {
 #[test]
 fn a_unique_claim_tells_nothing_of_a_hidden_holder() {
     engine_equivalence::a_unique_claim_tells_nothing_of_a_hidden_holder::<Embedded>();
+}
+
+#[test]
+fn a_watched_answer_tells_nothing_of_a_hidden_row() {
+    engine_equivalence::a_watched_answer_tells_nothing_of_a_hidden_row::<Embedded>();
+}
+
+#[test]
+fn a_watched_family_tells_nothing_of_a_hidden_place() {
+    engine_equivalence::a_watched_family_tells_nothing_of_a_hidden_place::<Embedded>();
+}
+
+#[test]
+fn an_erase_tells_nothing_of_a_hidden_place() {
+    engine_equivalence::an_erase_tells_nothing_of_a_hidden_place::<Embedded>();
+}
+
+#[test]
+fn a_ranked_page_tells_nothing_of_a_hidden_row() {
+    engine_equivalence::a_ranked_page_tells_nothing_of_a_hidden_row::<Embedded>();
 }
 
 #[test]

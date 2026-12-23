@@ -6,15 +6,17 @@ use logkeeper_contract::{Next, SealEnvelope, Sealed};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
+use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
 use rtdb_typed::{
     changes::{ChangeAction, RowChange, Selected},
-    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
     submit::{Alternative, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -76,6 +78,9 @@ impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
 
 /// The comparison engine is supplied by the test assembly that owns both serving implementations.
 pub trait Reference {
+    /// An answer that the engine watches for its reader.
+    type Watch;
+
     fn create(id: [u8; 16]) -> Self;
     fn cut(&self) -> TimedCut;
     fn control(&mut self, cut: TimedCut);
@@ -85,6 +90,10 @@ pub trait Reference {
         -> impl Future<Output = Result<Page>>;
     /// The changes after `after`, each at its position, as `scope` is given them.
     fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Vec<(u64, Selected)>;
+    /// Watches the recorded answer that `held` guards.
+    fn watch(&self, held: &Guard, scope: &ReaderScope) -> Self::Watch;
+    /// The commit that ended a watched answer by `now`.
+    fn ended(&self, watch: &Self::Watch, scope: &ReaderScope, now: Timestamp) -> Option<u64>;
 }
 
 pub struct Page {
@@ -98,6 +107,12 @@ pub struct Page {
 struct HeldAnswer {
     hosted: Guard,
     embedded: Guard,
+}
+
+/// One answer as each engine watches it.
+struct Watched<W> {
+    hosted: WitnessEvidence<WitnessSelection, SummaryWitness>,
+    embedded: W,
 }
 
 struct InMemoryHostedHarness<R> {
@@ -276,6 +291,43 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         (answer, held.expect("a recorded answer"))
     }
 
+    /// The answer at the head that `scope` reads, watched from there on.
+    async fn watched(&self, scope: &ReaderScope, query: &Query) -> (Answer<AdapterRow>, Watched<R::Watch>) {
+        let (answer, held) = self.held(scope, query).await;
+        let Guard::Answer { sealed, recipe } = &held.hosted else { panic!("a guard over an answer") };
+        let head = self.hosted.adapter_witness_head().await.unwrap();
+        let mut charge = MemoryBudget::new(1 << 20).try_reserve(0).unwrap();
+        let (hosted, _) = self.hosted.read_tokens().open_held_answer_witness(
+            sealed, Some(recipe), &head, scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.unwrap();
+        (answer, Watched { hosted, embedded: self.embedded.watch(&held.embedded, scope) })
+    }
+
+    /// The commit that ended a watched answer, which both engines must name alike.
+    async fn ended(&self, scope: &ReaderScope, watched: &Watched<R::Watch>) -> Option<u64> {
+        use rtdb_tx::transact::LiveWitness;
+
+        let head = self.hosted.adapter_witness_head().await.unwrap();
+        let now = Timestamp(i64::from(self.serial) * 1_000_000);
+        let (judged, _) = self.hosted.adapter_live_witness(&head, &watched.hosted, scope, now, &Default::default()).await.unwrap();
+        let hosted = match judged {
+            LiveWitness::Invalidated { at } => Some(at.0),
+            LiveWitness::Stable { .. } => None,
+        };
+        assert_eq!(hosted, self.embedded.ended(&watched.embedded, scope, now));
+        hosted
+    }
+
+    /// The hits of a text or a vector read and what the page says of them, which both engines must give `scope` alike.
+    async fn ranked(&self, scope: &ReaderScope, query: &Query) -> Ranking {
+        let embedded = ranking(self.embedded.read(query, None, scope, false, None).await.unwrap().answer);
+        let CommittedReadOutcome::Read(mut read) = self.hosted.adapter_read_columnar_bounded(
+            vec![query.clone()], None, AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, false,
+        ).await.unwrap() else { panic!("unconditional read") };
+        assert_eq!(ranking(read.rows.answers.pop().unwrap().answer), embedded);
+        embedded
+    }
+
     /// Reads one page of one reader on both engines, which must answer alike.
     async fn page_as(
         &self, scope: &ReaderScope, query: Query, at: Option<u64>, record: bool,
@@ -358,6 +410,28 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         }
         assert_eq!(hosted, self.embedded.changes(after, &selection, scope));
         hosted
+    }
+}
+
+/// What a ranked page tells its reader.
+#[derive(Debug, PartialEq)]
+struct Ranking {
+    hits: Vec<(u32, rtdb_typed::model::F64)>,
+    more: bool,
+    scores_may_be_sampled: bool,
+    /// Whether a vector page left out no row, and how many rows it examined.
+    served: Option<(bool, u64)>,
+}
+
+fn ranking(answer: Answer<AdapterRow>) -> Ranking {
+    let (page, served) = match answer {
+        Answer::Ranked(page) => (page, None),
+        Answer::Nearest { page, served } => (page, Some((served.exact, served.examined))),
+        answer => panic!("a ranked page: {answer:?}"),
+    };
+    Ranking {
+        hits: page.rows.into_iter().map(|((row, _), score)| (u32::from_be_bytes(row.id.try_into().unwrap()), score)).collect(),
+        more: page.resume.is_some(), scores_may_be_sampled: page.footprint.text_scores_may_be_sampled, served,
     }
 }
 
@@ -906,6 +980,141 @@ pub fn a_unique_claim_tells_nothing_of_a_hidden_holder<R: Reference>() {
             Evidence::Unrecorded(Refusal::Duplicate { table: table(), index: "by_label".into(), mutation: Some(0) }));
         let claimed = pair.submit_as(&caller, claim(10), vec![], None).await;
         assert!(claimed.applied_primary(), "{claimed:?}");
+    });
+}
+
+/// Only a commit that changes a row under a label of its reader ends a watched answer. Later commits of a row that the reader has
+/// lost are hidden too.
+pub fn a_watched_answer_tells_nothing_of_a_hidden_row<R: Reference>() {
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![governed(labelled(), "label")]).await;
+        pair.apply(vec![put_labelled(1, 10, PLACE), put_labelled(2, 20, PLACE), put_labelled(3, 30, OTHER)]).await;
+        let (one, page) = (reader(&[PLACE]), scan(10, None, false));
+        let (_, first) = pair.watched(&one, &page).await;
+        pair.apply(vec![put_labelled(3, 31, OTHER), put_labelled(4, 40, OTHER)]).await;
+        assert_eq!(pair.ended(&one, &first).await, None, "hidden writes");
+        let left = pair.apply(vec![put_labelled(2, 21, OTHER)]).await;
+        assert_eq!(pair.ended(&one, &first).await, Some(left), "a row left the reader");
+
+        let (_, second) = pair.watched(&one, &page).await;
+        pair.apply(vec![put_labelled(2, 22, OTHER)]).await;
+        assert_eq!(pair.ended(&one, &second).await, None, "a commit of the row that the reader lost");
+        assert_eq!(pair.ended(&one, &first).await, Some(left));
+        let came = pair.apply(vec![put_labelled(4, 41, PLACE)]).await;
+        assert_eq!(pair.ended(&one, &second).await, Some(came), "a row came to the reader");
+    });
+}
+
+/// A hidden row, in a known place of the family or in a new one, does not end a watched total. A new place of the reader does.
+pub fn a_watched_family_tells_nothing_of_a_hidden_place<R: Reference>() {
+    use rtdb_typed::model::{IndexDef, IndexKind, PLACE as BY_PLACE};
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        let event = |id, place: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
+            row.place = place.to_vec();
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![governed(def, BY_PLACE)]).await;
+        pair.apply(vec![event(1, b"team\0a"), event(2, b"team\0b")]).await;
+
+        let mut query = scan(1, None, false);
+        query.predicate.places.clear();
+        query.predicate.families.insert(b"team".to_vec());
+        query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
+        let scope = reader(&[b"team\0a", b"team\0c"]);
+        let (answer, watched) = pair.watched(&scope, &query).await;
+        assert_eq!(answer, Answer::Total { count: 1, sums: vec![] });
+        for (id, place) in [(3, b"team\0b"), (4, b"team\0d")] {
+            pair.apply(vec![event(id, place)]).await;
+            assert_eq!(pair.ended(&scope, &watched).await, None, "a hidden row in {place:?}");
+        }
+        let came = pair.apply(vec![event(5, b"team\0c")]).await;
+        assert_eq!(pair.ended(&scope, &watched).await, Some(came));
+    });
+}
+
+/// An erase of a row in a place that the reader does not read ends no watched answer. One of a row that it read does.
+pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
+    use rtdb_typed::{model::{IndexDef, IndexKind, PLACE as BY_PLACE}, submit::EraseUnits};
+
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        let event = |id, place: &[u8], unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
+            row.place = place.to_vec();
+            row.units = [unit.to_vec()].into();
+            Mutation::Put { table, row }
+        };
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        pair.apply(vec![governed(def, BY_PLACE)]).await;
+        pair.apply(vec![event(1, PLACE, b"unit/kept"), event(2, PLACE, b"unit/shown"), event(3, OTHER, b"unit/hidden")]).await;
+
+        let mut query = scan(1, None, false);
+        query.predicate.places.insert(OTHER.to_vec());
+        query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
+        let one = reader(&[PLACE]);
+        let (answer, watched) = pair.watched(&one, &query).await;
+        assert_eq!(answer, Answer::Total { count: 2, sums: vec![] });
+        pair.apply(vec![erase(b"unit/hidden")]).await;
+        assert_eq!(pair.ended(&one, &watched).await, None, "the reader never held the row");
+        let erased = pair.apply(vec![erase(b"unit/shown")]).await;
+        assert_eq!(pair.ended(&one, &watched).await, Some(erased));
+        assert_eq!(pair.watched(&one, &query).await.0, Answer::Total { count: 1, sums: vec![] });
+    });
+}
+
+/// Hidden documents change neither the hits of a reader of labels, nor their scores, nor what the page says of its exactness and work.
+pub fn a_ranked_page_tells_nothing_of_a_hidden_row<R: Reference>() {
+    use rtdb_typed::model::{F32, IndexDef, IndexKind};
+
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let mut def = labelled();
+        def.columns.extend([
+            ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None },
+        ]);
+        def.indexes = vec![
+            IndexDef { name: "body".into(), kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: vec![] } },
+            IndexDef { name: "by_embedding".into(), kind: IndexKind::Vector {
+                column: "embedding".into(), filter_fields: vec![], recall: None, model: None, router: Default::default(),
+            } },
+        ];
+        let document = |id, label: &[u8], body: &str, x: f32, y: f32| {
+            let Mutation::Put { table, mut row } = put_labelled(id, 0, label) else { unreachable!() };
+            row.columns.insert("body".into(), Term::Value(Value::Utf8(body.into())));
+            row.columns.insert("embedding".into(), Term::Value(Value::Vector(vec![F32(x), F32(y)])));
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![governed(def, "label")]).await;
+        pair.apply(vec![document(1, PLACE, "fox", 1.0, 0.0), document(2, PLACE, "fox fox owl", 1.0, 1.0), document(3, PLACE, "owl wren", 0.0, 1.0)]).await;
+
+        let ranked = |shape| Query { shape, ..scan(2, None, false) };
+        let queries = [
+            ranked(Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 2, after: None }),
+            ranked(Shape::Vector {
+                index: "by_embedding".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 2, after: None, within: None,
+            }),
+        ];
+        let one = reader(&[PLACE]);
+        let mut before = Vec::new();
+        for query in &queries { before.push(pair.ranked(&one, query).await); }
+        assert!(before.iter().all(|page| page.hits.len() == 2), "{before:?}");
+        pair.apply(vec![document(4, OTHER, "fox fox fox", 1.0, 0.0), document(5, OTHER, "fox wren", 1.0, 0.1)]).await;
+        for (query, before) in queries.iter().zip(&before) {
+            assert_eq!(pair.ranked(&one, query).await, *before);
+            assert_ne!(pair.ranked(&reader(&[PLACE, OTHER]), query).await, *before, "a reader of both labels sees the documents");
+        }
     });
 }
 
