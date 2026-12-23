@@ -110,7 +110,8 @@ pub(in crate::transact) fn check_record(
             }
             let page = adapter.sole().and_then(adapter::Submit::sweep_entries);
             if let Some(entries) = page { check_sweep(entries, writes)?; }
-            if let Some(rows) = adapter.sole().and_then(adapter::Submit::bound_reclaim) { check_bound_reclaim(rows, writes)?; }
+            let reclaimed = adapter.sole().and_then(adapter::Submit::bound_reclaim);
+            if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
             let ops = adapter.applied_ops(*branch).ok_or_else(invalid_record)?;
             frame.check_empty_order(adapter)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
@@ -159,6 +160,8 @@ pub(in crate::transact) fn check_record(
                     }
                     (Some(_), adapter::Write::Delete { .. } | adapter::Write::EndExpiries { .. }) => true,
                     (None, adapter::Write::EndExpiries { .. }) | (Some(_), _) => false,
+                    // `check_bound_reclaim` found each of them on the page. No operation names a row of the ledger.
+                    (None, adapter::Write::Delete { .. }) if reclaimed.is_some() => true,
                     (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
                         // The deciding view chooses the all-time span for a non-temporal table.
                         // Attachment adoption was already checked by check_binding_writes.

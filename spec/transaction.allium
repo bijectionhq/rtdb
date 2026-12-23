@@ -1847,6 +1847,7 @@ rule ReclaimEndedBound {
     -- The walk is not durable: an opened writer, a recovered one and a finished restore walk from the start.
     -- A parked database reclaims nothing until it opens again.
     -- A follower and a replay apply the recorded deletes.
+    -- No operation of a batch names a ledger row, so the writer and a replay admit such a delete by the page that nominates it.
     when: BoundReclaimJudged(page)
     requires: page.from_writer and page.alone
     ensures:

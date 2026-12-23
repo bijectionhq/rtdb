@@ -12,6 +12,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type Names = spec_fn(int, int) -> bool;
+
 /// `at` gives each write the row that it names, in the order of the page and never the same row twice.
 pub open spec fn placed(at: Seq<int>, rows: int, writes: int, says: spec_fn(int, int) -> bool) -> bool {
     &&& at.len() == writes
@@ -82,7 +84,7 @@ pub(super) fn sweeps(deleted: bool, ended: Option<usize>, nominated: bool, held:
 /// whether the write at the second index names the row at the first. The walk takes the first row that fits, so it refuses
 /// only where no placing exists.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(says): Ghost<spec_fn(int, int) -> bool>
+    with Ghost(says): Ghost<Names>
     requires
         forall|row: usize, write: usize| row < rows && write < writes ==> #[trigger] names.requires((row, write)),
         forall|row: usize, write: usize, said: bool| #[trigger] names.ensures((row, write), said) ==> said == says(row as int, write as int),
