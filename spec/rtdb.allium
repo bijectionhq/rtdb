@@ -448,7 +448,9 @@ entity DueAction {
     }
 }
 
--- Encoder identity: a binary opens no log whose base names another fold encoder (rtdb/fold-encoder). Ledger row X-12 states what the check leaves.
+-- Encoder identity: a binary opens no log whose base names another fold encoder (rtdb/fold-encoder).
+-- The encoder also advances when a binary stops reading a record beside the log that an erase or a writer needs, so such a database is refused at its opening and never at an erase.
+-- Ledger row X-12 states what the check leaves.
 
 entity ReplayingBinary {
     -- Followers recompute and compare top_digest and fold_digest on replay (tx/src/replay.rs).

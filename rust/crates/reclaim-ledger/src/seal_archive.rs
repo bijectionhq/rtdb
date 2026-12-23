@@ -1,6 +1,6 @@
 //! Immutable evidence packs and their per-database manifest.
 
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_store::{passthrough::unframed, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
@@ -82,7 +82,8 @@ pub struct Pack {
     seal: Option<UnitSeal>,
 }
 
-const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x03";
+const MANIFEST_NAME: &[u8] = b"RTDB-SEAL-INDEX";
+const MANIFEST_FORMAT: u8 = 3;
 
 struct Manifest {
     retired_through: Lsn,
@@ -97,7 +98,8 @@ impl Default for Manifest {
 
 impl Manifest {
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let bytes = bytes.strip_prefix(MANIFEST_MAGIC).ok_or_else(seal_pack::malformed)?;
+        let framed = bytes.strip_prefix(MANIFEST_NAME).filter(|framed| !framed.is_empty()).ok_or_else(seal_pack::malformed)?;
+        let bytes = unframed(framed, MANIFEST_FORMAT, crate::errors::SEAL_INDEX_FORMAT, "An index of archived log")?;
         let index: stored::Index = read_image(bytes).map_err(|_| seal_pack::malformed())?;
         let retired_through = Lsn(index.retired_through);
         let mut packs = Vec::with_capacity(index.packs.len());
@@ -120,7 +122,7 @@ impl Manifest {
                 first: range.first.0, last: range.last.0, segment: range.segment, birth, bytes,
             }).collect(),
         };
-        [MANIFEST_MAGIC, &image(&index)].concat().into()
+        [MANIFEST_NAME, &[MANIFEST_FORMAT], &image(&index)].concat().into()
     }
 
     fn seek(&self, position: Lsn) -> usize {
@@ -485,14 +487,17 @@ mod tests {
     }
 
     #[test]
-    fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {
-        let manifest = Manifest::default().encode();
-        let mut future = manifest.to_vec();
-        future[MANIFEST_MAGIC.len() - 1] = 4;
-        let mut earlier = manifest.to_vec();
-        earlier[MANIFEST_MAGIC.len() - 1] = 2;
-        for refused in [b"RTDB-SEALS\x05".as_slice(), &future, &earlier] {
-            assert_eq!(Manifest::decode(refused).err().unwrap().code.name, "rtdb.adapter/cut-evidence");
+    fn an_index_of_another_format_is_not_reported_as_damaged() {
+        // The earlier form: the retired prefix, then the packs up to the end of the object.
+        let mut earlier = b"RTDB-SEAL-INDEX\x02".to_vec();
+        earlier.extend_from_slice(&0_u64.to_be_bytes());
+        let mut later = Manifest::default().encode().to_vec();
+        later[MANIFEST_NAME.len()] = 4;
+        for other in [earlier, later] {
+            assert_eq!(Manifest::decode(&other).err().unwrap().code, crate::errors::SEAL_INDEX_FORMAT);
+        }
+        for damaged in [b"".as_slice(), MANIFEST_NAME, b"RTDB-SEALS\x05", b"RTDB-SEAL-INDEX\x03"] {
+            assert_eq!(Manifest::decode(damaged).err().unwrap().code, rtdb_log::errors::CUT_EVIDENCE);
         }
     }
 
@@ -602,7 +607,7 @@ mod tests {
 
     #[test]
     fn archived_lsn_ranges_keep_their_manifest_bytes_and_object_name() {
-        let mut bytes = MANIFEST_MAGIC.to_vec();
+        let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();
         bytes.extend_from_slice(&6u64.to_be_bytes());
         bytes.extend_from_slice(&1u64.to_be_bytes());
         bytes.extend_from_slice(&7u64.to_be_bytes());

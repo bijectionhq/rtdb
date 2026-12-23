@@ -10,14 +10,15 @@ use rtdb_value::error::Code;
 use super::*;
 
 /// Databases that no writer opens, or whose loss cannot be declared, because a part of their log is missing or this build
-/// does not read their schemas. Counted once
+/// does not read their schemas or folds with another encoder. Counted once
 /// when it begins, and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
 pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 
 /// Metric name and anomaly code for each series a host registers at startup. A refusal with another code is not told here.
-pub const METRICS: [(&str, Code); 4] = [
+pub const METRICS: [(&str, Code); 5] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -38,6 +39,8 @@ impl RefusedOpens {
         told.insert(key, now.saturating_add(TOLD_AGAIN_AFTER));
         let next = if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
             "Its records are whole. A node of the build that wrote them, or a later one, opens it"
+        } else if refused.code == rtdb_fold_persisted::errors::FOLD_ENCODER {
+            "Its records are whole. Only a node of a build with the encoder that wrote them opens it"
         } else if refused.code == rtdb_writer::errors::SEGMENT_FORGOTTEN {
             "Keep its head and the disks of its keepers as they are, and contact the developers with this line. No tool repairs this"
         } else {
@@ -91,6 +94,15 @@ mod tests {
         opens.opened(db);
         assert!(opens.incident(db, &gap, now).is_some());
         assert!(opens.incident(other, &gap, now).is_none(), "the other database did not open");
+    }
+
+    #[test]
+    fn a_database_of_another_encoder_is_told_as_whole() {
+        let (opens, now) = (RefusedOpens::default(), Tick::from_std(std::time::Instant::now()));
+        let refused = Anomaly::from_code(rtdb_fold_persisted::errors::FOLD_ENCODER, "encoder 7");
+        let told = opens.incident(Db(uuid::Uuid::from_u128(1)), &refused, now).expect("the refusal is told");
+        assert_eq!(told.code, rtdb_fold_persisted::errors::FOLD_ENCODER.name);
+        assert!(told.detail.contains("Its records are whole"));
     }
 
     #[test]

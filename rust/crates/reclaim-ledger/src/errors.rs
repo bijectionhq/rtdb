@@ -10,5 +10,9 @@ pub const ROOT_REGISTRY_FORMAT: Code = Code::new("rtdb/root-registry-format", Ki
 pub const ROOT_REGRESSED: Code = Code::new("rtdb/root-regressed", Kind::Fault(FaultKind::Regressed));
 /// The root a writer opened from was released before its register edit. The next recovery skips it.
 pub const ROOT_RELEASED: Code = Code::new("rtdb/root-released", Kind::Busy(BusyKind::Busy));
+/// The index of archived log has a form of another build. The index is whole.
+pub const SEAL_INDEX_FORMAT: Code = Code::new("rtdb/seal-index-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// The custody of a staged payload has a form of another build. The record is whole.
+pub const STAGED_PAYLOAD_FORMAT: Code = Code::new("rtdb/staged-payload-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A stale writer epoch tried to overwrite a `RootRegister`.
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

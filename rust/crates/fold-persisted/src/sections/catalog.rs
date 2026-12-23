@@ -23,7 +23,10 @@ use crate::{
 /// A decoder of a base reads its contents only from here, so no state another encoder folded is ever opened.
 pub(crate) fn opened_base<T>(named: u64, body: T) -> Result<T> {
     encoder::base(named, body).map_err(|foreign| Anomaly::from_code(
-        crate::errors::FOLD_ENCODER, format!("Fold encoder {foreign} wrote this log and this node folds with {FOLD_ENCODER}"),
+        crate::errors::FOLD_ENCODER, format!(
+            "Fold encoder {foreign} wrote this database and this node folds with {FOLD_ENCODER}. The data is whole. \
+             Open it with a build of encoder {foreign}, or start a new database",
+        ),
     ))
 }
 

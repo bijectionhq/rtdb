@@ -36,10 +36,11 @@ impl StagedPayloadKey {
     }
 
     fn decode(key: &ObjectKey, address: PhysicalObjectName, bytes: &[u8]) -> Result<Self> {
-        let custody: stored::Custody = read_image(bytes).map_err(|error| bad_key(key, match error {
-            ImageError::Tag(_) => "unknown staged payload custody format",
-            ImageError::Truncated | ImageError::Trailing => "malformed staged payload custody",
-        }))?;
+        let custody: stored::Custody = read_image(bytes).map_err(|error| match error {
+            ImageError::Tag(format) => Anomaly::from_code(crate::errors::STAGED_PAYLOAD_FORMAT,
+                format!("Staged payload custody format {format} at {key} is not known to this node")),
+            ImageError::Truncated | ImageError::Trailing => bad_key(key, "malformed staged payload custody"),
+        })?;
         let units = custody.units.is_sorted_by(|before, after| before < after)
             .then(|| ProtectedUnits::new(custody.units.into_iter().map(UnitDigest).collect())).flatten()
             .ok_or_else(|| bad_key(key, "staged payload custody names no units, or not each once in order"))?;
@@ -141,7 +142,7 @@ mod tests {
         for format in (0..=u8::MAX).filter(|format| *format != 3) {
             let mut other = bytes.to_vec();
             other[0] = format;
-            assert!(StagedPayloadKey::decode(&key, address, &other).is_err(), "{format}");
+            assert_eq!(StagedPayloadKey::decode(&key, address, &other).unwrap_err().code, crate::errors::STAGED_PAYLOAD_FORMAT, "{format}");
         }
         let naming = |units: &[[u8; 32]]| [&bytes[..43], &(units.len() as u64).to_be_bytes(), units.as_flattened()].concat();
         assert_eq!(naming(&[[8; 32]]), bytes);

@@ -2408,6 +2408,22 @@ pub(crate) mod tests {
         assert_eq!(ColdRoot::decode(&fork).unwrap_err().code, crate::errors::FOLD_ENCODER);
     }
 
+    /// Encoder 7 kept its fork list, archive index and staged payload custody in forms that this build does not read.
+    #[tokio::test]
+    async fn a_database_whose_side_records_have_the_earlier_form_is_refused_at_its_opening() {
+        let (store, db) = (rtdb_unit_store::memory::units(), Uuid::from_u128(1));
+        let ColdImage { root, basis, .. } = ColdImage::empty(DAY, terms()).unwrap();
+        let mut root = root.to_vec();
+        root[2..10].copy_from_slice(&7_u64.to_be_bytes());
+        let stored = RootObject { root: root.into(), basis }.encode_birth(db).unwrap();
+        birth_object_path(db).unwrap().write(&store, stored).await.unwrap();
+        let (older, refused) = newest_replay_base(&store, db, None).await.unwrap().or_older();
+        assert!(older.is_none());
+        let refused = refused.unwrap();
+        assert_eq!(refused.code, crate::errors::FOLD_ENCODER);
+        assert!(refused.message.as_deref().unwrap().contains("start a new database"), "{refused}");
+    }
+
     #[test]
     fn a_root_in_format_four_is_refused() {
         assert_eq!(ColdRoot::decode(&[4, EMPTY]).unwrap_err().code.name, "rtdb/root-format");

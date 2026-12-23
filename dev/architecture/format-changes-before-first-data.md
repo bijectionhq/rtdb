@@ -14,15 +14,16 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 
 `0fd24b69b9` moved three records to format 3, with the number of items in front of each list. An earlier format is refused, and nothing converts it.
 
-| Record | What changed | What an existing database does |
+| Record | What changed | What would happen without the refusal at the opening |
 |---|---|---|
-| The list of the forks of a database (`lineage`, `custody.rs`) | the page ends with a counted list of forks | It opens and serves. A new fork, the close of old fork cuts and every erase in its fork family are refused with `rtdb/lineage-manifest-format`. A database that never had a fork has no such page |
-| The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | It opens for reads while no archived evidence is asked for. The answer is `rtdb.adapter/cut-evidence`, which reads like damage and is not. A writer that owes a pack reads the index, at its start or later, and is refused. Collection stands still, so an erase does not end. A database that never archived a part of its log has no index |
-| The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Such a record stands only while the key of a staged payload is not settled. Where one is left, no writer starts and no disposal ends |
+| The list of the forks of a database (`lineage`, `custody.rs`) | the page ends with a counted list of forks | A new fork, the close of old fork cuts and every erase in its fork family would be refused with `rtdb/lineage-manifest-format` |
+| The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | Each read of the index would be refused with `rtdb/seal-index-format`. A writer that owes a pack and every collection read it, so an erase would not end |
+| The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Where such a record is left, no writer would start and no disposal would end, with `rtdb/staged-payload-format` |
 
-**So an existing database is not refused when it opens. It stops later, at the first use of such a record, and tries again without end.**
-A database that never forked, never archived log and has no staged payload open is not touched.
-All others need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
+**An existing database is refused when it opens.** The fold encoder is 8, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
+This also closes a database that never forked, never archived log and has no staged payload open. To tell it apart, each opening would have to read all three kinds of record, and there is no production data to save.
+Databases that a build before `3872593b5c` wrote were refused already, because that commit had advanced the encoder an hour before these records changed.
+All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
 This comes from reading. Nobody opened an old database with the new build.
 
 The other records that took the derived codec kept their bytes and close nothing.
@@ -148,6 +149,7 @@ The format lane named them by reading and did not check each field against the l
 | 47 | directory rows and page references of `entity_history` | a reader written by hand |
 | 48 | records of `zone_map` | a reader written by hand |
 | 49 | footer of `page_directory`, headers of `segment_bitmap`, `bloom` and `alp` | readers written by hand |
+| 50 | `RouterCalibration` of `index`: list counts of one byte become eight | a writer and a reader written by hand, with their own round trip |
 
 Rows 41 to 44 belong together, because they share the lemmas of `format/src/field.rs`.
 

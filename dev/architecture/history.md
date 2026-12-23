@@ -104,6 +104,7 @@ A node whose encoder differs refuses the base with `rtdb/fold-encoder` before it
 A recovery that finds no root it can open reports that refusal too, and not `rtdb/root-damaged`: the object is whole and the build is the wrong one.
 The decoders take a base's contents only from `sections/catalog/encoder.rs`, whose contract and consequences are the Verus area `fold_encoder`.
 Advance the constant with any change to the state a prefix folds to or to the bytes of that state, also when no page or section format changes.
+Advance it too when a build stops reading the stored form of a record that lies beside the log, as the fork list, the index of archived log or the custody of a staged payload.
 Replay still recomputes and compares both root digests, which is what catches a change that did not advance it.
 RootHistory::projection selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.
 The checkpoint carries the evidence needed to answer historical visibility queries.

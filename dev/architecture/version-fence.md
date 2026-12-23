@@ -7,6 +7,13 @@ There is no reader for an unnamed layout, and a changed layout takes the next ve
 This page lists each format, what opens it and where it is checked.
 It was made by reading the source on 2026-12-23. It is not generated, and no checker keeps it complete.
 
+## The fence at the opening
+
+Every base of a log names the fold encoder that wrote it, and a build with another encoder refuses the base with `rtdb/fold-encoder` before it seals the head ([history](history.md#recovery-and-restore)).
+The refusal says that the data is whole, and names the two ways on: a build of that encoder, or a new database.
+Some records lie beside the log and are read much later, as the fork list by an erase.
+A change that stops reading the stored form of such a record advances the encoder too, so the database is refused at its opening and not days later.
+
 ## Tags
 
 A new format takes a tag from [`rtdb_value::format_tag`](../../rust/crates/value/src/format_tag.rs): an ASCII name and version ended by its only NUL byte.
@@ -50,7 +57,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Recovery segment | `rtdb/recovery-segment/v1` | `log` `recovery_history/segments.rs` |
 | Terminal register, memo | 6, 1 | `log` `terminal_register.rs`, `terminal_memo.rs` |
 | Log record | `RTDB-RECORD`, frame header 10, entry schema 18 | `log` `segment_log`, `history` `frame_header.rs`, `entry/wire.rs` |
-| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 3 | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
+| Seal pack, seal index | `RTDB-SEALS` 5, `RTDB-SEAL-INDEX` 3, whose other versions are `rtdb/seal-index-format` | `log` `seal_pack/header.rs`, `reclaim-ledger` `seal_archive.rs` |
 | Restore opening, receipt, stamped head, give-up | 1, `RTDB-RESTORED` 6, `RTDB-STAMPED-HEAD` 1, `RTDB-RESTORE-GIVEN-UP` 1 | `log`, `writer` `pipeline/restore.rs` |
 | Root object | frame 2, root 23, catalog page 32, census snapshot 3 | `fold-persisted` `durable_roots`, `catalog/pages` |
 | Cold manifest | `RCM1` 4 | `catalog` `cold_manifest.rs` |
@@ -68,7 +75,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
 | Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
-| Staged payload custody | 3, checked before any field | `reclaim-ledger` `staged_payload.rs` |
+| Staged payload custody | 3, checked before any field, otherwise `rtdb/staged-payload-format` | `reclaim-ledger` `staged_payload.rs` |
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
