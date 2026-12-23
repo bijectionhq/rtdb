@@ -1,17 +1,12 @@
-//! Stateless read-only cut-bound analytical partitioning and cursor slicing (Passive Objects).
+//! Stateless read-only cut-bound analytical partitioning (Passive Objects).
 //!
 //! Each parallel Flight SQL endpoint receives a disjoint [`PartitionSliceSpec`] pinned to the
-//! same cut, IFC reader scope, and erasure mask digest. [`SlicedResultCursor`] enforces the
-//! erasure mask digest before releasing every batch and applies the exact partition slice filter
-//! under an isolated analytical [`MemoryBudget`].
+//! same cut, IFC reader scope, and erasure mask digest. Its scan reads the identities of the slice, so the slices
+//! together read each row once.
 
 use std::future::Future;
-use std::sync::Arc;
 
-use arrow_array::{Array, FixedSizeBinaryArray};
-use arrow_schema::DataType;
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{FundedBatch, Selection};
+use rtdb_columnar::FundedBatch;
 use rtdb_database::delivery::DeliveryGrant;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -202,137 +197,14 @@ impl PartitionSliceSpec {
             })
             .collect())
     }
-
-    /// Whether an entity with physical `iid` belongs to this slice.
-    pub fn matches_iid(&self, iid: Iid) -> bool {
-        match self.iid_range {
-            Some(range) => range.contains(iid),
-            None => self.count > 0 && (u128::from_be_bytes(iid.0) % u128::from(self.count)) == u128::from(self.index),
-        }
-    }
-
-    /// Filters `batch` to the rows owned by this partition slice under `memory`.
-    ///
-    /// When `iid_range` is present and `batch` exposes a 16-byte `_iid` column, rows are routed
-    /// by `iid_range.contains(iid)`. Otherwise rows are partitioned deterministically by
-    /// `(row_offset + row) % count == index`, so the union across slices `0..count` always
-    /// equals the exact full query result with zero duplicates and zero dropped rows.
-    pub fn filter_batch(
-        &self,
-        batch: &FundedBatch,
-        row_offset: usize,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<FundedBatch> {
-        self.validate()?;
-        let num_rows = batch.num_rows();
-        if num_rows == 0 || (self.count == 1 && self.iid_range.is_none()) {
-            return Ok(batch.clone());
-        }
-        let record = batch.as_record_batch();
-        let iid_column = self.iid_range.and_then(|range| {
-            let idx = record.schema_ref().index_of("_iid").ok()?;
-            if *record.schema_ref().field(idx).data_type() != DataType::FixedSizeBinary(16) {
-                return None;
-            }
-            record
-                .column(idx)
-                .as_any()
-                .downcast_ref::<FixedSizeBinaryArray>()
-                .map(|array| (array, range))
-        });
-
-        let count = self.count as usize;
-        let target = self.index as usize;
-        let mut indices = Vec::new();
-        for row in 0..num_rows {
-            let selected = match iid_column {
-                Some((array, range)) if !array.is_null(row) => {
-                    let bytes: [u8; 16] = array.value(row).try_into().map_err(|_| {
-                        Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Invalid 16-byte _iid cell")
-                    })?;
-                    range.contains(Iid(bytes))
-                }
-                _ => (row_offset.saturating_add(row)) % count == target,
-            };
-            if selected {
-                let row_u32 = u32::try_from(row).map_err(|_| {
-                    Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Batch row index exceeds u32")
-                })?;
-                indices.push(row_u32);
-            }
-        }
-        if indices.len() == num_rows {
-            return Ok(batch.clone());
-        }
-        if indices.is_empty() {
-            return batch.select(&Selection::Range { offset: 0, length: 0 }, memory);
-        }
-        batch.select(&Selection::Indices(indices), memory)
-    }
-
-    /// Defensive filter for batches whose base-table scan was ALREADY confined to `self.iid_range`
-    /// in `rtdb-query` (`PartitionRead.confined`).
-    ///
-    /// When `self.iid_range` is set and `batch` exposes a 16-byte `_iid` column, verifies that
-    /// every row falls inside `iid_range`. When `_iid` is absent from the projected output schema,
-    /// returns `batch` intact without applying modulo-row dropping (which would discard already
-    /// partitioned rows).
-    pub fn filter_confined_batch(
-        &self,
-        batch: &FundedBatch,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<FundedBatch> {
-        self.validate()?;
-        let num_rows = batch.num_rows();
-        let Some(range) = self.iid_range else {
-            return Ok(batch.clone());
-        };
-        if num_rows == 0 {
-            return Ok(batch.clone());
-        }
-        let record = batch.as_record_batch();
-        let Some(array) = record.schema_ref().index_of("_iid").ok().and_then(|idx| {
-            (*record.schema_ref().field(idx).data_type() == DataType::FixedSizeBinary(16))
-                .then(|| record.column(idx).as_any().downcast_ref::<FixedSizeBinaryArray>())
-                .flatten()
-        }) else {
-            return Ok(batch.clone());
-        };
-        let mut indices = Vec::with_capacity(num_rows);
-        for row in 0..num_rows {
-            let keep = if array.is_null(row) {
-                true
-            } else {
-                let bytes: [u8; 16] = array.value(row).try_into().map_err(|_| {
-                    Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Invalid 16-byte _iid cell")
-                })?;
-                range.contains(Iid(bytes))
-            };
-            if keep {
-                let row_u32 = u32::try_from(row).map_err(|_| {
-                    Anomaly::from_code(crate::errors::PROTOCOL_VIOLATION, "Batch row index exceeds u32")
-                })?;
-                indices.push(row_u32);
-            }
-        }
-        if indices.len() == num_rows {
-            return Ok(batch.clone());
-        }
-        if indices.is_empty() {
-            return batch.select(&Selection::Range { offset: 0, length: 0 }, memory);
-        }
-        batch.select(&Selection::Indices(indices), memory)
-    }
 }
 
-/// Passive analytical result cursor enforcing a [`PartitionSliceSpec`] and live erasure digest
-/// before releasing each batch under an isolated analytical [`MemoryBudget`].
+/// Passive analytical result cursor of one slice, checking the live erasure digest before releasing each batch.
+/// The caller opens `cursor` with its scan confined to the slice.
 pub struct SlicedResultCursor {
     cursor: ResultCursor,
     database: String,
     slice: PartitionSliceSpec,
-    memory: Arc<MemoryBudget>,
-    row_offset: usize,
 }
 
 impl SlicedResultCursor {
@@ -341,7 +213,6 @@ impl SlicedResultCursor {
         cursor: ResultCursor,
         database: impl Into<String>,
         slice: PartitionSliceSpec,
-        memory: Arc<MemoryBudget>,
     ) -> Result<Self> {
         let database = database.into();
         slice.validate()?;
@@ -350,8 +221,6 @@ impl SlicedResultCursor {
             cursor,
             database,
             slice,
-            memory,
-            row_offset: 0,
         })
     }
 
@@ -388,11 +257,8 @@ impl SlicedResultCursor {
             let Some(batch) = self.cursor.next_batch().await? else {
                 return Ok(None);
             };
-            let rows = batch.num_rows();
-            let filtered = self.slice.filter_batch(&batch, self.row_offset, &self.memory)?;
-            self.row_offset = self.row_offset.saturating_add(rows);
-            if filtered.num_rows() > 0 {
-                return Ok(Some(filtered));
+            if batch.num_rows() > 0 {
+                return Ok(Some(batch));
             }
         }
     }
@@ -409,8 +275,6 @@ impl SlicedResultCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::{ArrayRef, Int64Array, RecordBatch, builder::FixedSizeBinaryBuilder};
-    use arrow_schema::{Field, Schema as ArrowSchema};
 
     #[test]
     fn iid_range_uniform_partition_is_disjoint_and_covers_entire_128_bit_space() {
@@ -444,115 +308,6 @@ mod tests {
                 assert_eq!(hits, 1, "each IID must fall in exactly one slice for count={count}");
             }
         }
-    }
-
-    #[test]
-    fn partition_slice_filter_batch_union_equals_full_result_for_iid_and_projected_batches() {
-        let memory = MemoryBudget::new(4 << 20);
-        let erase = [0x42u8; 32];
-
-        // 1. Batch with explicit 16-byte `_iid` column routed by disjoint `IidRange`s.
-        let mut iid_builder = FixedSizeBinaryBuilder::new(16);
-        let values: Vec<i64> = (0..12).collect();
-        for &v in &values {
-            let mut bytes = [0u8; 16];
-            bytes[0] = ((v as u8).wrapping_mul(23)) ^ 0x5a;
-            bytes[15] = v as u8;
-            iid_builder.append_value(bytes).unwrap();
-        }
-        let iid_schema = Arc::new(ArrowSchema::new(vec![
-            Field::new("_iid", DataType::FixedSizeBinary(16), false),
-            Field::new("val", DataType::Int64, false),
-        ]));
-        let iid_batch = RecordBatch::try_new(
-            iid_schema,
-            vec![
-                Arc::new(iid_builder.finish()) as ArrayRef,
-                Arc::new(Int64Array::from(values.clone())) as ArrayRef,
-            ],
-        )
-        .unwrap();
-        let funded_iid = FundedBatch::admit_raw(iid_batch, &memory).unwrap();
-
-        let slices = PartitionSliceSpec::disjoint_slices(4, erase).unwrap();
-        let mut collected = Vec::new();
-        for slice in &slices {
-            let part = slice.filter_batch(&funded_iid, 0, &memory).unwrap();
-            let col = part
-                .as_record_batch()
-                .column(1)
-                .as_any()
-                .downcast_ref::<Int64Array>()
-                .unwrap();
-            for i in 0..col.len() {
-                collected.push(col.value(i));
-            }
-        }
-        collected.sort_unstable();
-        assert_eq!(collected, values);
-
-        // 2. Projected batch without `_iid` column routed deterministically across slices.
-        let proj_batch = RecordBatch::try_from_iter([(
-            "val",
-            Arc::new(Int64Array::from(values.clone())) as ArrayRef,
-        )])
-        .unwrap();
-        let funded_proj = FundedBatch::admit_raw(proj_batch, &memory).unwrap();
-        let mut proj_collected = Vec::new();
-        for slice in &slices {
-            let part = slice.filter_batch(&funded_proj, 0, &memory).unwrap();
-            let col = part
-                .as_record_batch()
-                .column(0)
-                .as_any()
-                .downcast_ref::<Int64Array>()
-                .unwrap();
-            for i in 0..col.len() {
-                proj_collected.push(col.value(i));
-            }
-        }
-        proj_collected.sort_unstable();
-        assert_eq!(proj_collected, values);
-    }
-
-    #[test]
-    fn partition_slice_filter_confined_batch_preserves_projected_rows_and_checks_iid_when_present() {
-        let memory = MemoryBudget::new(4 << 20);
-        let erase = [0x99u8; 32];
-        let slices = PartitionSliceSpec::disjoint_slices(4, erase).unwrap();
-
-        // Projected batch without `_iid` passes through intact (scan already confined to iid_range).
-        let vals: Vec<i64> = (10..15).collect();
-        let proj = RecordBatch::try_from_iter([(
-            "val",
-            Arc::new(Int64Array::from(vals.clone())) as ArrayRef,
-        )])
-        .unwrap();
-        let funded_proj = FundedBatch::admit_raw(proj, &memory).unwrap();
-        let kept = slices[1].filter_confined_batch(&funded_proj, &memory).unwrap();
-        assert_eq!(kept.num_rows(), vals.len());
-
-        // Batch carrying `_iid` still defensively filters any out-of-range row.
-        let mut iid_builder = FixedSizeBinaryBuilder::new(16);
-        iid_builder.append_value(slices[0].iid_range.unwrap().start.0).unwrap();
-        iid_builder.append_value(slices[1].iid_range.unwrap().start.0).unwrap();
-        let schema = Arc::new(ArrowSchema::new(vec![
-            Field::new("_iid", DataType::FixedSizeBinary(16), false),
-            Field::new("val", DataType::Int64, false),
-        ]));
-        let batch = RecordBatch::try_new(
-            schema,
-            vec![
-                Arc::new(iid_builder.finish()) as ArrayRef,
-                Arc::new(Int64Array::from(vec![100i64, 200i64])) as ArrayRef,
-            ],
-        )
-        .unwrap();
-        let funded = FundedBatch::admit_raw(batch, &memory).unwrap();
-        let slice1 = slices[1].filter_confined_batch(&funded, &memory).unwrap();
-        assert_eq!(slice1.num_rows(), 1);
-        let col = slice1.as_record_batch().column(1).as_any().downcast_ref::<Int64Array>().unwrap();
-        assert_eq!(col.value(0), 200);
     }
 
     #[test]

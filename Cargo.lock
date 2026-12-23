@@ -4255,7 +4255,6 @@ dependencies = [
 name = "rtdb-flight-sql"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
  "arrow-flight",
  "arrow-ipc",
  "arrow-schema",

@@ -42,7 +42,6 @@ rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-outbound.workspace = true
 rtdb-format.workspace = true
 zeroize.workspace = true
-arrow-array.workspace = true
 arrow-ipc.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

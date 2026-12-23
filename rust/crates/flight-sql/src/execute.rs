@@ -1,5 +1,5 @@
 use rtdb_auth::AnswerRelease;
-use rtdb_session::{AnalyticalStatementSettings, PartitionSliceSpec, StatementOptions};
+use rtdb_session::{AnalyticalStatementSettings, IidRange, PartitionSliceSpec, StatementOptions};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use arrow_flight::{self as flight, FlightData};
@@ -36,17 +36,26 @@ struct Redemption {
     _cancel: DropGuard,
     context: StatementRead,
     deadline: Option<tokio::time::Instant>,
-    /// `(database_name, slice_spec, scan_confined_in_query)`.
-    partition: Option<(String, PartitionSliceSpec, bool)>,
+    /// The database and the slice of a parallel read.
+    partition: Option<(String, PartitionSliceSpec)>,
     analytical_memory: Option<Arc<MemoryBudget>>,
     /// A stateless read's cut-view permit, held with the stream until its last batch (`CutView` CV4).
     _view: Option<Box<dyn Send + Sync>>,
 }
 
-// Independently executing a sort and taking every Nth output row on
-// different readers cannot preserve SQL order (or even the multiset on ties).
-fn exact_slices(confined: bool, parallelism: u32) -> u32 {
-    if confined { parallelism } else { 1 }
+/// How many slices answer a query. Only a plan that a range of identities confines has more than one: each slice runs the
+/// plan by itself, and two runs of a join, a group or a sort can give their rows in two orders.
+fn slice_count(confinable: bool, parallelism: u32) -> u32 {
+    if confinable { parallelism } else { 1 }
+}
+
+/// The identities that the scan of `slice` reads. `None` is every row, for a slice that is the whole answer.
+fn slice_range(confinable: bool, slice: &PartitionSlice) -> Result<Option<IidRange>, Status> {
+    match slice.iid_range {
+        Some(range) if confinable => Ok(Some(range)),
+        _ if slice.count == 1 => Ok(None),
+        _ => Err(invalid_ticket()),
+    }
 }
 
 impl Redemption {
@@ -93,7 +102,7 @@ impl Redemption {
 
     /// Re-checks the pinned erasure mask digest on parallel partition streams before releasing any batch.
     fn check_erasure(&self) -> Result<(), Status> {
-        if let Some((database, slice, _)) = &self.partition {
+        if let Some((database, slice)) = &self.partition {
             self.context
                 .require_erasure_digest(database, slice.erase_mask_digest)
                 .map_err(status)?;
@@ -380,12 +389,8 @@ impl Service {
         params: Option<Bytes>,
         schema: wire::OwnedSchema,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
-        let parallelism = self.parallel_slice_count();
-        let slice_count = match requested {
-            Some(cut) if cut != exact_cut || resume_token.is_some() => return Err(invalid_ticket()),
-            Some(_) => exact_slices(prepared.supports_iid_scan_confinement(), parallelism),
-            None => parallelism,
-        };
+        if requested.is_some_and(|cut| cut != exact_cut || resume_token.is_some()) { return Err(invalid_ticket()); }
+        let slice_count = slice_count(prepared.supports_iid_scan_confinement(), self.parallel_slice_count());
         // An explicit cut must retain the erasure and principal bindings
         // even on a single reader, including schema-only results.
         if (requested.is_some() || slice_count > 1) && resume_token.is_none() {
@@ -729,13 +734,8 @@ impl Service {
             return Err(invalid_ticket());
         }
         let (admission, partition_meta) = if let Some(slice) = partition {
-            let scan_confined = prepared.supports_iid_scan_confinement() && slice.iid_range.is_some();
-            let admission = if scan_confined {
-                admission.with_scan_iid_range(slice.iid_range).map_err(status)?
-            } else {
-                admission
-            };
-            (admission, Some((run.database.clone(), slice.into_spec(), scan_confined)))
+            let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
+            (admission.with_scan_iid_range(range).map_err(status)?, Some((run.database.clone(), slice.into_spec())))
         } else {
             (admission, None)
         };
@@ -748,7 +748,7 @@ impl Service {
         let deadline = admission.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
         let cursor = within(deadline, Box::pin(open_query(&prepared, admission, params.as_deref(), &isolated))).await?;
         let context = cursor.statement_read();
-        if let Some((database, slice, _)) = &partition_meta {
+        if let Some((database, slice)) = &partition_meta {
             context.require_erasure_digest(database, slice.erase_mask_digest).map_err(status)?;
         }
         let deadline = context.retention_deadline().map(|tick: logkeeper_contract::effects::Tick| tokio::time::Instant::from_std(tick.into_std()));
@@ -804,7 +804,7 @@ impl Service {
         let cancel = token.clone().drop_guard();
         let options = StatementOptions::with_search_path(search_path.clone());
         let control = options.parse_control(sql, self.memory()).map_err(status)?;
-        let mut partition_meta: Option<(String, PartitionSliceSpec, bool)> = None;
+        let mut partition_meta: Option<(String, PartitionSliceSpec)> = None;
         let mut analytical_memory: Option<Arc<MemoryBudget>> = None;
         let cursor = match (ticket, control.as_ref().map(|control| control.statement())) {
             (Ticket::Inspect(_), Some(statement)) if statement.is_show() => {
@@ -857,12 +857,8 @@ impl Service {
                 context.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
                 let prepared = context.binding().prepare(options, sql, plans.as_ref()).map_err(status)?;
                 if prepared.is_dml() { return Err(invalid_ticket()); }
-                let scan_confined = prepared.supports_iid_scan_confinement() && slice.iid_range.is_some();
-                let context = if scan_confined {
-                    context.with_scan_iid_range(slice.iid_range).map_err(status)?
-                } else {
-                    context
-                };
+                let range = slice_range(prepared.supports_iid_scan_confinement(), &slice)?;
+                let context = context.with_scan_iid_range(range).map_err(status)?;
                 let isolated = self.analytical_memory();
                 let params = run.params.as_ref()
                     .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, &isolated)?, &isolated)).transpose()?;
@@ -875,7 +871,7 @@ impl Service {
                     return Err(Status::permission_denied("Caller reader scope does not match the partition ticket"));
                 }
                 read_ctx.require_erasure_digest(&run.database, slice.erase_mask_digest).map_err(status)?;
-                partition_meta = Some((run.database.clone(), slice.into_spec(), scan_confined));
+                partition_meta = Some((run.database.clone(), slice.into_spec()));
                 analytical_memory = Some(isolated);
                 cursor
             }
@@ -967,51 +963,27 @@ impl Service {
             _call.handoff(initial, release, cutoff.clone())?;
             yield schema_data;
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
-            let mut row_offset: usize = 0;
             let mut first = Some(first);
             loop {
                 if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
                     rtdb_effects::yield_now().await;
                 }
                 drop(read.admit(&service, &_call).await?);
-                let encoded = if let Some((_, slice, scan_confined)) = &read.partition {
-                    let next = match first.take() {
-                        Some(batch) => batch,
-                        None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
-                            cursor.next_batch().await.map_err(|lost| status(after_delivery(lost)))
-                        })).await.ok_or_else(cancelled)??,
-                    };
-                    let Some(batch) = next else { break };
-                    let batch_rows = batch.num_rows();
-                    let filtered = if *scan_confined {
-                        slice.filter_confined_batch(&batch, &stream_memory).map_err(status)?
-                    } else {
-                        slice.filter_batch(&batch, row_offset, &stream_memory).map_err(status)?
-                    };
-                    row_offset = row_offset.saturating_add(batch_rows);
-                    if filtered.num_rows() == 0 {
-                        continue;
-                    }
-                    let conformed = rtdb_columnar::conform_batch(filtered, &schema, &stream_memory).map_err(status)?;
-                    encoder.declared_batch(&conformed, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?
-                } else {
-                    let encode = |batch: &FundedBatch| -> Result<_, Status> {
-                        let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, &stream_memory).map_err(status)?;
-                        encoder.declared_batch(&batch, &stream_memory)
-                    };
-                    let encoded = match first.take() {
-                        Some(batch) => {
-                            let encoded = batch.as_ref().map(encode);
-                            drop(cursor.delivery_grant().await.map_err(status)?);
-                            encoded
-                        }
-                        None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
-                            cursor.encode_next_batch(encode).await.map_err(|lost| status(after_delivery(lost)))
-                        })).await.ok_or_else(cancelled)??,
-                    };
-                    let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
-                    encoded
+                let encode = |batch: &FundedBatch| -> Result<_, Status> {
+                    let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, &stream_memory).map_err(status)?;
+                    encoder.declared_batch(&batch, &stream_memory)
                 };
+                let encoded = match first.take() {
+                    Some(batch) => {
+                        let encoded = batch.as_ref().map(encode);
+                        drop(cursor.delivery_grant().await.map_err(status)?);
+                        encoded
+                    }
+                    None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
+                        cursor.encode_next_batch(encode).await.map_err(|lost| status(after_delivery(lost)))
+                    })).await.ok_or_else(cancelled)??,
+                };
+                let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
                 for data in encoded {
                     {
                         if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
@@ -1074,7 +1046,6 @@ fn options(native: &Session) -> StatementOptions {
 mod tests {
     use super::*;
     use crate::ticket::Binding;
-    use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
     use rtdb_session::connection::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
@@ -1096,20 +1067,25 @@ mod tests {
     }
 
     #[test]
-    fn exact_sort_keeps_one_erasure_bound_partition_even_in_a_pool() {
+    fn only_a_confined_plan_is_read_in_several_slices() {
         let digest = [7; 32];
-        let partitions = PartitionSlice::disjoint_slices(exact_slices(false, 8), digest).unwrap();
+        let partitions = PartitionSlice::disjoint_slices(slice_count(false, 8), digest).unwrap();
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].erase_mask_digest, digest);
         assert_eq!(partitions[0].count, 1);
-        assert_eq!(exact_slices(true, 8), 8);
-        assert_eq!(exact_slices(true, 1), 1);
+        assert_eq!(slice_range(false, &partitions[0]).unwrap(), None);
+        assert_eq!(slice_count(true, 8), 8);
+        assert_eq!(slice_count(true, 1), 1);
+        for slice in PartitionSlice::disjoint_slices(8, digest).unwrap() {
+            assert_eq!(slice_range(true, &slice).unwrap(), slice.iid_range);
+            assert_eq!(slice_range(false, &slice).unwrap_err().code(), invalid_ticket().code());
+            assert!(slice_range(true, &PartitionSlice { iid_range: None, ..slice }).is_err());
+        }
     }
 
     #[test]
-    fn parallel_flight_endpoints_partition_rows_disjointly_and_enforce_erasure_digest() {
+    fn parallel_flight_endpoints_partition_identities_disjointly_and_enforce_erasure_digest() {
         let memory = MemoryBudget::new(4 << 20);
-        let analytical_memory = MemoryBudget::new(2 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x77; 32]));
         let principal_ns = [0xab; 32];
         let binding = Binding {
@@ -1165,16 +1141,7 @@ mod tests {
             });
         }
 
-        // Full result batch of 15 rows; redeeming all 3 endpoints on stateless reader nodes yields exact union.
-        let expected: Vec<i64> = (0..15).collect();
-        let batch = RecordBatch::try_from_iter([(
-            "id",
-            Arc::new(Int64Array::from(expected.clone())) as ArrayRef,
-        )])
-        .unwrap();
-        let funded = FundedBatch::admit_raw(batch, &analytical_memory).unwrap();
-
-        let mut union_rows = Vec::new();
+        let mut ranges = Vec::new();
         for (idx, endpoint) in endpoints.iter().enumerate() {
             assert_eq!(endpoint.location[0].uri, pool_uris[idx]);
             let cmd = crate::service::command(&endpoint.ticket.as_ref().unwrap().ticket).unwrap();
@@ -1195,19 +1162,13 @@ mod tests {
             rtdb_database::read_capture::require_erasure_digest(Some(erase_digest), slice.erase_mask_digest).unwrap();
             let stale = rtdb_database::read_capture::require_erasure_digest(Some([0x99; 32]), slice.erase_mask_digest).unwrap_err();
             assert_eq!(stale.code.name, "rtdb/erased-since-basis");
-
-            let part = slice.into_spec().filter_batch(&funded, 0, &analytical_memory).unwrap();
-            let col = part.as_record_batch().column(0).as_any().downcast_ref::<Int64Array>().unwrap();
-            for row in 0..col.len() {
-                union_rows.push(col.value(row));
-            }
+            ranges.push(slice_range(true, &slice).unwrap().unwrap());
         }
-        union_rows.sort_unstable();
-        assert_eq!(union_rows, expected);
+        assert_eq!(ranges, IidRange::partition_uniform(3).unwrap());
     }
 
     #[test]
-    fn scoped_parallel_tickets_preserve_exact_cut_valid_at_scope_digest_and_confined_filtering() {
+    fn scoped_parallel_tickets_preserve_exact_cut_valid_at_and_scope_digest() {
         let memory = MemoryBudget::new(4 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x61; 32]));
         let principal_ns = [0xbc; 32];
@@ -1249,16 +1210,6 @@ mod tests {
             assert_eq!(decoded.basis.exact_cut(), Some(cut));
             assert_eq!(decoded.basis.valid_at, Some(valid_at));
             assert_eq!(decoded.basis.reader_scope_digest, Some(scoped_digest));
-
-            // Confined base-table scan output (without `_iid`) passes through without modulo dropping.
-            let batch = RecordBatch::try_from_iter([(
-                "amount",
-                Arc::new(Int64Array::from(vec![10i64, 20, 30])) as ArrayRef,
-            )])
-            .unwrap();
-            let funded = FundedBatch::admit_raw(batch, &memory).unwrap();
-            let kept = decoded.basis.partition.unwrap().into_spec().filter_confined_batch(&funded, &memory).unwrap();
-            assert_eq!(kept.num_rows(), 3);
         }
     }
 

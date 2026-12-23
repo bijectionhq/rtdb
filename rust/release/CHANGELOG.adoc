@@ -835,6 +835,14 @@ A reader who sees no row of a table with labels is no longer told of its drop.
 
 === Slices of one Flight SQL query
 
+With `parallelSlices` above 1 or with analytical readers, a query with a sort, a group, a join, `DISTINCT` or `LIMIT` was given several endpoints, unless the client named a cut.
+Each endpoint ran the whole query and kept every n-th row of its own run.
+Two runs can give their rows in two orders, so the answer could lack some rows and hold others twice, and the rows of an `ORDER BY` came back out of order.
+Such a query now has one endpoint.
+Take again what a client computed from such an answer.
+A column that the query itself named `_iid` and that holds a UUID also cost a parallel scan rows, and no longer does.
+A node of this build refuses the tickets that an earlier build gave for the several endpoints of such a query: describe the query again.
+
 A slice of a parallel query is now refused as an invalid ticket by a node whose time zones or Unicode version differ from those of the node that issued it, because the slices together make one answer.
 During a release that changes one of them, describe the query again when this happens.
 

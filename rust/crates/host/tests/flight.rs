@@ -290,6 +290,35 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
 }
 
 #[tokio::test]
+async fn the_endpoints_of_a_query_give_each_row_once_and_in_order() {
+    let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let rows: Vec<String> = (1..=40).map(|id| format!("{{_id: {id}, kind: {}}}", id % 7)).collect();
+    client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
+    let everything: Vec<i64> = (1..=40).collect();
+    for (sql, endpoints, ordered, expected) in [
+        ("SELECT _id FROM docs", 4, false, everything.clone()),
+        ("SELECT _id, CAST('00000000-0000-0000-0000-000000000000' AS UUID) AS _iid FROM docs", 4, false, everything.clone()),
+        ("SELECT _id FROM docs ORDER BY _id", 1, true, everything.clone()),
+        ("SELECT _id FROM docs ORDER BY _id LIMIT 5", 1, true, vec![1, 2, 3, 4, 5]),
+        ("SELECT kind FROM docs GROUP BY kind", 1, false, (0..7).collect()),
+        ("SELECT DISTINCT kind FROM docs", 1, false, (0..7).collect()),
+        ("SELECT a._id FROM docs a JOIN docs b ON a._id = b._id", 1, false, everything),
+    ] {
+        let info = client.info(sql, None).await;
+        assert_eq!(info.endpoint.len(), endpoints, "{sql}");
+        let mut actual = Vec::new();
+        for endpoint in &info.endpoint {
+            let slice = FlightInfo { endpoint: vec![endpoint.clone()], ..info.clone() };
+            for batch in client.redeem(&slice).await { actual.extend((0..batch.num_rows()).map(|row| integer(&batch, 0, row))); }
+        }
+        if !ordered { actual.sort_unstable(); }
+        assert_eq!(actual, expected, "{sql}");
+    }
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn prepared_update_info_buffers_the_bound_operation_once() {
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
