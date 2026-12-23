@@ -622,6 +622,8 @@ Its footprint includes the posting ranges and the vector of permitted label epoc
 An unreadable label neither contributes to the sum nor advances any dependency of a restricted read.
 An admitted label with no corpus at a ready place contributes zero and its first epoch invalidates the footprint.
 Text and fused replies report `ReadFootprint.text_statistics_partition_limit` when their ranking uses exact admitted statistics after exceeding 64 partitions.
+`ReadFootprint.text_scores_may_be_sampled` says that published statistics may score the page.
+It follows from the table's definition, the reader's scope and the request alone, so it does not tell a reader of expired, erased or hidden rows.
 For reads requiring their own exact corpus, the ranker centers the text stability box from that admitted corpus and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
 Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose.

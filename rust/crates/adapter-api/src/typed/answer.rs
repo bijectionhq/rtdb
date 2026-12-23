@@ -807,6 +807,7 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
             .collect(),
         derived,
         text_statistics_partition_limit: footprint.text_statistics_partition_limit,
+        text_scores_may_be_sampled: footprint.text_scores_may_be_sampled,
         count_contributor_digest,
         aggregate_contributor_digest,
     })
@@ -958,6 +959,7 @@ mod tests {
                         families: BTreeSet::new(),
                         derived: None,
                         text_statistics_partition_limit: false,
+                        text_scores_may_be_sampled: false,
                         count_contributor_digest: None,
                         aggregate_contributor_digest: None,
                     },
@@ -1169,6 +1171,7 @@ mod tests {
             families: BTreeSet::new(),
             derived: Some(Bytes::from_static(b"witness")),
             text_statistics_partition_limit: false,
+            text_scores_may_be_sampled: false,
             count_contributor_digest: None,
             aggregate_contributor_digest: None,
         };

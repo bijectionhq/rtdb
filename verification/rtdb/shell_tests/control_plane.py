@@ -49,8 +49,11 @@ class ControlPlaneShellTests(ShellCase):
             ("SQL pattern expansion and exact statistics use the admitted versions",
              ".with_admitted_versions(self.admitted.as_ref())", ".with_admitted_versions(None)"),
             ("typed ranking only selects epochs with full row access",
-             "let published = if access == RowAccess::All && query.staged.is_empty()",
-             "let published = if query.staged.is_empty()"),
+             "let may_be_sampled = access == RowAccess::All && query.staged.is_empty()",
+             "let may_be_sampled = query.staged.is_empty()"),
+            ("a page says that its scores may be sampled exactly when it may read the epochs",
+             "footprint.text_scores_may_be_sampled = may_be_sampled;",
+             "footprint.text_scores_may_be_sampled = used_published_epochs;"),
             ("typed ranking expands and folds through the admitted section view",
              "sources = sources.into_iter().map(|source| RankedSectionsAtPlace {\n"
              "            place: source.place,\n"

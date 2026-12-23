@@ -16,7 +16,8 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
-        "typed ranking only selects epochs with full row access": "let published = if access == RowAccess::All && query\\.staged\\.is_empty\\(\\)",
+        "typed ranking only selects epochs with full row access": "let may_be_sampled = access == RowAccess::All && query\\.staged\\.is_empty\\(\\) && !defined\\.def\\.valid_time\\(\\);\\s*let published = if may_be_sampled ",
+        "a page says that its scores may be sampled exactly when it may read the epochs": "footprint\\.text_scores_may_be_sampled = may_be_sampled;",
         "typed ranking expands and folds through the admitted section view": "(?s)async fn text_page.*?if let Some\\(admitted\\) = &admitted \\{\\s*sources = sources\\.into_iter\\(\\)\\.map\\(\\|source\\| RankedSectionsAtPlace \\{\\s*place: source\\.place,\\s*sections: source\\.sections\\.with_admitted_versions\\(Some\\(admitted\\)\\),\\s*\\}\\)\\.collect\\(\\);\\s*\\}\\s*text\\.expand\\(sources\\.iter\\(\\).*?let local = sources\\.iter\\(\\)\\.map\\(\\|source\\| text\\.statistics\\(source, &query\\.staged\\)\\)"
       }
     },

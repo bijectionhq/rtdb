@@ -163,6 +163,10 @@ message ReadFootprint {
   reserved 10;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 11;
+  // The scores of a text or fused page may come from a published sample of the corpus, whose counts
+  // are within 1/64 of the corpus or within one. The table's definition, the reader's scope and the
+  // request decide this, never the rows. Where text_served is present, its mode tells which it was.
+  bool text_scores_may_be_sampled = 12;
 }
 
 message VectorServed {

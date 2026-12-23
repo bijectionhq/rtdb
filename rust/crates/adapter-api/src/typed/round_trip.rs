@@ -608,6 +608,7 @@ fn a_count_contributor_digest_round_trips_with_its_derived_witness() {
     let footprint = ReadFootprint {
         table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"sealed count witness")), text_statistics_partition_limit: false,
+        text_scores_may_be_sampled: false,
         count_contributor_digest: Some([9; 32]),
         aggregate_contributor_digest: None,
     };
@@ -625,6 +626,7 @@ fn aggregate_contributor_evidence_requires_a_complete_value_witness() {
         let footprint = ReadFootprint {
             table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
             derived: Some(Bytes::from_static(b"sealed aggregate witness")), text_statistics_partition_limit: false,
+            text_scores_may_be_sampled: false,
             count_contributor_digest: None, aggregate_contributor_digest: Some([9; 32]),
         };
         let reply = DecodedAnswer { answer: value, section_footprint: Some(footprint), recorded_answer: None,
@@ -652,6 +654,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         families: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"the original R26 witness")),
         text_statistics_partition_limit: true,
+        text_scores_may_be_sampled: true,
         count_contributor_digest: None,
         aggregate_contributor_digest: None,
     };
@@ -923,6 +926,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
         families: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"witness-a")),
         text_statistics_partition_limit: false,
+        text_scores_may_be_sampled: false,
         count_contributor_digest: None,
         aggregate_contributor_digest: None,
     };

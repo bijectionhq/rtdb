@@ -290,6 +290,7 @@ impl Query {
                 .reduce(|left, right| left.zip(right).map(|(left, right)| left.combine(right))).flatten();
         }
         final_footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
+        final_footprint.text_scores_may_be_sampled = footprints.iter().any(|footprint| footprint.text_scores_may_be_sampled);
         let side_bytes = footprints.iter()
             .try_fold(0u64, |acc, fp| acc.checked_add(super::checked_footprint_bytes(fp)?))
             .and_then(|bytes| bytes.checked_add(checked_fused_report_bytes(&served, &truncated)?))

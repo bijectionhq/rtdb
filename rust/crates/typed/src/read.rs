@@ -3444,8 +3444,8 @@ async fn text_page<S: RankedPageSource>(
     let ranges = if text.has_patterns() { text.ranges(places) } else { ranges };
     let terms: Vec<_> = text.scoring_terms().collect();
     // A hidden write can make an epoch available at a previously empty place.
-    let published = if access == RowAccess::All && query.staged.is_empty() && !terms.is_empty()
-        && !defined.def.valid_time()
+    let may_be_sampled = access == RowAccess::All && query.staged.is_empty() && !defined.def.valid_time();
+    let published = if may_be_sampled && !terms.is_empty()
         && valid.section_window().from < valid.section_window().to
     {
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
@@ -3594,6 +3594,7 @@ async fn text_page<S: RankedPageSource>(
         .ok_or_else(|| crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
     let mut footprint = ReadFootprint::from(&query.predicate);
     footprint.text_statistics_partition_limit = text_statistics_partition_limit;
+    footprint.text_scores_may_be_sampled = may_be_sampled;
     let derived = ranked.footprint(std::iter::once((&key, ranges)), epochs);
     footprint.derived = Some(if live_at > cut.system_time { derived.with_live_at(live_at) } else { derived });
     let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;

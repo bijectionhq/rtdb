@@ -219,6 +219,9 @@ pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<Summa
     pub families: BTreeSet<Vec<u8>>,
     pub derived: Option<D>,
     pub text_statistics_partition_limit: bool,
+    /// Text scores may come from a published sample of the corpus. The table's definition, the reader's scope and the
+    /// request decide it, never a row, so it tells nothing of rows that the reader cannot see.
+    pub text_scores_may_be_sampled: bool,
     pub count_contributor_digest: Option<[u8; 32]>,
     pub aggregate_contributor_digest: Option<[u8; 32]>,
 }
@@ -234,7 +237,7 @@ impl From<&Predicate> for ReadFootprint {
     fn from(predicate: &Predicate) -> Self {
         Self {
             table: predicate.table.clone(), places: predicate.places.clone(), families: predicate.families.clone(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         }
     }
 }
@@ -801,7 +804,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let mut window = RankedWindow::<()>::new(
             RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, limit, footprint,
@@ -820,7 +823,7 @@ mod tests {
         let row = row("p", "id", 0);
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let page = |after| {
             let mut window = RankedWindow::new(
@@ -844,7 +847,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let rows = ["a", "b", "c", "d", "e"].map(|id| row("p", id, 0));
         let page = |after: Option<&RankedCursor>, scan: bool, hole: bool| {
@@ -883,7 +886,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let position = RankedPosition {
             table: None, score: F64(2.0), cell: 0, id: b"id".to_vec(), place: b"p".to_vec(),
@@ -925,7 +928,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let hits = [("a", 9), ("b", 3), ("c", 3)].map(|(id, cell)| (row("p", id, 0), Rank { score: F64(0.0), cell }));
         let page = |after: Option<&RankedCursor>| {
@@ -950,7 +953,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let cut = |cell: u64, id: &str| RankedPosition {
             table: None, score: F64(0.0), cell, id: id.as_bytes().to_vec(), place: b"p".to_vec(),
@@ -1010,7 +1013,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let rows: Vec<_> = (0..300).map(|n| row("p", &format!("{n:04}"), 0)).collect();
         for (order, kept) in [(RankOrder::Spatial, 300), (RankOrder::Ascending, MAX_RANKED_HITS)] {
@@ -1068,7 +1071,7 @@ mod tests {
         for count in [128, 129] {
             let footprint = ReadFootprint {
                 table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-                derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+                derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
             };
             let mut window = RankedWindow::new(
                 RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project,
@@ -1194,7 +1197,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let early = row("p", "id", 1);
         let late = row("p", "id", 2);
@@ -1262,7 +1265,7 @@ mod tests {
         let omega = TableName::new("app", "omega").unwrap();
         let footprint = ReadFootprint {
             table: alpha.clone(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
-            text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let project = Projection::All;
         let page = |after| {
@@ -1291,7 +1294,7 @@ mod tests {
     fn ranked_replay_excludes_a_cursor_row_rewritten_at_a_later_physical_origin() {
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
-            text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let project = Projection::All;
         let cut = Cut::new([1; 16], 9);
@@ -1345,7 +1348,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let mut huge = row("p", "rank1", 0);
         huge.columns = [("body".to_string(), Value::Utf8("x".repeat(128 << 10)))].into();
@@ -1375,7 +1378,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         // Feed 10 rows in scrambled order over a large corpus; each row is ~4 KiB.
         let rows: Vec<_> = (0..10u32).map(|n| {
@@ -1486,7 +1489,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint {
             table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: BTreeSet::new(),
-            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+            derived: None, text_statistics_partition_limit: false, text_scores_may_be_sampled: false, count_contributor_digest: None, aggregate_contributor_digest: None,
         };
         let meta = RankedPageMeta {
             index_version: RankedIndexVersion { table_generation: 1, projection_identity: [2; 32], router_generation: None },

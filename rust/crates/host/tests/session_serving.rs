@@ -2099,6 +2099,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
+        assert!(page.footprint.text_scores_may_be_sampled, "the same answer at each cut, whatever the corpus holds");
         scores.push(page.rows[0].1);
     }
     assert_eq!(scores[0], scores[1]);
@@ -2162,6 +2163,7 @@ async fn restricted_text_scores_use_only_visible_documents() {
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].0.0.id, b"a");
         assert!(!page.footprint.text_statistics_partition_limit);
+        assert!(!page.footprint.text_scores_may_be_sampled, "a row label makes the reader's own corpus exact");
         scores.push(page.rows[0].1);
     }
     assert_eq!(scores[0], scores[1]);

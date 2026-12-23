@@ -729,6 +729,9 @@ entity TypedRead {
     -- A missing admitted label at a ready place contributes zero and its first publication invalidates the witness.
     -- A write that keeps both signs outside the read's label clearance cannot invalidate its posting or epoch dependencies.
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.
+    -- A text or fused page reports text_scores_may_be_sampled when published statistics may score it: the table has no valid time, the reader sees every row of the places that the read opens, and the read stages no edit.
+    -- The definition, the reader's scope and the request decide that report, and no row does, so its value tells nothing of rows that the reader cannot see.
+    -- A page whose table has visibility labels or expiry does not report whether a sample served it, because expired and erased rows decide that.
     -- An unswept expiration in an admitted partition requires exact statistics at that cut.
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
