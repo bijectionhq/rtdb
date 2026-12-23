@@ -46,3 +46,19 @@ async fn the_range_of_an_integer_is_judged_after_the_rounding() {
         assert_eq!(answer(refused, vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{refused}");
     }
 }
+
+#[tokio::test]
+async fn a_decimal_cast_to_an_integer_takes_the_nearest_and_a_half_goes_away_from_zero() {
+    for (number, expected) in [("2.7", 3), ("2.2", 2), ("0.5", 1), ("1.5", 2), ("2.5", 3), ("0.49", 0)] {
+        for (sign, expected) in [("", expected), ("-", -expected)] {
+            let number = format!("CAST('{sign}{number}' AS DECIMAL(10, 2))");
+            assert_eq!(answer(&format!("CAST({number} AS SMALLINT)"), vec![]).await.unwrap(), Value::I16(expected), "{number}");
+            assert_eq!(answer(&format!("CAST({number} AS INTEGER)"), vec![]).await.unwrap(), Value::I32(i32::from(expected)), "{number}");
+            assert_eq!(answer(&format!("CAST({number} AS BIGINT)"), vec![]).await.unwrap(), Value::I64(i64::from(expected)), "{number}");
+        }
+    }
+    for (number, expected) in [("9223372036854775807.4", Some(i64::MAX)), ("9223372036854775807.5", None), ("-9223372036854775808.4", Some(i64::MIN)), ("-9223372036854775808.5", None)] {
+        let answered = answer(&format!("CAST(CAST('{number}' AS DECIMAL(20, 1)) AS BIGINT)"), vec![]).await;
+        assert_eq!(answered.map_err(|error| error.code), expected.map(Value::I64).ok_or(rtdb_value::errors::OVERFLOW_ERROR), "{number}");
+    }
+}

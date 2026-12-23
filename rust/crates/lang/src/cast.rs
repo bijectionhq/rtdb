@@ -520,6 +520,7 @@ fn cast_to_sql_integer(value: &Value, integer: SqlInteger) -> Result<Value> {
     let nearest = match value {
         Value::F32(number) => rtdb_value::numeric::nearest_float_integer(f64::from(*number))?,
         Value::F64(number) => rtdb_value::numeric::nearest_float_integer(*number)?,
+        Value::Decimal(number) => rtdb_value::numeric::nearest_decimal_integer(number)?,
         _ => cast_to_i128(value)?,
     };
     match integer {

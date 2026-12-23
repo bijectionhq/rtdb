@@ -273,6 +273,10 @@ These answers change in SQL alone. XTQL and the typed API answer as before.
 `CAST(2.7 AS INTEGER)` is `3`, and was `2`. `CAST(2.5 AS INTEGER)` stays `2`, and `CAST(-1.5 AS INTEGER)` is `-2`, and was `-1`.
 The range is judged after the rounding: `CAST(32767.5 AS SMALLINT)` is refused, and was `32767`.
 Compute again: a column of an integer type that a statement filled from a `REAL` or `DOUBLE`.
+* A `DECIMAL` cast to an integer type is rounded to the nearest integer, and a half goes away from zero.
+`CAST('2.5'::DECIMAL(3, 1) AS INTEGER)` is `3`, and was `2`. `CAST('-0.5'::DECIMAL(3, 1) AS INTEGER)` is `-1`, and was `0`.
+The range is judged after the rounding here too.
+Compute again: a column of an integer type that a statement filled from a `DECIMAL`.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

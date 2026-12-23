@@ -68,8 +68,8 @@ async fn explicit_decimal_cast_uses_half_even_rounding_and_preserves_nulls() {
 async fn a_decimal_reaches_an_integer_and_its_negation_without_a_double() {
     for (sql, expected) in [
         ("SELECT '9007199254740993'::DECIMAL(20, 0)::BIGINT AS v", 9_007_199_254_740_993),
-        ("SELECT '0.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", 0),
-        ("SELECT '-1.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", -1),
+        ("SELECT '0.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", 1),
+        ("SELECT '-1.99999999999999999'::DECIMAL(20, 17)::BIGINT AS v", -2),
         ("SELECT '9223372036854775807'::DECIMAL(20, 0)::BIGINT AS v", i64::MAX),
     ] {
         assert_eq!(query(sql).await.unwrap().1, Value::I64(expected), "{sql}");

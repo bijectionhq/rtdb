@@ -1,5 +1,5 @@
 use num_bigint::BigInt;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::{Signed, ToPrimitive, Zero};
 
 use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_part::{WholePart, whole_part}};
 
@@ -111,6 +111,22 @@ pub fn float_integer(number: f64) -> Result<i128> {
     Ok(number.trunc() as i128)
 }
 
+/// The integer nearest to a decimal, a half away from zero: the SQL cast of a DECIMAL to an integer type.
+pub fn nearest_decimal_integer(value: &DecimalValue) -> Result<i128> {
+    let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
+    let WholePart::Over(power) = whole_part(value.scale) else {
+        // Past 77 digits of scale every 256-bit coefficient is below a half, and without a fraction nothing is rounded.
+        return decimal_integer(value);
+    };
+    let divisor = BigInt::from(10u8).pow(power);
+    let size = coefficient.abs();
+    let whole = &size / &divisor;
+    let rest = size - &whole * &divisor;
+    let up = takes_next(Order::from((rest * 2u8).cmp(&divisor)), Tie::Away, whole.bit(0));
+    let nearest = whole + u8::from(up);
+    (if coefficient.is_negative() { -nearest } else { nearest }).to_i128().ok_or_else(overflow)
+}
+
 /// The integer nearest to a float, a half to the even one: the SQL cast of a REAL or DOUBLE to an integer type.
 pub fn nearest_float_integer(number: f64) -> Result<i128> {
     let size = number.abs();
@@ -161,7 +177,7 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_integer, nearest_float_integer, real, DecimalValue, Value};
+    use super::{decimal_integer, nearest_decimal_integer, nearest_float_integer, real, DecimalValue, Value};
 
     fn whole(coefficient: i128, scale: i32) -> Option<i128> {
         decimal_integer(&DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 }).ok()
@@ -194,6 +210,26 @@ mod tests {
         for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2.0f64.powi(127), f64::MAX] {
             assert!(nearest_float_integer(number).is_err(), "{number}");
         }
+    }
+
+    #[test]
+    fn a_decimal_goes_to_the_nearest_integer_and_a_half_away_from_zero() {
+        let nearest = |coefficient: i128, scale| nearest_decimal_integer(&DecimalValue {
+            unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128,
+        }).ok();
+        for (coefficient, scale, expected) in [
+            (27, 1, 3), (25, 1, 3), (24, 1, 2), (5, 1, 1), (49, 2, 0), (15, 1, 2), (0, 5, 0), (99_999_999_999_999_999, 17, 1), (7, 0, 7), (7, -3, 7_000),
+            (i128::MAX, 38, 2), (i128::MAX, 39, 0), (i128::MAX, 78, 0), (7, i32::MAX, 0),
+        ] {
+            assert_eq!(nearest(coefficient, scale), Some(expected), "{coefficient} at {scale}");
+            assert_eq!(nearest(-coefficient, scale), Some(-expected), "-{coefficient} at {scale}");
+        }
+        assert_eq!((nearest(7, -39), nearest(0, i32::MIN)), (None, Some(0)));
+        let half = |digits: usize| nearest_decimal_integer(&DecimalValue {
+            unscaled: (BigInt::from(5u8) * BigInt::from(10u8).pow(digits as u32 - 1)).to_signed_bytes_be(),
+            precision: 76, scale: digits as i32, bit_width: 256,
+        }).unwrap();
+        assert_eq!((half(39), half(76)), (1, 1));
     }
 
     #[test]
