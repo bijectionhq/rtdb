@@ -1,5 +1,5 @@
 {
-  "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord.",
+  "summary": "What an append may add to the retained log. limit gives the ceiling of each class and stock the retained bytes once a group joins them, or nothing where the group must wait for a flush. The ceilings rise with the class, so client work leaves a flush the room between its ceiling and the flush ceiling. Link area log_headroom proves the ceiling equal to Lean RTDB.Writer.LogHeadroom.ceiling and the stock to RTDB.Writer.RecordCharge.admitWord. LogBudget refuses client work while the keepers are crowded or the kept evidence is full, and never holds back for either what the writer owes.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs"
   ],
@@ -10,7 +10,12 @@
     "proof::log_headroom::limit": "rust/crates/writer/src/pipeline/log_headroom.rs",
     "proof::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
     "proof::laws::the_ceilings_rise": "verification/verus/log_headroom/laws.rs",
-    "proof::laws::a_client_group_leaves_a_flush_its_room": "verification/verus/log_headroom/laws.rs"
+    "proof::laws::a_client_group_leaves_a_flush_its_room": "verification/verus/log_headroom/laws.rs",
+    "proof::log_budget::LogAppend::rung": "rust/crates/writer/src/pipeline/log_budget.rs",
+    "proof::log_budget::LogAppend::can_wait": "rust/crates/writer/src/pipeline/log_budget.rs",
+    "proof::log_budget::LogAppend::erasures": "rust/crates/writer/src/pipeline/log_budget.rs",
+    "proof::log_budget::LogBudget::taking": "rust/crates/writer/src/pipeline/log_budget.rs",
+    "proof::laws::owed_work_is_not_held_back": "verification/verus/log_headroom/laws.rs"
   },
   "controls": {
     "owed_work_takes_the_reserve_of_settlement": {
@@ -60,6 +65,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/log_headroom.rs",
           "function": "stock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crowded_keepers_hold_a_flush": {
+      "defect": "A flush waits for the space that only it can free.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "if self.crowded && append.can_wait() { return",
+          "replace": "if self.crowded { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "taking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_evidence_admits_a_client": {
+      "defect": "Client work goes on while the evidence of retries is over its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "                None => return Err(Short::Evidence),",
+          "replace": "                None => self.erasures_past_limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "taking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erasure_draws_on_no_reserve": {
+      "defect": "An erase waits for evidence that only time ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "            Self::Erasure { records } => Some(records),\n            Self::Client | Self::Deferrable",
+          "replace": "            Self::Erasure { .. } => None,\n            Self::Client | Self::Deferrable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "erasures",
           "category": "postcondition not satisfied"
         }
       ]

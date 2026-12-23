@@ -1,5 +1,5 @@
 {
-  "summary": "The arithmetic of the writer's flow estimates. sampled takes a rise at once and closes a quarter of a fall. free_room keeps a margin of an eighth to a quarter of the budget, group_window says how many writes fit in the rest, and cut_threshold starts a cut between half and all of the usual size. Writes of the estimated size that fill a window stay inside the budget.",
+  "summary": "The arithmetic of the writer's flow estimates. sampled takes a rise at once and closes a quarter of a fall. free_room keeps a margin of an eighth to a quarter of the budget, group_window says how many writes fit in the rest, and cut_threshold starts a cut between half and all of the usual size. Writes of the estimated size that fill a window stay inside the budget. averaged and rated fold an observation into an estimate and ignore an empty one, how_many always lets one write go, and cut_due starts a cut at the usual size whatever the estimates say.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flow.rs"
   ],
@@ -13,7 +13,12 @@
     "proof::flow_step::cut_threshold": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
     "proof::laws::a_full_window_stays_in_the_budget": "verification/verus/flow_step/laws.rs",
     "proof::laws::an_unused_budget_opens": "verification/verus/flow_step/laws.rs",
-    "proof::laws::a_steady_load_is_reached": "verification/verus/flow_step/laws.rs"
+    "proof::laws::a_steady_load_is_reached": "verification/verus/flow_step/laws.rs",
+    "proof::flow_step::averaged": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::rated": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::how_many": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::arriving": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {
     "a_small_fall_never_closes": {
@@ -80,6 +85,74 @@
         {
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "function": "cut_threshold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slow_group_stops_every_decision": {
+      "defect": "A group that took longer than the target lets no write be decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if fit < 1 { 1 } else { fit }",
+          "replace": "fit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "how_many",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_tables_stop_every_cut": {
+      "defect": "A database whose tables hold their most files never cuts, however many bytes wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if live >= normal { return true; }\n    if live < early",
+          "replace": "    if live < early"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_early_cut_fills_the_tables": {
+      "defect": "A cut before the usual size is made although no table has a place for a further file.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if taken >= limit { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_estimate_is_rounded_down": {
+      "defect": "A group is thought to be smaller than it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "        else { each as u64 + 1 };",
+          "replace": "        else { each as u64 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "averaged",
           "category": "postcondition not satisfied"
         }
       ]

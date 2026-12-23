@@ -16,6 +16,15 @@ pub open spec fn margin_of(budget: u64, per_write: u64) -> u64 {
     if write < budget / 8 { budget / 8 } else { write }
 }
 
+pub open spec fn capped(value: int) -> u64 {
+    if value <= u64::MAX { value as u64 } else { u64::MAX }
+}
+
+/// `total / parts`, rounded up.
+pub open spec fn ceiled(total: int, parts: int) -> int {
+    if total % parts == 0 { total / parts } else { total / parts + 1 }
+}
+
 } // verus!
 
 /// The estimate after one more observation. It takes a rise at once and closes a quarter of a fall.
@@ -82,4 +91,84 @@ pub(super) fn cut_threshold(normal: u64, arriving: u64) -> u64 {
     let excess = arriving - normal;
     let half = normal / 2;
     if excess < half { normal - excess } else { normal - half }
+}
+
+/// The estimate of what one of `items` takes, after they took `total` together. Nothing observed changes nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    total == 0 || items == 0 ==> out == previous,
+    total > 0 && items > 0 ==> out >= capped(ceiled(total as int, items as int)),
+    total > 0 && items > 0 && previous <= capped(ceiled(total as int, items as int)) ==> out == capped(ceiled(total as int, items as int)),
+    total > 0 && items > 0 && previous > capped(ceiled(total as int, items as int)) ==> out < previous,
+))]
+pub(super) fn averaged(previous: u64, total: u128, items: u64) -> u64 {
+    if total == 0 || items == 0 { return previous; }
+    let each = total / items as u128;
+    let each = if each >= u64::MAX as u128 { u64::MAX }
+        else if total % items as u128 == 0 { each as u64 }
+        else { each as u64 + 1 };
+    sampled(previous, each)
+}
+
+/// The estimate of the bytes that arrive in a second, after `bytes` arrived in `nanos`. No time changes nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    nanos == 0 ==> out == previous,
+    nanos > 0 ==> out >= capped(bytes * 1_000_000_000 / (nanos as int)),
+    nanos > 0 && previous <= capped(bytes * 1_000_000_000 / (nanos as int)) ==> out == capped(bytes * 1_000_000_000 / (nanos as int)),
+))]
+pub(super) fn rated(previous: u64, bytes: u64, nanos: u128) -> u64 {
+    if nanos == 0 { return previous; }
+    let rate = bytes as u128 * 1_000_000_000 / nanos;
+    sampled(previous, if rate <= u64::MAX as u128 { rate as u64 } else { u64::MAX })
+}
+
+/// How many of a thing that takes `each` fit in `target`, and at least one. Without an estimate there is no limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= 1,
+    each == 0 ==> out == u64::MAX,
+    each > 0 && target / each >= 1 ==> out == target / each,
+    each > 0 && target / each < 1 ==> out == 1,
+))]
+pub(super) fn how_many(target: u64, each: u64) -> u64 {
+    if each == 0 { return u64::MAX; }
+    let fit = target / each;
+    if fit < 1 { 1 } else { fit }
+}
+
+/// The bytes that arrive in `nanos` at `per_second`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    per_second * nanos <= u128::MAX ==> out == capped(per_second * nanos / 1_000_000_000),
+    per_second * nanos > u128::MAX ==> out == u64::MAX,
+))]
+pub(super) fn arriving(per_second: u64, nanos: u128) -> u64 {
+    let bytes = (per_second as u128).saturating_mul(nanos) / 1_000_000_000;
+    if bytes <= u64::MAX as u128 { bytes as u64 } else { u64::MAX }
+}
+
+/// Whether `live` unpublished bytes start a cut. They always do at `normal`. From `early` on they do too, but later the fewer
+/// of the `limit` places for new files are free. `debt` gives the places taken, and is asked only where it matters.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(debt, ()),
+    ensures
+        live >= normal ==> out,
+        live < normal && (live < early || limit == 0) ==> !out,
+        early <= live < normal && limit > 0 ==> exists|taken: u32| #[trigger] call_ensures(debt, (), taken)
+            && (taken == 0 ==> out) && (taken >= limit ==> !out),
+))]
+pub(super) fn cut_due<F: FnOnce() -> u32>(normal: u64, early: u64, live: u64, limit: u32, debt: F) -> bool {
+    if live >= normal { return true; }
+    if live < early || limit == 0 { return false; }
+    let taken = debt();
+    if taken >= limit { return false; }
+    let span = normal - early;
+    let above = live - early;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(span * taken <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
+            requires 0 <= span <= 0xffff_ffff_ffff_ffff, 0 <= taken <= 0xffff_ffff;
+        assert(above * limit <= 0xffff_ffff_ffff_ffff * 0xffff_ffff) by (nonlinear_arith)
+            requires 0 <= above <= 0xffff_ffff_ffff_ffff, 0 <= limit <= 0xffff_ffff;
+        assert(above * limit >= 0) by (nonlinear_arith) requires above >= 0, limit >= 0;
+        assert(taken == 0 ==> span * taken == 0) by (nonlinear_arith);
+    }
+    above as u128 * limit as u128 >= span as u128 * taken as u128
 }

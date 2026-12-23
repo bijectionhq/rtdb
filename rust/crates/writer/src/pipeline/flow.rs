@@ -5,7 +5,7 @@ use std::time::Duration;
 use logkeeper_contract::effects::Tick;
 
 mod flow_step;
-use flow_step::{cut_threshold, free_room, group_window, sampled};
+use flow_step::{arriving, averaged, cut_due, cut_threshold, free_room, group_window, how_many, rated};
 
 #[derive(Default)]
 pub(super) struct Flow {
@@ -22,38 +22,25 @@ struct Phase {
     bytes: u64,
 }
 
-fn rate(bytes: u64, elapsed: Duration) -> u64 {
-    let value = u128::from(bytes) * 1_000_000_000 / elapsed.as_nanos().max(1);
-    u64::try_from(value).unwrap_or(u64::MAX)
-}
-
 impl Flow {
     // A soft actor scheduling target. Leave room for encoding, older
     // landings and keeper observation before a proposed append bound expires.
     const DECISION_TARGET: Duration = Duration::from_millis(100);
 
     pub(super) fn observe_decision(&mut self, elapsed: Duration, mutations: u64) {
-        if elapsed.is_zero() || mutations == 0 { return; }
-        let per_mutation = elapsed.as_nanos().div_ceil(u128::from(mutations));
-        self.decision_ns_per_mutation = sampled(self.decision_ns_per_mutation,
-            u64::try_from(per_mutation).unwrap_or(u64::MAX));
+        self.decision_ns_per_mutation = averaged(self.decision_ns_per_mutation, elapsed.as_nanos(), mutations);
     }
 
     pub(super) fn mutation_limit(&self) -> u64 {
-        let target = Self::DECISION_TARGET.as_nanos() as u64;
-        target.checked_div(self.decision_ns_per_mutation).unwrap_or(u64::MAX).max(1)
+        how_many(Self::DECISION_TARGET.as_nanos() as u64, self.decision_ns_per_mutation)
     }
 
     pub(super) fn observe_group(&mut self, growth: u64, count: usize) {
-        if count > 0 && growth > 0 {
-            self.retained_per_write = sampled(self.retained_per_write, growth.div_ceil(count as u64));
-        }
+        self.retained_per_write = averaged(self.retained_per_write, u128::from(growth), count as u64);
     }
 
     pub(super) fn observe_turn(&mut self, growth: u64, elapsed: Duration) {
-        if !elapsed.is_zero() {
-            self.incoming_per_second = sampled(self.incoming_per_second, rate(growth, elapsed));
-        }
+        self.incoming_per_second = rated(self.incoming_per_second, growth, elapsed.as_nanos());
     }
 
     pub(super) fn begin(&mut self, now: Tick, bytes: u64) {
@@ -78,20 +65,13 @@ impl Flow {
 
     // Leave space for the predicted arrivals over a publication cycle.
     pub(super) fn threshold(&self, normal: u64) -> u64 {
-        let arrivals = u128::from(self.incoming_per_second).saturating_mul(self.publication.as_nanos()) / 1_000_000_000;
-        let predicted = u64::try_from(arrivals).unwrap_or(u64::MAX);
-        cut_threshold(normal, predicted)
+        cut_threshold(normal, arriving(self.incoming_per_second, self.publication.as_nanos()))
     }
 
     // Scale back the early cut as touched tables run out of L0 slots.
     // Avoid catalog lookups unless the byte trigger can actually change.
     pub(super) fn bytes_due(&self, normal: u64, live: u64, limit: u32, debt: impl FnOnce() -> u32) -> bool {
-        if live >= normal { return true; }
-        let early = self.threshold(normal);
-        if live < early || limit == 0 { return false; }
-        let occupied = debt().min(limit);
-        let adjustment = (u128::from(normal - early) * u128::from(occupied)).div_ceil(u128::from(limit));
-        live >= early + adjustment as u64
+        cut_due(normal, self.threshold(normal), live, limit, debt)
     }
 
     pub(super) fn room(&self, budget: u64, used: u64) -> u64 { free_room(budget, used, self.retained_per_write) }
