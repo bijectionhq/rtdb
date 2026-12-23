@@ -2043,6 +2043,15 @@ rule RefuseIncompatibleDefinition {
 -- The embedded decision uses the same reaction registry and slot transitions and publishes them with its rows and receipt.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
+-- A reaction runs no code in the database and has no rights of its own.
+-- The writes of a handler are an ordinary Submit of the authenticated principal that enrolled the reaction, judged under the rights and the write labels that this principal has at the time of that Submit.
+-- Every reaction edit also needs unrestricted read authority, so a principal whose authority is limited to labels can neither enroll nor settle.
+-- Only the principal that enrolled a reaction can advance, check, repartition or withdraw it, and another one is refused Forbidden.
+-- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its reactions.
+-- An enrollment outlives the rights of its principal. Nobody else can list it, withdraw it or take over its wakes.
+-- One principal has at most 32 enrollments in a database, and a database has at most 256. One more is refused Busy, and a repeated enrollment takes no further place.
+-- While a keyed reaction on a declared column is enrolled, that column is fixed for every writer: a put that changes its value in a stored row, a definition that changes the column, and a drop of the table are refused KeyColumnChanged.
+-- A put into such a table also needs authority to read the versions that it replaces.
 -- A withdrawal states whether it gives up the wakes, armed or fired, that its enrollment holds. One that does not is refused as an unrecorded conflict while a slot exists, in every arm before the append and in the selected arm in the append that would end the slots. A request without the statement is invalid.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
 -- An Advance or CheckFiring beside any other effect is re-authorized against every source it consumes before its arm is judged.
