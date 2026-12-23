@@ -2,12 +2,8 @@ path	item	status	reason
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
-rust/crates/blob/src/io_region.rs	read	shell	passes the call to read_sized; open callees: read_sized (this file)
-rust/crates/blob/src/io_region.rs	read_async	shell	passes the call to read_async_sized
 rust/crates/blob/src/io_region.rs	read_async_sized	shell	keeps the owner and the target in the context and runs the work through run_async_sized; open callees: with_held_view (this file), run_until_cancelled (this file)
-rust/crates/blob/src/io_region.rs	run	shell	passes the call to run_sized
 rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: run_admitted_unclassified (this file), classify (blob/src/read_lease.rs)
-rust/crates/blob/src/io_region.rs	run_async	shell	passes the call to run_async_sized
 rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: classify (blob/src/read_lease.rs)
 rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it; open callees: run_async_admitted (this file), admit_scheduled (this file)
 rust/crates/blob/src/io_region.rs	run_sized	shell	admits the work through admit_scheduled and runs it; open callees: admit_scheduled (this file), run_admitted (this file)
@@ -16,7 +12,6 @@ rust/crates/blob/src/key.rs	deserialize	shell	ObjectKey::new decides whether the
 rust/crates/blob/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
 rust/crates/blob/src/key.rs	qualify	shell	joins the key to the prefix, if there is one
 rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
-rust/crates/blob/src/memory.rs	observe_head	shell	passes the call to head in the foreground context; open callees: head (this file)
 rust/crates/blob/src/memory.rs	open_decorated	shell	opens the provider over the leaf that the caller decorated; open callees: from_probed (blob/src/spaces.rs)
 rust/crates/blob/src/object.rs	body	shell	format_tag::body decides whether the bytes have the format
 rust/crates/blob/src/object.rs	crc32c_base64	shell	one checksum call; open callees: update (this file), finalize_base64 (this file)
@@ -24,25 +19,15 @@ rust/crates/blob/src/object.rs	file_sha256	shell	opens the file and passes it to
 rust/crates/blob/src/object.rs	into_bytes	shell	returns the bytes, or reads the staged file once; open callees: read_staged_file (this file)
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
 rust/crates/blob/src/object/reading.rs	begin	shell	takes the next draw
-rust/crates/blob/src/object/reading.rs	draw	shell	one atomic addition
-rust/crates/blob/src/object/reading.rs	joined	shell	passes the earlier start to ReadSince::earliest, which decides
 rust/crates/blob/src/object/reading.rs	now	shell	takes the next draw
 rust/crates/blob/src/object/reading.rs	read	shell	draws before and after one read
 rust/crates/blob/src/probe.rs	abort	shell	passes the call to the inner store
-rust/crates/blob/src/probe.rs	allocate_fork	shell	passes the call to the inner store after the probe counted it
 rust/crates/blob/src/probe.rs	cancel_fork	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	certifies_tagged_absence	shell	passes the call to the inner store; open callees: certifies_tagged_absence (blob/src/store.rs)
-rust/crates/blob/src/probe.rs	complete	shell	passes the call to the inner store after the probe counted it; open callees: complete (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/probe.rs	completed	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	completed_fork	shell	passes the call to the inner store
-rust/crates/blob/src/probe.rs	delete_tagged	shell	passes the call to the inner store after the probe counted it
 rust/crates/blob/src/probe.rs	failures	shell	one atomic load
-rust/crates/blob/src/probe.rs	get_if_changed	shell	passes the call to the inner store after the probe counted it; open callees: get_if_changed (blob/src/store.rs)
-rust/crates/blob/src/probe.rs	get_tagged	shell	passes the call to the inner store after the probe counted it
 rust/crates/blob/src/probe.rs	head	shell	passes the call to the inner store
-rust/crates/blob/src/probe.rs	replace	shell	passes the call to the inner store after the probe counted it; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
-rust/crates/blob/src/probe.rs	stage	shell	passes the call to the inner store after the probe counted it
-rust/crates/blob/src/probe.rs	transfer_fork	shell	passes the call to the inner store after the probe counted it
 rust/crates/blob/src/profile.rs	open	shell	opens one file and reads its length; open callees: open (blob/src/object.rs)
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
 rust/crates/blob/src/read_lease.rs	local_cutoff	shell	takes the tick of local_wakeup; open callees: local_wakeup (this file)
@@ -58,7 +43,6 @@ rust/crates/blob/src/spaces.rs	get_if_changed	shell	one conditional read of the 
 rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified key
 rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
 rust/crates/blob/src/spaces.rs	open_units	shell	hands the four spaces to the caller's opener
-rust/crates/blob/src/spaces.rs	publish_file	shell	qualifies the key and passes the file on; open callees: publish_file_with_limit (blob/src/publish.rs)
 rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	remove_immutable_tagged	shell	one conditional delete of the key in the immutable space; open callees: space_key (blob/src/key.rs)
 rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional delete of the key in the register space; open callees: space_key (blob/src/key.rs)
@@ -435,7 +419,7 @@ rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes th
 rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
 rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
 rust/crates/database/src/read_capture.rs	open_admitted	shell	passes the selector to admit
-rust/crates/database/src/read_capture.rs	opened	shell	puts the masks on the head; open callees: with_lineage_erasures (fold-persisted/src/snapshot/snapshot.rs)
+rust/crates/database/src/read_capture.rs	opened	shell	puts the masks on the head
 rust/crates/database/src/read_capture.rs	opened_as_owner	shell	passes the masks to admit_lineage_erasures, which decides; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
 rust/crates/database/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
 rust/crates/database/src/read_capture.rs	pin_register	shell	passes the witnessed time to pin_register
@@ -546,7 +530,6 @@ rust/crates/deploy/src/providers/key_home.rs	recovery_history	shell	builds the h
 rust/crates/deploy/src/providers/key_home.rs	s3_client	shell	builds the client for the bucket in the region of its key
 rust/crates/deploy/src/providers/key_home/companion.rs	create	shell	one conditional put; a lost put is the answer false and every other error goes to object_error; open callees: object_error (this file)
 rust/crates/deploy/src/providers/key_home/companion.rs	get	shell	one read of the bucket
-rust/crates/deploy/src/providers/recovery.rs	listed	shell	one listing of the bucket; listed_exactly decides; open callees: listed_exactly (this file)
 rust/crates/deploy/src/providers/recovery.rs	witness	shell	builds the witness over its table and clock
 rust/crates/deploy/src/providers/registers.rs	aws_register_spaces	shell	takes the scope of the bucket and passes it to register_spaces
 rust/crates/deploy/src/providers/registers.rs	bind_pool_domain	shell	checks both names and passes the binding to ControlRecords::bind_pool_domain; open callees: data_pool (this file), try_from (deploy/src/deployment.rs), domain (deploy/src/deployment.rs), register_store (deploy/src/providers.rs), binding (deploy/src/deployment.rs)
@@ -565,8 +548,6 @@ rust/crates/grpc/src/arrow.rs	reserved_singleton	shell	passes the call to the en
 rust/crates/grpc/src/arrow.rs	schema_bound	shell	passes the schema to rtdb_columnar::arguments::schema_bound
 rust/crates/grpc/src/arrow/frames.rs	encapsulate	shell	passes the frame to rtdb_format::ipc::encapsulate
 rust/crates/grpc/src/egress.rs	under	shell	takes one child token
-rust/crates/grpc/src/login.rs	admit_chain	shell	runs require_chain_key and outcome and passes both to admit_login; the three decide; open callees: require_chain_key (auth/src/lib.rs), outcome (this file), admit_login (auth/src/lib.rs)
-rust/crates/grpc/src/login.rs	configured	shell	runs outcome and passes it to admit_configured; both decide; open callees: outcome (this file), admit_configured (auth/src/lib.rs)
 rust/crates/grpc/src/request_body.rs	is_end_stream	shell	passes the call to the inner body; open callees: is_end_stream (grpc/src/egress.rs)
 rust/crates/grpc/src/request_body.rs	size_hint	shell	passes the call to the inner body; open callees: size_hint (grpc/src/egress.rs)
 rust/crates/grpc/src/server.rs	check	shell	polls the end of the connection once; an end becomes an error
@@ -618,16 +599,11 @@ rust/crates/host/src/metric_export/mod.rs	close	shell	one cancellation
 rust/crates/host/src/metric_export/mod.rs	drop	shell	passes the call to close
 rust/crates/host/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host/src/config/yaml.rs), run_steps (this file)
 rust/crates/host/src/metrics/histogram.rs	roll_step	shell	passes the time to poll; open callees: poll (host/src/metrics/step.rs)
-rust/crates/host/src/metrics/meter.rs	add	shell	one atomic addition
-rust/crates/host/src/metrics/meter.rs	register_counter	shell	registers the total that the handle adds to; open callees: register_meter (this file)
-rust/crates/host/src/metrics/meter.rs	register_gauge	shell	registers the value that the handle stores; open callees: register_meter (this file)
 rust/crates/host/src/metrics/meter.rs	register_timer	shell	registers the timer that the handle records into; open callees: register_meter (this file), origin (host/src/key_births.rs)
 rust/crates/host/src/metrics/meter.rs	set	shell	one atomic store
 rust/crates/host/src/metrics/trace.rs	decode_trace_request	shell	one prost decoding
 rust/crates/host/src/metrics/trace.rs	decode_trace_response	shell	one prost decoding
 rust/crates/host/src/metrics/trace.rs	encode_trace_response	shell	one prost encoding
-rust/crates/host/src/metrics/trace.rs	exported_batch	shell	one atomic addition
-rust/crates/host/src/metrics/trace.rs	failed_batch	shell	one atomic addition
 rust/crates/host/src/metrics/trace.rs	stats	shell	three atomic loads; open callees: load (host/src/logging/template.rs)
 rust/crates/host/src/node_assembly.rs	open	shell	builds the budget of the options and passes the call to open_with_memory
 rust/crates/host/src/otlp.rs	into_bytes	shell	keeps the reservation with the bytes
@@ -651,8 +627,6 @@ rust/crates/host/src/read_demand.rs	total	shell	one atomic load; open callees: l
 rust/crates/host/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
 rust/crates/host/src/resources.rs	home	shell	takes the storage of the publication home; open callees: publication_home (this file)
 rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: publication_home (this file)
-rust/crates/host/src/resources.rs	metrics	shell	passes the call to rows; open callees: rows (this file)
-rust/crates/host/src/resources.rs	sample_step	shell	passes the call to rows; open callees: rows (this file)
 rust/crates/host/src/resources.rs	segment_keys	shell	hands the key home to keyhome::SegmentKeys::new
 rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
 rust/crates/host/src/runtime.rs	drop	shell	stops the parts that the handle owns; open callees: close (this file)
@@ -916,11 +890,58 @@ rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through toki
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
+rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
+rust/crates/reclaim-ledger/src/collection.rs	claims	shell	takes the value of claims_listing; open callees: claims_listing (this file)
+rust/crates/reclaim-ledger/src/collection.rs	delete_final_retirement	shell	one delete of the record; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
+rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
+rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
+rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
+rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
+rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the register of observe_root
+rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop_if_tombstoned	shell	passes the call to reconcile_segment_drop
+rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drops	shell	recovers the leases and then finishes the drops; open callees: recover_segment_leases (this file), finish_segment_drops (this file)
+rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the roots to edit_roots, which decides; open callees: edit_roots (this file), withheld (reclaim-ledger/src/collection/opening.rs)
+rust/crates/reclaim-ledger/src/collection.rs	release_claim_key	shell	one delete of the key; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	passes the call to retire_local_segments; open callees: retire_local_segments (this file)
+rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
+rust/crates/reclaim-ledger/src/collection.rs	settle_pre_barrier_drop	shell	passes the call to settle_observed_tombstone; open callees: settle_observed_tombstone (this file)
+rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drops	shell	passes the call to finish_segment_drops; open callees: finish_segment_drops (this file)
+rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	passes the stage to edit_roots, which decides; open callees: edit_roots (this file)
+rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one delete of the register; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_settled	shell	one write of the completion; open callees: write_disposal_completion (this file), database (this file)
+rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
+rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare decides whether there is a record; it is written once; open callees: prepare (this file), record (this file)
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	drops_completed	shell	drops_complete decides; open callees: owes_keeper_releases (this file)
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_installed	shell	hands every installed segment over; each release is owed first; open callees: owe_keeper_release (this file)
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_listed	shell	hands the listed segment over; its release is owed first; open callees: owe_keeper_release (this file)
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	take_over_segment	shell	owes the release and then hands the installed segment over; open callees: owe_keeper_release (this file)
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	decide_loss_holds	shell	LossHolds::decide decides; its record is written, or its refusal passed on; open callees: decide (this file), replace_loss_holds (this file)
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read; LossHolds::decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/reclaim-ledger/src/collection/staged_payload.rs	claim_staged_payload	shell	one put of the payload
+rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
+rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
+rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
+rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the fence and passes it to redeem_since, which decides; open callees: database (reclaim-ledger/src/collection.rs), redeem_since (this file)
+rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
+rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/reclaim-ledger/src/receipt_seals.rs	record_restore	shell	keeps the receipt under its key
+rust/crates/reclaim-ledger/src/receipt_seals.rs	restore	shell	reads the receipt under its key
+rust/crates/reclaim-ledger/src/recovery.rs	retire	shell	passes the call to the inner port; open callees: retire (reclaim-ledger/src/held_answers.rs)
+rust/crates/reclaim-ledger/src/recovery.rs	ship	shell	passes the call to the inner port
+rust/crates/reclaim-ledger/src/root_history.rs	covers	shell	coverage::contains decides; open callees: contains (reclaim-ledger/src/seal_archive.rs)
+rust/crates/reclaim-ledger/src/root_history.rs	observe_seal	shell	sealed_root decides; then resume_seal records it; open callees: sealed_root (reclaim-ledger/src/collection.rs)
+rust/crates/reclaim-ledger/src/seal_archive.rs	certified_ranges	shell	copies the ranges of the manifest; open callees: manifest (this file)
+rust/crates/reclaim-ledger/src/seal_archive.rs	first_unarchived	shell	first_missing decides over the manifest; open callees: manifest (this file)
+rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decides over the manifest; open callees: manifest (this file)
+rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)
+rust/crates/reclaim-ledger/src/segment_description.rs	probe_parked	shell	probes the parked retirement once and passes the answer to or_archived; open callees: probe_parked_retirement (log/src/database_scope.rs), or_archived (this file)
 rust/crates/reclaim/src/disposal.rs	read	shell	observes the disposal once
 rust/crates/s3/src/blob_store.rs	completed	shell	decodes the token and passes its facts to verify_owned_upload; open callees: decode_token (this file), verify_owned_upload (this file)
 rust/crates/s3/src/blob_store.rs	describe_sdk_error	shell	formats the status, code and message of an SDK error
 rust/crates/s3/src/blob_store.rs	get_if_changed	shell	passes the known tag to read_conditional; open callees: read_conditional (this file)
-rust/crates/s3/src/blob_store.rs	get_tagged	shell	turns the result of one unconditional read into an option, and an answer without a body into an error; open callees: read_conditional (this file)
 rust/crates/s3/src/blob_store.rs	head	shell	drops the operation from what head_with_operation returns; open callees: head_with_operation (this file)
 rust/crates/s3/src/blob_store.rs	map_write_error	shell	logkeeper_net::s3_conditional_busy decides whether the write is retryable; every other error goes to map_multipart_error; open callees: map_multipart_error (this file)
 rust/crates/s3/src/blob_store.rs	observe_head	shell	passes the call to head in the foreground context
@@ -1016,7 +1037,6 @@ rust/crates/session/src/session/state.rs	set_database	shell	replace_settings dec
 rust/crates/session/src/session/state.rs	set_session_characteristics	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
 rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation; open callees: reserve (session/src/session/state.rs), retained_bytes (this file)
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
-rust/crates/session/src/shared_plans.rs	record_read_preparation	shell	one atomic addition
 rust/crates/session/src/shared_plans.rs	stats	shell	copies the counters
 rust/crates/session/src/snapshot_token.rs	redeem	shell	open_snapshot_token decides; its payload gives the selector; open callees: open_snapshot_token (this file)
 rust/crates/session/src/statement.rs	bind	shell	passes the call to rebind; open callees: rebind (this file)
@@ -1039,7 +1059,6 @@ rust/crates/session/src/statement.rs	start	shell	passes the settings to the func
 rust/crates/session/src/statement.rs	try_open_query_arrow	shell	passes the call to try_open_query_arrow_with_claims without claims; open callees: try_open_query_arrow_with_claims (this file)
 rust/crates/session/src/statement_batch.rs	parse	shell	wraps the answer of the parser; open callees: parse_statement_batch (sql/src/batch.rs), parse_extended_statement (sql/src/batch.rs)
 rust/crates/session/src/statement_read.rs	admit_statement_read	shell	passes the session's database to admit_statement_read_for; open callees: admit_statement_read_for (this file)
-rust/crates/session/src/statement_read.rs	custody_grant	shell	takes one grant and wraps it without a judgement
 rust/crates/session/src/statement_read.rs	delivery_grant	shell	takes one grant of the statement; the guard of the context decides on it; open callees: guarded (this file)
 rust/crates/session/src/statement_read.rs	execute	shell	passes the values and the claims to open_query_with_claims; open callees: open_query_with_claims (session/src/statement.rs)
 rust/crates/session/src/statement_read.rs	grant	shell	takes one grant and has guarded decide on it; open callees: guarded (this file)
