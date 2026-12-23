@@ -2,6 +2,11 @@ use rtdb_value::budget::Budget;
 
 use super::*;
 
+mod counted;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod distinct;
+use {counted::CountedBatches, distinct::distinct};
+
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,7 +303,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let order = scratch.as_ref().map(|_| rtdb_format::probe::permutation(iids));
     let unique;
     let probes = if let Some(indices) = &order {
-        unique = distinct_iids(iids, indices);
+        unique = distinct(iids, indices, |a, b| a == b);
         unique.as_slice()
     } else {
         iids
@@ -311,13 +316,6 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let Some(order) = order else { return Ok((histories, work)) };
     let histories = restore_order(iids, &order, histories, |event| charge.hold(size(event)))?;
     Ok((histories, work))
-}
-
-#[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
-fn distinct_iids(iids: &[Iid], order: &[usize]) -> Vec<Iid> {
-    let mut unique: Vec<_> = order.iter().map(|&index| iids[index]).collect();
-    unique.dedup();
-    unique
 }
 
 #[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
@@ -594,19 +592,6 @@ pub fn batch_row_names(event: &StoredEvent, scope: &BatchScope) -> Option<bool> 
     Some(scope.meets_any(cells.get(time_map::BATCH_LABELS)))
 }
 
-#[derive(Default)]
-struct CountedBatches {
-    held: u64,
-    meeting: u64,
-}
-
-impl CountedBatches {
-    fn add(&mut self, meets: bool) {
-        self.held = self.held.saturating_add(1);
-        self.meeting = self.meeting.saturating_add(u64::from(meets));
-    }
-}
-
 async fn counted_batches(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
     positions: std::ops::RangeInclusive<u64>, scope: &LabelScope,
@@ -641,7 +626,7 @@ fn projected_permutation_preserves_duplicates_misses_and_retained_charges() {
         let history = |iid: &Iid| if iid.0[0] % 2 == 0 { vec![iid.0, iid.0] } else { vec![] };
         let expected: Vec<_> = iids.iter().map(history).collect();
         let order = rtdb_format::probe::permutation(&iids);
-        let unique = distinct_iids(&iids, &order);
+        let unique = distinct(&iids, &order, |a, b| a == b);
         assert!(unique.windows(2).all(|pair| pair[0] < pair[1]));
         let histories: Vec<_> = unique.iter().map(history).collect();
         let mut charged: usize = histories.iter().map(Vec::len).sum();

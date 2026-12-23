@@ -4881,11 +4881,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", law, ("self.record_restore(restore);\n"
-                                       "        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });"),
+                                       "        self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });"),
             (("self.edge = None;\n"
               "        self.record_restore(restore);\n"
-              "        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });"), ("self.record_restore(restore);\n"
-              "        self.caps = vec![ForkCap { at, position, system_time: cap, valid_time: None }];"),),
+              "        self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });"), ("self.record_restore(restore);\n"
+              "        self.caps = Caps::default();"),),
         )
         self.check_rejected_replacements(
             "inherited-restore", law,

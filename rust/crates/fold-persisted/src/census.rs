@@ -1,5 +1,6 @@
 mod counted;
 mod fold;
+mod hidden;
 mod live;
 mod overwrite;
 mod register;
@@ -9,6 +10,9 @@ mod timeline;
 
 pub use counted::{CensusEvent, NewestImage, Returned, census_counts, newest_image, predates_generation, returned};
 pub use fold::CensusFold;
+pub use hidden::{commit_version, hidden_by_drop};
+#[cfg(verus_keep_ghost)]
+pub use hidden::commit_of;
 pub use live::LiveRows;
 pub use register::CensusHostRegister;
 pub(crate) use fold::{CensusSummary, Row, RowId};
@@ -19,22 +23,9 @@ use rtdb_format::{SystemColumn, census::CensusRegister};
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, time::{EventHeader, EventOp},
-    timestamp::Timestamp, value::Value,
+    error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value,
 };
 use serde::{Deserialize, Serialize};
-
-/// Whether `event` is a row of an earlier table of the name, where a read shows the rows from version `shown_from` on.
-/// The event of each put holds the position of its commit, so no payload is opened. A redaction without a position is kept,
-/// because it hides the older versions of its key. A deletion or an erase shows no row and is kept too.
-pub fn hidden_by_drop(event: EventHeader, shown_from: u64) -> bool {
-    let written = event.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-    match event.op {
-        EventOp::Put => predates_generation(shown_from, written),
-        EventOp::Redacted => written.is_some() && predates_generation(shown_from, written),
-        EventOp::Delete | EventOp::Erase => false,
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Totals {

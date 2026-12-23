@@ -1504,17 +1504,7 @@ class HistoryShellTests(ShellCase):
 
     def test_a_place_range_boundary_is_always_a_whole_cell(self):
         shell = "cell-aligned"
-        whole = "a Place range boundary is a whole 64-bit cell, and a Prefixes range is the cells its prefixes name (SHARD-v2 R57 §1, §2)"
         read = "a Place range is read whole from its big-endian bytes, a prefix as four and a cell as eight"
-        prefixes = "Self::Prefixes { start, end } => Some((u64::from(start) << 32, end.map_or(TOP, |end| u128::from(end) << 32))),"
-        cells = "Self::Cells { start, end } => Some((start, end.map_or(TOP, u128::from))),"
-        self.check_rejected_replacements(shell, whole, prefixes, (
-            prefixes.replace("<< 32, end", "<< 32 & !0xff, end"),
-            prefixes.replace("<< 32, end", "<< 24, end"),
-            prefixes.replace("u128::from(end) << 32", "u128::from(end) << 24")))
-        self.check_rejected_replacements(shell, whole, cells, (
-            cells.replace("Some((start,", "Some((start & !0xff,"),
-            cells.replace("Some((start,", "Some((start >> 8,")))
         self.check_rejected_replacements(
             shell, read, "start: u64::from_be_bytes(*start),",
             ("start: u64::from_be_bytes(*start) >> 8,", "start: u64::from(start[0]),"))
@@ -1805,7 +1795,7 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork by time records its resolved version in the birth image",
              "position: version.0,\n                time,\n                cap: self.point.cap,", "position: self.point.at,\n                time,\n                cap: self.point.cap,"),
             ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
-             "ForkCap::of_file(&self.caps, self.birth_caps(), survives, capped_at.0)", "ForkCap::of_file(&self.caps, &self.caps, survives, capped_at.0)"),
+             "ForkCap::of_file(self.caps.all(), self.caps.births(), survives, capped_at.0)", "ForkCap::of_file(self.caps.all(), self.caps.all(), survives, capped_at.0)"),
             ("fold-subfolds", "no restore caps a file of a table that survives it",
              "file_cap(rtdb_value::id::survives_restore(table), capped_at)", "file_cap(false, capped_at)"),
             ("fold-subfolds", "a rebuilt census counts every row of a table that survives a restore",
@@ -2217,7 +2207,7 @@ class HistoryShellTests(ShellCase):
             ("CUT-T restore judges the folded head's cut and passes the restore cap through",
              "restore.require_goes_back(head, self.lineage())?;", ""),
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
-             "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });", "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position: at, system_time: cap, valid_time: None });"),
+             "self.record_restore(restore);\n        self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });", "self.record_restore(restore);\n        self.caps.add_restore(ForkCap { at, position: at, system_time: cap, valid_time: None });"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

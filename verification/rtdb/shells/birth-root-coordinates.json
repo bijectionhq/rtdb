@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history/lineage.rs"
       ],
       "require": {
-        "materialization closes a birth edge at the version of its root": "self\\.caps\\.is_empty\\(\\)\\s*\\&\\&\\s*self\\.birth_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s*edge\\.frontier\\.0\\s*<=\\s*at\\)"
+        "materialization closes a birth edge at the version of its root": "self\\.caps\\.all\\(\\)\\.is_empty\\(\\)\\s*\\&\\&\\s*self\\.birth_edge\\(\\)\\.is_some_and\\(\\|edge\\|\\s*edge\\.frontier\\.0\\s*<=\\s*at\\)"
       }
     },
     {

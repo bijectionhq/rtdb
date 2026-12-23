@@ -2,26 +2,9 @@
 
 use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_domain::cell::{CellRange};
-use rtdb_value::cell::{Cell};
-use serde::{Deserialize, Serialize};
 
-const TOP: u128 = 1 << 64;
-
-/// A place range as the placement map keeps it: `Home`, the four-byte iid prefixes `[start, end)` read big-endian (`end`
-/// `None` reaching the top of the prefix space), or the 64-bit cells `[start, end)` (`end` `None` reaching the top of the
-/// cell space), the only range that names a boundary inside a place (SHARD-v2 R57 §1, §2).
-///
-/// **Granularity.** The unit of ownership is a cell, `iid[0..8]`; a `Prefixes { s, e }` range is the cells
-/// `[s << 32, e << 32)` and nothing else, so a record written before cells existed folds as it always did. The `Place`
-/// fold carves the map, an interval map over the cell space, at the `start` and `end` the record
-/// names, and a place is split exactly where a boundary falls inside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum PlacedRange {
-    Home,
-    Prefixes { start: u32, end: Option<u32> },
-    /// SHARD-v2 R57, additive. A hint or a record that names one is refused by a node that predates it.
-    Cells { start: u64, end: Option<u64> },
-}
+mod range;
+pub use range::PlacedRange;
 
 impl From<&PlaceRange> for PlacedRange {
     fn from(range: &PlaceRange) -> Self {
@@ -50,27 +33,8 @@ impl PlacedRange {
         }
     }
 
-    /// The cells `[start, end)` this range holds, `end` up to `2^64`; `None` for `Home`, which holds none. An empty or
-    /// inverted range has `end <= start`, which a fold refuses.
-    pub fn bounds(&self) -> Option<(u64, u128)> {
-        match *self {
-            Self::Home => None,
-            Self::Prefixes { start, end } => Some((u64::from(start) << 32, end.map_or(TOP, |end| u128::from(end) << 32))),
-            Self::Cells { start, end } => Some((start, end.map_or(TOP, u128::from))),
-        }
-    }
-
     /// The cells of this range as a [`CellRange`], `None` for `Home` and for an empty range.
     pub fn cells(&self) -> Option<CellRange> { self.bounds().and_then(|(start, end)| CellRange::wide(u128::from(start), end)) }
-
-    /// Whether the cell `cell` falls in this range: `Home` holds only the `Home` cell, a cell range its cells.
-    pub fn holds(&self, cell: Cell) -> bool {
-        match (self, cell) {
-            (Self::Home, Cell::Home) => true,
-            (Self::Home, Cell::At(_)) | (_, Cell::Home) => false,
-            (range, Cell::At(cell)) => range.bounds().is_some_and(|(start, end)| start <= cell && u128::from(cell) < end),
-        }
-    }
 
     /// The ranges `ranges` hold, coalesced into maximal runs in cell order, each in its canonical form: what two sets of
     /// ranges are compared by (SHARD-v2 R57 §2), so a range written as `Prefixes` and the same cells written as `Cells`, or two
