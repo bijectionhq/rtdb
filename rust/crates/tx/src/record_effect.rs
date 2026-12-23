@@ -334,7 +334,7 @@ pub(crate) fn event_version(event: &StoredEvent) -> Option<u64> {
     event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
 }
 
-pub(crate) fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
+fn written_after(position: Option<u64>, time: Timestamp, cut: TimedCut) -> bool {
     crate::claim_step::written_after(cut.basis.position(), cut.system_time.0, position, time.0)
 }
 

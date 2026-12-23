@@ -1,5 +1,5 @@
 // What the time rules of a session's claim give (Lean `RTDB.Writer.SessionClaim`).
-use crate::claim_step::{boundary, crosses_boundary, unchanged, Judged, Seen};
+use crate::claim_step::{boundary, crosses_boundary, later, stands, taken_since, unchanged, EraseSeen, Judged, Seen};
 use crate::liveness::live;
 use vstd::prelude::*;
 
@@ -23,6 +23,61 @@ fn a_claim_that_holds_reads_the_same_rows(claim: &Judged, versions: &[Seen]) {
             (version.lower <= claim.valid_at && claim.valid_at < version.upper && live(version.expires, claim.live_at))
                 == (version.lower <= claim.now && claim.now < version.upper && live(version.expires, claim.now))
         });
+    }
+}
+
+/// One version of a claimed row in the whole history: whether it stood at the claim's cut, whether it stands at the commit,
+/// and what the head shows of the erase that took it, if one did.
+pub struct Stored {
+    pub seen: Seen,
+    pub stood: bool,
+    pub remains: bool,
+    pub taken: Option<EraseSeen>,
+}
+
+pub open spec fn came_since(claim: Judged, version: Stored) -> bool {
+    later(claim.position, claim.time, version.seen.written, version.seen.written_at)
+}
+
+pub open spec fn shown(version: Seen, standing: bool, valid_at: i64, live_at: i64) -> bool {
+    standing && version.lower <= valid_at && valid_at < version.upper && live(version.expires, live_at)
+}
+
+/// A claim over a row is read reduced: only what stood at its cut and what was written since. Where it holds over that, and
+/// no erase that the head shows came after the cut, the whole history shows the same rows at the commit as at the read. The
+/// premise is that a version that stood and is gone was ended by a later write, or that the head shows the erase that took it.
+proof fn a_claim_over_a_reduced_read_sees_every_change(claim: Judged, history: Seq<Stored>, read: Seq<Seen>)
+    requires
+        forall|k: int| 0 <= k < read.len() ==> stands(claim, #[trigger] read[k]),
+        forall|i: int| 0 <= i < history.len() && ((#[trigger] history[i]).stood || came_since(claim, history[i]))
+            ==> exists|k: int| 0 <= k < read.len() && #[trigger] read[k] == history[i].seen,
+        forall|i: int| 0 <= i < history.len() && (#[trigger] history[i]).remains && !came_since(claim, history[i])
+            ==> history[i].stood,
+        forall|i: int| 0 <= i < history.len() && (#[trigger] history[i]).stood && !history[i].remains ==>
+            (history[i].taken is Some && taken_since(claim.position, claim.time, history[i].taken->0))
+                || exists|j: int| 0 <= j < history.len() && came_since(claim, #[trigger] history[j]),
+        forall|i: int| 0 <= i < history.len() && (#[trigger] history[i]).taken is Some ==>
+            !taken_since(claim.position, claim.time, history[i].taken->0),
+    ensures
+        forall|i: int| 0 <= i < history.len() ==>
+            shown((#[trigger] history[i]).seen, history[i].stood, claim.valid_at, claim.live_at)
+                == shown(history[i].seen, history[i].remains, claim.now, claim.now),
+{
+    assert forall|j: int| 0 <= j < history.len() implies !came_since(claim, #[trigger] history[j]) by {
+        if came_since(claim, history[j]) {
+            let k = choose|k: int| 0 <= k < read.len() && #[trigger] read[k] == history[j].seen;
+            assert(stands(claim, read[k]));
+        }
+    }
+    assert forall|i: int| 0 <= i < history.len() implies
+        shown((#[trigger] history[i]).seen, history[i].stood, claim.valid_at, claim.live_at)
+            == shown(history[i].seen, history[i].remains, claim.now, claim.now)
+    by {
+        assert(history[i].stood == history[i].remains);
+        if history[i].stood {
+            let k = choose|k: int| 0 <= k < read.len() && #[trigger] read[k] == history[i].seen;
+            assert(stands(claim, read[k]));
+        }
     }
 }
 

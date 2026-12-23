@@ -697,10 +697,10 @@ fn definition_changes(view: &View<'_>, definition: rtdb_value::id::Iid, since: C
     Ok(view.reads.point(&cells::definitions(), definition)?.iter().filter(|event| event_after(event, since)).map(event_version).collect())
 }
 
-pub(in crate::transact) fn ledger_erase_after(
+pub(super) fn ledger_erase_after(
     meta: &rtdb_fold_persisted::history::DbHead, boundary: &rtdb_fold_core::erasure::LedgerBoundary, since: Version,
 ) -> bool {
-    meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)
+    crate::claim_step::entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))
 }
 
 /// A ledger erase can take effect without an entry in the local row change index. It touches the rows `selection` pins,

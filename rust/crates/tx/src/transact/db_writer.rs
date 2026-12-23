@@ -30,7 +30,7 @@ use rtdb_typed::{
     model::{Defined, TableName},
     submit::reaction::DeclaredReactionKeys,
 };
-use crate::{index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
+use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -66,7 +66,7 @@ fn oversize_position() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id")
 }
 
-pub(crate) use crate::record_effect::{event_after, event_version, whole_table, written_after};
+pub(crate) use crate::record_effect::{event_after, event_version, whole_table};
 
 /// The read of the row `iid` of `table` for a write that puts or deletes it over valid time from `from` on, or for what it
 /// shows from there on. The author and a replay both take the key from here, so both derive the same entries from the same
@@ -245,10 +245,6 @@ fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
             assert_eq!(Version::visible_event(&events, generation, at).as_ref(), visible(&history, at));
         }
     }
-}
-
-fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {
-    matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)
 }
 
 /// The version visible at valid time `at` in a newest-first history.
@@ -446,26 +442,29 @@ impl<'a> Reads<'a> {
     /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
     /// An erase that closed its units and has yet to name its rows, and one whose entry is retired, may have taken any row.
     fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
-        let since = rtdb_value::coord::Version(at.basis.position());
+        let later = |seen| erase_after(at.basis.position(), at.system_time.0, seen);
         let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
         let (rows, taken) = (masks.boundaries(table), masks.table(table));
-        let later = |boundary: &LedgerBoundary| super::adapter_resolve::ledger_erase_after(meta, boundary, since);
-        self.head.erases_named_from().is_some_and(|named| since < named)
-            || meta.closings_reaching(masks, table, |closed| closed > since.0).next().is_some()
+        let entry = |boundary: &LedgerBoundary| {
+            later(EraseSeen::Entry(meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0)))
+        };
+        self.head.erases_named_from().is_some_and(|named| later(EraseSeen::Retired(named.0)))
+            || meta.closings_reaching(masks, table, |closed| later(EraseSeen::Closing(closed))).next().is_some()
             || rows.is_some_and(|rows| match iid {
-                Some(iid) => rows.get(&iid).is_some_and(|named| named.iter().any(later)),
-                None => rows.values().any(|named| named.iter().any(later)),
+                Some(iid) => rows.get(&iid).is_some_and(|named| named.iter().any(entry)),
+                None => rows.values().any(|named| named.iter().any(entry)),
             })
             || events.into_iter().any(|event| {
                 let header = event.header();
                 let mark = EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
-                // The position of an entry is that of its issuer, which `later` puts on this history.
+                // The position of an entry is that of its issuer, which `entry` puts on this history.
                 let in_ledger = || rows.and_then(|rows| rows.get(&event.iid)).is_some_and(|named| named.iter().any(|boundary| {
                     matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(&mark))
                 }));
-                is_erase_after(event, at)
+                let record = EraseSeen::Record { written: event_version(event), written_at: event.system_from.0 };
+                matches!(event.operation, StoredOperation::Erase) && later(record)
                     || taken.and_then(|taken| taken.tombstoned_at(event.iid, mark.time, mark.version, mark.ordinal))
-                        .is_some_and(|(_, erased)| erased > since.0) && !in_ledger()
+                        .is_some_and(|(_, at)| later(EraseSeen::Mask { at, named: in_ledger() }))
             })
     }
 

@@ -1574,7 +1574,7 @@ class HistoryShellTests(ShellCase):
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|at| at > since)",
+             "entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))",
              ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
              "&& ledger_erase_after(meta, boundary, since)",
@@ -2066,7 +2066,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the SQL claim tests an erase by its recorded version too",
-            "matches!(event.operation, StoredOperation::Erase) && written_after(event_version(event), event.system_from, at)",
+            "matches!(event.operation, StoredOperation::Erase) && later(record)",
             ("matches!(event.operation, StoredOperation::Erase) && event.system_from > at.system_time",),
         )
         for law, original, mutant in (

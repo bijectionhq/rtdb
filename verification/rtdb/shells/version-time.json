@@ -147,7 +147,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "the SQL claim tests an erase by its recorded version too": "matches!\\(event\\.operation, StoredOperation::Erase\\) && written_after\\(event_version\\(event\\), event\\.system_from, at\\)"
+        "the SQL claim tests an erase by its recorded version too": "written: event_version\\(event\\), written_at: event\\.system_from\\.0 \\};\\s*matches!\\(event\\.operation, StoredOperation::Erase\\) && later\\(record\\)"
       }
     },
     {
@@ -357,7 +357,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|at\\| at > since\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
+        "a typed proof checks an erase after its basis on the receiving line even before reflection": "(?s)fn ledger_erase_after\\(.*?entry_after\\(since\\.0, meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.map\\(\\|at\\| at\\.0\\)\\).*?fn inherited_erase_since\\(.*?boundary\\.issuer != meta\\.head\\(\\)\\.basis\\.database_id\\(\\)\\s*&& ledger_erase_after\\(meta, boundary, since\\)"
       }
     },
     {
