@@ -190,7 +190,10 @@ impl DueRunner {
         let claim_boot = self.monotonic.through_suspend();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if held {
-            timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
+            if let Some(waiting) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await? {
+                self.late.stands(&work.marker, &waiting, Some(true), now, now.saturating_add(millis(ceiling)), "");
+                self.confirm_time(&work.marker).await;
+            }
             return Ok(());
         }
         if rtdb_effects::buggify!("cell_due.runner.yield_before_claim", 100_000) {

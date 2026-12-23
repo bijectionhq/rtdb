@@ -121,7 +121,11 @@ message LookupReactionLayoutReply {
   bytes witness = 4;
 }
 
-// PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
+// PendingRowDues lists the row deadlines of one database that have fired and that no write has ended yet. It does not list
+// an armed deadline, also not one that is past its time and has not fired: Cell.ArmedDeadlines lists those.
+// A suspended database fires nothing, so there it also lists each armed deadline whose time has passed by the time that the
+// keepers confirm, with fired_at_micros equal to at_micros.
+// It is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
 // row's in firing order, and it reads only the selected rows' part of the fired index.
 
 message PendingRowDuesRequest {

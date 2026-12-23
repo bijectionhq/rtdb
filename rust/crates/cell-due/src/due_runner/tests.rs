@@ -2155,3 +2155,21 @@ fn a_shard_counts_as_idle_while_nothing_works_on_it_and_its_first_row_due_counts
         assert_eq!(reading.late.unwrap().oldest_age_millis, 9_000, "half of the time that this node counted");
     });
 }
+
+/// A claim gives a row expiry a new id, and a move fence holds it before any claim.
+#[tokio::test]
+async fn a_row_expiry_that_a_pool_move_holds_counts_once_and_as_waiting() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let (pool, db) = (Pool::new("p"), Db(Uuid::from_u128(81)));
+    let marker = DueMarker::of_db(pool.clone(), 3_600_000, DueKind::RowExpiry, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    *exec.unplaced.lock() = true;
+    let left = fired_once(&registers, &runner, &marker).await;
+    assert!(runner.row_dues().late.unwrap().oldest_age_millis >= 3_600_000);
+    *exec.unplaced.lock() = false;
+    *exec.move_fenced.lock() = true;
+    fired_once(&registers, &runner, &left).await;
+    let late = runner.row_dues().late.unwrap();
+    assert!(late.oldest_waiting_age_millis >= 3_600_000 && late.oldest_age_millis == 0, "{late:?}");
+}

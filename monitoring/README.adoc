@@ -186,7 +186,7 @@ If a pass fails instead of waiting, `RtdbDueOverdue` tells of it.
 . If `RtdbDueShardsIdle` is raised too, no due fires: check the control store and that the node reads it.
 . With an error code in the warning, the fire fails: look at the head of that database, the keepers and the store. After an hour `RtdbDueOverdue` tells of it too, with the kind `row_deadline` or `row_expiry`.
 . Without a code, the act runs and does not end, or the queue is longer than the nodes fire. Compare the ages over some minutes: one that falls needs nothing but time.
-. `Cell.ArmedDeadlines` with a window that ends now lists the late deadlines of a table, for a caller who may read the feeds of the databases.
+. `Cell.ArmedDeadlines` with a window that ends now lists the deadlines of a table that are armed and late, for a caller who may read the feeds of the databases. It answers shard by shard, so read all its pages to find the oldest. A deadline that failed stands in it under the time of its next attempt, so for a complete list let the window end some minutes from now and compare `at_micros`. `Data.PendingRowDues` lists the deadlines that have fired, so it does not help here.
 
 Do not delete a due.
 

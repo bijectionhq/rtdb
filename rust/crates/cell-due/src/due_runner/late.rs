@@ -54,8 +54,8 @@ struct Watched {
     asked: Option<Tick>,
     listed: Tick,
     shards: BTreeMap<DueBucket, Shard>,
-    /// The row dues that were fired and still stand, by their id in the queue.
-    standing: BTreeMap<String, Standing>,
+    /// The row dues that were fired and still stand. A claim can give an item a new id, and its subject stays.
+    standing: BTreeMap<(&'static str, String), Standing>,
 }
 
 struct Shard {
@@ -76,6 +76,8 @@ struct Standing {
 pub(super) fn is_row_due(marker: &DueMarker) -> bool {
     matches!(marker.kind, DueKind::RowDeadline | DueKind::RowExpiry) && marker.at > 0
 }
+
+fn item(marker: &DueMarker) -> (&'static str, String) { (marker.kind.as_str(), marker.subject().to_owned()) }
 
 impl Watched {
     fn confirmed_now(&self, now: Tick) -> Option<Millis> {
@@ -136,7 +138,7 @@ impl RowDueWatch {
 
     /// The due of `marker` is done, or waits for a new time.
     pub(super) fn ended(&self, marker: &DueMarker) {
-        if is_row_due(marker) { self.watched.lock().standing.remove(&marker.id); }
+        if is_row_due(marker) { self.watched.lock().standing.remove(&item(marker)); }
     }
 
     /// The due of `marker` stands past its time: `held` is what the queue holds of it, and `again` bounds when more is heard
@@ -146,11 +148,11 @@ impl RowDueWatch {
         let mut watched = self.watched.lock();
         let confirmed = watched.confirmed_now(self.monotonic.now());
         watched.standing.retain(|_, due| now < due.until);
-        let (logged, waited) = watched.standing.get(&marker.id).map_or((None, false), |due| (due.logged, due.waits));
+        let (logged, waited) = watched.standing.get(&item(marker)).map_or((None, false), |due| (due.logged, due.waits));
         let waits = waits.unwrap_or(waited);
         let age = confirmed.map_or(0, |confirmed| confirmed.saturating_sub(held.deadline));
         let logs = age >= LOGGED_AFTER && logged.is_none_or(|logged| age.saturating_sub(logged) >= LOGGED_AGAIN);
-        watched.standing.insert(marker.id.clone(), Standing {
+        watched.standing.insert(item(marker), Standing {
             deadline: held.deadline, shard: held.work.bucket().clone(), waits, until: again.saturating_add(HEARD_WITHIN),
             logged: if logs { Some(age) } else { logged },
         });
