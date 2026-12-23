@@ -1609,6 +1609,9 @@ async fn a_refused_serving_token_spends_no_epoch() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
+        // The token names the head that the writer acknowledged when it began to serve. A recovery gives one with no append since.
+        database.seat.phase.recover(RecoveryCause::Other);
+        database.writes().recover_writer().await.unwrap();
         let epoch = database.authority().unwrap().epoch;
         let Some(Occupant { mut writer, mode: WriterMode::Serving(serving), .. }) = database.seat.phase.vacate() else {
             panic!("a seated writer serves")
@@ -1734,6 +1737,8 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 
     // Phase 2: Node A fences its segment cleanly, then Node B seals the successor epoch and promotes.
     let fenced = writer_a.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
+    // The fence flushes and settles, so the segment ends above the last write.
+    let end = fenced.end();
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let sealed = log_b
         .heads
@@ -1746,11 +1751,11 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     target_b.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), Some(prewarmed_through));
     assert_eq!(target_b.seat_status().opened_checkpoint(), None);
-    // Successor replays (prewarmed_through..=parked_cut] and appends its 1 claim boundary cut.
+    // Successor replays (prewarmed_through..=end] and appends its 1 claim boundary cut.
     let head_after_open = target_b.state().head;
     assert!(
-        head_after_open >= parked_cut && head_after_open.0 <= parked_cut.0 + 1,
-        "expected successor head at parked_cut ({parked_cut:?}) or +1 boundary cut, got {head_after_open:?}"
+        head_after_open.0 >= end.0 && head_after_open.0 <= end.0 + 1,
+        "expected successor head at the fenced end ({end:?}) or +1 boundary cut, got {head_after_open:?}"
     );
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced.version().0));
 
@@ -1840,8 +1845,8 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=5 {
         writer_1.transact(put(id, "branch1")).await.unwrap();
     }
-    let mut target_b = branch_1.reader(DATABASE).await;
-    assert!(target_b.state().head.0 >= 5);
+    let mut prewarmed = branch_1.reader(DATABASE).await;
+    assert!(prewarmed.state().head.0 >= 5);
 
     // Branch 2: Distinct history on the same logical database id with different committed records at Lsn 1..=6.
     let branch_2 = Cell::new();
@@ -1850,6 +1855,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=6 {
         writer_2.transact(put(id, "branch2")).await.unwrap();
     }
+    let mut target_b = branch_2.reader(DATABASE).await;
     let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
     let logkeeper_contract::Sealed::Hot { head, writer } = log_b
@@ -1866,8 +1872,10 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     };
     let won_2 = Won::failover(log_b, writer, branch_2.store.as_ref(), head).await.unwrap();
 
-    // Point target_b at branch 2's store and promote: verify_branch_prefix MUST reject branch 1's cached prefix!
-    target_b.store = Arc::clone(&branch_2.store);
+    // Target B stands in branch 2's cell with the prefix that it pre-warmed from branch 1. The promotion must reject that prefix.
+    target_b.seat.phase.take_prefix();
+    target_b.seat.phase.install(prewarmed.seat.phase.take_prefix().0.expect("the reader holds its prefix"));
+    target_b.seat.opening_root = prewarmed.seat.opening_root.take();
     target_b.seat_lifecycle().open_writer(won_2).await.unwrap();
     assert_eq!(target_b.seat_status().prewarmed_through(), None, "changed branch must reject prewarmed prefix reuse");
     assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced_2.version().0));

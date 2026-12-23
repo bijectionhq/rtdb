@@ -375,6 +375,8 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
 
 /// How far a keeper's clock may run ahead, in microseconds: what a witness proves to have passed lies this far behind the reading.
 pub(crate) const CLOCK_BOUND: i64 = 1_500_000;
+/// How far a keeper's clock may run behind: a write is stamped this far ahead of the reading.
+pub(crate) const CLOCK_LAG: i64 = 500_000;
 
 #[tokio::test]
 async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
@@ -708,6 +710,7 @@ async fn an_erase_without_unpublished_room_flushes_in_its_own_turn() {
     let text = "x".repeat(64 << 10);
     writer.apply_transaction(&put(1, 1, &text)).await.unwrap();
     writer.apply_transaction(&put(2, 2, &text)).await.unwrap();
+    cell.pass_writes_of(&writer);
     let live = writer.write_state.unpublished.unpublished();
     let full = rtdb_catalog::UnpublishedBudget::new(rtdb_catalog::Limits { unpublished_bytes: live, l0_files_per_table: 64 }).unwrap();
     full.set_live(live);
@@ -748,7 +751,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     cell.logs.set_time(5_000);
     let keepers = writer.seat.phase.writer().unwrap().keeper_time.clone();
     let signed = keepers.witness().await.unwrap();
-    assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
+    assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000 - CLOCK_BOUND), Timestamp(5_000 + CLOCK_LAG)));
 }
 
 #[tokio::test]
@@ -1596,7 +1599,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.apply_transaction(&put(3, 3, "before the erase")).await.unwrap();
-    writer.apply_transaction(&request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    cell.erase(&mut writer, &request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "the erase dropped every sketch of its table");
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");
@@ -2145,7 +2148,7 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
 
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
-    cell.set_keeper_interval(expires.0, expires.0 + 1_000);
+    cell.set_keeper_interval(expires.0 + CLOCK_BOUND, expires.0 + CLOCK_BOUND + 1_000);
     let fault = Arc::new(FaultLog::new(cell.logs.handle(1)));
     let log = cell.logs.database_log(Arc::clone(&fault), DATABASE);
     let before = log.head().await.unwrap();
@@ -2165,14 +2168,14 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
 async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no_record_written() {
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
-    cell.set_keeper_interval(expires.0 - 1, expires.0 + 1_000);
+    cell.set_keeper_interval(expires.0 + CLOCK_BOUND - 1, expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
-    cell.time.store(expires.0 + 1_000_000, std::sync::atomic::Ordering::SeqCst);
+    cell.time.store(expires.0 + 2 * CLOCK_BOUND, std::sync::atomic::Ordering::SeqCst);
     assert!(root_objects(&cell, DATABASE).await.len() == held.len(), "a node's clock past the expiry expires nothing");
-    cell.set_keeper_interval(expires.0, expires.0 + 1_000);
+    cell.set_keeper_interval(expires.0 + CLOCK_BOUND, expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "a witness past its expiry lets the pin's roots go");
@@ -2188,11 +2191,11 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
-    cell.logs.set_time(expires.0 - 1);
+    cell.logs.set_time(expires.0 + CLOCK_BOUND - 1);
     Reclamation::over(&cell.passes, time.clone()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await.len(), held.len(), "the keepers have not passed the expiry");
 
-    cell.logs.set_time(expires.0);
+    cell.logs.set_time(expires.0 + CLOCK_BOUND);
     Reclamation::over(&cell.passes, time).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "the log's witness past the expiry lets the pin's roots go");
     assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
@@ -2286,18 +2289,18 @@ async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() 
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let committed = cell.committed(DATABASE).await;
 
-    cell.set_keeper_interval(early_expires.0 - 1, early_expires.0 + 1_000);
+    cell.set_keeper_interval(early_expires.0 + CLOCK_BOUND - 1, early_expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let both_live = root_objects(&cell, DATABASE).await;
     assert!(both_live.len() >= 6);
 
-    cell.set_keeper_interval(early_expires.0, early_expires.0 + 1_000);
+    cell.set_keeper_interval(early_expires.0 + CLOCK_BOUND, early_expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let one_live = root_objects(&cell, DATABASE).await;
     assert!(one_live.len() < both_live.len());
     assert!(one_live.iter().any(|(_, at, _)| *at <= third.basis.position()));
 
-    cell.set_keeper_interval(late_expires.0, late_expires.0 + 1_000);
+    cell.set_keeper_interval(late_expires.0 + CLOCK_BOUND, late_expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let all_expired = root_objects(&cell, DATABASE).await;
     assert!(all_expired.len() < one_live.len());
@@ -2318,7 +2321,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
     let files = catalog_files(head.catalog()).await;
 
-    cell.set_keeper_interval(expires.0, expires.0 + 1_000);
+    cell.set_keeper_interval(expires.0 + CLOCK_BOUND, expires.0 + CLOCK_BOUND + 1_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let mut gone = false;
     for file in &files {
@@ -2495,7 +2498,7 @@ async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_ab
     let writer_epoch = parent.authority().unwrap();
     let upload = parent.flush_writer().begin_cut(writer_epoch, super::flush::Trigger::Park).await.unwrap().expect("the row is due");
     cell.at(20);
-    parent.apply_transaction(&put(2, 2, "between the cut and its publish")).await.unwrap();
+    let cap = parent.apply_transaction(&put(2, 2, "between the cut and its publish")).await.unwrap().system_time;
     let uploaded = upload.upload().await.unwrap();
     parent.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");
     let (at, root) = parent.state().root_history.newest_covered(None).unwrap();
@@ -2506,7 +2509,7 @@ async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_ab
 
     cell.at(30);
     parent.apply_transaction(&put(3, 3, "above the later cap")).await.unwrap();
-    let mut above = capped_fork_as(&cell, &mut parent, Timestamp(20), SIBLING).await;
+    let mut above = capped_fork_as(&cell, &mut parent, cap, SIBLING).await;
     assert_eq!(visible_docs(&above).await, 2, "a fork capped above the write reads it");
     assert!(above.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok() && above.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_err());
 }
@@ -2518,14 +2521,14 @@ async fn a_capped_fork_keeps_an_inherited_file_straddling_its_cap_and_reads_only
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "under the cap")).await.unwrap();
     cell.at(20);
-    parent.apply_transaction(&put(2, 2, "at the cap")).await.unwrap();
+    let cap = parent.apply_transaction(&put(2, 2, "at the cap")).await.unwrap().system_time;
     cell.at(30);
     parent.apply_transaction(&put(3, 3, "above the cap")).await.unwrap();
 
-    let child = capped_fork(&cell, &mut parent, Timestamp(20)).await;
+    let child = capped_fork(&cell, &mut parent, cap).await;
     let head = child.head().make_resident(&[table()]).await.unwrap();
     let files = head.snapshot().trie_entries(&table()).unwrap().into_iter().map(|trie| trie.fork_cap.map(|cap| cap.system_time)).collect::<Vec<_>>();
-    assert_eq!(files, [Some(Timestamp(20))], "the one file holding all three rows is kept under the cap");
+    assert_eq!(files, [Some(cap)], "the one file holding all three rows is kept under the cap");
     assert_eq!(visible_docs(&child).await, 2, "and only its rows at or below the cap are read");
 }
 
@@ -2685,7 +2688,7 @@ async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
     let marks = cell.storage.masking_marks().cloned().unwrap();
     let request = erase(2, 1);
     cell.marks.failing.store(true, Ordering::SeqCst);
-    assert!(writer.apply_transaction(&request).await.unwrap_err().prior_use_unknown());
+    assert!(cell.erase(&mut writer, &request).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     assert!(writer.writes().tx_status(&request.key).await.is_err(), "the writer cannot raise the mark");
     let conflict = writer.apply_transaction(&put(2, 9, "another request under the key")).await.unwrap_err();
@@ -4566,7 +4569,7 @@ async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collect
         let tombstones = records.tombstones(db).await.unwrap();
         panic!("disposal of {db} has no receipt after {progress:?}; tombstones {tombstones:?}; retired segments {retirements:?}");
     };
-    cell.reach(receipt.lease_deadline.as_micros());
+    cell.reach(receipt.lease_deadline.as_micros() + CLOCK_BOUND);
     let progress = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
     assert_eq!(progress, DisposalProgress::Gone(receipt));
     receipt
@@ -4898,11 +4901,12 @@ async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of
     let margin = i64::try_from(Duration::from_secs(7 * 24 * 60 * 60).as_micros()).unwrap();
     let paging_from = unreadable_by.0 - margin;
 
-    cell.set_keeper_interval(paging_from - 2, paging_from - 1);
+    let latest = paging_from - CLOCK_LAG;
+    cell.set_keeper_interval(latest - 2, latest - 1);
     let before = cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL);
     assert!(!Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, Some(unreadable_by)).await);
     assert_eq!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL), before, "an unfinished disposal clear of the margin waits without paging");
-    cell.set_keeper_interval(paging_from, paging_from + 1);
+    cell.set_keeper_interval(latest, latest + 1);
     assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, Some(unreadable_by)).await);
     assert!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL) > before, "an unfinished disposal within the margin of the drop's deadline pages");
 }
@@ -6075,7 +6079,7 @@ async fn a_pin_that_expires_before_its_own_records_witness_is_refused_and_the_da
     cell.at(1_000_000);
     let first = writer.apply_transaction(&put(1, 1, "idle")).await.unwrap();
     let until = Timestamp(first.system_time.0 + 1_000_000);
-    cell.at(until.0 + 1_000_000);
+    cell.at(until.0 + 1_000_000 + CLOCK_BOUND);
     let epoch = writer.authority().unwrap();
     writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().unwrap() < until, "the head's witness has not reached the expiry");
@@ -6109,7 +6113,7 @@ async fn a_repeat_of_a_hold_that_the_next_witness_has_passed_names_a_later_end()
     let after = first.basis.position();
     let until = Timestamp(first.system_time.0 + 1_000_000);
     writer.forks().pin_feed("feed", after, until, PinClass::Read, PinTerms::default()).await.unwrap();
-    cell.at(until.0 + 1_000_000);
+    cell.at(until.0 + 1_000_000 + CLOCK_BOUND);
     let epoch = writer.authority().unwrap();
     writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
 
@@ -6133,7 +6137,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     let first_until = Timestamp(first.system_time.0 + 1_000_000);
     let renewed_until = Timestamp(first.system_time.0 + 3_000_000);
     let recorded = writer.forks().pin_feed("feed", after, first_until, rtdb_history::history_pin::PinClass::Read, rtdb_history::history_pin::PinTerms::default()).await.unwrap();
-    cell.at(first_until.0 + 1_000_000);
+    cell.at(first_until.0 + 1_000_000 + CLOCK_BOUND);
     let writer_epoch = writer.authority().unwrap();
     writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().unwrap() < first_until);
@@ -6217,24 +6221,24 @@ async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    cell.at(1_000_000);
+    cell.at(10_000_000);
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.set_history_window(Duration::from_secs(60)).await.unwrap();
     let head_before = writer.db_log.head().await.unwrap();
 
-    let too_long = until(put(1, 1, "too-long"), 1_000_000 + 60_000_001);
+    let too_long = until(put(1, 1, "too-long"), 10_000_000 + 60_000_001);
     let err = writer.apply_transaction(&too_long).await.unwrap_err();
     assert_eq!(err.code, KEY_WINDOW_TOO_LONG);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&too_long.key).await.is_err());
 
-    let expired = until(put(2, 2, "expired"), 1_000_000);
+    let expired = until(put(2, 2, "expired"), 10_000_000 - CLOCK_BOUND);
     let err = writer.apply_transaction(&expired).await.unwrap_err();
     assert_eq!(err.code, KEY_EXPIRED);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&expired.key).await.is_err());
 
-    let valid = until(put(3, 3, "valid"), 1_000_000 + 30_000_000);
+    let valid = until(put(3, 3, "valid"), 10_000_000 + 30_000_000);
     assert_eq!(writer.apply_transaction(&valid).await.unwrap().key, valid.key);
 }
 
@@ -6268,7 +6272,7 @@ async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it()
     let later = until(put(1, 4, "another identity"), 9_000_000);
     assert!(!writer.apply_transaction(&later).await.unwrap().replayed, "another horizon is another key");
 
-    cell.at(6_000_000);
+    cell.at(6_000_000 + CLOCK_BOUND);
     writer.apply_transaction(&put(2, 2, "witnessed")).await.unwrap();
     writer.apply_transaction(&put(3, 3, "folds the witness")).await.unwrap();
     let snapshot = writer.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
@@ -6311,7 +6315,7 @@ async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_for
     writer.flush_writer().flush().await.unwrap();
     let cut = writer.head().cut().system_time;
 
-    cell.at(3_000_000);
+    cell.at(2_000_000 + CLOCK_BOUND);
     writer.apply_transaction(&put(3, 3, "witnessed")).await.unwrap();
     writer.apply_transaction(&put(4, 4, "folds the witness")).await.unwrap();
     for key in [10, 20, 30] {
@@ -6359,7 +6363,7 @@ async fn a_closed_native_key_never_takes_its_original_even_after_the_closing_rec
     assert_eq!(writer.apply_transaction(&delayed).await.unwrap_err().code, IDEMPOTENCY_KEY);
 
     writer.flush_writer().flush().await.unwrap();
-    cell.at(3_000_000);
+    cell.at(2_000_000 + CLOCK_BOUND);
     writer.apply_transaction(&put(3, 3, "witnessed")).await.unwrap();
     writer.apply_transaction(&put(4, 4, "folds the witness")).await.unwrap();
     for key in [10, 20, 30] {
@@ -6429,7 +6433,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let (witnessed, seed) = logkeeper_contract::effects::join2(spec.keeper_time.witness(), seat.log.segments.stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
-    assert_eq!(witnessed.upper(), seed_upper);
+    assert!(seed_upper > witnessed.upper(), "one keeper signs the seed ahead of what the witness allows");
     assert!(seed_upper > spec.pipeline.grant_predecessor_time().unwrap_or(Timestamp::MIN));
 
     let grant = spec.grant_witnessed(
@@ -6438,7 +6442,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let position = db.state().stream.lsn(grant.version).unwrap();
     let time = grant.time.assigned().unwrap();
     assert_eq!(position, spec.next);
-    assert_eq!(time, seed_upper);
+    assert_eq!(time, witnessed.upper());
     assert!(time.0 >= seed.not_durable_before(position, logkeeper_contract::Replication::Standard, 0).unwrap());
 }
 
