@@ -14,6 +14,7 @@ use rtdb_value::ending::WriteState;
 /// a failed predecessor, so drain the entire suffix before trying that claim again.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: burst_step
 pub(super) enum SendGate {
     Open,
     Busy,
@@ -23,6 +24,7 @@ pub(super) enum SendGate {
 /// How a group in flight ended, from the first one that failed on.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: burst_step
 pub(super) enum Ended {
     /// No member of the log holds any of it, and its sealed frames can be sent again.
     Absent,
@@ -36,12 +38,32 @@ pub(super) enum Ended {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Whether a group goes out behind those in flight.
+// lean-link: burst_step = RTDB.Writer.BurstStep.maySend
+pub(super) open spec fn sends_next(gate: Option<SendGate>, in_flight: usize, depth: usize, held: bool) -> bool {
+    &&& match gate {
+        Some(SendGate::Busy) => false,
+        Some(SendGate::Drain) => false,
+        _ => true,
+    }
+    &&& depth == 0 || in_flight < depth
+    &&& !held
+}
+
+// lean-link: burst_step = RTDB.Writer.BurstStep.holdsNone
 pub(super) open spec fn none_held(ends: Seq<Ended>) -> bool {
     forall|i: int| 0 <= i < ends.len() ==> !((#[trigger] ends[i]) is MayHold)
 }
 
+// lean-link: burst_step = RTDB.Writer.BurstStep.everyAbsent
 pub(super) open spec fn every_absent(ends: Seq<Ended>) -> bool {
     forall|i: int| 0 <= i < ends.len() ==> (#[trigger] ends[i]) is Absent
+}
+
+/// Whether a failed group and those behind it are sent again.
+// lean-link: burst_step = RTDB.Writer.BurstStep.sendsAgain
+pub(super) open spec fn goes_again(ends: Seq<Ended>, rewinds: bool, resent: bool, stopped: bool) -> bool {
+    every_absent(ends) && (rewinds || (!resent && !stopped))
 }
 
 } // verus!
@@ -63,9 +85,7 @@ impl SendGate {
 
 /// Whether the burst may send its next group. `gate` is absent before the burst holds an authority, `depth` is the most groups
 /// in flight or zero for no bound, and `held` says that the newest group in flight lets nothing be sent behind it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == ((gate matches Some(gate) ==> gate is Open) && (depth == 0 || in_flight < depth) && !held),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == sends_next(gate, in_flight, depth, held)))]
 pub(super) fn may_send(gate: Option<SendGate>, in_flight: usize, depth: usize, held: bool) -> bool {
     let open = match gate {
         None | Some(SendGate::Open) => true,
@@ -110,9 +130,7 @@ pub(super) fn holds_none(ends: &[Ended]) -> bool {
 /// Whether the failed group and every group behind it are sent again. Each of them must be absent. `rewinds` says that a keeper
 /// refused the time of one, so the writes are decided afresh. Without that, the same frames go again, once in a burst
 /// (`resent`), and not when a later preparation already failed (`stopped`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (every_absent(ends@) && (rewinds || (!resent && !stopped))),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == goes_again(ends@, rewinds, resent, stopped)))]
 pub(super) fn sends_again(ends: &[Ended], rewinds: bool, resent: bool, stopped: bool) -> bool {
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
