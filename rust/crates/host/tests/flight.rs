@@ -1255,6 +1255,48 @@ async fn update_routes_return_the_adbc_not_an_update_anomaly_for_queries() {
 }
 
 #[tokio::test]
+async fn a_prepared_patch_reads_its_nulls_as_the_uploaded_schema_states() {
+    use arrow_array::{Array, StructArray};
+    use arrow_schema::Fields;
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO marked RECORDS {_id: 1, a: 1}, {_id: 2, a: 2}", None).await;
+    let prepared = client.prepare("PATCH INTO marked RECORDS ?", None).await;
+    let command = || CommandPreparedStatementUpdate { prepared_statement_handle: prepared.prepared_statement_handle.clone() };
+    let page = |nulls: Option<&str>, values: [Option<i64>; 2]| {
+        let fields: Fields = ["_id", "a"].into_iter().map(|name| Field::new(name, DataType::Int64, true)).collect();
+        let records = StructArray::new(fields.clone(),
+            vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(Int64Array::from(values.to_vec()))], None);
+        let marker = nulls.map(|nulls| ("rtdb.record_nulls".to_owned(), nulls.to_owned()));
+        let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields), false)]).with_metadata(marker.into_iter().collect());
+        RecordBatch::try_new(Arc::new(schema), vec![Arc::new(records)]).unwrap()
+    };
+    async fn stored(client: &mut Client) -> Vec<Option<i64>> {
+        client.query("SELECT a FROM marked ORDER BY _id").await.iter()
+            .flat_map(|batch| (0..batch.num_rows()).map(|row| (!batch.column(0).is_null(row)).then(|| integer(batch, 0, row))).collect::<Vec<_>>())
+            .collect()
+    }
+
+    client.upload(command(), vec![page(Some("absent"), [None, Some(20)])]).await;
+    assert_eq!(stored(&mut client).await, [Some(1), Some(20)]);
+    client.upload(command(), vec![page(Some("stored"), [Some(10), None])]).await;
+    assert_eq!(stored(&mut client).await, [Some(10), None]);
+
+    let unmarked = page(None, [None, Some(30)]);
+    let mut data = arrow_flight::utils::batches_to_flight_data(unmarked.schema().as_ref(), vec![unmarked]).unwrap();
+    data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command().as_any().encode_to_vec()));
+    let request = client.request(futures::stream::iter(data));
+    let refused = match client.client.do_put(request).await {
+        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+        Err(refused) => refused,
+    };
+    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap().code.name, "rtdb.tx/patch-null");
+    assert_eq!(stored(&mut client).await, [Some(10), None]);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn uuid_and_fixed_size_binary_results_keep_their_arrow_storage_and_extension() {
     use arrow_array::{Array, FixedSizeBinaryArray};
     use std::collections::HashMap;

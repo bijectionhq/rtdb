@@ -78,7 +78,7 @@ pub(super) fn units_left(carried: &[Vec<usize>], named: usize, units: usize) -> 
     while at > named {
         at -= 1;
         let version = &carried[at];
-        let mut next = 0;
+        let mut next = 0usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at < carried@.len(), version@ == carried@[at as int]@, next <= version@.len(),

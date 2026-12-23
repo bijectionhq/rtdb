@@ -1132,7 +1132,7 @@ fn a_definition_begins_a_bound_on_existing_rows_only_once_they_are_all_counted()
     let activated = writes(&whole, vec![define()]);
     assert!(ended(&activated).is_empty() && activated.iter().any(|write| matches!(write,
         Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { staged, bounds, .. }, .. }
-            if staged.is_empty() && *bounds == [("charges".to_owned(), 3)].into())), "the declared bound keeps the seeded generation");
+            if staged.is_empty() && *bounds == std::collections::BTreeMap::from([("charges".to_owned(), 3)]))), "the declared bound keeps the seeded generation");
     let refusal = denied(decide(&whole, &submit(vec![define(), put_seat(b"b", 1)])));
     assert!(matches!(refusal.site_and_cause().1, Refusal::CapacityExceeded(_)), "the define's own batch is held to what was counted");
 }
