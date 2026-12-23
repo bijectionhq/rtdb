@@ -2759,8 +2759,8 @@ class HistoryShellTests(ShellCase):
     def test_no_bound_hides_a_row(self):
         for law, original, replacement in (
             ("a page is measured by the id of each of its rows",
-             "physical.push(iids.get(row)?.0); }\n        physical.sort_unstable();\n        let iids = crate::IidPrefixRange::of(&physical);",
-             "physical.push(iids.get(row)?.0); }\n        physical.sort_unstable();\n        let iids = crate::IidPrefixRange::of(&physical[1..]);"),
+             "let physical = crate::iid_block::of_page(events.len(), |row| iids.get(row).map(|iid| iid.0))?;\n        let iids = crate::IidPrefixRange::of(&physical);",
+             "let physical = crate::iid_block::of_page(events.len(), |row| iids.get(row).map(|iid| iid.0))?;\n        let iids = crate::IidPrefixRange::of(&physical[1..]);"),
             ("a file records the ids of each page added to it",
              "self.iids = crate::IidPrefixRange::joined(self.iids, page.iids);", "self.iids = page.iids;"),
             ("a file is refused when a page is out of its place or out of the tree",

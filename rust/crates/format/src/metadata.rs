@@ -675,9 +675,7 @@ impl LeafMetadata {
         let events = crate::batch::EventBatch::new(batch.clone())?;
         let iids = events.iids()?;
         // A physical row contributes once, including every delete, erase and repeated version.
-        let mut physical = Vec::with_capacity(events.len());
-        for row in 0..events.len() { physical.push(iids.get(row)?.0); }
-        physical.sort_unstable();
+        let physical = crate::iid_block::of_page(events.len(), |row| iids.get(row).map(|iid| iid.0))?;
         let iids = crate::IidPrefixRange::of(&physical);
         let times = |name: &str| -> Result<&[i64]> {
             let index = batch.schema().index_of(name).map_err(invalid)?;

@@ -100,12 +100,19 @@ fn replace(columns: &mut [ArrayRef], index: usize, slotted: impl FnOnce(&dyn Arr
     Ok(())
 }
 
-/// `patched`, which takes the place of the page `original`, where it holds as many rows. A published descriptor records the
-/// rows of its file once, a patch does not change it, and every rewrite of the file is held to it. A patch that changed the
-/// number would leave the file refused by every rewrite, so the erase stops here, before anything names the patch.
+/// `patched`, which takes the place of the page `original`, where it holds as many rows under the same ids. A published
+/// descriptor records the rows of its file once, a patch does not change it, and every rewrite of the file is held to it. A
+/// patch that changed the number would leave the file refused by every rewrite. The patched file keeps the block of ids of
+/// each page, so a patch that changed an id would hide the row from a point read. The erase stops here, before anything
+/// names the patch.
 fn same_rows(original: &RecordBatch, patched: RecordBatch) -> Result<RecordBatch> {
-    if patched.num_rows() == original.num_rows() { return Ok(patched); }
-    Err(invalid(format!("A page of {} rows was patched to {}", original.num_rows(), patched.num_rows())))
+    if patched.num_rows() != original.num_rows() {
+        return Err(invalid(format!("A page of {} rows was patched to {}", original.num_rows(), patched.num_rows())));
+    }
+    match (original.column_by_name("_iid"), patched.column_by_name("_iid")) {
+        (Some(before), Some(after)) if Arc::ptr_eq(before, after) || before == after => Ok(patched),
+        _ => Err(invalid("A patch changed the row ids of a page")),
+    }
 }
 
 /// The dense operation union with each slotted row moved to its slot's payload-free leg, erase or delete, and every
@@ -416,6 +423,11 @@ mod tests {
         }
         let fewer = same_rows(&batch, batch.slice(0, 2)).unwrap_err();
         assert_eq!(fewer.code, crate::errors::PAGE_PATCH);
+        let other = build_event_batch(
+            &[put(Iid([1; 16]), 10, "alpha"), put(Iid([8; 16]), 20, "secret"), put(Iid([9; 16]), 30, "omega")], Some(fields()), None,
+        ).unwrap();
+        let moved = same_rows(&batch, other).unwrap_err();
+        assert_eq!(moved.code, crate::errors::PAGE_PATCH);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::iid_block::{chained, contains, holds, intersects, intervals_meet, meets, selection_meets};
+use crate::iid_block::{chained, contains, holds, in_order, intersects, intervals_meet, meets, of_page, selection_meets};
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;
@@ -16,6 +16,27 @@ fn a_point_skips_no_row(keys: &[[u8; 16]], rows: Ghost<Seq<[u8; 16]>>, key: &[u8
 {
     if !contains(keys, key) {
         assert(forall|r: int| 0 <= r < rows@.len() ==> #[trigger] rows@[r]@ != key@);
+    }
+}
+
+/// LAW IID-BLOCK-6. A page written with its block is not skipped by a point read of any of its rows. A reader refuses a block
+/// that is out of order.
+fn a_written_block_hides_no_row(page: &[[u8; 16]], row: usize) -> (found: Option<bool>)
+    requires row < page@.len(),
+    ensures found is None || found == Some(true),
+{
+    let id_at = |row: usize| -> (id: Result<[u8; 16], ()>)
+        requires row < page@.len(),
+        ensures id == Ok::<[u8; 16], ()>(page@[row as int]),
+    { Ok(page[row]) };
+    let written = #[verus_spec(with Ghost(page@))] of_page(page.len(), id_at);
+    match written {
+        Ok(keys) => {
+            assert(covers(keys@, page@));
+            assert(holds(keys@, page@[row as int]@));
+            if in_order(keys.as_slice()) { Some(contains(keys.as_slice(), &page[row])) } else { None }
+        }
+        Err(_) => None,
     }
 }
 

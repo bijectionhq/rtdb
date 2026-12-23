@@ -5,8 +5,13 @@
 //! A read skips a page whose block holds none of the ids it wants, so a wrong miss loses rows. [`contains`], [`meets`] and
 //! [`intersects`] answer exactly for a block that [`in_order`] accepts. The Verus area `iid_block` proves it.
 //!
+//! [`of_page`] makes the block that a new page is written with. It holds the id of every row of the page as often as the
+//! page has it, and no other. A patch by an erase keeps the ids of a page, so it keeps the block.
+//!
 //! A read also skips a file, a branch of its page tree or a row by the ids between which it lies. [`selection_meets`] and
 //! [`intervals_meet`] answer that for the ids a read wants, and [`SelectionWalk`] answers it for each row in turn.
+
+use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
@@ -90,6 +95,97 @@ pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
 fn less(left: &[u8; 16], right: &[u8; 16]) -> bool {
     iid_native::before(left, right)
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if lex::before(left@, right@) { Ordering::Less } else if lex::before(right@, left@) { Ordering::Greater }
+        else { Ordering::Equal },
+))]
+fn rank(left: &[u8; 16], right: &[u8; 16]) -> Ordering {
+    if less(left, right) { Ordering::Less } else if less(right, left) { Ordering::Greater } else { Ordering::Equal }
+}
+
+/// The block of a page of `rows` rows, whose ids `id_at` reads. The first failure ends it.
+///
+/// The order is the premise that `sort_unstable_by` sorts. A reader checks it again ([`in_order`]) and refuses a block out
+/// of order, so a wrong order hides no row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(page): Ghost<Seq<[u8; 16]>>
+    requires
+        page.len() == rows,
+        forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
+        forall|row: usize, id: Result<[u8; 16], E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+            ==> id->Ok_0 == page[row as int],
+    ensures out matches Ok(keys) ==> {
+        &&& keys@.to_multiset() == page.to_multiset()
+        &&& forall|row: int| 0 <= row < page.len() ==> holds(keys@, #[trigger] page[row]@)
+    },
+))]
+pub(crate) fn of_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize, id_at: F) -> Result<Vec<[u8; 16]>, E> {
+    let mut keys: Vec<[u8; 16]> = Vec::with_capacity(rows);
+    let mut row = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(keys@ =~= page.take(0)); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= rows, page.len() == rows, keys@ == page.take(row as int),
+            forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
+            forall|row: usize, id: Result<[u8; 16], E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+                ==> id->Ok_0 == page[row as int],
+        decreases rows - row,
+    ))]
+    while row < rows {
+        let id = match id_at(row) { Ok(id) => id, Err(error) => return Err(error) };
+        keys.push(id);
+        row += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(keys@ =~= page.take(row as int)); }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(keys@ =~= page);
+        let ids = keys@;
+        assert forall|i: int, j: int, o1: Ordering, o2: Ordering|
+            #![trigger call_ensures(rank, (&ids[i], &ids[j]), o1), call_ensures(rank, (&ids[j], &ids[i]), o2)]
+            0 <= i < ids.len() && 0 <= j < ids.len()
+                && call_ensures(rank, (&ids[i], &ids[j]), o1) && call_ensures(rank, (&ids[j], &ids[i]), o2)
+            implies o2 == match o1 {
+                Ordering::Less => Ordering::Greater, Ordering::Equal => Ordering::Equal, Ordering::Greater => Ordering::Less,
+            } by {
+            lex::order(ids[i]@, ids[j]@);
+        }
+        assert forall|i: int, j: int, k: int, o1: Ordering, o2: Ordering, o3: Ordering|
+            #![trigger call_ensures(rank, (&ids[i], &ids[j]), o1), call_ensures(rank, (&ids[j], &ids[k]), o2),
+                call_ensures(rank, (&ids[i], &ids[k]), o3)]
+            0 <= i < ids.len() && 0 <= j < ids.len() && 0 <= k < ids.len()
+                && call_ensures(rank, (&ids[i], &ids[j]), o1) && call_ensures(rank, (&ids[j], &ids[k]), o2)
+                && call_ensures(rank, (&ids[i], &ids[k]), o3) && o1 != Ordering::Greater && o2 != Ordering::Greater
+            implies o3 != Ordering::Greater && (o1 == Ordering::Less || o2 == Ordering::Less ==> o3 == Ordering::Less) by {
+            let (a, b, c) = (ids[i]@, ids[j]@, ids[k]@);
+            lex::order(a, b);
+            lex::order(b, c);
+            lex::order(a, c);
+            chained(a, b, c);
+            if o1 == Ordering::Less { leads(a, b, c); }
+            if o2 == Ordering::Less { trails(a, b, c); }
+        }
+        assert(vstd::std_specs::slice::cmp_fn_total_on(rank, ids));
+    }
+    keys.as_mut_slice().sort_unstable_by(rank);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        page.to_multiset_ensures();
+        keys@.to_multiset_ensures();
+        assert forall|row: int| 0 <= row < page.len() implies holds(keys@, #[trigger] page[row]@) by {
+            assert(page.contains(page[row]));
+            assert(keys@.to_multiset().count(page[row]) > 0);
+            assert(keys@.contains(page[row]));
+            let at = choose|at: int| 0 <= at < keys@.len() && keys@[at] == page[row];
+            assert(keys@[at]@ == page[row]@);
+        }
+    }
+    Ok(keys)
 }
 
 /// Whether the keys never descend. A repeated key is another version of its entity.
@@ -475,6 +571,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_new_block_has_the_id_of_every_row_as_often_as_its_page() {
+        let mut high = [0; 16];
+        high[0] = 0x80;
+        for page in [vec![], vec![key(7)], vec![key(9), high, key(1), key(9), [255; 16], key(0), key(1), key(9)]] {
+            let keys = of_page(page.len(), |row| Ok::<_, ()>(page[row])).unwrap();
+            let mut sorted = page.clone();
+            sorted.sort();
+            assert_eq!(keys, sorted);
+            assert!(in_order(&keys) && page.iter().all(|id| contains(&keys, id)));
+        }
+        assert_eq!(of_page(3, |row| if row == 1 { Err(row) } else { Ok(key(0)) }), Err(1));
     }
 
     #[test]
