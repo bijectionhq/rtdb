@@ -140,8 +140,9 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "retired fields are taken from the message reserved ranges": "(?s)reserved: message\\.reserved_range.*?if schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(",
-        "the retired attachment check descends through all declared message fields": "(?s)let children = message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.number\\(\\).*?field\\.type_name.*?let Some\\(nested\\) = schema\\.children\\.get\\(&tag\\).*?check\\(body, named\\(nested\\)\\?, mode, remaining\\)\\?;"
+        "retired fields are taken from the message reserved ranges": "(?s)reserved: message\\.reserved_range.*?let retired = schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\);\\s*if retired && mode\\.refuses_retired\\(\\) \\{\\s*return Err\\(Status::invalid_argument\\(",
+        "an unknown arm of a choice never passes for an absent choice": "(?s)unknown \\|= field\\.is_none\\(\\) && !retired;.*?if mode\\.refuses_unknown_choice\\(\\) && unknown && chosen != schema\\.choices \\{\\s*return Err\\(",
+        "the retired attachment check descends through all declared message fields": "(?s)message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.type_name.*?field\\.number\\(\\).*?let field = schema\\.fields\\.get\\(&tag\\);.*?let Some\\(nested\\) = field\\.and_then\\(\\|field\\| field\\.child\\.as_ref\\(\\)\\).*?check\\(body, named\\(nested\\)\\?, mode, remaining\\)\\?;"
       }
     },
     {

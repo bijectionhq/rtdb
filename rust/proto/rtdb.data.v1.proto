@@ -13,6 +13,10 @@ import public "data/refusal.proto";
 import public "data/submit.proto";
 import public "data/types.proto";
 
+// A request that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, in any of
+// its messages, because the field can be a later arm. A new arm or field of a request therefore comes with a feature that the
+// caller names in x-rtdb-require, and a server that does not have the feature refuses the call.
+//
 // The typed-table data seam is the gRPC service rtdb.data.v1.Data, served on the
 // pool's one HTTP/2 listener beside Flight SQL and rtdb.cell.v1.Cell, routed by
 // path:

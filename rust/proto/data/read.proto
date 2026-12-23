@@ -496,6 +496,8 @@ message ReadRequest {
   // read carries a Pinned certificate over its rows' cells.
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
+  // A later arm needs a feature of its own, which the reader names in x-rtdb-require. A server that does not know the feature or
+  // the arm refuses the read, and never answers it at the head.
   oneof selector {
     uint64 at = 2;
     // The least applied cut the read may see, potentially served by a follower.

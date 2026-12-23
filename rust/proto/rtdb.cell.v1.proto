@@ -8,6 +8,9 @@ import public "cell/heads.proto";
 import public "cell/lifecycle.proto";
 import public "cell/routing.proto";
 
+// A request that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, as in
+// rtdb.data.v1. This service judges only admission.served-revision in x-rtdb-require and ignores the name of any other feature.
+//
 // The cell control, head inspection, watch session and pool-feed seam is the
 // gRPC service rtdb.cell.v1.Cell, served on the pool's one HTTP/2 listener
 // beside Flight SQL and rtdb.data.v1.Data, routed by path:

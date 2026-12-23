@@ -1,4 +1,4 @@
-//! Admit the declared protobuf shape before decoding can discard retired fields.
+//! Admit the declared protobuf shape before decoding can discard retired fields, or a choice that this build does not know.
 
 use std::{collections::HashMap, marker::PhantomData, sync::LazyLock};
 
@@ -20,8 +20,17 @@ type AdmitReply = fn(&[u8]) -> Result<(), Status>;
 struct MessageSchema {
     critical: Vec<u32>,
     reserved: Vec<ReservedRange>,
-    children: HashMap<u32, String>,
+    fields: HashMap<u32, FieldSchema>,
+    /// One bit for each oneof of the message.
+    choices: u64,
     admit: Option<AdmitReply>,
+}
+
+struct FieldSchema {
+    /// The type of a message field.
+    child: Option<String>,
+    /// The bit of the oneof that the field is an arm of, or zero.
+    choice: u64,
 }
 
 macro_rules! reply_admission {
@@ -70,10 +79,13 @@ fn register(
     message: DescriptorProto,
 ) {
     let name = format!("{parent}.{}", message.name());
-    let children = message.field.into_iter()
-        .filter(|field| field.r#type() == Type::Message)
-        .map(|field| (field.number() as u32, field.type_name.expect("a message field has a type name")))
-        .collect();
+    let fields: HashMap<u32, FieldSchema> = message.field.into_iter().map(|field| {
+        // protoc declares an optional scalar as a oneof of its own, whose absence is no choice.
+        let choice = field.oneof_index.filter(|_| !field.proto3_optional()).map_or(0, |index| 1 << index);
+        let child = (field.r#type() == Type::Message).then(|| field.type_name.clone().expect("a message field has a type name"));
+        (field.number() as u32, FieldSchema { child, choice })
+    }).collect();
+    let choices = fields.values().fold(0, |choices, field| choices | field.choice);
     for nested in message.nested_type {
         register(schemas, admission, &name, nested);
     }
@@ -91,7 +103,7 @@ fn register(
         ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
         _ => Vec::new(),
     };
-    schemas.insert(name, MessageSchema { critical, reserved: message.reserved_range, children, admit });
+    schemas.insert(name, MessageSchema { critical, reserved: message.reserved_range, fields, choices, admit });
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
@@ -105,7 +117,17 @@ fn named(name: &str) -> Result<&'static MessageSchema, Status> {
 #[derive(Clone, Copy)]
 enum Check {
     RetiredFields,
+    /// A request. A choice that this build does not know is refused, because an absent one has a meaning of its own.
+    Request,
+    /// A request whose retired fields its decoder ignores, unless one is critical.
+    Choices,
     Reply,
+}
+
+impl Check {
+    fn refuses_retired(self) -> bool { !matches!(self, Self::Choices) }
+
+    fn refuses_unknown_choice(self) -> bool { matches!(self, Self::Request | Self::Choices) }
 }
 
 // Bound this traversal before Prost's own recursion checks run.
@@ -117,16 +139,21 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 
 fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Result<(), Status> {
     let mut fields = bytes;
+    let (mut chosen, mut unknown) = (0, false);
     while !fields.is_empty() {
         let (tag, wire) = decode_key(&mut fields).map_err(malformed_reply)?;
         if schema.critical.contains(&tag) {
             return Err(crate::status::edep_refusal(super::certificate::unsupported_extension()));
         }
-        if schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32))) {
+        let retired = schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32)));
+        if retired && mode.refuses_retired() {
             return Err(Status::invalid_argument("Message carries a retired protobuf field"));
         }
+        let field = schema.fields.get(&tag);
+        chosen |= field.map_or(0, |field| field.choice);
+        unknown |= field.is_none() && !retired;
         if wire == WireType::LengthDelimited
-            && let Some(nested) = schema.children.get(&tag)
+            && let Some(nested) = field.and_then(|field| field.child.as_ref())
         {
             let remaining = depth.checked_sub(1)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message nesting is too deep"))?;
@@ -140,20 +167,29 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
             skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;
         }
     }
+    if mode.refuses_unknown_choice() && unknown && chosen != schema.choices {
+        return Err(Status::invalid_argument("Message leaves a choice open and carries a field that this build does not know"));
+    }
     if let (Check::Reply, Some(admit)) = (mode, schema.admit) {
         admit(bytes)?;
     }
     Ok(())
 }
 
-/// Rejects reserved numbers in a request and its declared message fields before Prost decodes it.
+/// Rejects reserved numbers and unknown choices in a request and its declared message fields before Prost decodes it.
 pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
-    check(bytes, schema::<M>()?, Check::RetiredFields, PROTO_RECURSION_LIMIT)
+    check(bytes, schema::<M>()?, Check::Request, PROTO_RECURSION_LIMIT)
+}
+
+/// Rejects a request, or a message in it, that leaves a oneof without an arm and carries a field unknown to this build. Prost
+/// drops the field, so a new arm would pass for the absent choice: a read at a cut that a later build can name would answer the head.
+pub fn check_request_choices<M: Name>(bytes: &[u8]) -> Result<(), Status> {
+    check(bytes, schema::<M>()?, Check::Choices, PROTO_RECURSION_LIMIT)
 }
 
 /// Decodes the wire shape for status relays. Client code uses `crate::status::decode_refusal`.
 pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
-    check_request_fields::<data::Refusal>(bytes)?;
+    check(bytes, schema::<data::Refusal>()?, Check::RetiredFields, PROTO_RECURSION_LIMIT)?;
     data::Refusal::decode(bytes).map_err(malformed_reply)
 }
 
@@ -349,6 +385,26 @@ mod tests {
         for tag in [5, 6] {
             assert!(check_request_fields::<data::LookupReactionLaneReply>(&field(tag, Vec::new())).is_err());
         }
+    }
+
+    #[test]
+    fn an_unknown_arm_of_a_choice_never_passes_for_an_absent_choice() {
+        let unknown = |mut request: Vec<u8>| { encode(4000, &vec![1], &mut request); request };
+        let head = data::ReadRequest { database: "orders".into(), writer_epoch: Some(3), ..Default::default() };
+        let named = data::ReadRequest { selector: Some(data::read_request::Selector::At(7)), ..head.clone() };
+        let checks = [check_request_choices::<data::ReadRequest>, check_request_fields::<data::ReadRequest>];
+        for check in checks {
+            check(&head.encode_to_vec()).unwrap();
+            check(&unknown(named.encode_to_vec())).unwrap();
+            assert_eq!(check(&unknown(head.encode_to_vec())).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        let mut nested = Vec::new();
+        encode(3, &unknown(Vec::new()), &mut nested);
+        assert!(check_request_choices::<data::ReadRequest>(&nested).is_err(), "a query of an unknown shape");
+        let mut retired = head.encode_to_vec();
+        prost::encoding::bool::encode(19, &true, &mut retired);
+        check_request_choices::<data::ReadRequest>(&retired).unwrap();
+        assert!(decode_refusal(&unknown(Vec::new())).is_ok(), "a reply may grow");
     }
 
     #[test]

@@ -82,12 +82,11 @@ use tonic::{
     server::NamedService,
     transport::Channel,
 };
-use tonic_prost::ProstCodec;
 #[cfg(test)]
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, RequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
@@ -2249,12 +2248,12 @@ where
 /// Decode a routed member exchange at cell ingress before sending it to the target pool.
 pub async fn serve_forwarded_member<M, R, F, Fut>(request: http::Request<Body>, forward: F) -> http::Response<Body>
 where
-    M: Message + Default + Send + 'static,
+    M: prost::Name + Default + Send + 'static,
     R: Message + Send + 'static,
     F: FnOnce(Request<M>) -> Fut,
     Fut: Future<Output = Result<Response<R>, Status>>,
 {
-    crate::dispatch::grpc(ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+    crate::dispatch::grpc(RequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
         .unary(crate::dispatch::Handler::new(forward), request).await
 }
 
@@ -2311,7 +2310,7 @@ impl DataService {
             data_paths::WATCH_INDEX_COVERAGE => unary_route!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
             data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
                 server_streaming, request, move |request: Request<proto::SubscribeGlobalChangesRequest>| async move { service.subscribe_global_changes(request).await },
-                ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+                RequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),

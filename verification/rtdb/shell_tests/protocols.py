@@ -2357,7 +2357,7 @@ class ProtocolsShellTests(ShellCase):
              'data_paths::DESCENDANT_BINDING_PROBE | data_paths::READ => Some(FAMILY_RELAY_FEATURE)'),
             ("FX6 the ingress family Read uses the standard byte-budgeted Read codec",
              "crate::dispatch::grpc(ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))",
-             "crate::dispatch::grpc(ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))"),
+             "crate::dispatch::grpc(RequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))"),
             ("FX6 only a cell ingress connection can drive a scan or its capability probe",
              "&& ingress.is_none()", "&& false"),
         ):

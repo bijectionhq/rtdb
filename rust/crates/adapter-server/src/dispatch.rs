@@ -91,7 +91,7 @@ macro_rules! streaming_route {
 
 macro_rules! unary_route {
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
-        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, tonic_prost::ProstCodec::default())
+        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, $crate::protocol::decode::data::RequestCodec::default())
     };
     ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {
         $crate::dispatch::unary_route!(

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::Laz
 
 use bytes::{Buf, Bytes};
 use prost::{Message, Name};
-use rtdb_adapter_api::evidence::retired_wire::check_request_fields;
+use rtdb_adapter_api::evidence::retired_wire::{check_request_choices, check_request_fields};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
@@ -74,22 +74,17 @@ impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
 fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
     M::check_frame_budget(bytes)?;
-    let request = if M::CHECK_FIELDS {
-        let validate = |data: &[u8]| check_request_fields::<M>(data)
-            .map_err(|status| invalid_request_status(status.message()));
-        if frame.chunk().len() == bytes {
-            validate(frame.chunk())?;
-            M::decode(frame)
-        } else {
-            with_scratch(|scratch| {
-                scratch.resize(bytes, 0);
-                frame.copy_to_slice(scratch);
-                validate(scratch)?;
-                Ok::<_, Status>(M::decode(scratch.as_slice()))
-            })?
-        }
-    } else {
+    let validate = |data: &[u8]| M::check_fields(data).map_err(|status| invalid_request_status(status.message()));
+    let request = if frame.chunk().len() == bytes {
+        validate(frame.chunk())?;
         M::decode(frame)
+    } else {
+        with_scratch(|scratch| {
+            scratch.resize(bytes, 0);
+            frame.copy_to_slice(scratch);
+            validate(scratch)?;
+            Ok::<_, Status>(M::decode(scratch.as_slice()))
+        })?
     }.map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
     request.check_bytes(bytes)?;
     Ok(request)
@@ -101,7 +96,7 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 }
 
 pub trait ReadFrame: Name + Default {
-    const CHECK_FIELDS: bool = false;
+    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_choices::<Self>(frame) }
 
     fn resume_budget() -> usize { 0 }
 
@@ -180,11 +175,11 @@ impl ReadFrame for proto::SealedReadRequest {
 }
 
 impl ReadFrame for proto::SealedChangesRequest {
-    const CHECK_FIELDS: bool = true;
+    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_fields::<Self>(frame) }
 }
 
 impl ReadFrame for proto::PlanJoinOrderRequest {
-    const CHECK_FIELDS: bool = true;
+    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_fields::<Self>(frame) }
 
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
         let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
@@ -222,6 +217,37 @@ impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
         decode_checked_request(frame.copy_to_bytes(frame.remaining())).map(Some)
+    }
+}
+
+/// The codec of every other request: a retired field is ignored, and a choice that this build does not know is refused.
+pub struct RequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
+
+impl<Reply, Request> Default for RequestCodec<Reply, Request> {
+    fn default() -> Self { Self(ProstCodec::new()) }
+}
+
+impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for RequestCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Request;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = RequestDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData) }
+}
+
+pub struct RequestDecoder<Request>(PhantomData<Request>);
+
+impl<Request: Name + Default> Decoder for RequestDecoder<Request> {
+    type Item = Request;
+    type Error = Status;
+
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
+        let frame = frame.copy_to_bytes(frame.remaining());
+        check_request_choices::<Request>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+        Request::decode(frame).map(Some).map_err(malformed_request_frame)
     }
 }
 

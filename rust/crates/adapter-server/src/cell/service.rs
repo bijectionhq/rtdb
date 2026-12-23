@@ -34,7 +34,6 @@ use tonic::{
     body::Body,
     server::NamedService,
 };
-use tonic_prost::ProstCodec;
 
 use crate::verbs::{self, WatchFrame, WatchRequest, WatchSubscription};
 use crate::protocol::release::{UnaryAnswer, released_reply};
@@ -582,7 +581,7 @@ impl CellService {
         match call {
             CellCall::WatchSession => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::WatchSessionRequest>>| async move { service.watch_session(request).await },
-                ProstCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
+                crate::protocol::decode::data::RequestCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
             CellCall::Heads => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
             CellCall::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
