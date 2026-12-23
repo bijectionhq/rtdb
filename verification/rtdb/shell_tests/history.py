@@ -1123,8 +1123,8 @@ class HistoryShellTests(ShellCase):
              "ErasedSubjects { t_e: entry.t_e, version: position, tables, versions };",
              "ErasedSubjects { t_e: entry.t_e, version: position, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
-             "erase_by, erased: owed.erased(), versions: owed.versions(),",
-             "erase_by, erased: owed.erased(), versions: &[]," ),
+             "requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(),",
+             "requested_at: owed.requested_at(), erased: owed.erased(), versions: &[],"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "part_of: owed.part_of(), scope,", "part_of: owed.part_of(), scope: vec![database],"),
             ("placed-row-keys", "a placed delete never masks",
@@ -2053,7 +2053,8 @@ class HistoryShellTests(ShellCase):
             ("a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)",
              "OwnedCells { owned: Some(owned), mask_at: basis }", "OwnedCells { owned: Some(owned), mask_at: Version(0) }"),
             ("a birth derives its cap from every active table of the stationary image",
-             "for table in self.tables() {", "for table in self.tables().skip(1) {"),
+             "let mut cap_floor = Version(0);\n        for table in self.tables() {",
+             "let mut cap_floor = Version(0);\n        for table in self.tables().skip(1) {"),
             ("both halves of one exact split stay outside the stationary domain",
              "if self.root.split.is_some() {", "if false {"),
             ("fork and publication refuse candidate images before changing identity or writing the top",
@@ -3728,7 +3729,7 @@ class HistoryShellTests(ShellCase):
         shell = "kept-settlement"
         for law, original, replacement in (
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
-             ".chain(erased.exact().map(|(iid, _, _)| iid))", ""),
+             "                .chain(erased.exact().map(|(iid, _, _)| iid))", ""),
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
              "if !erased.erases(iid, from, version, ordinal) { continue; }", ""),
         ):
@@ -4057,9 +4058,8 @@ class HistoryShellTests(ShellCase):
             ("Submission::Park(reply) => {\n"
              "                    let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;",))
         self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",
-            "match Box::pin(database.sweep_row_expiry_page()).await {",
-            ("let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"
-             "                        match Box::pin(database.sweep_row_expiry_page()).await {",))
+            "Upkeep::Expiry => match ",
+            ("Upkeep::Expiry if self.database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await.is_ok() => match ",))
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
         walk = "restore pages read and stop as the verified walk decides under the observed floor"

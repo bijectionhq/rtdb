@@ -264,11 +264,11 @@ class TransactionShellTests(ShellCase):
             # U10: own freeze refuses its pre-copy
             # G9 on pre-copies
             (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
-             '    units.insert(hold_unit(&hold.id));\n',
-             ('',)),
+             'held_attachments(&hold.id, image)',
+             ('image.units.clone()',)),
             (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',
-             '.filter(|unit| GenerationUnit::from_unit(unit).is_some()).cloned().collect();',
-             ('.cloned().collect();',)),
+             '    units.retain(|unit| GenerationUnit::from_unit(unit).is_none() || !closing.contains(unit));\n',
+             ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -3379,7 +3379,7 @@ class TransactionShellTests(ShellCase):
              "Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),",
              ("Some(locality) => keys.table(table).of(id),", "Some(_) => keys.table(table).at(Place::Home, id),")),
             ("locality_value is none at Home, the id where placed by _id, else the put's locality column value",
-             'if column == "_id" { return Ok(Some(id.clone())); }', ('if column == "_id" { return Ok(None); }', "")),
+             'Locality::At(value) => Ok(Some(value.into_owned())),', ('Locality::At(_) => Ok(None),',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -4830,8 +4830,8 @@ class TransactionShellTests(ShellCase):
             ("hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)",
              "let mut keys = segment.binary_ids(lo, hi);", "let mut keys = segment.binary_ids(&[], &[]);"),
             ("unlimited typed seeks resolve a bounded live prefix at a time (R75)",
-             "let mut in_flight_bytes = 0usize;\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
-             "let mut in_flight_bytes = 0usize;\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
+             "let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
+             "let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
             ("unlimited typed seeks resolve a bounded live prefix at a time (R75)",
              "} else {\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
              "} else {\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
@@ -4906,9 +4906,9 @@ class TransactionShellTests(ShellCase):
              "window_end(more_keys, last.is_some())",
              "window_end(false, last.is_some())"),
             ("a primary walk ends one candidate past its limit and refuses an unfinished window",
-             "NonZeroUsize::new(self.limit.get() + 1 - self.candidates)?", "NonZeroUsize::new(self.limit.get() + 1)?"),
+             "NonZeroUsize::new(self.count.wants())?", "NonZeroUsize::new(self.limit.get() + 1)?"),
             ("a primary walk ends one candidate past its limit and refuses an unfinished window",
-             "self.candidates += usize::from(counts);", "let _ = counts;"),
+             "if !self.count.hold(counts) {", "if false {"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "wanted: Some(remaining.get()) };\n            let found", "wanted: None };\n            let found"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",

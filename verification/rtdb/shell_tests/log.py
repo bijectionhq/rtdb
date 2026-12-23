@@ -1188,6 +1188,9 @@ class LogShellTests(ShellCase):
              "| DisposalEnd::Unborn => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),"),
             ("a root register goes only with its database's stored ending",
              "delete_root_register(&self, ended: &StoredEnding,", "delete_root_register(&self, ended: &Tombstone,"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+        for law, original, replacement in (
             ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
              "log.maintenance.drop_segment(segment, basis.named()).await"),
             ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,

@@ -29,7 +29,7 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "the deadline index is named by its cell and its database, and by no pool": "pub fn new\\(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db\\) -> Self \\{\\s*Self \\{ pages: DeadlinePages::new\\(store, cell, database\\)",
+        "the deadline index is named by its cell and its database, and by no pool": "fn new\\(store: &'a DeadlineStore, cell: &str, database: Db\\) -> Self \\{\\s*let prefix = INDEX_PAGES\\.key\\(cell, &\\[&database\\.to_string\\(\\)\\]\\)[\\s\\S]*?pub fn new\\(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db\\) -> Self \\{\\s*Self \\{ pages: DeadlinePages::new\\(store, cell, database\\)",
         "each staged invitation retains the committed armed event identity and deadline": "for \\(role, armed\\) in slots\\.armed\\(\\) \\{\\s+visit\\(RowDeadlineTimer \\{\\s+target: DueTarget::Unsharded,\\s+table: address\\.table\\.clone\\(\\), row_key: address\\.row_key\\.clone\\(\\), role: role\\.to_owned\\(\\),\\s+at_micros: armed\\.at_micros, event_id: armed\\.event_id,\\s+\\}\\)\\.await\\?;"
       }
     },

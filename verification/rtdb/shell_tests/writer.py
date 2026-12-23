@@ -2883,7 +2883,7 @@ class WriterShellTests(ShellCase):
         for original, mutant in (
             ("self.epoch.0, self.tail, Sha256::digest(bytes).into()", "self.epoch.0, None, Sha256::digest(bytes).into()"),
             ("Sha256::digest(bytes).into()", "[0; 32]"),
-            ("entry.epoch.0,", "self.epoch.0,"),
+            ("                entry.epoch.0,\n", "                self.epoch.0,\n"),
             ("self.records.last() == Some(&entry.record)", "true"),
             ("db_log.decode(lsn, bytes)?", "db_log.decode(self.head, bytes)?"),
         ):
@@ -3820,7 +3820,9 @@ class WriterShellTests(ShellCase):
             ("A grant that a root could not carry is refused",
              "if next.snapshot_bytes() > MAX_SNAPSHOT_BYTES {", "if false {"),
             ("Every root is read back before a page of it is stored",
-             "    catalog.require_openable()?;\n", ""),
+             "    catalog.require_openable()?;\n    let mut candidate", "    let mut candidate"),
+            ("Every root is read back before a page of it is stored",
+             "    catalog.require_openable()?;\n    match write_candidate(", "    match write_candidate("),
             ("The writer folds its records before it appends them",
              "judged = judged.fold_reservation(record)?;", "let _ = record;"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "if receipt.principal == Some(principal) =>", "if true =>"),

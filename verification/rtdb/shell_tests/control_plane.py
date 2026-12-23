@@ -3021,8 +3021,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the probe requests the joined policy and rejects a narrow answer", "witness.safe_lower() > floor", "witness.safe_lower() >= floor"),
             ("probe navigation samples the lower bound with its policy", "snapshot.map(|sample| sample.lower)", "None"),
         ):
-            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,),
-                                             occurrences=2 if law.startswith("principal") else 1)
+            self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         self.check_rejected_replacements(
@@ -3255,7 +3254,7 @@ class ControlPlaneShellTests(ShellCase):
              stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n    Cover,\n"),
             ("the exact reporting port accepts a typed physical LSN",
              "pub const fn sealed(head_version: u64, lsn: Lsn) -> Self", "pub const fn sealed(head_version: u64, lsn: u64) -> Self"),
-            ("the writer reports the applied physical head as the sealed LSN",
+            ("the serving report uses the seated writer epoch and folded physical head",
              "let through = Lsn(state.head.0);", "let through = Lsn(state.stream.version(state.head)?.0);"),
             (join, "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
              "if fires_no_later(self.due_at(), other.due_at()) { other } else { self }"),
@@ -3445,8 +3444,7 @@ class ControlPlaneShellTests(ShellCase):
             ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):
-            count = 2 if original in ("let merged = current_set.join(&normalized);", "position: current_pos,") else 1
-            self.check_rejected_replacements(shell, law, original, (replacement,), occurrences=count)
+            self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
             shell, "the due runner never relists the pool's due reports",
             "        let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };\n",
@@ -3485,9 +3483,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_due_tenure_cannot_relist_pool_reports(self):
         self.check_forbidden_replacements(
             "due-report", "the due runner never relists the pool's due reports",
-            "let mut subscription = notices.subscribe(&self.pool, &shard);",
+            "let subscription = self.registers.timer_notices().subscribe(&self.pool, &shard);",
             ("let _ = crate::records::ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"
-             "        let mut subscription = notices.subscribe(&self.pool, &shard);",),
+             "        let subscription = self.registers.timer_notices().subscribe(&self.pool, &shard);",),
         )
 
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
@@ -4664,7 +4662,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the scoped register reads and writes one verified evidence prefix",
              "evidence::header([0; HEADER_SIZE], epoch, birth)", "evidence::header([0; HEADER_SIZE], epoch, BirthEvidence::default())"),
             ("a pool move carries the source's birth slot to the destination head",
-             "split_birth(working).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
+             "split_birth(replaced).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
             ("a pool move carries the source's birth slot to the destination head",
              "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
              "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),

@@ -435,7 +435,7 @@ class SystemShellTests(ShellCase):
              "DueWork::select(pool, shard, key).map(|work| work.marker.at)).transpose()",
              "DueWork::select(pool, shard, key).ok().map(|work| work.marker.at)).transpose()"),
             ("A decoded row deadline and erase follow-up must pass Home admission",
-             "    row_deadlines::require_home_target(timer.target)?;\n", ""),
+             "    row_deadlines::require_home_target(timer.target)?;\n    if timer.id != id {", "    if timer.id != id {"),
             ("A decoded row deadline and erase follow-up must pass Home admission",
              ".ok_or_else(extension_required)?;", ".unwrap_or_else(|| default_after);"),
             ("The admission payload belongs to the generation later compared by the claim",
