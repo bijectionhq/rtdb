@@ -131,7 +131,7 @@ impl<'a> Projection<'a> {
                 continue;
             }
             if let Selection::Filter(_, census, labels) = &mut selection {
-                labels.add_rows(&head.meta, &rows)?;
+                labels.add_rows(head.snapshot().lineage_keys(), &head.meta, &rows)?;
                 places.add_rows(&rows)?;
                 census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             }

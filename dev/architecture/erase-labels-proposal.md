@@ -28,9 +28,9 @@ In a table whose label is the place, the place decides, so none of the three cas
 
 ## 1. Labels per table
 
-**Today.** `rtdb$batches` holds one row per commit, with the labels of everything that the commit wrote, ended or erased.
+**Today.** `rtdb$batches` holds one row per commit, with the labels of everything that the commit wrote, ended or erased, each as its digest under the lineage secret (`batch_label`).
 The labels are not split by table.
-The record of the commit carries the ended ones in `ended_labels`, because a replay can no longer read them from the rows.
+The record of the commit carries the digests of the ended ones in `ended_labels`, because a replay can no longer read them from the rows.
 The embedded engine keeps them per table, so the two engines differ here.
 
 **What a reader learns.** A reader reads label A in tables T and U.
@@ -82,7 +82,7 @@ The gain is a restart that some readers of a fork do not need, and the price is 
 
 ## 3. The erase of a series sample
 
-**Today.** The batch of the erasing commit names the labels of the samples since `edeeae8418`.
+**Today.** The batch of the erasing commit names the labels of the samples, by their digests, since `edeeae8418`.
 So the projected position of a reader moves when its samples go.
 The notice of the erase does not use that yet: an older build wrote batches that do not name them, and nothing in the batch says which build wrote it.
 The manifest of the series keeps a mark per table, `ErasedTable`, with the newest version at which the table lost a sample. It names neither the place nor a label, because each can name a person.

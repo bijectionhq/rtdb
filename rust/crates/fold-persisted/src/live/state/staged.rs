@@ -465,7 +465,8 @@ impl StagedWrite {
         Self::new(tx_key, predecessor, self.tables).map(|write| Some(write.with_labels(labels).with_index(index)))
     }
 
-    /// Records the labels of the rows this batch writes, which its `rtdb$batches` row carries.
+    /// Records the labels of the rows this batch writes, which its `rtdb$batches` row carries, as
+    /// [`crate::persisted::batch_label`] names them.
     pub fn with_labels(mut self, mut labels: Vec<Vec<u8>>) -> Self {
         labels.sort();
         labels.dedup();

@@ -275,7 +275,8 @@ pub async fn filtered_batch_times(
     rows_at_cut(head, storage, memory, &batches_table(), Some(Filtered { filter, labels, places: &SelectedPlaces::default() }), position, time).await
 }
 
-/// The labels of the rows and samples a filter selects, by the batch that wrote, ended or replaced each.
+/// The labels of the rows and samples a filter selects, by the batch that wrote, ended or replaced each, as batches name
+/// them ([`batch_label`]).
 #[derive(Clone, Debug, Default)]
 pub struct SelectedLabels {
     rows: BTreeMap<Timestamp, BTreeSet<Vec<u8>>>,
@@ -286,18 +287,18 @@ impl SelectedLabels {
     /// The labels of the samples and edits in `series`, a manifest that holds the selected series alone. `memory` holds each
     /// block while it is read.
     pub fn of_series(
-        series: &crate::persisted::timeseries_store::InstantSeriesManifest, memory: &Arc<MemoryBudget>,
+        keys: &LineageKeys, series: &crate::persisted::timeseries_store::InstantSeriesManifest, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let mut samples = BTreeMap::<Version, BTreeSet<Vec<u8>>>::new();
         for (&at, edits) in &series.events {
-            samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| edit.label.clone()));
+            samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| batch_label(keys, &edit.label)));
         }
         for block in series.series.values().flat_map(|store| store.blocks()) {
             // A block kept as an object is no transaction's, so no batch names its labels.
             if matches!(block.source, crate::persisted::timeseries_store::BlockSource::Object(_)) { continue; }
             let mut held = None;
             let rows = block.samples(|need| { held = Some(memory.reserve(need)?); Ok(()) })?;
-            samples.entry(block.created_at).or_default().extend(rows.into_iter().map(|sample| sample.label));
+            samples.entry(block.created_at).or_default().extend(rows.iter().map(|sample| batch_label(keys, &sample.label)));
             drop(held);
         }
         Ok(Self { rows: BTreeMap::new(), samples })
@@ -306,7 +307,7 @@ impl SelectedLabels {
     /// Adds the label of every version in `rows`, one table's selected rows, under any visibility the table has had. Every
     /// batch that changed a selected row also holds the labels of the row's older versions: a delete, a move to another label
     /// and an erase name the label they took the row from.
-    pub fn add_rows(&mut self, meta: &crate::history::DbHead, rows: &crate::live::LiveTable) -> Result<()> {
+    pub fn add_rows(&mut self, keys: &LineageKeys, meta: &crate::history::DbHead, rows: &crate::live::LiveTable) -> Result<()> {
         let columns: BTreeSet<_> = meta.visibility_columns(rows.table()).collect();
         if columns.is_empty() { return Ok(()); }
         let mut changes = BTreeMap::<Iid, BTreeSet<Timestamp>>::new();
@@ -322,6 +323,7 @@ impl SelectedLabels {
         }
         for (iid, labels) in written {
             for (label, first) in labels {
+                let label = batch_label(keys, &label);
                 for &at in changes.get(&iid).ok_or_else(miss)?.range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
             }
         }

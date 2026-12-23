@@ -1856,6 +1856,10 @@ class TransactionShellTests(ShellCase):
              "let label = labels.get(&entry.version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
             ("a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 §3.1)",
              "let labels = before.iter().flatten().chain(&events)", ("let labels = events.iter()",)),
+            ("neither the record nor the stored row of a batch spells a label",
+             "ended = ended.iter().map(named).collect();", ("",)),
+            ("neither the record nor the stored row of a batch spells a label",
+             "labels.iter().map(named).chain(", ("labels.iter().cloned().chain(",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

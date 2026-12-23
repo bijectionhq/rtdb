@@ -514,15 +514,18 @@ fn largest_group_needs_a_binary_key_of_the_declared_width() {
 
 #[test]
 fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
-    let read = BTreeSet::from([b"a".to_vec()]);
-    let labels = |labels: &[&[u8]]| Value::list(labels.iter().map(|label| Value::Binary(label.to_vec())).collect());
-    assert!(labels_meet(Some(&labels(&[b"z", b"a"])), &read));
-    assert!(!labels_meet(Some(&labels(&[b"z"])), &read));
-    assert!(!labels_meet(Some(&labels(&[])), &read));
-    assert!(!labels_meet(None, &read));
+    let keys = rtdb_keys::memory::lineage_keys();
+    let read = BatchScope::reading(&keys, &BTreeSet::from([b"a".to_vec()]));
+    let labels = |labels: &[&[u8]]| Value::list(labels.iter().map(|label| Value::Binary(batch_label(&keys, label))).collect());
+    assert!(read.meets_any(Some(&labels(&[b"z", b"a"]))));
+    assert!(!read.meets_any(Some(&labels(&[b"z"]))));
+    assert!(!read.meets_any(Some(&labels(&[]))));
+    assert!(!read.meets_any(None));
+    // A batch never spells a label, and one that does concerns nobody who reads it.
+    assert!(!read.meets_any(Some(&Value::list(vec![Value::Binary(b"a".to_vec())]))));
     // The writer no longer held a removed row's label: the batch concerns whoever reads any label, and nobody else.
-    assert!(labels_meet(Some(&labels(&[b"z", b""])), &read));
-    assert!(!labels_meet(Some(&labels(&[b""])), &BTreeSet::new()));
+    assert!(read.meets_any(Some(&labels(&[b"z", b""]))));
+    assert!(!BatchScope::reading(&keys, &BTreeSet::new()).meets_any(Some(&labels(&[b""]))));
 }
 
 /// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt. Negative control: a set whose count kept no rows leaves them out of

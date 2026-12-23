@@ -257,8 +257,10 @@ Only a database that recorded one since `4f567cbba8` is refused.
 * `bd0f128fa6`: the instant series.
 * `f8d9bfad4f`: no form changed, but the text statistics of a place leave with its last erased row.
 A log in which an earlier build went on counting such a place does not replay, and this commit did not advance the fold encoder, so the build does not refuse the database at its opening.
-* The commit after it that lets such a place leave without an erase, once it has counted nothing for the readable window, advances the fold encoder to 5.
+* `5269afcadc`: the fold encoder is 5: such a place also leaves without an erase, once it has counted nothing for the readable window.
 A database of any earlier build is refused at its opening.
+* The commit that names the labels of a batch by a digest: the fold encoder is 6.
+Its stored rows and records hold the digest where they held the label, and a database of any earlier build is refused at its opening.
 
 === `PATCH` with records of different fields, or two records of one row
 

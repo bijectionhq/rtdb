@@ -533,6 +533,36 @@ pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, tab
     }).collect()
 }
 
+/// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of
+/// the rows it changed. The unknown label stands for itself.
+pub fn batch_label(keys: &LineageKeys, label: &[u8]) -> Vec<u8> {
+    if label == time_map::UNKNOWN_LABEL { label.to_vec() } else { keys.batch_label(label).to_vec() }
+}
+
+/// The labels that a scope reads, as batches name them.
+#[derive(Clone, Debug)]
+pub struct BatchScope(BTreeSet<Vec<u8>>);
+
+impl BatchScope {
+    pub fn reading(keys: &LineageKeys, read: &BTreeSet<Vec<u8>>) -> Self {
+        Self(read.iter().map(|label| batch_label(keys, label)).collect())
+    }
+
+    /// Whether the scope could read a row that a batch naming `named` changed.
+    fn meets(&self, named: &[u8]) -> bool {
+        if named == time_map::UNKNOWN_LABEL { !self.0.is_empty() } else { self.0.contains(named) }
+    }
+
+    pub(super) fn meets_any(&self, named: Option<&Value>) -> bool {
+        let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| self.meets(label));
+        match named {
+            Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
+            Some(Value::Set(labels)) => labels.iter().any(meets),
+            _ => false,
+        }
+    }
+}
+
 /// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
 /// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed::changes::scoped_number`]).
 pub async fn projected_basis(
@@ -553,15 +583,15 @@ pub async fn batch_names(
     Ok((counted.held > 0).then_some(counted.meeting > 0))
 }
 
-/// Whether a batch that the live index holds names a label of `read`.
-pub fn live_batch_names(batch: &crate::live::LiveBatch, read: &BTreeSet<Vec<u8>>) -> bool {
-    batch.labels.iter().any(|label| label_meets(label, read))
+/// Whether a batch that the live index holds names a label of `scope`.
+pub fn live_batch_names(batch: &crate::live::LiveBatch, scope: &BatchScope) -> bool {
+    batch.labels.iter().any(|label| scope.meets(label))
 }
 
-/// Whether the stored row of a batch names a label of `read`, or none for an event that holds no row.
-pub fn batch_row_names(event: &StoredEvent, read: &BTreeSet<Vec<u8>>) -> Option<bool> {
+/// Whether the stored row of a batch names a label of `scope`, or none for an event that holds no row.
+pub fn batch_row_names(event: &StoredEvent, scope: &BatchScope) -> Option<bool> {
     let StoredOperation::Put(cells) = &event.operation else { return None };
-    Some(labels_meet(cells.get(time_map::BATCH_LABELS), read))
+    Some(scope.meets_any(cells.get(time_map::BATCH_LABELS)))
 }
 
 #[derive(Default)]
@@ -584,11 +614,12 @@ async fn counted_batches(
     let table = batches_table();
     let head = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::new(&head, storage, cut, Arc::clone(memory))?;
+    let scope = BatchScope::reading(reader.snapshot.lineage_keys(), &scope.read);
     let live = reader.snapshot.live().batches();
     let mut counted = CountedBatches::default();
     for (&position, batch) in live.range(positions.clone()) {
         if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t) {
-            counted.add(live_batch_names(batch, &scope.read));
+            counted.add(live_batch_names(batch, &scope));
         }
     }
     reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {
@@ -596,7 +627,7 @@ async fn counted_batches(
         if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
             && let StoredOperation::Put(cells) = &event.operation
         {
-            counted.add(labels_meet(cells.get(time_map::BATCH_LABELS), &scope.read));
+            counted.add(scope.meets_any(cells.get(time_map::BATCH_LABELS)));
         }
         Ok(())
     }).await?;
