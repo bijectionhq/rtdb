@@ -1,10 +1,12 @@
 {
-  "summary": "Whether an image of a row touches the footprint of an answer. The judges of a hosted witness, of an embedded witness and of a reservation all ask touches with what each part of the footprint holds at the place of the row. A row that the answer draws on touches it, or every index part depends on its place and the signed entries are judged. A row that the answer cannot hold never touches it.",
+  "summary": "Whether an image of a row touches the footprint of an answer. The judges of a hosted witness, of an embedded witness and of a reservation all ask touches with what each part of the footprint holds at the place of the row. A row that the answer draws on touches it, or every index part depends on its place and the signed entries are judged. A row that the answer cannot hold never touches it. A read has ranges at the places that it found, and a row at any other place that its selection takes touches the answer.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed/src/reservation.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-    "rust/crates/index-witness/src/witness.rs"
+    "rust/crates/index-witness/src/witness.rs",
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +15,11 @@
     "proof::touch::touches": "rust/crates/index-witness/src/touch.rs",
     "proof::laws::a_drawn_row_is_seen": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::an_unseen_change_alters_no_answer": "verification/verus/footprint_touch/laws.rs",
-    "proof::laws::a_foreign_row_touches_nothing": "verification/verus/footprint_touch/laws.rs"
+    "proof::laws::a_foreign_row_touches_nothing": "verification/verus/footprint_touch/laws.rs",
+    "proof::places::plans": "rust/crates/typed/src/filter/places.rs",
+    "proof::places::joins": "rust/crates/typed/src/filter/places.rs",
+    "proof::laws::a_place_that_stood_is_planned": "verification/verus/footprint_touch/laws.rs",
+    "proof::laws::a_row_that_can_join_is_seen": "verification/verus/footprint_touch/laws.rs"
   },
   "controls": {
     "the_named_rows_are_dropped": {
@@ -120,6 +126,40 @@
           "file": "verification/verus/footprint_touch/laws.rs",
           "function": "a_drawn_row_is_seen",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "only_a_named_family_grows": {
+      "defect": "A row at a new place joins a total over every place, and its reader keeps the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "        Places::Every | Places::Families | Places::Members => true,\n        Places::Listed => false,",
+          "replace": "        Places::Families | Places::Members => true,\n        Places::Every | Places::Listed => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_found_place_has_no_range": {
+      "defect": "A read over every place leaves out the places that it found.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "find": "takes(by, place) && (stood || match by {",
+          "replace": "takes(by, place) && (stood && place.in_family || match by {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "plans",
+          "category": "postcondition not satisfied"
         }
       ]
     }

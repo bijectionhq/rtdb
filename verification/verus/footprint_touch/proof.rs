@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/index-witness/src/touch.rs"]
 mod touch;
+#[path = "../../../rust/crates/typed/src/filter/places.rs"]
+mod places;
 mod laws;
 
 fn main() {}

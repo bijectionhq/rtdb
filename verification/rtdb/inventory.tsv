@@ -4404,6 +4404,7 @@ verification/verus/pending_resume/laws.rs	pending_resume	verus	keep	r-w1-core	Wh
 verification/verus/pending_resume/proof.rs	-	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 verification/verus/pending_resume/proof.rs	pending_resume	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 rust/crates/index-witness/src/touch.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+rust/crates/typed/src/filter/places.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 verification/verus/footprint_touch/area.json	-	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 verification/verus/footprint_touch/area.json	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 verification/verus/footprint_touch/laws.rs	-	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active

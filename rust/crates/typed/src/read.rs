@@ -2046,11 +2046,12 @@ fn restricted_expiry(predicate: &Predicate) -> (Answer<AdapterRow>, Option<ReadF
     (Answer::FirstExpiry(answer), Some(ReadFootprint::from(predicate)))
 }
 
+/// The places at which a read has ranges. `members` holds each place that the read found.
 fn section_places(
     predicate: &crate::filter::Predicate, members: &BTreeSet<Vec<u8>>,
 ) -> BTreeSet<Vec<u8>> {
-    predicate.places.iter().cloned()
-        .chain(members.iter().filter(|place| predicate.admits_place(place)).cloned()).collect()
+    predicate.places.iter().chain(members)
+        .filter(|place| predicate.plans_place(place, members.contains(*place))).cloned().collect()
 }
 
 fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {

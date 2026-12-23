@@ -643,7 +643,7 @@ impl Predicate {
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
     /// Whether a place that holds no row yet can join the selection.
-    pub fn grows(&self) -> bool { self.every_place() || !self.families.is_empty() }
+    pub fn grows(&self) -> bool { places::joins(self.naming()) }
 
     fn naming(&self) -> places::Places {
         places::naming(!self.places.is_empty(), !self.families.is_empty(), self.has_membership())
@@ -654,12 +654,22 @@ impl Predicate {
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
-        places::takes(self.naming(), Stands {
+        places::takes(self.naming(), self.stands(place))
+    }
+
+    /// Whether a read has a range at `place`, where `stood` says that the read found it among the places of the table or
+    /// of its registry. A row at any other place that the predicate admits [can join](Self::grows).
+    pub(crate) fn plans_place(&self, place: &[u8], stood: bool) -> bool {
+        places::plans(self.naming(), self.stands(place), stood)
+    }
+
+    fn stands(&self, place: &[u8]) -> Stands {
+        Stands {
             listed: self.places.contains(place),
             in_family: !self.families.is_empty() && self.families.contains(family_of(place)),
             member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
                 || self.memberships().any(|(family, _)| family == family_of(place))),
-        })
+        }
     }
 
     /// The explicit places, when they are the whole of the predicate's place selection. A family, a membership and the

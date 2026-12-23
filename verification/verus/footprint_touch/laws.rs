@@ -1,5 +1,6 @@
 // What a footprint promises the reader of an answer: no change of a row in the answer goes unseen.
 
+use crate::places::{Places, Stands, joinable, joins, planned, plans, taken, takes};
 use crate::touch::*;
 use vstd::prelude::*;
 
@@ -58,6 +59,39 @@ pub fn an_unseen_change_alters_no_answer(
     }
     assert(!out ==> answer(rows.insert((parts@, asked, reached, id))) == answer(rows)
         && answer(rows.remove((parts@, asked, reached, id))) == answer(rows));
+}
+
+/// A read has a range at each place that it found and that its selection takes, and at no place that the selection leaves out.
+pub(crate) fn a_place_that_stood_is_planned(by: Places, place: Stands, stood: bool)
+{
+    let held = plans(by, place, stood);
+    let selected = takes(by, place);
+    assert(held ==> selected);
+    assert(selected && stood ==> held);
+}
+
+/// No row can join an answer over places unseen. Whether or not the read found the place of the row, the row touches the
+/// answer, or the read has a range there and the entries of the commit are judged. This holds with `joins` in the place of
+/// `grows`, so it holds for a selection that names nothing and takes every place.
+pub(crate) fn a_row_that_can_join_is_seen(
+    by: Places, parts: &[Part], timed: bool, Ghost(place): Ghost<Stands>, Ghost(stood): Ghost<bool>,
+)
+    requires
+        taken(by, place),
+        parts@.len() > 0,
+        forall|i: int| 0 <= i < parts@.len() ==> #[trigger] parts@[i] == Part::Entries(planned(by, place, stood)),
+{
+    let asked = Asked { selected: true, timed, grows: joins(by) };
+    let out = touches(parts, asked);
+    proof {
+        assert(!by_registry(parts@));
+        if !planned(by, place, stood) {
+            assert(!planned(by, place, false));
+            assert(joinable(by));
+            assert(misses(parts@[0]));
+        }
+    }
+    assert(out || planned(by, place, stood) && judged_by_entries(parts@));
 }
 
 /// A row that the answer cannot hold never touches it, so no reader starts again for it. One case is left out: a row of a new

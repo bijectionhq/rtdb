@@ -2,6 +2,9 @@
 //!
 //! A caller who may not read a whole table decides only over places and keys that its request names, so what the request
 //! says of the rows that it selects has to be true. The Verus area is `decision_clearance`.
+//!
+//! A read plans ranges at the places that it knows. The area `footprint_touch` says that a row at any other place that the
+//! selection takes ends the answer.
 
 #![allow(unexpected_cfgs)]
 
@@ -47,6 +50,20 @@ pub(crate) open spec fn taken(by: Places, place: Stands) -> bool {
     }
 }
 
+/// Whether a read has a range at the place, where `stood` says that its enumeration found the place.
+pub(crate) open spec fn planned(by: Places, place: Stands, stood: bool) -> bool {
+    match by {
+        Places::Listed => place.listed,
+        Places::Families => place.listed || place.in_family && stood,
+        Places::Every | Places::Members => taken(by, place) && stood,
+    }
+}
+
+/// Whether the selection takes some place at which a read that did not find it has no range.
+pub(crate) open spec fn joinable(by: Places) -> bool {
+    exists|place: Stands| #[trigger] taken(by, place) && !planned(by, place, false)
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == named(lists, families, members)))]
@@ -69,6 +86,29 @@ pub(crate) fn takes(by: Places, place: Stands) -> bool {
         Places::Listed => place.listed,
         Places::Families => place.listed || place.in_family,
         Places::Members => place.member,
+    }
+}
+
+/// Whether a read has a range at the place, where `stood` says that its enumeration found the place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == planned(by, place, stood)))]
+pub(crate) fn plans(by: Places, place: Stands, stood: bool) -> bool {
+    takes(by, place) && (stood || match by {
+        Places::Listed | Places::Families => place.listed,
+        Places::Every | Places::Members => false,
+    })
+}
+
+/// Whether a place that no read found can join the selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == joinable(by)))]
+pub(crate) fn joins(by: Places) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let found_later = Stands { listed: false, in_family: true, member: true };
+        assert(by != Places::Listed ==> taken(by, found_later) && !planned(by, found_later, false));
+    }
+    match by {
+        Places::Every | Places::Families | Places::Members => true,
+        Places::Listed => false,
     }
 }
 
@@ -131,6 +171,17 @@ mod tests {
             let by = naming(lists, families, members);
             assert!(!is_closed(by) && takes(by, elsewhere));
         }
+    }
+
+    #[test]
+    fn a_place_without_a_range_can_join_every_selection_but_a_plain_list() {
+        let place = Stands { listed: false, in_family: true, member: true };
+        for (lists, families, members) in [(false, false, false), (true, true, false), (false, true, false), (false, false, true)] {
+            let by = naming(lists, families, members);
+            assert!(joins(by) && plans(by, place, true) && !plans(by, place, false));
+        }
+        let by = naming(true, false, false);
+        assert!(!joins(by) && !plans(by, place, true) && plans(by, Stands { listed: true, ..place }, false));
     }
 
     #[test]
