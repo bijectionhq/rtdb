@@ -30,6 +30,7 @@ RUNNERS = {
     "verification/rtdb/debt.py": "verification/rtdb/debt_selftest.py",
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
     "verification/rtdb/link/run.py": "verification/rtdb/link/run.py --selftest",
+    "verification/gen_controls.py": "verification/gen_controls_selftest.py",
     "verification/ghost_cfg.py": "verification/ghost_cfg_selftest.py",
     "verification/heal_controls.py": "verification/heal_controls_selftest.py",
     "verification/control_scope.py": "verification/run.py --selftest-verus-coverage",
