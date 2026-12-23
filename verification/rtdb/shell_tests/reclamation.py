@@ -962,8 +962,8 @@ class ReclamationShellTests(ShellCase):
         law = "only successful confirmation counts and missing keyrings refuse"
         self.check_rejected_replacements("page-successors", law, "Self::closure_result(ring, result)?.is_some()", ("true",))
         self.check_rejected_replacements("page-successors", law,
-                                         ("Err(keyhome::Error::Busy(_)) => Ok(None),\n"
-                                          "            Err(error) => Err(keyring_error(ring, error)),"), (("Err(keyhome::Error::Busy(_)) => Ok(None),\n"
+                                         ("Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),\n"
+                                          "            Err(error) => Err(keyring_error(ring, error)),"), (("Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),\n"
                                                                                                             "            Err(_) => Ok(None),"),))
         self.check_rejected_replacements("page-successors", "closing and confirmation bind the same keyring path and generation",
                                          "confirm_closure(&path(lineage, name), through.get(), closure)", ("confirm_closure(&other, 1, closure)",))

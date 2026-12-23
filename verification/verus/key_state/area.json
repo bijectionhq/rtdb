@@ -4,6 +4,7 @@
   "caller_sources": [
     "rust/crates/keys/src/bucket.rs",
     "rust/crates/keys/src/memory.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs",
     "rust/crates/seal/src/frames.rs",
     "rust/crates/keys/src/family_head/recovery.rs"
   ],

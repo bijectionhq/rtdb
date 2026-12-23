@@ -16,6 +16,7 @@ use std::{
 use logkeeper_contract::effects::{Entropy, Monotonic};
 use uuid::Uuid;
 pub use keyhome::{Key32, L_KEY, LeaseClock};
+use swap_answer::HomeRefusal;
 
 mod custody;
 mod edit_step;
@@ -26,6 +27,7 @@ pub(crate) mod leases;
 use leases::{Leases, runs};
 mod lineage_secrets;
 mod page;
+mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, RingInventory, Successor};
@@ -87,6 +89,15 @@ fn home_error(key: String, error: keyhome::Error) -> Error {
 
 fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
     home_error(format!("keyring {}", hex(&ring.keyring)), error)
+}
+
+fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
+    match error {
+        keyhome::Error::NotFound(_) => HomeRefusal::Missing,
+        keyhome::Error::Punctured => HomeRefusal::Retired,
+        keyhome::Error::Busy(_) => HomeRefusal::Busy,
+        _ => HomeRefusal::Other,
+    }
 }
 
 fn expired_keyring_read(object: &ObjectKey) -> Error {
@@ -230,8 +241,8 @@ impl UnitKeyrings {
     pub async fn swap_closed_through(&self, ring: KeyringId) -> Result<u64> {
         let name = keyring_name(ring.keyring);
         match self.keyrings.closed_through(ring.lineage, &name).await {
-            Ok(Some(floor)) => Ok(floor),
-            Ok(None) | Err(keyhome::Error::NotFound(_) | keyhome::Error::Punctured) => Ok(0),
+            Ok(floor) => Ok(floor.unwrap_or(0)),
+            Err(error) if swap_answer::proves_no_floor(home_refusal(&error)) => Ok(0),
             Err(error) => Err(keyring_error(ring, error)),
         }
     }
@@ -258,7 +269,7 @@ impl UnitKeyrings {
     fn closure_result<T>(ring: KeyringId, result: keyhome::Result<T>) -> Result<Option<T>> {
         match result {
             Ok(evidence) => Ok(Some(evidence)),
-            Err(keyhome::Error::Busy(_)) => Ok(None),
+            Err(error) if swap_answer::leaves_closure_owed(home_refusal(&error)) => Ok(None),
             Err(error) => Err(keyring_error(ring, error)),
         }
     }
@@ -1159,6 +1170,19 @@ mod tests {
         assert_eq!(rtdb_value::error::Anomaly::from(refusal).context["judge"], "judge");
         assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Unsettled("lost".into()))),
             Err(Error::KeyHomeUnsettled { .. })));
+        assert!(matches!(UnitKeyrings::closure_result::<()>(ring, Err(keyhome::Error::Busy("slot".into()))), Ok(None)));
+    }
+
+    #[test]
+    fn only_an_answer_of_the_key_home_says_that_no_swap_floor_stands() {
+        let proves = |error| swap_answer::proves_no_floor(home_refusal(&error));
+        assert!(proves(keyhome::Error::NotFound("ring".into())) && proves(keyhome::Error::Punctured));
+        for unread in [
+            keyhome::Error::Busy("slot".into()), keyhome::Error::Unsettled("lost".into()), keyhome::Error::Unavailable("down".into()),
+            keyhome::Error::Corrupt("bytes".into()),
+        ] {
+            assert!(!proves(unread));
+        }
     }
 
     #[tokio::test]

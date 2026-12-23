@@ -3990,6 +3990,13 @@ verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which end a round o
 verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+rust/crates/keys/src/keyrings/swap_answer.rs	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/area.json	-	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/area.json	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/laws.rs	-	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/laws.rs	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/proof.rs	-	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
+verification/verus/swap_answer/proof.rs	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
 rust/crates/store/src/register/write_discipline.rs	write_discipline	verus	keep	r-w1-core	WRITE-DISCIPLINE-1: a register loses only what the discipline of its family gives up	design	active
 verification/verus/write_discipline/area.json	-	verus	keep	r-w1-core	WRITE-DISCIPLINE-1: a register loses only what the discipline of its family gives up	design	active
 verification/verus/write_discipline/area.json	write_discipline	verus	keep	r-w1-core	WRITE-DISCIPLINE-1: a register loses only what the discipline of its family gives up	design	active

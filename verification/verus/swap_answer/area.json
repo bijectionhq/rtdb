@@ -1,0 +1,51 @@
+{
+  "summary": "What an operation on the swap floor of a keyring concludes when the key home gives no value. Premise: home_refusal reads the errors of the key home as their documentation says.",
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::swap_answer::proves_no_floor": "rust/crates/keys/src/keyrings/swap_answer.rs",
+    "proof::swap_answer::leaves_closure_owed": "rust/crates/keys/src/keyrings/swap_answer.rs",
+    "proof::laws::an_unknown_answer_is_told": "verification/verus/swap_answer/laws.rs",
+    "proof::laws::a_held_slot_is_no_floor": "verification/verus/swap_answer/laws.rs"
+  },
+  "controls": {
+    "a_busy_home_has_no_floor": {
+      "defect": "A key home that is busy is read as one without a floor, so a closed swap generation is used.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "find": "matches!(refusal, HomeRefusal::Missing | HomeRefusal::Retired)",
+          "replace": "!matches!(refusal, HomeRefusal::Other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "function": "proves_no_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_close_is_only_owed": {
+      "defect": "A close that failed is repeated in silence, whatever the reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "find": "matches!(refusal, HomeRefusal::Busy)",
+          "replace": "matches!(refusal, HomeRefusal::Busy | HomeRefusal::Other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/swap_answer.rs",
+          "function": "leaves_closure_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
