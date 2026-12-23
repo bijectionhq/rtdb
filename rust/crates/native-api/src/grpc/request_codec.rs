@@ -20,6 +20,7 @@ pub(super) trait CheckedRequest: Name + Default + Send + 'static {
 
 impl CheckedRequest for proto::QueryRequest {}
 impl CheckedRequest for proto::ChangesRequest {}
+impl CheckedRequest for proto::TxStatusRequest {}
 impl CheckedRequest for proto::TransactRequest {
     /// Another build may have applied the same bytes under the same key, so the refusal leaves the key unsettled.
     fn refusal(error: Anomaly) -> Anomaly { error.with_prior_use_unknown() }
@@ -98,6 +99,13 @@ mod tests {
         }
         let changes = proto::ChangesRequest { database: "orders".into(), ..Default::default() };
         assert_refused::<proto::ChangesRequest>(with(&changes, |frame| bytes::encode(1, &b"side".to_vec(), frame)), false);
+    }
+
+    #[test]
+    fn a_status_request_with_a_retired_key_is_refused() {
+        let status = proto::TxStatusRequest { database: "orders".into(), ..Default::default() };
+        assert_eq!(checked::<proto::TxStatusRequest>(status.encode_to_vec().into()).unwrap(), status);
+        assert_refused::<proto::TxStatusRequest>(with(&status, |frame| bytes::encode(1, &b"key".to_vec(), frame)), false);
     }
 
     #[test]
