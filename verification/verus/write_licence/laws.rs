@@ -65,6 +65,18 @@ fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
     assert(erase is Refused && drop is Refused);
 }
 
+/// The record of a refusal holds no change that an operation of its arm asked for: whether or not one names the change, it is
+/// refused outside the ledgers of the bounds, and no client may write those. So an arm that a bound had no room for wrote
+/// none of its operations.
+fn a_refusal_writes_no_operation(owner: Owner, change: Change, named: bool, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let held = licensed(By::Refusal, owner, change, named, bare);
+    assert(put || remove ==> held is Refused);
+    assert(held is Given ==> owner is Bounds && bare);
+    assert(!(held is Given) ==> held is Refused);
+}
+
 /// Each change that a batch makes for an operation is appended, in a table where admission clears the operation. A new kind of
 /// change has no answer here until one is written. Only a page of the sweep ends expiry postings alone. That the check finds
 /// the operation, or the end of the row that a fold counts, is not proved: it searches the operations of the record.

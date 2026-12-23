@@ -2,6 +2,7 @@
   "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer puts nothing but the refunds of a sweep into those ledgers, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it. Each put and each end that the judge makes on its own account is one of a closed set, and the check admits every one before an append.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
     "rust/crates/typed/src/judge.rs",
     "rust/crates/typed/src/judge/bounds.rs"
   ],
@@ -15,6 +16,7 @@
     "proof::laws::a_client_s_row_changes_only_by_name": "verification/verus/write_licence/laws.rs",
     "proof::laws::the_judge_s_own_change_stays_in_its_own_tables": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_page_puts_only_refunds": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_refusal_writes_no_operation": "verification/verus/write_licence/laws.rs",
     "proof::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs",
@@ -157,6 +159,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
           "function": "ruling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_arm_writes_a_row": {
+      "defect": "The record of a refusal may change a row of any table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "By::Refusal => bounds && bare",
+          "replace": "By::Refusal => bare"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
           "category": "postcondition not satisfied"
         }
       ]

@@ -23,6 +23,8 @@ pub(super) enum By {
     Sweep,
     /// A page that reclaims ended bounds.
     Reclaim,
+    /// The refusal of a submission, whose arm had no room in a bound or was refused before that.
+    Refusal,
 }
 
 /// What a write does to stored rows.
@@ -93,8 +95,9 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
         by is Sweep && !(change is Fold) ==> (out is Given) == (change is RemoveAlways || change is EndExpiries
             || (owner is Bounds && bare && (change is Put || change is RemoveFromCommit))),
         by is Reclaim ==> (out is Given) == (owner is Bounds && change is RemoveAlways && bare),
+        by is Refusal ==> (out is Given) == (owner is Bounds && bare && (change is Put || change is RemoveFromCommit)),
         by is Batch && change is EndExpiries ==> !(out is Given),
-        change is Fold ==> (out is Given) == (named && !(by is Reclaim)),
+        change is Fold ==> (out is Given) == (named && !(by is Reclaim) && !(by is Refusal)),
         change is Declare ==> (out is Given) == (by is Batch),
         by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> (out is Given) == named,
         by is Batch && change is Put ==> (out is Given) == (named || owner is Bounds || owner is Bindings),
@@ -115,6 +118,7 @@ pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: 
             _ => false,
         },
         By::Reclaim => bounds && bare && match change { Change::RemoveAlways => true, _ => false },
+        By::Refusal => bounds && bare && match change { Change::Put | Change::RemoveFromCommit => true, _ => false },
         By::Batch => match change {
             Change::Put => named || bounds || bindings,
             Change::Erase | Change::Drop | Change::RemoveInterval | Change::Fold => named,

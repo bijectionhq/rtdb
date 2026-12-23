@@ -7887,3 +7887,4 @@ rust/crates/trust/src/rights/grant_step.rs	capability_narrowing	verus	keep	r-w10
 rust/crates/trust/src/rights/write_step.rs	capability_narrowing	verus	keep	r-w10-system	Shared input of capability_narrowing: the rights of a write, which the set of rights names	design	active
 rust/crates/value/src/lex.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the lexicographic order of bytes	design	active
 rust/crates/value/src/lex_native.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the comparison of slices by the standard library, under the contract of the byte order	design	active
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	write_licence	verus	keep	r-w1-core	Replay of a typed batch (no Lean rule): which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	design	active

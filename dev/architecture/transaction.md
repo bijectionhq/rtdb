@@ -103,6 +103,7 @@ They differ, because the log keeps what was asked and the feed shows what change
 
 **The log.** For each typed append that RTDB acknowledges as applied, the log of that database holds one record that decided its key for that principal and anchor.
 The record keeps the operations of the applied arm, whole and in the submitted order, and names the arm.
+For the primary arm it also keeps the adds of its condition, which write rows too.
 Of the guards, the condition and the other arm it keeps only digests.
 A retry in the same database adds no record while its key is known, and is refused once the key has expired.
 This holds as long as no declared loss gave the position up.
@@ -110,7 +111,7 @@ A filtered fork is another database and can decide the key once itself.
 
 - An append whose arm changes nothing is answered `Validated`. It has no record and leaves its key free, so a later request under the key is decided afresh. A `Publish` with such an arm does record its settlement.
 - The alternative arm runs when its condition fails: a guard of the condition, a unique tuple, a scoped tuple or the fit of a bound. A failed guard of the request itself refuses the append and runs no arm.
-- A refusal can have a record too. One for a full bound keeps the arm that had no room, and that arm never reads as applied.
+- A refusal can have a record too. One for a full bound keeps the arm that had no room, and that arm never reads as applied. Such a record wrote none of the arm's operations. It can only move the ledger of a bound (Verus `write_licence`, `a_refusal_writes_no_operation`).
 - A native or SQL write keeps a digest of its request, and its effects.
 - RTDB drops the record with its segment, at some time after a checkpoint covers it. An erase of its content requires that drop. No client call returns the operations.
 - The log also holds records that no append asked for, such as beacons, holds, parts of an erase, published roots and expiry sweeps. Their kind, their receipt namespace or their principal tells them apart.
