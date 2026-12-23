@@ -453,6 +453,12 @@ impl Erasure {
         self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()
             .map(|(_, at)| *at)
     }
+
+    /// The last version that reflected an erase of `issuer` at or below `through`. The reflections of one issuer rise.
+    pub(crate) fn last_reflection_of(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
+        self.reflected_erase_at(issuer, through)
+            .or_else(|| self.applied_lineage_erases.range((issuer, 0)..=(issuer, through)).next_back().map(|(_, at)| *at))
+    }
 }
 
 #[cfg(test)]

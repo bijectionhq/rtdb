@@ -336,6 +336,9 @@ The deployment bounds must cover every witness and lease that could still refere
 Once an erase retires, EraseStatus returns the family purge receipt with the minimum signed lineage floor and a digest committing to the retired ledger entries and closed-unit digests.
 The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
+A retired entry no longer names the rows it erased, so no feed can tell a reader of them.
+Every feed cursor before the newest retired erase therefore expires, for every table, since the frontier names no table either.
+A follower that falls behind by more than the witness window has to read its tables again.
 What the erase took from the holds stands beside the receipt, outside its seal, and the stored receipt keeps it after retirement.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 

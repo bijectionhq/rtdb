@@ -603,6 +603,17 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
+    /// The last version of this history at which an erase of `issuer` at or below `through` can have taken effect, or none
+    /// if no such erase reached it yet. For a version that a restore undid, it is the version of the restore.
+    pub fn last_erase_through(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
+        let own = self.head().basis.database_id() == issuer;
+        let shared = if own { Some(self.head().basis.position()) } else { self.shared_ancestor_through(issuer) };
+        let shared_at = shared.map(|shared| Version(shared.min(through)));
+        let reflected = shared.is_none_or(|shared| shared < through)
+            .then(|| self.index.erasure.last_reflection_of(issuer, through)).flatten();
+        shared_at.max(reflected).map(|at| self.index.lineage.undone_restore(at.0).map_or(at, |mark| Version(mark.at)))
+    }
+
     /// The replacement this ledger entry names for a source version on the receiving history.
     pub fn ledger_erase_slot(
         &self, boundary: &rtdb_fold_core::erasure::LedgerBoundary, source: rtdb_fold_core::erasure::EraseMark,
@@ -1337,6 +1348,19 @@ mod tests {
         assert_eq!(head.erase_on_history(root, 7), Some(Version(12)));
         assert_eq!(head.erase_on_history(parent, 7), Some(Version(7)));
         assert_eq!(head.erase_on_history(child, 7), Some(Version(7)));
+    }
+
+    #[test]
+    fn the_last_erase_of_a_ledger_prefix_is_on_the_shared_history_or_at_a_reflection() {
+        let (root, child) = ([1; 16], [2; 16]);
+        let head = DbHead::genesis(child).with_ancestors(root, 5, &DbHead::genesis(root));
+        assert_eq!(head.last_erase_through(root, 3), Some(Version(3)));
+        assert_eq!(head.last_erase_through(root, 9), Some(Version(5)), "nothing reflected the later ones yet");
+        assert_eq!(head.last_erase_through([7; 16], 9), None);
+        let head = head.record_lineage_masks(Version(12), &[(root, 9)]).record_lineage_masks(Version(14), &[(root, 20)]);
+        for (through, at) in [(5, 5), (7, 12), (9, 12), (10, 14), (30, 14)] {
+            assert_eq!(head.last_erase_through(root, through), Some(Version(at)), "through {through}");
+        }
     }
 
     #[test]

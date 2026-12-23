@@ -2938,6 +2938,10 @@ mod erase_retirement {
         reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
         assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
+        let reader = erase_ledger::ErasureReader::new(
+            Arc::clone(&cell.store), DOMAIN.into(), DATABASE, cell.erasure.masking_marks().cloned());
+        let masks = reader.refresh(&[DATABASE], erase_ledger::AncestorMarks::Fresh).await.unwrap();
+        assert_eq!(masks.retired().collect::<Vec<_>>(), [(DATABASE.into_bytes(), 8)]);
     }
 
     #[tokio::test]

@@ -212,6 +212,8 @@ pub struct LineageErasures {
     read_through: BTreeMap<[u8; 16], u64>,
     /// The in-flight deadline each erase recorded, by its admission time: the earliest where two share one.
     inflight_until: BTreeMap<Timestamp, Timestamp>,
+    /// How far each ledger retired its entries. The rows they erased are gone, and nothing here names them any more.
+    retired: BTreeMap<[u8; 16], u64>,
 }
 
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
@@ -798,8 +800,20 @@ impl LineageErasures {
         self.purged_generations.join(purged);
     }
 
+    /// Records that the ledger of `issuer` retired every entry through `through`.
+    pub fn retire_through(&mut self, issuer: [u8; 16], through: u64) {
+        let known = self.retired.entry(issuer).or_insert(through);
+        *known = (*known).max(through);
+    }
+
+    /// The newest retired entry of each ledger that retired one.
+    pub fn retired(&self) -> impl Iterator<Item = ([u8; 16], u64)> + '_ {
+        self.retired.iter().map(|(&issuer, &through)| (issuer, through))
+    }
+
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
+        for (issuer, through) in other.retired() { self.retire_through(issuer, through); }
         self.close_generations(&other.purged_generations);
         for (&unit, &deadline) in &other.closed {
             self.close_units([unit], deadline);
@@ -1172,6 +1186,21 @@ mod tests {
         masks.erase_through(&table, iid, EraseMark { time, version: 6, ordinal: 0 });
         assert_eq!(masks.slot(&table, iid, time, 5, 1), Some(Slot::Erased));
         assert_eq!(masks.slot(&table, iid, time, 7, 1), None);
+    }
+
+    #[test]
+    fn a_chain_keeps_how_far_each_of_its_ledgers_retired() {
+        let (own, parent) = ([1; 16], [2; 16]);
+        let mut masks = LineageErasures::default();
+        for through in [4, 9, 6] {
+            let mut ledger = LineageErasures::default();
+            ledger.retire_through(parent, through);
+            masks.extend_inherited(&ledger);
+        }
+        let mut ledger = LineageErasures::default();
+        ledger.retire_through(own, 3);
+        masks.extend(&ledger);
+        assert_eq!(masks.retired().collect::<Vec<_>>(), [(own, 3), (parent, 9)]);
     }
 
     #[test]

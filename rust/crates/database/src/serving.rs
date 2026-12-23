@@ -473,13 +473,15 @@ impl HostedDatabase {
         self.handle.applied_head().await
     }
 
-    /// The feed projects from the captured head under its admitted history floor.
+    /// The feed projects from the captured head under its admitted history floor, and from no version before the last erase
+    /// whose ledger entry is retired.
     pub fn change_source<'a>(&'a self, head: &'a CapturedHead, floor: u64) -> ChangeSource<'a> {
         self.change_source_with(head, &self.storage, floor)
     }
 
     fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles, floor: u64) -> ChangeSource<'a> {
-        ChangeSource { head, storage, memory: &self.memory, floor }
+        let named = head.fold().erases_named_from().map_or(0, |at| at.0);
+        ChangeSource { head, storage, memory: &self.memory, floor: floor.max(named) }
     }
 
     /// The log stream number of this database when this node is its writer.

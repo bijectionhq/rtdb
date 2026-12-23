@@ -1827,7 +1827,8 @@ impl ErasureReader {
                     }
                     None => {
                         let mut masks = LineageErasures::default();
-                        if retired.is_some() {
+                        if let Some(through) = retired {
+                            masks.retire_through(*db.as_bytes(), through);
                             masks.close_generations(&retirement::generations(store, domain, *db).await?);
                         }
                         (CapturedLedger { positions: Vec::new(), retired, masks }, positions.as_slice())

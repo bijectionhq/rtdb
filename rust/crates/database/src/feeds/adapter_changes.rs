@@ -1527,7 +1527,9 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let settled = home.fold().meta.held_copies_settled();
     let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
-    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0);
+    // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it.
+    let named = owner.fold().erases_named_from().max(home.fold().erases_named_from());
+    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0).max(named.map_or(0, |at| at.0));
     let floor_time = owner.history_floor().max(home.history_floor());
     let raised = home.raised_floor();
     let floor = || async move {
@@ -1537,6 +1539,9 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         Ok(storage.first_surviving_version_at_or_after(home, floor_time).await?
             .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor))
     };
+    if start.inside && named == Some(Version(after)) {
+        return expired_floor(&history, start, after, time).await.map(Err);
+    }
     if after < min_floor {
         return expired_floor(&history, start, floor().await?, time).await.map(Err);
     }
@@ -2747,6 +2752,41 @@ mod tests {
         }
         assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
+    }
+
+    #[tokio::test]
+    async fn a_cursor_before_a_retired_erase_expires_since_no_page_can_name_the_erase() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_value::position::{TransactionKey, TxId};
+
+        let base = CapturedHead::empty_in_memory([1; 16]);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        for (version, time) in [(1, 10), (2, 20), (3, 30), (4, 40)] {
+            let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let batch = TransactionBuffer::new(rows.snapshot(), key, Arc::clone(&memory)).unwrap();
+            rows.apply(&batch.stage().unwrap()).unwrap();
+        }
+        let mut masks = LineageErasures::default();
+        masks.retire_through([1; 16], 3);
+        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+            .with_meta(Arc::new(base.state().meta.advance(rtdb_value::coord::TimedCut {
+                basis: Basis::new([1; 16], 4), system_time: Timestamp(40),
+            }).unwrap())).with_lineage_erasures(Arc::new(masks)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        for (after, inside, open) in [(0, false, false), (2, false, false), (3, true, false), (3, false, true), (4, true, true)] {
+            let window = change_window(&head, &storage, PageStart { after, inside }, None, 0,
+                Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+            match window {
+                ChangeWindow::Open { .. } => assert!(open, "{after} {inside}"),
+                ChangeWindow::Stopped(AdapterChanges::Expired { floor: 3, .. }) => assert!(!open, "{after} {inside}"),
+                _ => panic!("{after} {inside}"),
+            }
+        }
     }
 
     #[tokio::test]

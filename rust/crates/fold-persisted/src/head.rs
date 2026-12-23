@@ -597,6 +597,13 @@ impl HeadState {
         Ok(census)
     }
 
+    /// The first version from which a feed of this head names every erase after it: no ledger entry of a later erase is
+    /// retired. None if no ledger of the chain retired an entry.
+    pub fn erases_named_from(&self) -> Option<Version> {
+        self.snapshot().lineage_erasures().retired()
+            .filter_map(|(issuer, through)| self.meta.last_erase_through(issuer, through)).max()
+    }
+
     pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {
         self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))
     }
