@@ -9,6 +9,8 @@ use crate::valid_time::ValidTimeBound;
 
 use super::*;
 
+mod pairs;
+
 fn test_key(bytes: &[u8]) -> RetryIdentity {
     if let Ok(key) = RetryIdentity::decode_ledger_bytes(bytes) {
         return key;
@@ -2312,6 +2314,7 @@ impl BoundedSeats {
         assert_eq!(replayed.receipt.as_ref(), Some(&adopted));
         assert_same_rows(append.write(), &replayed.staged.unwrap())?;
         assert_eq!(self.follower.cut(), self.author.cut());
+        assert_eq!(self.follower.head().meta.snapshots()?, self.author.head().meta.snapshots()?, "a replay reaches the author's head");
         Ok(adopted)
     }
 
