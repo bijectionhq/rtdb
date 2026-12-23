@@ -41,7 +41,7 @@ impl BitWriter {
             let free = 8 - self.used;
             let take = free.min(left);
             let chunk = ((value >> (left - take)) & ((1u64 << take) - 1)) as u8;
-            *self.bytes.last_mut().expect("a byte was pushed") |= chunk << (free - take);
+            if let Some(last) = self.bytes.last_mut() { *last |= chunk << (free - take); }
             self.used = (self.used + take) % 8;
             left -= take;
         }
@@ -64,7 +64,7 @@ impl BitReader<'_> {
         let mut value = 0u64;
         let mut left = count;
         while left > 0 {
-            let byte = self.bytes[self.at / 8];
+            let byte = *self.bytes.get(self.at / 8).ok_or_else(|| corrupt("it ends inside a value"))?;
             let offset = self.at % 8;
             let take = (8 - offset).min(left);
             let chunk = (u64::from(byte) >> (8 - offset - take)) & ((1u64 << take) - 1);

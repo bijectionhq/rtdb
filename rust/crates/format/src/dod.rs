@@ -20,13 +20,13 @@ impl DodBlock {
         out.push(u8::from(timestamps.is_sorted()));
         let mut data = Vec::new();
         for page in timestamps.chunks(ROWS) {
-            let first = page[0];
+            let Some(&first) = page.first() else { continue };
             let delta = page.get(1).copied().unwrap_or(first).wrapping_sub(first);
             let mut prev = delta;
             let mut codes = [0; ROWS];
             let mut high = 0u64;
-            for (slot, w) in codes.iter_mut().zip(page.windows(2).skip(1)) {
-                let d = w[1].wrapping_sub(w[0]);
+            for (slot, (row, next)) in codes.iter_mut().zip(page.iter().zip(page.iter().skip(1)).skip(1)) {
+                let d = next.wrapping_sub(*row);
                 let dd = d.wrapping_sub(prev);
                 *slot = ((dd << 1) ^ (dd >> 63)) as u64;
                 high |= *slot;
@@ -34,12 +34,12 @@ impl DodBlock {
             }
             let width = (64 - high.leading_zeros()) as u8;
             out.extend_from_slice(&first.to_le_bytes());
-            out.extend_from_slice(&page.iter().max().unwrap().to_le_bytes());
+            out.extend_from_slice(&page.iter().copied().fold(first, i64::max).to_le_bytes());
             // Pages are byte aligned, so offsets use byte units.
             out.extend_from_slice(&(data.len() as u64).to_le_bytes());
             out.extend_from_slice(&delta.to_le_bytes());
             out.push(width);
-            pack(&mut data, &codes[..page.len().saturating_sub(2)], width);
+            pack(&mut data, codes.into_iter().take(page.len().saturating_sub(2)), width);
         }
         out.extend(data);
         seal(out)
@@ -108,16 +108,16 @@ pub(crate) fn scan(
             continue;
         }
         let mut codes = [0; ROWS];
-        packed.unpack(&mut codes[..n.saturating_sub(2)]);
+        packed.unpack(&mut codes);
         let mut page = [first; ROWS];
-        for j in 1..n {
-            if j >= 2 {
-                let z = codes[j - 2];
-                delta = delta.wrapping_add(((z >> 1) as i64) ^ -((z & 1) as i64));
-            }
-            page[j] = page[j - 1].wrapping_add(delta);
+        let mut value = first;
+        // The second row follows by the delta of the header. Each later row has a code.
+        for (row, z) in page.iter_mut().take(n).skip(1).zip(std::iter::once(0).chain(codes)) {
+            delta = delta.wrapping_add(((z >> 1) as i64) ^ -((z & 1) as i64));
+            value = value.wrapping_add(delta);
+            *row = value;
         }
-        let page = &page[..n];
+        let page = page.get(..n).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?;
         if page.iter().max() != Some(&max) || (order == 1 && !page.is_sorted()) {
             return Err(invalid("Timestamp page disagrees with directory"));
         }
@@ -125,7 +125,7 @@ pub(crate) fn scan(
         start += rows.start;
         end += rows.end;
         if bounds.is_none() || outer.is_some() {
-            out.extend_from_slice(&page[rows]);
+            out.extend_from_slice(page.get(rows).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?);
         }
     }
     if !input.is_empty() || outer.is_some_and(|v| v != (count, initial, last.unwrap_or(0))) {

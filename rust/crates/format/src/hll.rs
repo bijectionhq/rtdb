@@ -4,7 +4,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
-use crate::catalog::entry::combine_hll_registers;
+use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
@@ -42,17 +42,18 @@ impl Hll {
         let index = ((hash >> (32 - bits)) as usize) & (count - 1);
         let remainder = hash & ((1 << (32 - bits)) - 1);
         let rank = (remainder.leading_zeros() + 1 - bits) as i32;
-        let offset = index * 4;
-        let current = i32::from_be_bytes(self.bytes[offset..offset + 4].try_into().expect("one HLL register"));
-        self.bytes[offset..offset + 4].copy_from_slice(&current.max(rank).to_be_bytes());
+        // The mask keeps the index below the number of registers.
+        if let Some(register) = self.bytes.as_chunks_mut::<4>().0.get_mut(index) {
+            *register = i32::from_be_bytes(*register).max(rank).to_be_bytes();
+        }
     }
 
     pub fn estimate(&self) -> f64 {
         let count = (self.bytes.len() / 4) as f64;
         let mut accumulator = 0.0;
         let mut zeros = 0usize;
-        for bytes in self.bytes.chunks_exact(4) {
-            let register = i32::from_be_bytes(bytes.try_into().expect("one HLL register"));
+        for bytes in self.bytes.as_chunks::<4>().0 {
+            let register = i32::from_be_bytes(*bytes);
             accumulator += 2.0f64.powi(-register);
             zeros += usize::from(register == 0);
         }
@@ -131,7 +132,7 @@ impl EventSketches {
     }
 
     fn fold<'a>(mut self, batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>) -> Result<Self> {
-        let reservation = Arc::get_mut(&mut self.reservation).expect("Sketch fold owns its allocation");
+        let reservation = sole_grant(&mut self.reservation)?;
         for (batch, rows) in batches {
             fold_event_batch(batch, rows, self.seed, &mut self.columns, &mut |name| admit_sketch(reservation, name))?;
         }
@@ -184,7 +185,7 @@ fn fold_event_batch(
     for (index, field) in fields.iter().enumerate() {
         let reader = ColumnPresence::new(field)?;
         if reader.is_bottom() { continue; }
-        let (last, hll) = sketches.get_mut(field.name()).expect("PUT field has a sketch");
+        let (last, hll) = sketches.get_mut(field.name()).ok_or_else(|| invalid("A put field has no sketch"))?;
         for row in rows.clone().filter(|&row| op.type_id(row) == put_id) {
             if let Some(hash) = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row), seed)? {
                 if *last == index { hll.insert_hash(hash); }

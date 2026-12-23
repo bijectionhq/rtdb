@@ -28,7 +28,8 @@ impl Bucketer {
         }
         if level >= self.max_depth() { return Err(invalid_bucket_depth()); }
         let bit = level * self.level_bits as usize;
-        Ok((iid.0[bit / 8] >> (8 - self.level_bits as usize - bit % 8)) & (self.width() - 1) as u8)
+        let byte = iid.0.get(bit / 8).ok_or_else(invalid_bucket_depth)?;
+        Ok((byte >> (8 - self.level_bits as usize - bit % 8)) & (self.width() - 1) as u8)
     }
 
     pub fn compare_path(self, iid: Iid, path: &Path) -> Result<Ordering> {
@@ -48,7 +49,7 @@ impl Bucketer {
         let mut iid = [0; 16];
         for (level, bucket) in path.as_slice().iter().enumerate() {
             let bit = level * self.level_bits as usize;
-            iid[bit / 8] |= bucket << (8 - self.level_bits as usize - bit % 8);
+            *iid.get_mut(bit / 8).ok_or_else(invalid_bucket_depth)? |= bucket << (8 - self.level_bits as usize - bit % 8);
         }
         Ok(Iid(iid))
     }

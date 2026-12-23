@@ -17,10 +17,11 @@ struct Symbol {
 impl Symbol {
     fn new(bytes: &[u8]) -> Self {
         let mut symbol = Self { bytes: [0; WIDTH], len: bytes.len() as u8 };
-        symbol.bytes[..bytes.len()].copy_from_slice(bytes);
+        for (to, from) in symbol.bytes.iter_mut().zip(bytes) { *to = *from; }
         symbol
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A symbol is cut from a row with a length of 1 to WIDTH.")]
     fn slice(&self) -> &[u8] { &self.bytes[..self.len as usize] }
 }
 
@@ -34,15 +35,16 @@ pub struct FsstSymbolTable {
 impl FsstSymbolTable {
     /// Count overlapping candidates in a bounded sample. Break score ties
     /// by symbol contents, independently of the hash seed and iteration order.
+    #[allow(clippy::indexing_slicing, reason = "The table of lengths has a place for every byte.")]
     pub fn train(rows: &[impl AsRef<[u8]>]) -> Self {
         let mut counts = HashMap::<Symbol, usize>::new();
         let mut budget = SAMPLE;
         for row in rows {
             let bytes = row.as_ref();
-            let sample = &bytes[..bytes.len().min(budget)];
+            let sample = bytes.get(..budget).unwrap_or(bytes);
             for start in 0..sample.len() {
-                for len in 1..=WIDTH.min(sample.len() - start) {
-                    *counts.entry(Symbol::new(&sample[start..start + len])).or_default() += 1;
+                for symbol in (1..=WIDTH).map_while(|len| sample.get(start..start + len)) {
+                    *counts.entry(Symbol::new(symbol)).or_default() += 1;
                 }
             }
             budget -= sample.len();
@@ -61,23 +63,24 @@ impl FsstSymbolTable {
         Self { symbols, codes, lengths }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The table of lengths has a place for every byte.")]
     fn append(&self, mut bytes: &[u8], output: &mut Vec<u8>) {
-        while let Some(&first) = bytes.first() {
+        while let Some((&first, mut rest)) = bytes.split_first() {
             let mut lengths = self.lengths[first as usize];
-            let mut width = 1;
             let mut code = ESC;
             while lengths != 0 {
                 let n = 8 - lengths.leading_zeros() as usize;
                 lengths ^= 1 << (n - 1);
-                if n <= bytes.len() && let Some(&id) = self.codes.get(&Symbol::new(&bytes[..n])) {
-                    width = n;
+                if let Some((symbol, after)) = bytes.split_at_checked(n)
+                    && let Some(&id) = self.codes.get(&Symbol::new(symbol)) {
+                    rest = after;
                     code = id;
                     break;
                 }
             }
             output.push(code);
             if code == ESC { output.push(first); }
-            bytes = &bytes[width..];
+            bytes = rest;
         }
     }
 
@@ -111,7 +114,7 @@ impl FsstSymbolTable {
         let mut remaining = Some(literal);
         self.visit(encoded, |bytes| {
             remaining = remaining.and_then(|rest| {
-                let compared = if prefix { &bytes[..bytes.len().min(rest.len())] } else { bytes };
+                let compared = if prefix { bytes.get(..rest.len()).unwrap_or(bytes) } else { bytes };
                 rest.strip_prefix(compared)
             });
         })?;
@@ -142,8 +145,8 @@ impl FsstStringColumn {
     pub fn encoded_bytes(&self) -> usize { self.data.len() }
 
     fn encoded(&self, row: usize) -> Option<&[u8]> {
-        let offsets = self.offsets.get(row..)?.get(..2)?;
-        self.data.get(offsets[0]..offsets[1])
+        let [start, end] = *self.offsets.get(row..)?.first_chunk()?;
+        self.data.get(start..end)
     }
 
     pub fn decode(&self, row: usize) -> Option<Vec<u8>> {

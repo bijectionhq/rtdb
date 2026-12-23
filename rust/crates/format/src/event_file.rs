@@ -171,14 +171,14 @@ pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<Da
     reader.seek(SeekFrom::Start(0)).map_err(invalid_io)?;
     let mut prefix = [0u8; 6];
     let mut filled = 0usize;
-    while filled < prefix.len() {
-        match reader.read(&mut prefix[filled..]).map_err(invalid_io)? {
+    while let Some(rest) = prefix.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+        match reader.read(rest).map_err(invalid_io)? {
             0 => break,
             n => filled += n,
         }
     }
     reader.seek(SeekFrom::Start(0)).map_err(invalid_io)?;
-    detect_format(&prefix[..filled]).ok_or_else(unknown_format)
+    detect_format(prefix.get(..filled).unwrap_or(&prefix)).ok_or_else(unknown_format)
 }
 
 /// The refusal of a data file whose leading bytes name no format ([`detect_format`]).

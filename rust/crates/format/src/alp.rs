@@ -16,6 +16,11 @@ const POW: [f64; 19] = [
     1e17, 1e18,
 ];
 
+#[allow(clippy::indexing_slicing, reason = "A scale holds 18 at most: `choose` tries no more, and `scan` refuses more.")]
+fn pow(exponent: u8) -> f64 {
+    POW[usize::from(exponent)]
+}
+
 #[derive(Clone, Copy)]
 struct Scale {
     e: u8,
@@ -24,11 +29,11 @@ struct Scale {
 
 impl Scale {
     fn restore(self, v: i64) -> f64 {
-        v as f64 * POW[self.f as usize] / POW[self.e as usize]
+        v as f64 * pow(self.f) / pow(self.e)
     }
 
     fn integer(self, v: f64) -> Option<i64> {
-        let q = (v * POW[self.e as usize] / POW[self.f as usize]).round();
+        let q = (v * pow(self.e) / pow(self.f)).round();
         if !(-9223372036854775808.0..9223372036854775808.0).contains(&q) {
             return None;
         }
@@ -45,8 +50,8 @@ impl Scale {
                 let (mut lo, mut hi) = (i64::MAX, i64::MIN);
                 let mut misses = 0;
                 let samples = page.len().min(16);
-                for i in 0..samples {
-                    let v = page[i * (page.len() - 1) / (samples - 1).max(1)];
+                let spread = (0..samples).filter_map(|i| page.get(i * (page.len() - 1) / (samples - 1).max(1)));
+                for &v in spread {
                     if let Some(q) = scale.integer(v) {
                         lo = lo.min(q);
                         hi = hi.max(q);
@@ -70,12 +75,13 @@ impl Scale {
 
 fn decimal(page: &[f64]) -> Vec<u8> {
     let scale = Scale::choose(page);
-    let mut ints = [0i64; ROWS];
+    let mut ints = Vec::with_capacity(page.len());
     let mut exceptions = Vec::new();
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
     for (i, &v) in page.iter().enumerate() {
-        if let Some(q) = scale.integer(v) {
-            ints[i] = q;
+        let integer = scale.integer(v);
+        ints.push(integer);
+        if let Some(q) = integer {
             lo = lo.min(q);
             hi = hi.max(q);
         } else {
@@ -86,14 +92,9 @@ fn decimal(page: &[f64]) -> Vec<u8> {
     let width = (64 - hi.abs_diff(lo).leading_zeros()) as u8;
     let mut out = vec![scale.e, scale.f, width, (exceptions.len() / 10) as u8];
     out.extend_from_slice(&lo.to_le_bytes());
-    let mut codes = [0; ROWS];
-    for i in 0..page.len() {
-        codes[i] = ints[i].wrapping_sub(lo) as u64;
-    }
-    for entry in exceptions.chunks_exact(10) {
-        codes[entry[0] as usize] = 0;
-    }
-    pack(&mut out, &codes[..page.len()], width);
+    // An exception keeps its place with a zero code.
+    let codes = ints.into_iter().map(|q| q.map_or(0, |q| q.wrapping_sub(lo) as u64));
+    pack(&mut out, codes, width);
     out.extend(exceptions);
     out
 }
@@ -178,21 +179,22 @@ impl AlpBlock {
                 let mut lows = [i64::MAX; 8];
                 let mut highs = [i64::MIN; 8];
                 for chunk in ints.chunks(8) {
-                    for (i, &q) in chunk.iter().enumerate() {
-                        sums[i] += i128::from(q);
-                        lows[i] = lows[i].min(q);
-                        highs[i] = highs[i].max(q);
+                    let lanes = sums.iter_mut().zip(&mut lows).zip(&mut highs);
+                    for (((sum, low), high), &q) in lanes.zip(chunk) {
+                        *sum += i128::from(q);
+                        *low = (*low).min(q);
+                        *high = (*high).max(q);
                     }
                 }
-                let low = *lows.iter().min().unwrap();
-                let high = *highs.iter().max().unwrap();
+                let low = lows.into_iter().fold(i64::MAX, i64::min);
+                let high = highs.into_iter().fold(i64::MIN, i64::max);
                 result.count += ints.len();
                 result.min = result.min.min(scale.restore(low));
                 result.max = result.max.max(scale.restore(high));
                 let total = sums.iter().sum::<i128>();
                 match mode {
                     Sum::Scaled => {
-                        result.sum += total as f64 * POW[scale.f as usize] / POW[scale.e as usize]
+                        result.sum += total as f64 * pow(scale.f) / pow(scale.e)
                     }
                     Sum::Ordered => {
                         // On a binary grid with exact partial sums, reassociation is lossless.
@@ -267,8 +269,8 @@ fn scan(
         }
         match tag {
             RAW => {
-                for chunk in page[lo * 8..hi * 8].chunks_exact(8) {
-                    visit(Run::Float(f64::from_le_bytes(chunk.try_into().unwrap())));
+                for value in page.as_chunks::<8>().0.iter().take(hi).skip(lo) {
+                    visit(Run::Float(f64::from_le_bytes(*value)));
                 }
             }
             XOR => {
@@ -293,11 +295,11 @@ fn scan(
                 let scale = Scale { e, f };
                 let base = i64::from_le_bytes(read(&mut page)?);
                 let mut codes = [0; ROWS];
-                Packed::parse(&mut page, n, width)?.unpack(&mut codes[..n]);
+                Packed::parse(&mut page, n, width)?.unpack(&mut codes);
                 let mut ints = [0; ROWS];
-                for i in lo..hi {
-                    ints[i] = base
-                        .checked_add_unsigned(codes[i])
+                for (int, &code) in ints.iter_mut().zip(&codes).take(hi).skip(lo) {
+                    *int = base
+                        .checked_add_unsigned(code)
                         .ok_or_else(|| invalid("Decimal frame overflow"))?;
                 }
                 let mut next = lo;
@@ -305,13 +307,16 @@ fn scan(
                 for _ in 0..k {
                     let index = u16::from_le_bytes(read(&mut page)?) as usize;
                     let bits = u64::from_le_bytes(read(&mut page)?);
-                    if index >= n || previous.is_some_and(|p| p >= index) || codes[index] != 0 {
+                    if index >= n || previous.is_some_and(|p| p >= index) || codes.get(index) != Some(&0) {
                         return Err(invalid("Invalid decimal exception index"));
                     }
                     previous = Some(index);
                     if (lo..hi).contains(&index) {
-                        if next < index {
-                            visit(Run::Integers(scale, &ints[next..index]));
+                        let run = ints
+                            .get(next..index)
+                            .ok_or_else(|| invalid("Invalid decimal exception index"))?;
+                        if !run.is_empty() {
+                            visit(Run::Integers(scale, run));
                         }
                         visit(Run::Float(f64::from_bits(bits)));
                         next = index + 1;
@@ -320,8 +325,11 @@ fn scan(
                 if !page.is_empty() {
                     return Err(invalid("Trailing decimal page bytes"));
                 }
-                if next < hi {
-                    visit(Run::Integers(scale, &ints[next..hi]));
+                let run = ints
+                    .get(next..hi)
+                    .ok_or_else(|| invalid("Invalid decimal exception index"))?;
+                if !run.is_empty() {
+                    visit(Run::Integers(scale, run));
                 }
             }
             _ => return Err(invalid("Unknown float encoding")),

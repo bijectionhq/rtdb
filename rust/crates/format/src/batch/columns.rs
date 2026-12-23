@@ -8,7 +8,7 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_sel
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
-use crate::event::{EncodedEvent, PutColumn, event_size};
+use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::funded::sole_grant};
 
 struct Source<'a> {
     field: &'a Field,
@@ -71,7 +71,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
                 {
                     return Ok(None);
                 }
-                let source = &mut sources[slot];
+                let Some(source) = sources.get_mut(slot) else { return Ok(None); };
                 let row = if source.relayout {
                     let position = source.picks.len();
                     source.picks.push((0, row));
@@ -121,8 +121,8 @@ pub(super) fn gather_column<E: EncodedEvent>(
         arrays.push(empty.as_ref());
     }
     let build = || {
-        if let [Some(array)] = aligned.as_slice()
-            && sources[0].picks.len() == cells.len()
+        if let ([Some(array)], [source]) = (aligned.as_slice(), sources.as_slice())
+            && source.picks.len() == cells.len()
             && compact_event_layout(array.as_ref(), false)
         {
             return Ok(Arc::clone(array));
@@ -132,7 +132,10 @@ pub(super) fn gather_column<E: EncodedEvent>(
     let array = if let Some(memory) = memory {
         let bound = cells.iter().try_fold(schema_bound(target)?, |bytes, cell| {
             let cell_size = match *cell {
-                Some((source, row)) => estimate_event_copy_cell_bytes(target, arrays[source], row)?,
+                Some((source, row)) => {
+                    let array = arrays.get(source).ok_or_else(|| invalid("Gathered cell names no source"))?;
+                    estimate_event_copy_cell_bytes(target, *array, row)?
+                }
                 None => estimate_event_null_cell_bytes(target)?,
             };
             add_copy_bound(bytes, cell_size)
@@ -140,7 +143,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
         let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None); };
         let built = build()?;
         let retained = built.get_array_memory_size();
-        let grant = Arc::get_mut(&mut charge).expect("gathered column owns its reservation");
+        let grant = sole_grant(&mut charge)?;
         if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
         Arc::clone(FundedColumn::admit_transport(built, charge, None)?.array())
     } else {
@@ -160,13 +163,13 @@ fn compact_event_layout(array: &dyn Array, masked: bool) -> bool {
             let union = array.as_union();
             let mut lengths = [0; 128];
             for row in 0..union.len() {
-                let length = &mut lengths[union.type_id(row) as usize];
+                let Some(length) = lengths.get_mut(union.type_id(row) as usize) else { return false };
                 if union.value_offset(row) != *length { return false; }
                 *length += 1;
             }
             fields.iter().all(|(id, _)| {
                 let child = union.child(id);
-                child.len() == lengths[id as usize] && compact_event_layout(child.as_ref(), false)
+                lengths.get(id as usize) == Some(&child.len()) && compact_event_layout(child.as_ref(), false)
             })
         }
         DataType::Struct(_) => array.as_struct().columns().iter()
@@ -191,6 +194,12 @@ fn add_copy_bound(bytes: usize, cell: usize) -> Result<usize> {
     cell.checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(event_size)
 }
 
+/// The rows of the values that the list at `row` holds.
+fn rows_of(offsets: &[i32], row: usize) -> Option<std::ops::Range<usize>> {
+    let [start, end] = *offsets.get(row..)?.first_chunk()?;
+    Some(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+}
+
 pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: bool) -> bool {
     let extension = field.metadata().get(EXTENSION_NAME_KEY).and_then(|name| rtdb_columnar::ExtensionType::from_name(name));
     match field.data_type() {
@@ -211,7 +220,7 @@ pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: b
         DataType::List(field) => {
             let list = array.as_list::<i32>();
             let offsets = list.value_offsets();
-            (offsets[row]..offsets[row + 1]).all(|index| valid_cell(field, list.values().as_ref(), index as usize, false))
+            rows_of(offsets, row).is_some_and(|mut rows| rows.all(|index| valid_cell(field, list.values().as_ref(), index, false)))
         }
         DataType::FixedSizeList(item, size) => {
             let list = array.as_fixed_size_list();
@@ -226,7 +235,7 @@ pub(super) fn valid_cell(field: &Field, array: &dyn Array, row: usize, bottom: b
         DataType::Map(field, _) => {
             let map = array.as_map();
             let offsets = map.value_offsets();
-            (offsets[row]..offsets[row + 1]).all(|index| valid_cell(field, map.entries(), index as usize, false))
+            rows_of(offsets, row).is_some_and(|mut rows| rows.all(|index| valid_cell(field, map.entries(), index, false)))
         }
         DataType::RunEndEncoded(ends, field) => {
             macro_rules! run {

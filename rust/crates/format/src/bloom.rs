@@ -230,8 +230,7 @@ impl<'a> SerializedContainer<'a> {
             (bits == cardinality).then_some(Self::Run(runs))
         } else if cardinality <= 4096 {
             let values = take(body, 2 * cardinality)?.as_chunks::<2>().0;
-            values.windows(2)
-                .all(|pair| u16::from_le_bytes(pair[0]) < u16::from_le_bytes(pair[1]))
+            values.is_sorted_by(|low, high| u16::from_le_bytes(*low) < u16::from_le_bytes(*high))
                 .then_some(Self::Array(values))
         } else {
             let bitmap = take(body, 8192)?;
@@ -245,13 +244,13 @@ impl<'a> SerializedContainer<'a> {
     fn contains(&self, low: u16) -> bool {
         match self {
             Self::Array(values) => crate::probe::contains_low(values, low),
-            Self::Bitmap(bytes) => bytes[usize::from(low) / 8] & (1 << (low % 8)) != 0,
+            // `parse` took all 8192 bytes. A filter may never deny a value on a doubt.
+            Self::Bitmap(bytes) => bytes.get(usize::from(low) / 8).is_none_or(|byte| byte & (1 << (low % 8)) != 0),
             Self::Run(runs) => {
                 let index = runs.partition_point(|&[lo, hi, _, _]| u16::from_le_bytes([lo, hi]) <= low);
-                if index == 0 {
+                let Some(&[start_lo, start_hi, len_lo, len_hi]) = index.checked_sub(1).and_then(|at| runs.get(at)) else {
                     return false;
-                }
-                let [start_lo, start_hi, len_lo, len_hi] = runs[index - 1];
+                };
                 low - u16::from_le_bytes([start_lo, start_hi]) <= u16::from_le_bytes([len_lo, len_hi])
             }
         }
@@ -297,6 +296,8 @@ fn value_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
     Ok((rtdb_columnar::hash_value(value, first)?, rtdb_columnar::hash_value_murmur3(value, second)?))
 }
 
+/// Both slices have one length.
+#[allow(clippy::indexing_slicing, reason = "The mask keeps a bucket below BUCKETS, and the counts give each position its own place among as many.")]
 fn radix_pass(source: &[u32], target: &mut [u32], shift: u32) {
     const BUCKETS: usize = 1 << RADIX_DIGIT_BITS;
     let bucket = |position: u32| (position >> shift) as usize & (BUCKETS - 1);

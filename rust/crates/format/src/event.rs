@@ -113,7 +113,8 @@ pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
 
 /// The ordinal that a writer's change key of `iid` states, or `None` for another table's or row's key and another phase.
 pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Option<u64> {
-    let ordinal = u64::from_be_bytes(*key[1..].first_chunk().expect("a change key holds its ordinal"));
+    let [_, a, b, c, d, e, f, g, h, ..] = *key;
+    let ordinal = u64::from_be_bytes([a, b, c, d, e, f, g, h]);
     (change_event_key(table, ChangeEventOrder::Writer(ordinal), &[&iid.0]) == *key).then_some(ordinal)
 }
 
@@ -137,7 +138,8 @@ pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u
     let mut key = [0; 32];
     key[0] = phase;
     key[1..9].copy_from_slice(&ordinal.to_be_bytes());
-    key[9..].copy_from_slice(&hash.finalize()[..23]);
+    // The key keeps as much of the digest as fits.
+    for (to, from) in key[9..].iter_mut().zip(hash.finalize()) { *to = from; }
     key
 }
 
@@ -479,27 +481,36 @@ impl<'a> PutRef<'a> {
     pub(crate) fn field_type(self, index: usize) -> Result<&'a LogicalType> {
         let ty = match self.types {
             PutFieldTypes::Ordered(types) => types.get(index),
-            PutFieldTypes::Named(types) => types.get(self.array.fields()[index].name()),
+            PutFieldTypes::Named(types) => self.array.fields().get(index).and_then(|field| types.get(field.name())),
         };
         ty.ok_or_else(|| invalid("Put column has no logical type"))
     }
 
     fn column(self, name: &str) -> PutColumn<'a> {
-        match self.position(name) {
-            Some(index) => PutColumn::Stored(&self.array.fields()[index], self.array.column(index).as_ref(), self.offset),
+        match self.stored(name) {
+            Some((_, field, array)) => PutColumn::Stored(field, array.as_ref(), self.offset),
             None => PutColumn::Absent,
         }
     }
     pub(crate) fn value(self, name: &str, ty: &LogicalType) -> Result<Value> {
-        match self.position(name) {
-            Some(index) => match self.field_type(index)? {
+        match self.stored(name) {
+            Some((index, field, array)) => match self.field_type(index)? {
                 LogicalType::Nothing => Ok(Value::Undefined),
-                stored => rtdb_columnar::read_value_as(stored, &self.array.fields()[index], self.array.column(index).as_ref(), self.offset),
+                stored => rtdb_columnar::read_value_as(stored, field, array.as_ref(), self.offset),
             },
             None => Ok(match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null }),
         }
     }
-    pub(crate) fn position(self, name: &str) -> Option<usize> { self.array.fields().iter().position(|field| field.name() == name) }
+    pub(crate) fn position(self, name: &str) -> Option<usize> { self.stored(name).map(|(position, ..)| position) }
+    /// The column of a name with its place among the columns.
+    fn stored(self, name: &str) -> Option<(usize, &'a arrow_schema::FieldRef, &'a arrow_array::ArrayRef)> {
+        self.array.fields().iter().zip(self.array.columns()).enumerate()
+            .find(|(_, (field, _))| field.name() == name).map(|(position, (field, array))| (position, field, array))
+    }
+    pub(crate) fn column_at(self, position: usize) -> Result<(&'a arrow_schema::FieldRef, &'a arrow_array::ArrayRef)> {
+        self.array.fields().get(position).zip(self.array.columns().get(position))
+            .ok_or_else(|| invalid("Put document has no such column"))
+    }
     fn within(self, fields: &StructFields<LogicalType>) -> bool {
         self.array.fields().iter().all(|column| fields.contains_key(column.name()))
     }
@@ -534,8 +545,8 @@ impl<'a> EventRef<'a> {
     /// Retain the source array and offset when assembling a projection across events.
     pub fn shared_put_column(&self, name: &str) -> Option<(&'a arrow_schema::FieldRef, &'a arrow_array::ArrayRef, usize)> {
         let put = self.put?;
-        let pos = put.position(name)?;
-        Some((&put.array.fields()[pos], put.array.column(pos), put.offset))
+        let (_, field, array) = put.stored(name)?;
+        Some((field, array, put.offset))
     }
 
     /// Clears any physical recency annotation before rebuilding the event.
@@ -559,11 +570,9 @@ impl<'a> EventRef<'a> {
     pub fn put_text(&self, name: &str) -> Result<PutText<'a>> {
 
         let Some(put) = self.put else { return Ok(PutText::Missing); };
-        let Some(position) = put.position(name) else { return Ok(PutText::Missing); };
+        let Some((position, field, array)) = put.stored(name) else { return Ok(PutText::Missing); };
         let logical = put.field_type(position)?;
-        let field = &put.array.fields()[position];
-        let array = put.array.column(position).as_ref();
-        rtdb_columnar::text_cell(logical, field, array, put.offset)
+        rtdb_columnar::text_cell(logical, field, array.as_ref(), put.offset)
     }
 
     pub fn document_allocation_bound(&self) -> Result<usize> {

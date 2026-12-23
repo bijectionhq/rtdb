@@ -39,14 +39,13 @@ impl SpatialSpec {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 2 || bytes[0] != 1 {
+        let [1, len, encoding @ ..] = bytes else {
             return Err(Anomaly::from_code(INVALID_SPEC, "Malformed spatial index specification"));
-        }
-        let len = usize::from(bytes[1]);
-        if bytes.len() != 2 + len {
+        };
+        if encoding.len() != usize::from(*len) {
             return Err(Anomaly::from_code(INVALID_SPEC, "Truncated spatial encoding specification"));
         }
-        let encoding = std::str::from_utf8(&bytes[2..])
+        let encoding = std::str::from_utf8(encoding)
             .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Spatial encoding is not UTF-8"))?
             .to_owned();
         Ok(Self { encoding })

@@ -243,7 +243,7 @@ impl PointDirectory {
         if seen.contains(&false) { return Err(invalid("Run index omits a data page")); }
         bytes.resize(bytes.len().checked_next_multiple_of(ALIGNMENT).ok_or_else(|| invalid("Run prefix too large"))?, 0);
         let length = u32::try_from(bytes.len()).map_err(invalid)?;
-        bytes[8..12].copy_from_slice(&length.to_le_bytes());
+        bytes.get_mut(8..12).ok_or_else(|| invalid("Run prefix has no header"))?.copy_from_slice(&length.to_le_bytes());
         Ok((bytes, blocks))
     }
 
@@ -251,7 +251,7 @@ impl PointDirectory {
         if charge.bytes() < Self::allocation_bound(bytes.len())? {
             return Err(invalid("Run index reservation does not cover its prefix"));
         }
-        let header = bytes.get(..HEADER_LENGTH).ok_or_else(|| invalid("Run index header is truncated"))?;
+        let (header, body) = bytes.split_first_chunk::<HEADER_LENGTH>().ok_or_else(|| invalid("Run index header is truncated"))?;
         if !has_magic(header) || prefix_length(header)? != bytes.len() {
             return Err(invalid("Invalid run index prefix header"));
         }
@@ -259,7 +259,7 @@ impl PointDirectory {
         let mut header = &header[12..];
         let node_count = take_u32(&mut header)? as usize;
         let directory_length = take_u32(&mut header)? as usize;
-        let (directory, mut topology) = bytes[HEADER_LENGTH..].split_at_checked(directory_length)
+        let (directory, mut topology) = body.split_at_checked(directory_length)
             .ok_or_else(|| invalid("Run index directory is truncated"))?;
         let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
         // Every node has a tag and every non-root has a four-byte reference.
@@ -275,13 +275,14 @@ impl PointDirectory {
         for parent in 0..node_count {
             let mut child = |raw: u32| {
                 let child = raw as usize;
-                if child >= parent || referenced[child] {
+                let Some(seen) = referenced.get_mut(child).filter(|seen| child < parent && !**seen) else {
                     return Err(invalid("Run index child must precede its parent and have one parent"));
-                }
-                referenced[child] = true;
+                };
+                *seen = true;
                 Ok(child)
             };
-            let node = match take::<1>(&mut topology)?[0] {
+            let [tag] = take::<1>(&mut topology)?;
+            let node = match tag {
                 0 => PointNode::Nil,
                 1 => {
                     let mut children = [None; 4];

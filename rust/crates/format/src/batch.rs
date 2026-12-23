@@ -35,6 +35,7 @@ use rtdb_value::{
 use layout::EventLayout;
 use legs::{Leg, Legs, Unplaced};
 
+use crate::ipc::funded::sole_grant;
 use crate::event::{
     DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, delete_units_field, entity_key_field,
@@ -65,9 +66,8 @@ impl<'a> PutTextColumn<'a> {
         let logical = match self.logical.get() {
             Some(logical) => *logical,
             None => {
-                let logical = put.field_type(position)?;
-                self.logical.set(logical).expect("first put field read");
-                logical
+                let first = put.field_type(position)?;
+                self.logical.get_or_init(|| first)
             }
         };
         let scalar = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
@@ -76,9 +76,8 @@ impl<'a> PutTextColumn<'a> {
                 PutText::Utf8(strings.value(put.offset))
             });
         }
-        let field = &put.array.fields()[position];
-        let array = put.array.column(position).as_ref();
-        rtdb_columnar::text_cell(logical, field, array, put.offset)
+        let (field, array) = put.column_at(position)?;
+        rtdb_columnar::text_cell(logical, field, array.as_ref(), put.offset)
     }
 }
 
@@ -240,7 +239,7 @@ impl EventBatch {
         let page = Arc::new(EventPage { put, keys: self.keys().cloned(), admissions: self.admissions().cloned(), units: self.units().cloned() });
         let mut ops = [None; 128];
         for (id, _) in fields.iter() {
-            if let Ok(at) = usize::try_from(id) { ops[at] = legs::leg(id, self.layout.has_put).map(leg_op); }
+            if let Some(op) = usize::try_from(id).ok().and_then(|at| ops.get_mut(at)) { *op = legs::leg(id, self.layout.has_put).map(leg_op); }
         }
         let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;
         let times = |index: usize| self.batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>().map(|array| array.values()).ok_or_else(|| invalid("Event timestamp array type changed"));
@@ -256,17 +255,18 @@ impl EventBatch {
         let retry_horizons = self.retry_horizons();
         Ok(move |row| {
             if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-            let op = usize::try_from(union.type_id(row)).ok().and_then(|id| ops[id]).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
+            let op = usize::try_from(union.type_id(row)).ok().and_then(|id| *ops.get(id)?).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
             let origin = Self::decode_origin(origins, row)?;
-            let valid_time = Interval::new(Timestamp(valid_from[row]), Timestamp(valid_to[row]))?;
+            let at = |times: &ScalarBuffer<i64>| times.get(row).copied().map(Timestamp).ok_or_else(|| invalid("Event row exceeds batch length"));
+            let valid_time = Interval::new(at(valid_from)?, at(valid_to)?)?;
             let iid = iids.get(row)?;
             let position = Self::decode_position(event_positions, row)?;
             Self::require_redacted_position(op, origin, position, valid_time)?;
             let retry_horizon = retry_horizons.filter(|horizons| horizons.is_valid(row)).map(|horizons| Timestamp(horizons.value(row)));
-            Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: Timestamp(system_from[row]),
+            Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: at(system_from)?,
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
-                valid_time, op, recency: recency.map(|recency| Timestamp(recency[row])), origin, retry_horizon,
+                valid_time, op, recency: recency.map(at).transpose()?, origin, retry_horizon,
                 retains_admission: op != EventOp::Redacted, bytes: std::sync::OnceLock::new() })
         })
     }
@@ -291,9 +291,9 @@ impl EventBatch {
         if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(false); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
-        let Some(index) = put.fields().iter().position(|field| field.name() == name) else { return Ok(false); };
+        let Some((field, array)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { return Ok(false); };
         let offset = union.value_offset(row);
-        let cell = rtdb_columnar::ArrowCell { field: &put.fields()[index], array: put.column(index).as_ref(), row: offset };
+        let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row: offset };
         cell.is_null().map(|null| !null)
     }
 
@@ -306,9 +306,9 @@ impl EventBatch {
         if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(None); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
-        let Some(index) = put.fields().iter().position(|field| field.name() == name) else { return Ok(None); };
+        let Some((field, array)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { return Ok(None); };
         let offset = union.value_offset(row);
-        let cell = rtdb_columnar::ArrowCell { field: &put.fields()[index], array: put.column(index).as_ref(), row: offset }.physical()?;
+        let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row: offset }.physical()?;
         if cell.array.is_null(cell.row) { return Ok(None); }
         if let Some(array) = cell.array.as_any().downcast_ref::<arrow_array::BinaryArray>() {
             return Ok(Some(array.value(cell.row)));
@@ -503,12 +503,11 @@ impl EventBatch {
                 let put = array.as_any().downcast_ref::<StructArray>().filter(|put| offset < put.len())
                     .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
                 for name in columns {
-                    let Some(index) = put.fields().iter().position(|field| field.name() == name) else { continue };
-                    let child = &put.fields()[index];
+                    let Some((child, values)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { continue };
                     let cell = if child.data_type() == &DataType::Null && !child.is_nullable() {
                         size_of::<Value>()
                     } else {
-                        rtdb_columnar::estimate_read_cell_bytes(child, put.column(index).as_ref(), offset)?
+                        rtdb_columnar::estimate_read_cell_bytes(child, values.as_ref(), offset)?
                     };
                     bytes = bytes.checked_add(cell).and_then(|n| n.checked_add(name.len()))
                         .and_then(|n| n.checked_add(256)).ok_or_else(event_size)?;
@@ -733,7 +732,7 @@ fn finish_event_batch(
                 .ok_or_else(event_size)?;
         }
     }
-    let lease = Arc::get_mut(&mut charge).expect("event batch construction owns its reservation");
+    let lease = sole_grant(&mut charge)?;
     if non_put_bytes <= lease.bytes() {
         lease.shrink_to(non_put_bytes)?;
     } else {
@@ -883,7 +882,7 @@ fn put_batch(
         .and_then(|bytes| bytes.checked_add(layout_bytes))
         .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
     let mut reservation = if let Some(mut reservation) = copy {
-        let lease = Arc::get_mut(&mut reservation).expect("put copy owns its reservation");
+        let lease = sole_grant(&mut reservation)?;
         if bound > lease.bytes() { lease.grow_to(bound)?; } else { lease.shrink_to(bound)?; }
         reservation
     } else { memory.reserve(bound)? };
@@ -904,7 +903,7 @@ fn put_batch(
     let batch = with_event_positions(batch, headers.iter().map(|header| header.position), None)?;
     let retained = batch.get_array_memory_size().checked_sub(shared_bytes)
         .and_then(|bytes| bytes.checked_add(layout_bytes)).ok_or_else(event_size)?;
-    Arc::get_mut(&mut reservation).expect("put construction owns its reservation").shrink_to(retained)?;
+    sole_grant(&mut reservation)?.shrink_to(retained)?;
     if !shared { return FundedBatch::admit_transport(batch, reservation, None); }
 
     let credit = Credit::with_chunk(memory, 0);
@@ -1442,14 +1441,15 @@ pub fn copy_spill_event_ranges(
     let mut columns = Vec::with_capacity(schema.fields().len());
     for (column, field) in schema.fields().iter().enumerate() {
         let values = sources.iter().map(|(page, _)| page.arrow().column(column).as_ref()).collect::<Vec<_>>();
-        let bound = picks.iter().flatten().try_fold(metadata, |bound, &(source, row)| {
-            rtdb_columnar::estimate_event_copy_cell_bytes(field, values[source], row)?
+        let mut cells = values.iter().zip(sources).flat_map(|(array, (_, rows))| rows.clone().map(move |row| (*array, row)));
+        let bound = cells.try_fold(metadata, |bound, (array, row)| {
+            rtdb_columnar::estimate_event_copy_cell_bytes(field, array, row)?
                 .checked_mul(4).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(event_size)
         })?;
         let mut charge = memory.reserve(bound)?;
         let built = rtdb_columnar::copy_event_cells(&values, &picks)?;
         let retained = built.get_array_memory_size();
-        let grant = Arc::get_mut(&mut charge).expect("spill column owns its reservation");
+        let grant = sole_grant(&mut charge)?;
         if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
         columns.push(FundedColumn::admit_transport(built, charge, None)?);
     }

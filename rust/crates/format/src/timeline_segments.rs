@@ -7,6 +7,7 @@
 //! Only the last end can be unbounded. Its zero placeholder is distinguished
 //! by the header flag, leaving every i64 instant available.
 
+use crate::field;
 use bytes::Bytes;
 use roaring::RoaringBitmap;
 use rtdb_value::error::{Anomaly, Result};
@@ -81,20 +82,20 @@ impl TimelineSegmentBlock {
         }
     }
 
-    fn row(&self, i: usize) -> TimelineSegmentRef<'_> {
-        TimelineSegmentRef {
-            from: self.froms[i],
-            to: self.tos[i],
-            payload: &self.payloads[i],
-        }
+    fn row(&self, i: usize) -> Option<TimelineSegmentRef<'_>> {
+        Some(TimelineSegmentRef {
+            from: *self.froms.get(i)?,
+            to: *self.tos.get(i)?,
+            payload: self.payloads.get(i)?,
+        })
     }
 
     pub fn point_at(&self, at: i64) -> Option<TimelineSegmentRef<'_>> {
         if !self.zone_map().may_contain_instant(at) {
             return None;
         }
-        let i = self.froms.partition_point(|&start| start <= at) - 1;
-        self.tos[i].is_none_or(|end| at < end).then(|| self.row(i))
+        let i = self.froms.partition_point(|&start| start <= at).checked_sub(1)?;
+        self.row(i).filter(|row| row.to.is_none_or(|end| at < end))
     }
 
     fn intersections(&self, from: i64, to: Option<i64>) -> std::ops::Range<usize> {
@@ -116,7 +117,7 @@ impl TimelineSegmentBlock {
         } else {
             0..0
         };
-        range.map(|i| self.row(i))
+        range.filter_map(|i| self.row(i))
     }
 
     pub fn put_interval(
@@ -159,30 +160,32 @@ impl TimelineSegmentBlock {
         let TimelineInterval { from, to } = interval;
         let mut range = self.intersections(from, to);
         // Include touching neighbours so both seams are normalized in one pass.
-        if range.start > 0 && self.tos[range.start - 1] == Some(from) {
-            range.start -= 1;
+        if let Some(before) = range.start.checked_sub(1)
+            && self.tos.get(before) == Some(&Some(from))
+        {
+            range.start = before;
         }
         if to.is_some() && self.froms.get(range.end).copied() == to {
             range.end += 1;
         }
         let mut patch = Self::new();
-        if !range.is_empty() && self.froms[range.start] < from {
-            patch.append(
-                self.froms[range.start],
-                Some(from),
-                self.payloads[range.start].clone(),
-            );
+        if !range.is_empty()
+            && let (Some(&start), Some(payload)) =
+                (self.froms.get(range.start), self.payloads.get(range.start))
+            && start < from
+        {
+            patch.append(start, Some(from), payload.clone());
         }
         if let Some(value) = replacement {
             patch.append(from, to, value);
         }
         if let Some(end) = to
             && !range.is_empty()
+            && let (Some(&last), Some(payload)) =
+                (self.tos.get(range.end - 1), self.payloads.get(range.end - 1))
+            && last.is_none_or(|t| end < t)
         {
-            let last = range.end - 1;
-            if self.tos[last].is_none_or(|t| end < t) {
-                patch.append(end, self.tos[last], self.payloads[last].clone());
-            }
+            patch.append(end, last, payload.clone());
         }
         if (self.froms.len() - range.len()) as u64 + patch.froms.len() as u64 > u32::MAX as u64 {
             return Err(invalid("too many timeline segments"));
@@ -249,37 +252,36 @@ impl TimelineSegmentBlock {
         else {
             return Err(invalid("timeline columns overflow"));
         };
-        let limit = bytes.len() - DIGEST;
-        if base > limit || Sha256::digest(&bytes[..limit])[..] != bytes[limit..] {
-            return Err(invalid("truncated or corrupt timeline block"));
+        let corrupt = || invalid("truncated or corrupt timeline block");
+        let (body, digest) = bytes.split_last_chunk::<DIGEST>().ok_or_else(corrupt)?;
+        let limit = body.len();
+        let columns = body.get(HEADER_LEN..base).ok_or_else(corrupt)?.as_chunks::<8>().0;
+        if Sha256::digest(body)[..] != digest[..] {
+            return Err(corrupt());
         }
+        let word = |index: usize| columns.get(index).copied().ok_or_else(corrupt);
         let mut block = Self::new();
         let mut start = 0;
         for i in 0..n {
-            let word = |index: usize| {
-                let pos = HEADER_LEN + 8 * index;
-                bytes[pos..pos + 8].try_into().unwrap()
-            };
-            let from = i64::from_le_bytes(word(i));
-            let raw = i64::from_le_bytes(word(n + i));
+            let from = i64::from_le_bytes(word(i)?);
+            let raw = i64::from_le_bytes(word(n + i)?);
             let to = decode_end(raw, i + 1 == n && map.max_to.is_none())?;
             TimelineInterval::new(from, to)?;
-            let stop = usize::try_from(u64::from_le_bytes(word(2 * n + i)))
+            let stop = usize::try_from(u64::from_le_bytes(word(2 * n + i)?))
                 .map_err(|_| invalid("timeline offset overflow"))?;
             if stop < start || stop > limit - base {
                 return Err(invalid("invalid timeline payload extent"));
             }
             let payload = bytes.slice(base + start..base + stop);
-            if i > 0 {
-                let prev = block.row(i - 1);
-                if prev
-                    .to
-                    .is_none_or(|end| end > from || (end == from && prev.payload == &payload[..]))
-                {
-                    return Err(invalid(
-                        "unordered, overlapping or unmerged timeline segments",
-                    ));
-                }
+            if i > 0
+                && block.row(i - 1).is_none_or(|prev| {
+                    prev.to
+                        .is_none_or(|end| end > from || (end == from && prev.payload == &payload[..]))
+                })
+            {
+                return Err(invalid(
+                    "unordered, overlapping or unmerged timeline segments",
+                ));
             }
             block.append(from, to, payload);
             start = stop;
@@ -300,19 +302,22 @@ fn decode_end(raw: i64, open: bool) -> Result<Option<i64>> {
 
 /// Verify only the fixed header. The rest of the block need not be present.
 pub fn decode_zone_map(bytes: &[u8]) -> Result<TimelineZoneMap> {
-    let header = bytes
-        .get(..HEADER_LEN)
-        .ok_or_else(|| invalid("truncated timeline header"))?;
-    if &header[..8] != MAGIC || Sha256::digest(&header[..32])[..] != header[32..] {
+    let truncated = || invalid("truncated timeline header");
+    let (fields, digest) = bytes
+        .split_first_chunk::<HEADER_LEN>()
+        .and_then(|(header, _)| header.split_last_chunk::<DIGEST>())
+        .ok_or_else(truncated)?;
+    let Some(mut fields) = fields
+        .strip_prefix(MAGIC)
+        .filter(|_| Sha256::digest(fields)[..] == digest[..])
+    else {
         return Err(invalid("invalid timeline header"));
-    }
-    let segment_count = u32::from_le_bytes(header[8..12].try_into().unwrap());
-    let flags = u32::from_le_bytes(header[12..16].try_into().unwrap());
-    let min_from = i64::from_le_bytes(header[16..24].try_into().unwrap());
-    let max_to = decode_end(
-        i64::from_le_bytes(header[24..32].try_into().unwrap()),
-        flags == 1,
-    )?;
+    };
+    let segment_count = field::u32_le(&mut fields).ok_or_else(truncated)?;
+    let flags = field::u32_le(&mut fields).ok_or_else(truncated)?;
+    let min_from = i64::from_le_bytes(field::array(&mut fields).ok_or_else(truncated)?);
+    let end = i64::from_le_bytes(field::array(&mut fields).ok_or_else(truncated)?);
+    let max_to = decode_end(end, flags == 1)?;
     if flags > 1 || (segment_count == 0 && (min_from != 0 || max_to != Some(0))) {
         return Err(invalid("invalid timeline summary"));
     }

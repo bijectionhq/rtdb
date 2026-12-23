@@ -68,6 +68,7 @@ pub(crate) fn contains_low(values: &[[u8; 2]], low: u16) -> bool {
 }
 
 /// Original positions in key order, grouping equal keys contiguously.
+#[allow(clippy::indexing_slicing, reason = "The order holds the positions of the keys.")]
 pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
     let mut order: Vec<_> = (0..keys.len()).collect();
     order.sort_unstable_by_key(|&index| &keys[index]);
@@ -95,7 +96,8 @@ pub(crate) fn compare16(a: &[u8; 16], b: &[u8; 16]) -> std::cmp::Ordering {
     };
     #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_feature = "neon"))))]
     let first = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(16);
-    if first < 16 { a[first].cmp(&b[first]) } else { std::cmp::Ordering::Equal }
+    // Equal keys have no first unequal byte, and nothing equals nothing.
+    a.get(first).cmp(&b.get(first))
 }
 
 #[cfg(test)]

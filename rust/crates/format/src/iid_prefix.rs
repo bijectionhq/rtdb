@@ -7,15 +7,15 @@ pub fn matching_iid_rows<'a>(
 ) -> impl Iterator<Item = (usize, usize)> + 'a {
     let mut cursor = 0;
     probes.iter().enumerate().flat_map(move |(index, target)| {
-        if keys.len() - cursor > 16 && keys[cursor + 15] < target.0 {
+        if keys.len() - cursor > 16 && keys.get(cursor + 15).is_some_and(|key| *key < target.0) {
             cursor += 16;
             let mut gap = 16;
-            while keys.len() - cursor > gap && keys[cursor + gap] < target.0 {
+            while keys.get(cursor + gap).is_some_and(|key| *key < target.0) {
                 cursor += gap + 1;
                 gap *= 2;
             }
             let end = keys.len().min(cursor + gap);
-            cursor += keys[cursor..end].partition_point(|key| *key < target.0);
+            cursor += keys.get(cursor..end).map_or(0, |gap| gap.partition_point(|key| *key < target.0));
         }
         let mut start = cursor;
         while let Some(key) = keys.get(cursor) {

@@ -30,17 +30,16 @@ impl KindId {
 }
 
 const fn valid_kind(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    if bytes.is_empty() || !bytes[0].is_ascii_lowercase() {
+    let [first, rest @ ..] = name.as_bytes() else { return false };
+    if !first.is_ascii_lowercase() {
         return false;
     }
-    let mut index = 1;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')) {
+    let mut left = rest;
+    while let [byte, rest @ ..] = left {
+        if !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(*byte, b'-' | b'_')) {
             return false;
         }
-        index += 1;
+        left = rest;
     }
     true
 }
@@ -197,8 +196,9 @@ impl FromStr for BuildId {
         }
         let mut bytes = [0u8; 16];
         for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
-                .map_err(|_| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")))?;
+            *slot = text.get(2 * index..2 * index + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")))?;
         }
         Ok(Self(bytes))
     }

@@ -94,7 +94,7 @@ impl CensusRegister {
             }
             group.selector.check().map_err(invalid)?;
         }
-        if groups.iter().enumerate().any(|(index, group)| groups[index + 1..].iter()
+        if groups.iter().enumerate().any(|(index, group)| groups.iter().skip(index + 1)
             .any(|other| other.table == group.table && other.selector.overlaps(&group.selector)))
         {
             return Err(invalid("Census groups must be disjoint"));

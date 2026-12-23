@@ -65,15 +65,15 @@ impl VectorSpec {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 14 || bytes[0] != 1 {
+        let Ok([1, method, a, b, c, d, recall @ ..]) = <[u8; 14]>::try_from(bytes) else {
             return Err(Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"));
-        }
-        let method = match bytes[1] {
+        };
+        let method = match method {
             1 => Method::Ivf,
             _ => return Err(Anomaly::from_code(INVALID_SPEC, "Unknown vector index method tag")),
         };
-        let dimensions = u32::from_be_bytes(bytes[2..6].try_into().unwrap());
-        let recall = f64::from_bits(u64::from_be_bytes(bytes[6..14].try_into().unwrap()));
+        let dimensions = u32::from_be_bytes([a, b, c, d]);
+        let recall = f64::from_bits(u64::from_be_bytes(recall));
         let spec = Self { dimensions, method, recall };
         spec.check()?;
         Ok(spec)

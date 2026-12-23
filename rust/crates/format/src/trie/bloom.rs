@@ -8,9 +8,8 @@ const MAX_BITS: u32 = 1 << 24;
 
 /// The two halves of an IID, little-endian.
 fn halves(iid: &Iid) -> (u64, u64) {
-    let (low, high) = iid.0.split_at(8);
-    let half = |bytes: &[u8]| u64::from_le_bytes(std::array::from_fn(|i| bytes[i]));
-    (half(low), half(high))
+    let whole = u128::from_le_bytes(iid.0);
+    (whole as u64, (whole >> 64) as u64)
 }
 
 /// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
