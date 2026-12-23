@@ -715,7 +715,7 @@ fn work_patch_endpoint<'work>(endpoint: crate::PatchEndpoint, columns: &Columns<
         crate::PatchEndpoint::Default => work.copy_text("nil"),
         crate::PatchEndpoint::CurrentTime => work.copy_text("[:now (current-timestamp)]"),
         crate::PatchEndpoint::At(dt) => {
-            let rendered = form(&dt.to_expr(), columns, work)?;
+            let rendered = form(&dt.to_expr()?, columns, work)?;
             work.pieces(&[RenderPiece::Text("[:literal "), RenderPiece::Text(rendered.as_str()), RenderPiece::Text("]")])
         }
         crate::PatchEndpoint::Parameter(index) => {

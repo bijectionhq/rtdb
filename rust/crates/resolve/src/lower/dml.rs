@@ -82,7 +82,7 @@ fn lower_dml(dml: Dml) -> Result<Lowered> {
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("PATCH requires _id")); }
             let (from, to) = patch_endpoints(valid_time)?;
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
-            let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true))), ("_valid_to", instant_cast(to.to_expr(false)))].into_iter()
+            let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true)?)), ("_valid_to", instant_cast(to.to_expr(false)?))].into_iter()
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
             rows(table, Arc::new(input.project(expressions)?), RowKind::Patch, None)
         }
@@ -94,8 +94,8 @@ fn lower_dml(dml: Dml) -> Result<Lowered> {
 /// The put carries no `_iid`: the resolver keys each row by the patched document's `_id`.
 pub fn patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, iids: Option<BTreeSet<Iid>>, catalog: &dyn Catalog) -> Result<RowWrite> {
     let (from, to) = patch_endpoints(valid_time)?;
-    let from_expr = from.to_expr(true);
-    let to_expr = to.to_expr(false);
+    let from_expr = from.to_expr(true)?;
+    let to_expr = to.to_expr(false)?;
     let new_iid = input.schema().fields().iter().find(|field| field.name == "_iid").ok_or_else(|| invalid("PATCH input has no IID"))?.expression();
     let new_doc = input.schema().fields().iter().find(|field| field.name == "doc").ok_or_else(|| invalid("PATCH input has no document"))?.expression();
     let mut binder = allocator(&input)?;

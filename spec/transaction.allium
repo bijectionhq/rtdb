@@ -243,6 +243,7 @@
 -- A native document Put or Insert with inverted validity bounds reports the target table with the bounds.
 -- The invalid entity ID diagnostic names a date as `date` for both calendar objects and admitted date cells.
 -- SQL PATCH accumulates admitted documents in the input's order and omits absent fields while retaining explicit nulls.
+-- A PATCH whose valid-time bound is outside the microsecond timestamp range is refused, never moved to the end of the range.
 -- The builder funds each selected cell before decoding, and funds retained row and field storage before allocation.
 -- The row and Arrow representations both remain funded while the normalized argument is built.
 -- A failed input pull or fund acquisition settles before the patch is applied.

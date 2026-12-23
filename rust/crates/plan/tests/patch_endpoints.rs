@@ -76,3 +76,19 @@ fn typed_patch_endpoints_reject_non_temporal_values_and_track_parameter_indices(
     let ts = PatchDateTime::from_instant(Instant::new(100, 0).unwrap());
     assert_eq!(ts.resolve(ZoneId::utc()).unwrap(), Instant::new(100, 0).unwrap());
 }
+
+#[test]
+fn an_endpoint_that_no_microsecond_literal_holds_is_refused() {
+    let seconds = i64::MAX / 1_000_000 + 1;
+    for zone in [Some("UTC".to_owned()), None] {
+        for value in [seconds, -seconds] {
+            let far = V::Timestamp { value, unit: U::Second, timezone: zone.clone() };
+            let endpoint = PatchEndpoint::At(PatchDateTime::from_value(&far).unwrap());
+            assert!(endpoint.to_expr(true).is_err(), "{far:?}");
+        }
+        let near = V::Timestamp { value: seconds - 1, unit: U::Second, timezone: zone.clone() };
+        let endpoint = PatchEndpoint::At(PatchDateTime::from_value(&near).unwrap());
+        assert_eq!(endpoint.to_expr(true).unwrap(),
+            rtdb_plan::Expr::Literal(V::Timestamp { value: (seconds - 1) * 1_000_000, unit: U::Microsecond, timezone: zone }));
+    }
+}

@@ -3,7 +3,7 @@
 //! No `Value::Keyword("now")` sentinel, no `from_expr`, and no `Null`/`false` fallback.
 
 use rtdb_value::{
-    calendar::{CivilDate, CivilDateTime},
+    calendar::{CivilDate, CivilDateTime, MILLIS_PER_DAY},
     error::{Anomaly, Result},
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -85,16 +85,13 @@ impl PatchDateTime {
         }
     }
 
-    /// Converts this typed datetime back to an [`Expr`] for temporal scan filters / projections.
-    pub fn to_expr(self) -> Expr {
-        match self {
+    /// Converts this typed datetime back to an [`Expr`] for temporal scan filters / projections. A datetime that the
+    /// literal cannot hold is refused.
+    pub fn to_expr(self) -> Result<Expr> {
+        Ok(match self {
             Self::Instant(instant) => {
-                let micros = instant
-                    .as_micros()
-                    .map(|t| t.0)
-                    .unwrap_or(if instant.seconds() < 0 { i64::MIN } else { i64::MAX });
                 Expr::Literal(Value::Timestamp {
-                    value: micros,
+                    value: instant.as_micros()?.0,
                     unit: TimeUnit::Microsecond,
                     timezone: Some("UTC".into()),
                 })
@@ -103,19 +100,18 @@ impl PatchDateTime {
                 if let Ok(days) = i32::try_from(epoch_day) {
                     Expr::Literal(Value::DateDay(days))
                 } else {
-                    Expr::Literal(Value::DateMilli(epoch_day.saturating_mul(86_400_000)))
+                    Expr::Literal(Value::DateMilli(epoch_day.checked_mul(MILLIS_PER_DAY).ok_or_else(far_date)?))
                 }
             }
             Self::LocalDateTime { epoch_day, nano_of_day } => {
-                let secs = epoch_day.saturating_mul(86_400).saturating_add((nano_of_day / 1_000_000_000) as i64);
-                let micros = secs.saturating_mul(1_000_000).saturating_add(((nano_of_day % 1_000_000_000) / 1_000) as i64);
+                let local = CivilDateTime::new(CivilDate::from_epoch_day(epoch_day)?, nano_of_day)?;
                 Expr::Literal(Value::Timestamp {
-                    value: micros,
+                    value: Instant::new(local.epoch_second(), local.nano())?.as_micros()?.0,
                     unit: TimeUnit::Microsecond,
                     timezone: None,
                 })
             }
-        }
+        })
     }
 }
 
@@ -142,30 +138,29 @@ impl PatchEndpoint {
     }
 
     /// Converts this endpoint into an expression for downstream temporal scan bounds / COALESCE.
-    pub fn to_expr(self, lower: bool) -> Expr {
+    pub fn to_expr(self, lower: bool) -> Result<Expr> {
         let instant_type = LogicalType::Scalar(ScalarType::Timestamp {
             unit: TimeUnit::Microsecond,
             timezone: Some("UTC".into()),
         });
-        match self {
+        Ok(match self {
             Self::Default if !lower => Expr::Literal(Value::Timestamp {
                 value: i64::MAX,
                 unit: TimeUnit::Microsecond,
                 timezone: Some("UTC".into()),
             }),
-            Self::Default | Self::CurrentTime => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])
-                .unwrap_or_else(|_| Expr::Literal(Value::Timestamp {
-                    value: 0,
-                    unit: TimeUnit::Microsecond,
-                    timezone: Some("UTC".into()),
-                })),
-            Self::At(dt) => dt.to_expr(),
+            Self::Default | Self::CurrentTime => Expr::call(crate::ScalarId::CurrentTimestamp, vec![])?,
+            Self::At(dt) => dt.to_expr()?,
             Self::Parameter(idx) => Expr::Parameter {
                 index: idx.0,
                 data_type: LogicalType::Nothing,
             },
-        }
+        })
     }
+}
+
+fn far_date() -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::DATE_OUT_OF_RANGE, "The date is too far away for a millisecond date")
 }
 
 fn invalid_endpoint() -> Anomaly {
