@@ -25,6 +25,8 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
+use crate::variance_places;
+
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
 
 /// Types one aggregate through its single `AggregateDef` (`rtdb_lang::aggregate::output_type_for`).
@@ -218,9 +220,9 @@ impl ScalarAccumulator {
             if let Ok(square) = i64::try_from(square) {
                 sum.add_integer(square, 1);
             } else {
-                // Each part has 52 bits or fewer, so it is a double exactly.
-                for place in [0, 52, 104] {
-                    sum.add_float((((square >> place) & ((1 << 52) - 1)) << place) as f64, 1);
+                // Each part is an integer of at most 52 bits times a power of two, so it is a double exactly.
+                for part in <[u128; 3]>::from(variance_places::split_square(value.unsigned_abs())) {
+                    sum.add_float(part as f64, 1);
                 }
             }
         } else {
@@ -543,21 +545,21 @@ impl ScalarAccumulator {
 }
 
 /// The exact value of a finite linear measure, as an integer times a power of two.
-fn dyadic(state: &ScalarState) -> Option<(BigInt, i64)> {
+fn dyadic(state: &ScalarState) -> Option<(BigInt, i32)> {
     let ScalarState::Linear(sum, _) = state else { return None; };
     let text = sum.exact_text()?;
     let (digits, exponent) = text.split_once('@')?;
     Some((BigInt::parse_bytes(digits.as_bytes(), 16)?, exponent.parse().ok()?))
 }
 
-/// `(count * squares - sum * sum) / (count * divisor)`, rounded once.
-fn spread(count: i64, (sum, sum_place): (BigInt, i64), (squares, squares_place): (BigInt, i64), divisor: i64) -> Option<f64> {
-    let place = squares_place.min(2 * sum_place);
-    let mut numerator = ((squares * count) << u64::try_from(squares_place - place).ok()?)
-        - ((&sum * &sum) << u64::try_from(2 * sum_place - place).ok()?);
-    let mut denominator = BigInt::from(count) * divisor;
-    if place < 0 { denominator <<= place.unsigned_abs(); } else { numerator <<= place.unsigned_abs(); }
-    Ratio::new_raw(numerator, denominator).to_f64()
+/// `(count * squares - sum * sum) / (count * divisor)`, rounded once. The shifts are verified
+/// (`variance_places::places`, law `one_quotient`); inputs that share a power of two leave it squared in the numerator
+/// (Lean `Aggregates.spread_scaled`).
+fn spread(count: i64, (sum, sum_place): (BigInt, i32), (squares, squares_place): (BigInt, i32), divisor: i64) -> Option<f64> {
+    let places = variance_places::places(sum_place, squares_place);
+    let numerator = ((squares * count) << places.squares) - ((&sum * &sum) << places.product);
+    let denominator = BigInt::from(count) * divisor;
+    Ratio::new_raw(numerator << places.numerator, denominator << places.denominator).to_f64()
 }
 
 /// A finished duration SUM or AVG: the exact value narrowed once to the duration range (verified `sum_total::narrow`,

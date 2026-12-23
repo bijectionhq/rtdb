@@ -1,0 +1,84 @@
+{
+  "summary": "The exact parts of a variance: split_square gives the square of an integer as three doubles that add up to it, and places aligns the exact sum and the exact sum of squares, so the quotient of the shifted integers is the variance of the sums (one_quotient).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::variance_places::split_square": "rust/crates/query-operators/src/variance_places.rs",
+    "proof::variance_places::places": "rust/crates/query-operators/src/variance_places.rs",
+    "proof::laws::one_quotient": "verification/verus/variance_places/laws.rs"
+  },
+  "controls": {
+    "a_square_loses_its_middle": {
+      "defect": "The middle 52 bits of the square of a large integer enter the sum as its low bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "find": "(low, middle * PART, high",
+          "replace": "(low, middle, high"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "function": "split_square",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_square_part_is_too_wide": {
+      "defect": "The high part of a square keeps the middle bits, and as a double it is rounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "find": "rest % PART, rest / PART);",
+          "replace": "0, rest / PART + rest % PART);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "function": "split_square",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_sum_is_placed_once": {
+      "defect": "The square of a sum keeps the place of the sum itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "find": "(2 * sum as i64, squares as i64)",
+          "replace": "(sum as i64, squares as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "function": "places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_place_multiplies": {
+      "defect": "A variance of small fractions is not divided by the place that its sums share.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "find": "if place < 0 { (-place) as u64 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/variance_places.rs",
+          "function": "places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -314,6 +314,27 @@ theorem spread_perm {xs ys : List Int} (h : xs.Perm ys) : spread xs = spread ys 
   unfold spread
   rw [h.length_eq, squares_perm h, total_perm h]
 
+/-- Inputs that count units of `k` total `k` times as much. -/
+theorem total_scaled (k : Int) : ∀ xs : List Int, total (xs.map (k * ·)) = k * total xs
+  | [] => by simp [total]
+  | x :: xs => by
+    show k * x + total (xs.map (k * ·)) = k * (x + total xs)
+    rw [total_scaled k xs, Int.mul_add]
+
+theorem squares_scaled (k : Int) : ∀ xs : List Int, squares (xs.map (k * ·)) = k * k * squares xs
+  | [] => by simp [squares]
+  | x :: xs => by
+    show (k * x) * (k * x) + squares (xs.map (k * ·)) = k * k * (x * x + squares xs)
+    rw [squares_scaled k xs]
+    grind
+
+/-- A finite double is an integer times a power of two, so the numerator over doubles is the numerator over integers
+times the square of their common unit. Rust `variance_places::places` shifts by it. -/
+theorem spread_scaled (k : Int) (xs : List Int) : spread (xs.map (k * ·)) = k * k * spread xs := by
+  unfold spread
+  rw [List.length_map, squares_scaled, total_scaled]
+  grind
+
 /-! ### MIN and MAX -/
 
 /-- Whether MIN (`minimum`) or MAX replaces its candidate, given the new value's order against it (`none`: no

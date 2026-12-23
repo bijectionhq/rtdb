@@ -501,18 +501,8 @@ fn cast_to_i128(value: &Value) -> Result<i128> {
     match value {
         Value::Bool(b) => Ok(i128::from(*b)),
         Value::Oid(o) | Value::RegClass(o) | Value::RegProc(o) => Ok(i128::from(*o)),
-        Value::F32(f) => {
-            if !f.is_finite() {
-                return Err(overflow());
-            }
-            Ok(f.trunc() as i128)
-        }
-        Value::F64(f) => {
-            if !f.is_finite() {
-                return Err(overflow());
-            }
-            Ok(f.trunc() as i128)
-        }
+        Value::F32(f) => rtdb_value::numeric::float_integer(f64::from(*f)),
+        Value::F64(f) => rtdb_value::numeric::float_integer(*f),
         Value::Decimal(d) => rtdb_value::numeric::decimal_integer(d),
         Value::Utf8(s) => s
             .trim()

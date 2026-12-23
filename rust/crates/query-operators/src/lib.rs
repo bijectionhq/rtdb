@@ -76,6 +76,7 @@ pub mod mark;
 pub mod join_key;
 mod join_sides;
 mod run_starts;
+mod variance_places;
 mod window_target;
 mod join_storage;
 pub mod theta;
