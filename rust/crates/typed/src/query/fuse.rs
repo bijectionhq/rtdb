@@ -358,7 +358,7 @@ mod tests {
         });
         let vector_window = Answer::Nearest {
             page: RankedPage { rows: vec![((near.clone(), ()), F64(0.0))], resume: None, footprint: (&predicate).into(), meta: None },
-            served: crate::query::VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 4, beyond: 1 },
+            served: crate::query::VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 4, beyond: 1, after_approximate: false },
         };
         let column = |table: &TableName, index: &str| (table.name == "docs" && index == "near").then(|| "v".to_owned());
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
@@ -622,7 +622,7 @@ mod tests {
                 page: RankedPage { rows: vec![], resume: None, footprint: (&docs).into(), meta: None },
                 served: crate::query::VectorServed {
                     route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true,
-                    bound: F64(2.0), examined: 1, beyond: 1,
+                    bound: F64(2.0), examined: 1, beyond: 1, after_approximate: false,
                 },
             };
             query.fuse_rank(cut, None, |_, _| Some("v".into()), [answer(first.clone(), staged), answer(other, origin), near])

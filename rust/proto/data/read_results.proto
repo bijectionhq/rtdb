@@ -174,7 +174,9 @@ message VectorServed {
   // Nearness mode requested by the query.
   Mode mode = 1;
   double recall_target = 2;
-  // Every eligible vector with a defined cosine distance was scored.
+  // This page left out no eligible vector that ranks between its cursor and its last hit.
+  // It speaks of this page alone. All pages of a read are exact together only when each page
+  // is exact and none sets after_approximate.
   bool exact = 3;
   // Inclusive lower bound on omitted cosine distances, in [0, 2].
   // The bound is 2 when no candidate was omitted.
@@ -193,6 +195,9 @@ message VectorServed {
     ROUTE_ROUTER = 5;
   }
   Route route = 7;
+  // An earlier page of this continuation was approximate, and a row that it left out does not come later.
+  // The cursor carries this from page to page.
+  bool after_approximate = 8;
 }
 
 // The single staged index whose coverage a writer is asked to observe.

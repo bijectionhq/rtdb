@@ -1523,7 +1523,7 @@ mod tests {
         visible.push(vector_row(b"a", b"p", [1.0, 0.0]));
         let mut read = vector_query(Some(Nearness::Exact));
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
-        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0, after_approximate: false });
         assert_eq!(first.rows[0].0.0.place.as_slice(), b"p");
         assert_eq!(first.rows[0].1, F64(0.0));
         let cursor = first.resume.unwrap();
@@ -1550,7 +1550,7 @@ mod tests {
         visible.push(vector_row(b"winner", b"p", [1.0, 0.0]));
         let (page, served) = vector_page(&vector_query(Some(mode)), &visible, &[]).unwrap();
         assert_eq!(page.rows[0].0.0.id, b"winner");
-        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0, after_approximate: false });
     }
 
     #[test]
@@ -1593,6 +1593,30 @@ mod tests {
         ranking.add(&visible[0].0, &visible[0].1, None, &mut Workspace::unlimited()).unwrap();
         let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
         assert_eq!(error.expected_calibration_bound(), None);
+    }
+
+    #[test]
+    fn every_page_after_an_approximate_one_says_so() {
+        let definition = vector_def();
+        let visible = [vector_row(b"a", b"p", [1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0]), vector_row(b"c", b"p", [-1.0, 0.0])];
+        for (first_bound, approximate) in [(Some(0.5), true), (None, false)] {
+            let mut read = vector_query(Some(Nearness::Approximate { recall: F64(0.95) }));
+            let mut seen = Vec::new();
+            for bound in [first_bound, None, None] {
+                let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+                let mut ranking = ranking.calibrated();
+                for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
+                let Answer::Nearest { page, served } = ranking.finish_calibrated(bound).unwrap() else { unreachable!() };
+                seen.push((page.rows[0].0.0.id.clone(), served.exact, served.after_approximate));
+                let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
+                *after = page.resume;
+            }
+            assert_eq!(seen, [
+                (b"a".to_vec(), !approximate, false),
+                (b"b".to_vec(), true, approximate),
+                (b"c".to_vec(), true, approximate),
+            ]);
+        }
     }
 
     #[test]
@@ -1665,7 +1689,7 @@ mod tests {
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
         let ids: Vec<_> = first.rows.iter().map(|((row, ()), _)| row.id.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()], "distance exactly at the ceiling is included");
-        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200, after_approximate: false });
         let mut next = read.clone();
         let Shape::Vector { after, .. } = &mut next.shape else { unreachable!() };
         *after = first.resume.clone();
@@ -1751,7 +1775,7 @@ mod tests {
         let (page, served) = vector_page(&read, &visible, &staged).unwrap();
         assert_eq!(page.rows[0].0.0.id.as_slice(), b"c");
         assert_eq!(page.rows[0].1, F64(0.0));
-        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0 });
+        assert_eq!(served, VectorServed { route: crate::query::VectorRoute::Unknown, mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0, after_approximate: false });
 
         let large: Vec<_> = (0u16..257).map(|id| vector_row(&id.to_be_bytes(), b"p", [1.0, 0.0])).collect();
         assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, rtdb_index::errors::VECTOR_WORK.name);

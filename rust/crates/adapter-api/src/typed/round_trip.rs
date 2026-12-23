@@ -668,6 +668,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         bound: F64(0.6),
         examined: 7,
         beyond: 3,
+        after_approximate: true,
     };
     let fused = RankedPage {
         rows: vec![(

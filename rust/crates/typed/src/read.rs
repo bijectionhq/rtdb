@@ -2672,7 +2672,6 @@ async fn spatial_answer<S: SectionSource>(
             properties: &props,
             allow_cost_alternatives: allow_cost,
             exact_requested: true,
-            paged: false,
             empty_places: places.is_empty(),
             has_active_router: false,
             router_forced_exact: false,
@@ -3027,7 +3026,7 @@ async fn vector_page<S: RankedPageSource>(
     };
     let mode = Nearness::resolve(*near, *recall);
     let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
-    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() && after.is_none() {
+    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() {
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
             if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
@@ -3051,7 +3050,6 @@ async fn vector_page<S: RankedPageSource>(
         properties: &rank_props,
         allow_cost_alternatives: allow_cost,
         exact_requested: mode.requires_exact(),
-        paged: after.is_some(),
         empty_places: places.is_empty(),
         has_active_router: !active.is_empty(),
         router_forced_exact: false,
@@ -3389,7 +3387,6 @@ async fn text_page<S: RankedPageSource>(
             properties: &props,
             allow_cost_alternatives: allow_cost,
             exact_requested: true,
-            paged: false,
             empty_places: places.is_empty(),
             has_active_router: false,
             router_forced_exact: false,

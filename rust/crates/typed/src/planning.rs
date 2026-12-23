@@ -2796,15 +2796,16 @@ pub struct RankPlanInputs<'a> {
     pub properties: &'a Properties,
     pub allow_cost_alternatives: bool,
     pub exact_requested: bool,
-    pub paged: bool,
     pub empty_places: bool,
     pub has_active_router: bool,
     pub router_forced_exact: bool,
 }
 
 /// Choose the bounded physical ranking strategy strictly from authoritative
-/// algebra [`Properties`], disclosure, pagination, and active router state
+/// algebra [`Properties`], disclosure, and active router state
 /// (`C03-1`, `C03-4`, `F16-05`, `F16-12`).
+///
+/// A continuation ranks as its first page did. The generation its cursor binds names the routers of that page.
 pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
     let disclosure = &inputs.properties.disclosure;
     match inputs.kind {
@@ -2817,19 +2818,6 @@ pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
                     [RejectedCandidate::new(
                         PhysicalStrategy::RankVectorApproximate,
                         RejectionReason::RequiresExactAnswer,
-                    )],
-                )
-                .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
-                return PlanChoice { plan: RankStrategy::VectorExact { exact_fallback: None }, receipt };
-            }
-            if inputs.paged {
-                let receipt = PlanReceipt::with_rejected(
-                    PlanDomain::Rank,
-                    PhysicalStrategy::RankVectorExact,
-                    SelectionBasis::OnlyLegalCandidate,
-                    [RejectedCandidate::new(
-                        PhysicalStrategy::RankVectorApproximate,
-                        RejectionReason::ContinuationForbidsApproximate,
                     )],
                 )
                 .sanitize_for_disclosure(disclosure, inputs.allow_cost_alternatives);
@@ -3292,7 +3280,7 @@ mod tests {
         // F16-05: data-dependent HigherEstimatedCost for JoinRuns is stripped under per-row disclosure.
         assert!(access.receipt.rejected.iter().all(|c| !c.reason.is_data_dependent()));
 
-        // Vector approximate ranking is disallowed when exact requested, paged, or per-row scoped.
+        // Vector approximate ranking is disallowed when exact requested or per-row scoped.
         let ranked_props = Properties::ranked(
             RankOrder::VectorDistance,
             Approximation::Exact,
@@ -3306,7 +3294,6 @@ mod tests {
             properties: &ranked_props,
             allow_cost_alternatives: false,
             exact_requested: false,
-            paged: false,
             empty_places: false,
             has_active_router: true,
             router_forced_exact: false,
@@ -3337,19 +3324,11 @@ mod tests {
             properties: &public_ranked,
             allow_cost_alternatives: true,
             exact_requested: false,
-            paged: true,
             empty_places: false,
             has_active_router: true,
             router_forced_exact: false,
         });
-        assert_eq!(paged_rank.plan, RankStrategy::VectorExact { exact_fallback: None });
-        assert_eq!(
-            paged_rank.receipt.rejected,
-            vec![RejectedCandidate::new(
-                PhysicalStrategy::RankVectorApproximate,
-                RejectionReason::ContinuationForbidsApproximate,
-            )]
-        );
+        assert_eq!(paged_rank.plan, RankStrategy::VectorApproximate, "a continuation keeps the routers of its first page");
 
         // Erasure-unit-sensitive grouping rejects MaintainedDelta and RetainedPages before cost.
         let erasable = Properties::index_scan(

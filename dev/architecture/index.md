@@ -183,6 +183,8 @@ Any other lost row is a defect.
 | Fused | A row outside the best 128 of every component, and what an approximate component leaves out | A row within the best 128 of a component | `truncated` and the vector report of each component |
 
 `exact` speaks of its page alone: a page after an approximate one can be exact and still follow a page that left a row out.
+The cursor carries that fact, and such a page sets `after_approximate`.
+All pages together are exact only when each is `exact` and none sets `after_approximate`.
 The router's bound for a cell is lowered by a slack above the rounding of the projections at 4,096 dimensions (`split_distance`), and SQL lowers it again for the rounding to float32 (`sql_lower_bound`).
 No proof covers either slack.
 

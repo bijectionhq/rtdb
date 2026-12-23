@@ -4632,7 +4632,7 @@ mod tests {
             exact: true,
             bound: F64(2.0),
             examined: 20_000, // > 16_384 old cliff!
-            beyond: 0,
+            beyond: 0, after_approximate: false,
         };
         let mk_vec_row = |i: usize| {
             mk_row(
@@ -4900,7 +4900,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 1,
-                    beyond: 0,
+                    beyond: 0, after_approximate: false,
                 }),
             )
             .unwrap();
@@ -4982,7 +4982,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 0,
-                    beyond: 0,
+                    beyond: 0, after_approximate: false,
                 }),
             )
             .unwrap();
@@ -5102,7 +5102,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 2,
-                    beyond: 0,
+                    beyond: 0, after_approximate: false,
                 }),
             )
             .unwrap();
@@ -5173,7 +5173,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 2,
-                    beyond: 0,
+                    beyond: 0, after_approximate: false,
                 }),
             )
             .unwrap();
@@ -5192,7 +5192,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 2,
-                    beyond: 0,
+                    beyond: 0, after_approximate: false,
                 }),
             ),
             Err(RefillReason::IndexVersionChanged),
@@ -5235,7 +5235,7 @@ mod tests {
                 exact: true,
                 bound: F64(2.0),
                 examined: 1,
-                beyond: 0,
+                beyond: 0, after_approximate: false,
             }),
         )
         .unwrap();
@@ -5315,7 +5315,7 @@ mod tests {
             exact: true,
             bound: F64(2.0),
             examined: 1,
-            beyond: 0,
+            beyond: 0, after_approximate: false,
         };
         let seed_page = RankedPage {
             rows: vec![((r1.clone(), origin(1)), F64(0.0))],
@@ -5427,7 +5427,7 @@ mod tests {
         };
         let served = Some(VectorServed {
             route: crate::query::VectorRoute::Flat, mode: Nearness::Exact, exact: true,
-            bound: F64(2.0), examined: 1, beyond: 0,
+            bound: F64(2.0), examined: 1, beyond: 0, after_approximate: false,
         });
         let text_page = |body: &str| {
             let row = row(body);
@@ -5600,7 +5600,7 @@ mod tests {
                 exact: true,
                 bound: F64(2.0),
                 examined: 1,
-                beyond: 0,
+                beyond: 0, after_approximate: false,
             }),
         )
         .unwrap();
@@ -5643,7 +5643,7 @@ mod tests {
     fn exact_report(examined: u64) -> VectorServed {
         VectorServed {
             route: crate::query::VectorRoute::Flat, mode: Nearness::Exact, exact: true,
-            bound: F64(2.0), examined, beyond: 0,
+            bound: F64(2.0), examined, beyond: 0, after_approximate: false,
         }
     }
 
@@ -6120,7 +6120,7 @@ mod tests {
             exact: true,
             bound: F64(2.0),
             examined: 1,
-            beyond: 0,
+            beyond: 0, after_approximate: false,
         };
 
         // A certified first pair is not a complete joined answer.
@@ -6461,7 +6461,7 @@ mod tests {
                     meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
                 }, Some(VectorServed {
                     route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true,
-                    bound: F64(2.0), examined: 1, beyond: 0,
+                    bound: F64(2.0), examined: 1, beyond: 0, after_approximate: false,
                 })).unwrap();
                 let described = Described {
                     def: TableDef {
@@ -6518,7 +6518,7 @@ mod tests {
             exact: true,
             bound: F64(2.0),
             examined: 1,
-            beyond: 0,
+            beyond: 0, after_approximate: false,
         };
         let left_row = mk_row(
             "c1",

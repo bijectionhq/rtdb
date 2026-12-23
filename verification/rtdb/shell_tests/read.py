@@ -1160,6 +1160,10 @@ class ReadShellTests(ShellCase):
              "if handle.position < before.floor {", ("if handle.position <= before.floor {",)),
             ("history collection preserves only held addresses in retained cuts",
              "Some(cut) if cut >= floor => {", ("Some(cut) if cut > floor => {",)),
+            ("a continued vector page reads the routers of its first page",
+             "!places.is_empty() && !mode.requires_exact() {", ("!places.is_empty() && !mode.requires_exact() && after.as_ref().is_none() {",)),
+            ("the cursor of an approximate page tells every later page",
+             "if after_approximate { ranking = approximate; }", ("",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)

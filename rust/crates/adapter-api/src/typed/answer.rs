@@ -846,6 +846,9 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
         Ok(Route::Router) if allows_router => VectorRoute::Router,
         _ => return Err(invalid("missing or inconsistent vector execution route")),
     };
+    if served.after_approximate && route != VectorRoute::Router {
+        return Err(invalid("only a routed vector page follows an approximate page"));
+    }
     Ok(VectorServed {
         route,
         mode,
@@ -853,6 +856,7 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
         bound: F64(served.bound),
         examined: served.examined,
         beyond: served.beyond,
+        after_approximate: served.after_approximate,
     })
 }
 
@@ -966,6 +970,7 @@ mod tests {
                     bound: F64(2.0),
                     examined: 0,
                     beyond: 0,
+                    after_approximate: false,
                 },
             },
             section_footprint: None,
@@ -984,6 +989,7 @@ mod tests {
             assert!(vector_served(Some(&served)).is_err());
         }
         served.route = Route::Flat as i32;
+        assert!(vector_served(Some(&proto::VectorServed { after_approximate: true, ..served.clone() })).is_err());
         assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_typed::query::VectorRoute::Flat);
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
         assert_eq!(
@@ -1220,6 +1226,7 @@ mod tests {
                     exact: true,
                     examined: 5,
                     beyond: 0,
+                    after_approximate: false,
                     bound: F64(0.5),
                 },
             },

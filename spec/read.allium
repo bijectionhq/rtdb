@@ -188,7 +188,7 @@
 -- Compositional query operators carry delivered properties across order, identity, multiplicity, valid time, disclosure, dependency, approximation, continuation and bounds, and refuse composition before reading when requirements are unmet.
 -- An ungrouped join encoded with a copy count carries CountedBag multiplicity and refuses unweighted downstream composition unless expanded or weighted explicitly.
 -- A post-join predicate never pushes into the right side of a left or anti join, and semi or anti joins expose no right columns downstream.
--- Exact fallback and recall-bounded approximation are mutually exclusive, and recall-bounded rankings forbid paged continuation.
+-- Exact fallback and recall-bounded approximation are mutually exclusive, and a plan composed over a recall-bounded ranking forbids paged continuation.
 -- Unified physical planning across scans, joins, grouping and ranking derives legal candidates strictly from admitted algebra properties, disclosure, order, exactness, staging and memory bounds before comparing costs.
 -- Committed statistics steer costed selection only for unrestricted public clear inputs without stale or staged overlays, and missing, stale, staged or withheld estimates trigger deterministic static fallback with total-order tie-breaking.
 -- Every physical plan emits a bounded closed-vocabulary receipt naming its chosen strategy, selection basis and rejected alternatives, stripped on refused reads and sanitized of data-dependent rejection details on protected, erasable, expiring or guard-scoped reads.
@@ -966,6 +966,10 @@ entity TypedRead {
     -- An earlier calibrated stop reports its own lesser omitted bound and needs the requested recall fraction of the effective limit rounded up in hits strictly below that bound.
     -- The first-page certificate fixes the probed cells independently of the cursor.
     -- Recount strict hits in the resumed window before serving an approximate continuation or refuse it.
+    -- A continuation reads the same active routers as its first page, because its cursor binds their identities as the index generation.
+    -- Exact speaks of one page: it leaves out no eligible vector that ranks between its cursor and its last hit.
+    -- The cursor of an approximate page binds that fact into its ranking, and every later page of the continuation reports after_approximate.
+    -- A fused page ranks its component windows from their start on every page, so no component reports after_approximate.
     -- An equal distance can still displace the boundary by identity and contributes no certified hit.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Each vector component records physical execution independently of optional QueryWork, including in fusion and replay.
@@ -974,7 +978,7 @@ entity TypedRead {
     -- The wire distinguishes an explicitly unknown route from observed flat execution and rejects absent, unknown, unrecognized or contradictory route fields.
     -- Fused work omits a summary cause when components report different causes or any component is approximate.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound, examined count and count strictly beyond the distance ceiling even when empty.
-    -- A recorded vector and every vector slot of a fusion compare all five report fields, independently of physical route.
+    -- A recorded vector and every vector slot of a fusion compare the mode, exactness, bound, examined count and count beyond the ceiling, independently of physical route and of after_approximate.
     -- Equal winners and continuation do not excuse an off-page candidate crossing the ceiling.
     -- After a possible change, exact and approximate vector guards both replay the signed ranking at the assigned clock, including scope, masks and staged expiry.
     -- Missing required owner evidence cannot authorize a row-only replacement replay.

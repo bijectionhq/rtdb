@@ -744,6 +744,7 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
     proto::VectorServed {
         route: route as i32,
         mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined, beyond: served.beyond,
+        after_approximate: served.after_approximate,
     }
 }
 

@@ -256,10 +256,15 @@ impl<R: Clone> VectorRanking<'_, R> {
         extra_side_bytes: u64,
     ) -> Result<Answer<(Row, R)>> {
         let side = self.window.vector_side_bytes(extra_side_bytes)?;
-        Ok(Answer::Nearest {
-            page: self.window.finish_bounded(None, footprint, meta, side)?,
-            served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
-        })
+        let served = self.served(true, 2.0);
+        Ok(Answer::Nearest { page: self.window.finish_bounded(None, footprint, meta, side)?, served })
+    }
+
+    fn served(&self, exact: bool, bound: f64) -> VectorServed {
+        VectorServed {
+            route: crate::query::VectorRoute::Unknown, mode: self.mode, exact, bound: F64(bound),
+            examined: self.examined, beyond: self.beyond, after_approximate: self.window.after_approximate(),
+        }
     }
 
     #[cfg(test)]
@@ -268,7 +273,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     }
 
     pub(crate) fn finish_calibrated_bounded(
-        self,
+        mut self,
         omitted_bound: Option<f64>,
         footprint: Option<ReadFootprint>,
         meta: Option<RankedPageMeta>,
@@ -280,10 +285,8 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
         }
         if self.excludes_omitted(bound) {
-            return Ok(Answer::Nearest {
-                page: self.window.finish_bounded(None, footprint, meta, side)?,
-                served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: true, bound: F64(bound), examined: self.examined, beyond: self.beyond },
-            });
+            let served = self.served(true, bound);
+            return Ok(Answer::Nearest { page: self.window.finish_bounded(None, footprint, meta, side)?, served });
         }
         let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
         let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
@@ -294,9 +297,8 @@ impl<R: Clone> VectorRanking<'_, R> {
                 None => error,
             });
         }
-        Ok(Answer::Nearest {
-            page: self.window.finish_bounded(None, footprint, meta, side)?,
-            served: VectorServed { route: crate::query::VectorRoute::Unknown, mode: self.mode, exact: false, bound: F64(bound), examined: self.examined, beyond: self.beyond },
-        })
+        let served = self.served(false, bound);
+        self.window.mark_approximate();
+        Ok(Answer::Nearest { page: self.window.finish_bounded(None, footprint, meta, side)?, served })
     }
 }

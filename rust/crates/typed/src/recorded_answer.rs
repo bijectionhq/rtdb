@@ -874,10 +874,11 @@ fn decode_tagged_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKin
 
 // The execution route is physical. A distance exclusion is observable even
 // when the winner, continuation and total candidate count all stay fixed.
+// Whether an earlier page was approximate belongs to the request's cursor.
 type VectorReport = (Nearness, bool, F64, u64, u64);
 
 fn vector_report(served: crate::query::VectorServed) -> VectorReport {
-    let crate::query::VectorServed { route: _, mode, exact, bound, examined, beyond } = served;
+    let crate::query::VectorServed { route: _, mode, exact, bound, examined, beyond, after_approximate: _ } = served;
     (mode, exact, bound, examined, beyond)
 }
 

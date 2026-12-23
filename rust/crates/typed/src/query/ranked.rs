@@ -259,11 +259,14 @@ pub enum VectorRoute {
 pub struct VectorServed {
     pub route: VectorRoute,
     pub mode: Nearness,
+    /// This page left out no row that ranks between its cursor and its last hit. It says nothing of earlier pages.
     pub exact: bool,
     pub bound: F64,
     pub examined: u64,
     /// Examined candidates the read's distance ceiling excluded before ranking. Each is also counted in `examined`.
     pub beyond: u64,
+    /// An earlier page of this continuation was approximate, so a row can be absent from the pages together.
+    pub after_approximate: bool,
 }
 
 /// Disclosure-safe baseline corpus metadata for an exact pattern-free text read on an
@@ -378,6 +381,7 @@ pub struct RankedWindow<'q, R> {
     cut: Cut,
     generation: [u8; 32],
     ranking: [u8; 32],
+    after_approximate: bool,
     after: Option<After<'q>>,
     project: &'q Projection,
     limit: usize,
@@ -403,11 +407,20 @@ impl<'q> After<'q> {
     }
 }
 
+/// The ranking a cursor binds once a page of its continuation was approximate.
+/// The binding carries this fact, so a caller cannot lose it between pages.
+fn approximate_ranking(ranking: [u8; 32]) -> [u8; 32] {
+    let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.approximate\0");
+    writer.update(&ranking);
+    writer.finalize()
+}
+
 impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(super) fn new(
-        order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<&'q RankedCursor>,
+        order: RankOrder, cut: Cut, generation: [u8; 32], mut ranking: [u8; 32], after: Option<&'q RankedCursor>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Result<Self> {
+        let mut after_approximate = false;
         if let Some(cursor) = after {
             cursor.check_cut(cut)?;
             if !cursor.position.score.0.is_finite() || cursor.position.score.0 < 0.0 {
@@ -416,11 +429,22 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             if cursor.generation != generation {
                 return Err(stale("The ranked cursor names another index generation"));
             }
+            let approximate = approximate_ranking(ranking);
+            after_approximate = matches!(order, RankOrder::Ascending) && cursor.ranking == cursor.position.binding(generation, approximate);
+            if after_approximate { ranking = approximate; }
             if cursor.ranking != cursor.position.binding(generation, ranking) {
                 return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));
             }
         }
-        Ok(Self::at_position(order, cut, generation, ranking, after.map(|cursor| After::Version(&cursor.position)), project, limit, footprint))
+        let after = after.map(|cursor| After::Version(&cursor.position));
+        Ok(Self { after_approximate, ..Self::at_position(order, cut, generation, ranking, after, project, limit, footprint) })
+    }
+
+    pub(super) fn after_approximate(&self) -> bool { self.after_approximate }
+
+    /// Marks this page approximate for every page that continues it.
+    pub(super) fn mark_approximate(&mut self) {
+        if !self.after_approximate { self.ranking = approximate_ranking(self.ranking); }
     }
 
     /// Replay text, vector and fused cursors by logical slice when the read can see several slices.
@@ -447,7 +471,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     ) -> Self {
         let most = if matches!(order, RankOrder::Spatial) { MAX_ANSWER_ROWS as usize } else { MAX_RANKED_HITS };
         Self {
-            order, cut, generation, ranking, after, project,
+            order, cut, generation, ranking, after_approximate: false, after, project,
             limit: crate::request_limit::request_limit(limit, most),
             footprint, best: BinaryHeap::new(),
             max_page_bytes: None,
