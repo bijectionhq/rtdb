@@ -1247,6 +1247,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
 -- Until then it accepts its end and, once the client was told of the failure, a SHOW that needs no read transaction on Flight SQL and the C ABI, and a query without a statement on pgwire.
 -- Work that was given up is told before anything else succeeds. Only a ROLLBACK or the close of the session, by which the client gives the work up itself, is answered without it.
+-- A write that is refused fails its transaction, the first write too, whose transaction has no snapshot yet. A write in a read-only transaction is only refused.
+-- A BEGIN in a failed transaction is refused as any other work there is, and not as a second BEGIN.
 -- A write that is stopped half way, by a cancellation or a client that left its call, fails its transaction. The client cannot know whether the write was staged, so no commit answers for it.
 -- A pgwire connection that ends because the server stops tells its client so (57P01) once no message is under way, whether or not a transaction is open.
 -- A commit on pgwire that is refused before it is sent ends its transaction, as every other failed commit there does.

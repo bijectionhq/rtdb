@@ -556,7 +556,7 @@ impl SessionState {
         Ok(())
     }
     pub fn check_begin(&self) -> Result<()> {
-        self.ensure_open()?;
+        self.require_usable_transaction()?;
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")); }
         Ok(())
     }
@@ -886,18 +886,9 @@ impl SessionState {
         })
     }
 
-    /// Stages `operation` in the open transaction. One that is stopped half way fails the transaction: the client cannot know
-    /// whether the write was staged, so no later commit may answer for it.
+    /// Stages `operation` in the open transaction. A write that fails or is stopped half way fails the transaction, the first
+    /// one too: no later commit may answer for a write that is missing from it.
     async fn stage_operation(
-        &mut self, operation: SessionWrites<TxOp>, returning: bool,
-    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
-        let mut staging = Staging { state: self, under_way: true };
-        let staged = staging.state.stage_whole(operation, returning).await;
-        staging.under_way = false;
-        staged
-    }
-
-    async fn stage_whole(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         match stage(self.txn.stands()) {
@@ -905,15 +896,20 @@ impl SessionState {
             Stage::Continues => {}
             Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
-        if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.work).await {
-            return Err(self.failed_by(error));
-        }
+        let mut staging = Staging { state: self, under_way: true };
+        let staged = staging.state.stage_whole(operation, returning).await;
+        let told = staged.map_err(|error| staging.state.failed_by(error));
+        staging.under_way = false;
+        told
+    }
+
+    async fn stage_whole(
+        &mut self, operation: SessionWrites<TxOp>, returning: bool,
+    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+        self.service.admit_staged_erasure(self.database(), &operation, &self.work).await?;
         let memory = Arc::clone(self.service.memory());
         if returning {
-            let reopens = confirm(self.txn.stands()) == Confirm::Reopen;
-            if let Err(error) = self.confirm_writing().await {
-                return Err(if reopens { self.failed_by(error) } else { error });
-            }
+            self.confirm_writing().await?;
         } else {
             self.open_writing(WriteReadMode::Optimistic).await?;
         }
@@ -943,13 +939,12 @@ impl SessionState {
                 Err(error) => Err(error),
             };
         }
-        let result = applied.and_then(|rows| {
+        applied.and_then(|rows| {
             let TxnState::Writing(tx) = &mut self.txn else {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
             };
             tx.buffer.append(operation, &memory).map(|()| rows)
-        });
-        result.map_err(|error| self.failed_by(error))
+        })
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.

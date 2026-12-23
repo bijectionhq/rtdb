@@ -456,6 +456,28 @@ async fn a_write_that_is_stopped_half_way_fails_its_transaction() {
 }
 
 #[tokio::test]
+async fn a_first_write_that_is_refused_fails_its_transaction_and_a_begin_there_says_so() {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+
+    let placed = Placed::start(local()).await;
+    let grants = [("rtdb".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into();
+    let reader = authz::configured_principal("reader", grants, placed.node.memory()).await;
+    let mut session = placed.node.session("rtdb", reader).unwrap();
+    let state = session.state_mut();
+    for settings in [TransactionSettings::default(), read_write()] {
+        state.begin_with(settings).unwrap();
+        assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-already-open");
+        assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+        assert_eq!(state.status(), TransactionStatus::Failed);
+        assert_eq!(state.begin().unwrap_err().code.name, "rtdb.session/tx-failed");
+        assert_eq!(state.commit_tx(None).await.unwrap_err().code.name, "rtdb.session/tx-failed", "a commit answers for no write that is missing");
+        assert_eq!(state.status(), TransactionStatus::Idle);
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_transport_can_judge_the_read_of_a_transaction_while_a_statement_runs() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

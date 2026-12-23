@@ -516,6 +516,10 @@ The server now runs it once more, as it already did over the PostgreSQL protocol
 * A write in a transaction of Flight SQL or the C ABI that was cancelled half way left the transaction open.
 A later commit then succeeded, with or without that write.
 The transaction has now failed, and its commit is refused with `rtdb.session/tx-failed`.
+* The first write of a transaction that was refused while the transaction took its snapshot, for example for a missing right, left an empty transaction open.
+A later commit then succeeded without that write.
+The transaction has now failed, as after any other refused write. Roll it back and begin a new one.
+* A `BEGIN` in a failed transaction answered `rtdb.session/tx-already-open`. It now answers `rtdb.session/tx-failed`, or `40001` where an erase overtook the transaction.
 * A `SHOW` over Flight SQL or the C ABI, a change of settings over the C ABI, and `;` over the PostgreSQL protocol were answered in a transaction that an erase had overtaken while the client was idle.
 They now answer `40001`, as every other request does.
 A change of settings over the C ABI is also refused in a transaction whose failure the client knows.
