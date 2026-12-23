@@ -1364,6 +1364,7 @@ entity TypedSubmit {
 -- A staged part has no separate time window or receipt.
 -- Stage stores only bytes that decode to the part that it was given, apart from the lease, which the directory leaf keeps (rtdb_tx::publication::StoredPartBody).
 -- A part that its bytes do not answer is refused at its Stage, before a page is allocated.
+-- The caller of a Stage encodes the part and reads it back on its own task, so the writer takes only a body that is already checked.
 -- The publication's receipt key is the one an inline Submit of the same principal and retry key has in its database.
 -- An attempt therefore has one receipt whichever verb orders it: a Publish whose key an inline Submit was received under refuses KeyConflict and applies nothing.
 -- Abandon still releases the parts staged under such a key, because the inline Submit consumed none of them.

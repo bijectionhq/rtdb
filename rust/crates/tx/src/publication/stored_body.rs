@@ -4,35 +4,47 @@
 //! spelling is checked here, on the bytes that are stored: a body exists only where its bytes decode to the part that was
 //! staged, apart from the lease, which the directory leaf keeps.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_value::unit_digest::UnitDigest;
 
 use super::{Part, PartError, StageLease};
 
-/// A part and the bytes that decode to it. [`StoredPartBody::seal`] is the only maker.
+/// A part and the bytes that decode to it. [`StoredPartBody::seal`] is the only maker. A clone shares both.
+#[derive(Clone)]
 pub struct StoredPartBody {
-    /// Without its lease.
-    part: Part,
-    bytes: Vec<u8>,
+    body: Arc<Body>,
     lease: Option<StageLease>,
 }
 
+struct Body {
+    /// Without its lease.
+    part: Part,
+    bytes: Vec<u8>,
+}
+
 impl StoredPartBody {
-    /// Encodes `part`, reads the bytes back as a publish does, and refuses unless they answer the same part.
+    /// Encodes `part`, reads the bytes back as a publish does, and refuses unless they answer the same part. The work is
+    /// linear in the part, so the caller of a Stage does it on its own task, before the writer has the part.
     pub fn seal(mut part: Part) -> Result<Self, PartError> {
         let lease = part.stage_lease.take();
         let bytes = part.encode();
         if Part::decode(&bytes)? != part { return Err(PartError::InvalidEncoding); }
-        Ok(Self { part, bytes, lease })
+        Ok(Self { body: Arc::new(Body { part, bytes }), lease })
     }
 
-    pub fn bytes(&self) -> &[u8] { &self.bytes }
+    /// The part, without its lease.
+    pub fn part(&self) -> &Part { &self.body.part }
+
+    pub fn bytes(&self) -> &[u8] { &self.body.bytes }
+
+    /// The same body under another lease, which its bytes do not hold.
+    pub fn with_stage_lease(self, lease: StageLease) -> Self { Self { lease: Some(lease), ..self } }
 
     pub fn stage_lease(&self) -> Option<StageLease> { self.lease }
 
     /// Stable custody keys for the row bytes of the body.
-    pub fn units(&self) -> BTreeSet<UnitDigest> { self.part.units() }
+    pub fn units(&self) -> BTreeSet<UnitDigest> { self.body.part.units() }
 }
 
 #[cfg(test)]
@@ -49,7 +61,11 @@ mod tests {
         let sealed = StoredPartBody::seal(part.clone().with_stage_lease(Some(lease))).unwrap();
         assert_eq!(Part::decode(sealed.bytes()), Ok(part.clone()));
         assert_eq!(sealed.stage_lease(), Some(lease));
+        assert_eq!(sealed.part(), &part);
         assert_eq!(sealed.bytes(), StoredPartBody::seal(part).unwrap().bytes());
+        let admitted = StageLease::Admitted { until: Timestamp(9), witnessed_upper: Timestamp(3) };
+        let renewed = sealed.clone().with_stage_lease(admitted);
+        assert_eq!((renewed.stage_lease(), renewed.bytes()), (Some(admitted), sealed.bytes()));
     }
 
     #[test]

@@ -7,7 +7,7 @@ mod directory;
 mod stock;
 pub(crate) use balance::permits;
 pub use directory::{Directory, PreparedStagePart, StagedPart};
-pub(crate) use directory::{ReleaseSlot, release_refusal};
+pub(crate) use directory::{ReleaseSlot, release_refusal, stored_body};
 
 /// Writer binding and scoped grant established by the adapter before enqueueing an operation.
 #[derive(Clone, Copy, Debug)]

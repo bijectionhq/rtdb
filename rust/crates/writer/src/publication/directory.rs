@@ -29,6 +29,11 @@ pub struct StagedPart {
     pub manifest: Digest,
 }
 
+/// The stored form of `part`. Refuses a part that its bytes would not answer.
+pub(crate) fn stored_body(part: Part) -> Result<StoredPartBody> {
+    StoredPartBody::seal(part).map_err(|_| invalid("The bytes of a staged part do not answer the part"))
+}
+
 /// A part with the guard checks obtained by the writer before allocation.
 pub struct PreparedStagePart {
     body: StoredPartBody,
@@ -40,23 +45,21 @@ pub struct PreparedStagePart {
 
 #[cfg(test)]
 impl From<Part> for PreparedStagePart {
-    fn from(body: Part) -> Self { Self::new(body, [6; 32]).expect("a stored body") }
+    fn from(body: Part) -> Self { Self::new(StoredPartBody::seal(body).expect("a stored body"), [6; 32]) }
 }
 
 impl PreparedStagePart {
     /// `salt` is drawn at random for this call and never derived from the part, whose erased body it hides.
-    /// Refuses a part that its stored bytes would not answer.
-    pub fn new(body: Part, salt: [u8; 32]) -> Result<Self> {
-        let body = StoredPartBody::seal(body).map_err(|_| invalid("The bytes of a staged part do not answer the part"))?;
-        Ok(Self { body, salt, unchanged_prefix: None, decision_fold_set: None })
+    pub fn new(body: StoredPartBody, salt: [u8; 32]) -> Self {
+        Self { body, salt, unchanged_prefix: None, decision_fold_set: None }
     }
 
     /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
     pub fn at_attach_grant(
-        body: Part, salt: [u8; 32], closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
+        body: StoredPartBody, salt: [u8; 32], closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
     ) -> Result<Self> {
         let decision_fold_set = StagedFoldSet::capture(closures, database_mark, lineage)?;
-        Ok(Self { decision_fold_set: Some(decision_fold_set), ..Self::new(body, salt)? })
+        Ok(Self { decision_fold_set: Some(decision_fold_set), ..Self::new(body, salt) })
     }
 }
 
@@ -84,9 +87,9 @@ impl<'a> Directory<'a> {
 
     /// The strict append bound for a lease-bearing Stage is the earlier of the held and proposed deadlines.
     pub(crate) async fn stage_lease_cutoff(
-        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, part: &Part,
+        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, lease: Option<rtdb_tx::publication::StageLease>,
     ) -> Result<Option<Timestamp>> {
-        let Some(rtdb_tx::publication::StageLease::Admitted { until, .. }) = part.stage_lease() else {
+        let Some(rtdb_tx::publication::StageLease::Admitted { until, .. }) = lease else {
             return Ok(None);
         };
         let previous = self.leaf(root, &entry_key(id, address)).await?;
@@ -715,9 +718,9 @@ mod tests {
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096).await.unwrap();
         let held = edit.unwrap().next;
-        assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(60)));
-        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(40)));
-        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, &body(20)).await.unwrap(), Some(Timestamp(20)));
+        assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, body(60).stage_lease()).await.unwrap(), Some(Timestamp(60)));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, body(60).stage_lease()).await.unwrap(), Some(Timestamp(40)));
+        assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, body(20).stage_lease()).await.unwrap(), Some(Timestamp(20)));
     }
 
     #[tokio::test]
@@ -899,9 +902,9 @@ mod tests {
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
         // A retry draws its own salt and still finds the held part. The same body staged anew commits to other digests.
-        let redrawn = PreparedStagePart::new(body(5), [7; 32]).unwrap();
+        let redrawn = PreparedStagePart::new(StoredPartBody::seal(body(5)).unwrap(), [7; 32]);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, redrawn, 0).await.unwrap(), (first, None));
-        let anew = PreparedStagePart::new(body(5), [7; 32]).unwrap();
+        let anew = PreparedStagePart::new(StoredPartBody::seal(body(5)).unwrap(), [7; 32]);
         let (anew, _) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, anew, limit).await.unwrap();
         assert!(anew.part != first.part && anew.manifest != first.manifest);
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();

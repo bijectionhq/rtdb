@@ -5679,8 +5679,8 @@ class TransactionShellTests(ShellCase):
         shell = "placed-stage-binding"
         for law, original, mutant in (
             ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
-             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
-             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
+             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
+             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
             ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
              "if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)",
              "if let Some(location) = bindings.keys().next().copied()"),

@@ -693,6 +693,7 @@ The request digest covers the terminal part and seal kind even when another call
 `rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
 The R57 placement map resolves those cells to their current owners for handoff and Xact.
 The home cell is explicit and unsplit.
+`WriterHandle::stage_publication_part` seals the part's stored body on the caller's task, so its decode does not hold the actor.
 `WriterHandle` queues Stage, Publish and Abandon between append groups and after any in-flight flush cut.
 The actor's `WriterCore` checks the database, writer epoch and grant before opening the directory or consulting a terminal receipt.
 It orders the edits produced by the passive `Directory`.

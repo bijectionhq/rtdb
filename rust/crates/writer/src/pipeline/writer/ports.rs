@@ -10,7 +10,7 @@ use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_
     writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
-use rtdb_tx::publication::{Part, PartKey, PublicationId};
+use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
     submit::{HistoryWindow, reaction::{ReactionAddress, ReactionFiring, ReactionLaneLookup}},
@@ -155,7 +155,7 @@ pub(super) enum AfterCutControl {
         id: PublicationId,
         key: PartKey,
         expected: Option<[u8; 32]>,
-        part: Part,
+        body: StoredPartBody,
         reply: Reply<StagedPart>,
     },
     PublishParts {
@@ -619,9 +619,9 @@ impl AfterCutControl {
                 let result = db.redeem_local_conflict(epoch, conflict, deadline).await;
                 finish(db, status, reply, result);
             }
-            Self::StagePart { admission, id, key, expected, part, reply } => {
+            Self::StagePart { admission, id, key, expected, body, reply } => {
                 let staging_limit = db.options.staging_stock_bytes;
-                let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
+                let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit).await;
                 finish(db, status, reply, result);
             }
             Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, reply } => {
@@ -700,16 +700,18 @@ impl AfterCutControl {
 }
 
 impl WriterHandle {
-    /// Stage an admitted part between append groups under the adapter's writer binding.
+    /// Stage an admitted part between append groups under the adapter's writer binding. The part is encoded and read back
+    /// here, on the caller's task, so its size does not hold the writer.
     pub async fn stage_publication_part(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
         part: Part,
     ) -> Result<StagedPart> {
+        let body = crate::publication::stored_body(part)?;
         let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::StagePart {
-                admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,
+                admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {

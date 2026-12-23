@@ -215,27 +215,28 @@ impl WriterCore {
     }
 
     /// Stage one cell-keyed body against the caller's admitted staging stock.
-    pub(in crate::pipeline) async fn stage_publication_part(
+    pub(in crate::pipeline) async fn stage_stored_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
         staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
-        part.require_reaction_admission()?;
+        body.part().require_reaction_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
-        let part = if let Some(lease) = part.stage_lease() {
+        let body = if let Some(lease) = body.stage_lease() {
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
             let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if !rtdb_value::lapse::before(until, witnessed.upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
                 return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A stage lease must expire after the keeper witness and within thirty seconds"));
             }
-            part.with_stage_lease(Some(StageLease::Admitted { until, witnessed_upper: witnessed.upper() }))
+            body.with_stage_lease(StageLease::Admitted { until, witnessed_upper: witnessed.upper() })
         } else {
-            part
+            body
         };
+        let part = body.part();
         let head = self.applied_head()?;
         let snapshot = head.snapshot();
         let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
@@ -254,7 +255,7 @@ impl WriterCore {
         let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
             rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
             let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
-                state.check_staged_guards(reads, &part)
+                state.check_staged_guards(reads, part)
             }).await?;
             prefix
         } else {
@@ -264,20 +265,20 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let predecessor = meta.staging_root().clone();
-        let lease_until = part.stage_lease().map(|lease| match lease {
+        let lease_until = body.stage_lease().map(|lease| match lease {
             StageLease::Requested { until } | StageLease::Admitted { until, .. } => until,
         });
-        let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, &part).await?;
+        let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, body.stage_lease()).await?;
         // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
         let mut salt = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
         let mut prepared = if staged_units.is_empty() {
-            crate::publication::PreparedStagePart::new(part, salt)?
+            crate::publication::PreparedStagePart::new(body, salt)
         } else {
             let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
             let mark = lineage.newest(*self.options.database.as_bytes());
             let closures = std::iter::empty();
-            crate::publication::PreparedStagePart::at_attach_grant(part, salt, closures, mark, lineage)?
+            crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)?
         };
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
@@ -288,6 +289,14 @@ impl WriterCore {
             self.retire_staged_payload_keys().await?;
         }
         Ok(staged)
+    }
+
+    #[cfg(test)]
+    pub(in crate::pipeline) async fn stage_publication_part(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part, staging_limit: u64,
+    ) -> Result<crate::publication::StagedPart> {
+        self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit).await
     }
 
     /// Uploads a prepared Stage and installs its root.
