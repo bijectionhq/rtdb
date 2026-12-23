@@ -15,6 +15,7 @@
 //! so the deletion does not close it.
 
 use super::*;
+use super::announcement::{answer_holds, can_claim};
 use super::late_erase::Roots;
 use super::withdrawal::{Step, step};
 
@@ -83,7 +84,7 @@ impl Reclamation<'_> {
     async fn claimed(
         &self, points: &mut FamilyPoints, probes: &BranchProbes<'_>, (member, newest): (Uuid, RegisteredRoot), key: &ObjectKey,
     ) -> Result<bool> {
-        if points.claims.get(&member).is_none_or(|(read_for, _)| *read_for < newest) {
+        if !points.claims.get(&member).is_some_and(|&(read_for, _)| answer_holds(read_for.0, read_for == newest, newest.0)) {
             let claims = self.recovery_claims(member).await?;
             points.claims.insert(member, (claims.newest.map_or(newest, |read| read.max(newest)), claims.roots()));
         }
@@ -120,7 +121,7 @@ impl Reclamation<'_> {
         }
         roots.sort_unstable_by(|left, right| right.cmp(left));
         for (root, key) in roots {
-            if claims.complete.as_ref().is_some_and(|point| root.0 < point.root.0) { break; }
+            if !can_claim(root.0, claims.complete.as_ref().map(|point| point.root.0)) { break; }
             if !store.recovery_point_may_stand(&key).await? { continue; }
             let whole = if claims.complete.is_none() { self.whole_root_copy(db, &key).await? } else { None };
             match whole {

@@ -545,13 +545,13 @@ class ReclamationShellTests(ShellCase):
             (unread, "                    points.unread.insert(root);\n                    return Ok(true);\n", "                    points.unread.insert(root);\n"),
             (unread, "named => if named? { return Ok(true); },", "named => { named?; }"),
             (lost, "RecoveryPointLost { database: member, ", "RecoveryPointLost { database: db, "),
-            (again, ".is_none_or(|(read_for, _)| *read_for < newest)", ".is_none()"),
+            (again, "answer_holds(read_for.0, read_for == newest, newest.0)", "answer_holds(read_for.0, true, newest.0)"),
             (again, "claims.newest.map_or(newest, |read| read.max(newest))", "newest"),
             (noted, "        self.probes.decides_over(member, disposed, &roots);\n", ""),
             (noted, "        self.probes.decides_over(database, disposed, &roots);\n", ""),
             (announced, "if !store.recovery_point_may_stand(&key).await? { continue; }", ""),
             (announced, "None => { claims.arriving.insert(root); }", "None => {}"),
-            (announced, "root.0 < point.root.0", "root.0 <= point.root.0"),
+            (announced, "claims.complete.as_ref().map(|point| point.root.0)", "claims.arriving.last().map(|root| root.0)"),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
         settles = "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"

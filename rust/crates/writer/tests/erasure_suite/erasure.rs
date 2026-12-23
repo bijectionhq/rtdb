@@ -2790,6 +2790,64 @@ async fn an_erase_near_its_deadline_withdraws_the_point_of_a_fork_before_it_take
     assert_eq!(root_copies(&region, CHILD).len(), 1, "the fork's next pass makes a new point");
 }
 
+/// The fork announced the point of a root and stopped. That root was replaced, and the fork never completes a point again. The
+/// passes of the parent keep the shared file for the announcement until the erase is near its deadline, and then it goes. The
+/// shipment that still arrives is refused.
+#[tokio::test]
+async fn an_announcement_whose_sender_never_comes_back_holds_an_erase_only_until_its_margin() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_unit_store::unit_store::RecoveryCopies;
+
+    let cell = Cell::new();
+    let region = RecoveryRegion::default();
+    let passes = cell.erasure().shipping_to(region.clone());
+    let (mut parent, mut child, file) = a_file_shared_with_a_fork(&cell).await;
+    let pass = async |db: Uuid| {
+        cell.advance_by(60_000_005);
+        Reclamation::over(&passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await
+    };
+    region.stop(Some(|key| rtdb_fold_persisted::durable_roots::root_key_identity(CHILD, key).is_some()));
+    pass(CHILD).await.unwrap_err();
+    pass(DATABASE).await.unwrap();
+    assert!(root_copies(&region, CHILD).is_empty());
+    let announced: Vec<_> = {
+        let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
+        cell.store.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).collect()
+    };
+
+    cell.at(2_000_000);
+    parent.transact(erase(3, 1)).await.unwrap();
+    drain(&cell, CHILD, &child, 20).await;
+    drain(&cell, DATABASE, &parent, 30).await;
+    for writer in [&mut parent, &mut child] {
+        writer.retained_root(None).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+    }
+    let collector = || Collector::over(&passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    for _ in 0..3 { pass(DATABASE).await.unwrap(); }
+    assert!(cell.stored(&file).await, "the announced point may still arrive");
+    let log = cell.logs.observer(DATABASE);
+    let ImageStanding::Owed { held: ImagesHeld::Retired | ImagesHeld::Upload, late: false, erase_by, .. } =
+        collector().review_images(&log, DATABASE, position).await.unwrap()
+    else {
+        panic!("the shared file holds the parent's erase");
+    };
+
+    cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
+    for _ in 0..3 { pass(DATABASE).await.unwrap(); }
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "the erase waits no longer");
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+
+    region.stop(None);
+    let mut refused = 0;
+    for key in &announced {
+        refused += usize::from(matches!(region.ship(key, bytes::Bytes::from_static(b"late")).await, Err(rtdb_blob::error::Error::ErasedUnderView)));
+    }
+    assert!(refused > 0, "the late shipment finds the tombstone");
+}
+
 /// X08-4: a child's inherited root from before the parent's erase holds the child's evidence and not the parent's.
 #[tokio::test]
 async fn a_sleeping_child_on_an_older_root_owes_its_own_image_evidence() {

@@ -268,9 +268,38 @@ So before an object goes, the pass asks the points of each member that its searc
 Inside the margin of an erase that waits for the pass, the relative's older points are withdrawn first and the object goes after them. The incident names the relative.
 The pass reads the claims of a member once (`recovery_claims`), and again only when the reading behind a decision shows a newer root of it. What a claimed root names is read once too, because a root has the digest of its content in its name (`RootNames`).
 For a family of 50 that is about 400 requests and one walk of each claimed catalog in a pass, whether it deletes ten objects or ten thousand.
-An older answer stays safe for this reason. A sender announces its root object in the object's admission, then reads that its root is still the newest, and only then sends. The pass reads the register first and the announcements after it.
+
+**Why the two sides cannot miss each other.** A sender announces its root object, then reads that its root is still the newest, and only then sends. A pass that deletes reads the root register first and the announcements after it.
 So a point that the answer lacks is of a root that was the newest at that time or later. The decision to delete read the same newest root, so it saw what that root names. A root published later can name an object that nobody reads only after a claim on it, and then the name of the object does not close.
-An announced root counts like a complete one until the member has a newer complete point, or until its copy is withdrawn. The tombstone then refuses a shipment that arrives late.
+`RTDB.Reclaim.PointAnnouncement` proves this for a sender and a pass that stop after any step. It rests on two registers and one listing:
+
+| What | Written | Read |
+|---|---|---|
+| The root register of the database (`CollectionKey::RootRegister`) | by its writer, with a compare-and-set | by both sides with `read_root_register`. It is one tagged `GET` to the provider, and no copy answers it |
+| The announcement, which is the `Bucket` target in the permanent admission of the root object's name | by the sender with `announce_recovery_point`, a compare-and-set that has succeeded before the sender goes on | by the pass with one tagged `GET` for each admission |
+| Which admissions exist | before the root object is stored, so before its root is published | by the pass with `admission_names`, a listing that starts after its read of the register |
+
+Both rest on the premise X-24 of `spec/rtdb.allium`: a read or a listing that begins after a write was acknowledged observes it.
+A write whose answer is lost never counts as done. Where the announcement is unclear, the sender stops and sends nothing, and an announcement that lands late only adds a claim. Where the shipment is unclear, it was announced before, so it is counted already. Where the withdrawal of a copy is unclear, the pass reads until it sees the tombstone or fails, and no object goes in between.
+
+**What ends an announcement.** An announced root counts like a complete one until one of two things ends it: that database has a newer complete point, or its copy is withdrawn. The tombstone then refuses a shipment that arrives late. Nobody takes back the announcement itself.
+
+| What happened to the sender | What ends its claim |
+|---|---|
+| It stopped, and its root is still the newest | Nothing has to. The newest root is a reader, so the announcement keeps nothing more. The next pass of that database announces and sends again |
+| It stopped, and the root was replaced | The next complete point of that database. An erase that waits for the pass withdraws it inside its margin |
+| The database publishes no root any more | The same as in the first row: its newest root stays a reader |
+| The database is suspended. Its passes then ship nothing | The first complete point after the resume, or the withdrawal by an erase |
+| The database was dropped | Its final retirement: from then on its points claim nothing. Before that, the withdrawal by an erase |
+| The announced root does not open, so it could name any object | The same as for one that opens. The withdrawal takes it by its name and does not read it |
+| Its root object was retired | Its admission is closed then and claims nothing |
+
+The withdrawal needs neither the writer nor the keepers of that database. It needs the recovery region, and without that the erase has no receipt anyway.
+So an erase waits for a dead announcement until its margin at the longest. Without an erase, the shared objects that only this root names stay until that database has a complete point. This costs storage, and no limit of time ends it.
+
+**During an upgrade.** A build from before the announcement reads the register first and announces with the shipment, and it does not ask for the announcements of others. So the two sides can miss each other while a node of either kind runs.
+A pass can then delete an object of a point that arrives later. The point says that it is complete and is not. Nothing refuses this order, and no read of the serving region is affected. Only a recovery from that point after the loss of the serving region would miss the object.
+Upgrade all nodes of a cell that run passes before the serving region may be given up. After the last one, each database with a fork or a parent has to complete one more point: its next flush publishes a root, and the pass after it ships it. No node goes back to an older build after that.
 
 A new point becomes complete once the bytes are put back, or once the newest root no longer names the object: its table is dropped, or retention removes the whole file. A merge or a rewrite cannot leave the object out, because it has to read it.
 A process remembers up to 65,536 copies that it saw arrive, so the passes over an incomplete point do not send the whole database each time. After a restart they do once.

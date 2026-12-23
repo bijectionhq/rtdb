@@ -169,6 +169,7 @@ Area owners can register additional links as the source definitions and projecti
 | `trie_leaf_merge` | `Repr.Layout` leaf emission and `OrderedRead.leafOrder` | Project the selected child and row rank; an IID is the number its bytes spell. | Arrow rows and the mutable leaf cursor by differential. |
 | `reclaim_kernel` | `Reclaim.belowHistoryFloor` over `reclaim/src/history.rs` `below_history_floor` | Ready over positions, an optional cap and the floor time. | The rest of the old reclaim kernel was deleted at `d2aee7a227`; see [Retired link areas](#retired-link-areas). The Pass D decision kernel links through `reclaim_kernel_step`. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
+| `point_announcement` | `Reclaim.PointAnnouncement.{answerCovers, claimsBeside}` over `erasure/src/passes/collection/announcement.rs` | Positions are integers. `same` says whether both roots are one. | Verus `point_announcement` holds `answer_holds` and `can_claim` to them. That a sender announces before it reads the register, and that a pass reads the register before the announcements, is `shells/shared-reach.json`. |
 
 For projected maps, prove the relevant lookup and update commutation before linking any decision that reads them.
 For each differential-only surface, compare the owner's Lean `Exec` twin against Rust using regenerated seeded fixtures.

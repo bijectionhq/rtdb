@@ -535,6 +535,9 @@ entity PublicationReceipt {
 -- What the last complete point of one database names is kept from every pass of its family, since a fork shares objects with its relatives. The hold ends once that database completes a newer point. A point that cannot say what it names holds every object that the family could share with it. A database that ended claims nothing.
 -- A root whose shipment was announced claims what it names like a complete point, until a newer point of that database is complete or its copy is withdrawn. No pass can tell whether the shipment still arrives. A withdrawn copy leaves a tombstone, which refuses it.
 -- A pass reads the claims of a member after its register, and again once a decision rests on a newer root of that member.
+-- The sender sends only after its announcement was acknowledged, so a pass that starts to list later finds it (X-24). An announcement with an unclear answer stops the sender. If it lands all the same, it only adds a claim.
+-- An announcement whose sender stopped for good never outlasts the margin of an erase that waits for it: the copy is withdrawn by its name, without the writer of its database and without a read of the root.
+-- A build that does not announce before it reads the register breaks this. While one runs in a cell, a point can say that it is complete and miss an object. Each database of a family then completes one more point after the last such node stopped.
 -- An erase of the database that is collected ends that hold inside the margin too. The older points of the relative are withdrawn first, and the incident names the relative. Its newest root and its kept roots keep their copies.
 -- A pass that ends with no complete point standing raises rtdb_erasure_recovery_point_lost_total. A later pass completes a point once each object is whole or the newest root no longer names it.
 -- A damaged object does not hold the point back while the recovery history holds a copy with the recorded bytes.

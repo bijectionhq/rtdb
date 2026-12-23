@@ -1,0 +1,68 @@
+{
+  "summary": "Which announced recovery points still claim objects when a pass deletes, and how long one answer about them counts. The order of the announcement, the register and the shipment, and that every announcement is listed, stay with the callers: shells/shared-reach.json and RTDB.Reclaim.PointAnnouncement.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/family_points.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::laws::an_answer_counts_for_every_earlier_root": "verification/verus/point_announcement/laws.rs",
+    "proof::laws::no_older_point_claims_either": "verification/verus/point_announcement/laws.rs"
+  },
+  "controls": {
+    "keep_an_answer_for_another_root_at_the_position": {
+      "defect": "A pass deletes what a point names that was announced after the answer was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "find": "    if newest == read_for { return same; }",
+          "replace": "    if newest == read_for { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "function": "answer_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_an_answer_for_a_later_root": {
+      "defect": "The member published a newer root since, and the pass does not ask for its announcement.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "find": "    newest < read_for\n}",
+          "replace": "    newest != read_for\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "function": "answer_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pass_over_an_announced_point_without_a_complete_one": {
+      "defect": "The first point of a database is sent, and a pass over a relative deletes one of its objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "find": "        None => true,\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        None => false,\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "function": "can_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

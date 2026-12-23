@@ -63,6 +63,7 @@ mod late_erase;
 mod family_points;
 mod root_names;
 mod withdrawal;
+mod announcement;
 mod rooted;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod catalog_candidates;

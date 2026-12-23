@@ -63,3 +63,4 @@ import RTDB.Reclaim.SharedReach
 import RTDB.Reclaim.RootRetention
 import RTDB.Reclaim.SegmentCustody
 import RTDB.Reclaim.SegmentDropJournal
+import RTDB.Reclaim.PointAnnouncement
