@@ -450,6 +450,7 @@ message HeadQuery {
 // LogicalCensus, RetainedFloor and RestorableFloors judge the right before the
 // ids as well: a caller without it gets Unauthorized whatever id it sends. To a
 // caller that holds it they refuse a malformed id with INVALID_ARGUMENT.
+// The all-zero id counts as malformed in all four.
 
 message RetainedFootprintRequest {
   // At most 1024 entries, with distinct database ids. May be empty.

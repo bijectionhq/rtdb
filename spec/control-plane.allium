@@ -1470,6 +1470,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A capability has the right by its own rights over all labels, and a configured account by its default or any of its named grants. The right on a named database is judged afterwards in its entry.
 -- A RetainedFootprint request without a database asks only for that right. It is answered with an empty page, or with a refusal of the whole reply.
 -- LogicalCensus, RetainedFloor and RestorableFloors judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of a census.
+-- The all-zero identity names no database, and the four footprint reads refuse it as they refuse a malformed one, before the audience is asked.
 -- To a caller with the right they refuse a malformed identity, or a head version of zero, as an invalid argument.
 -- An empty census, one of more than 1024 entries and one that repeats an identity are refused as invalid before the right is judged.
 -- A RetainedFootprint answer gives the order time of its recorded cut beside the time of the data, as the later of that time and the commit time of the newest in-place restore.

@@ -772,6 +772,8 @@ A caller without it that sends a malformed id now gets a reply with `Unauthorize
 `RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` now answer a capability only for databases that name its stable key in their audience.
 Until now `ReadFootprint` on the whole cell read them for the databases of every tenant.
 A refused caller gets `Unauthorized` with `outside_footprint_audience` set, and the same for a database that does not exist.
+It is never `Gone`, so a refusal does not say that a database ended.
+The all-zero id is now refused as malformed.
 In a `RetainedFootprint` or `LogicalCensus` page only the entry of that database is refused, so check every entry before you add up a page.
 
 Before the upgrade, choose one way for each client that meters databases:

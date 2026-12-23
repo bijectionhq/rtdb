@@ -297,7 +297,7 @@ impl TryFrom<proto::RestorableFloorsRequest> for DecodedFloorRequest {
     type Error = Status;
 
     fn try_from(request: proto::RestorableFloorsRequest) -> std::result::Result<Self, Status> {
-        database(&request.database_id).map(Self)
+        measured(&request.database_id).map(Self)
     }
 }
 
@@ -305,7 +305,7 @@ impl TryFrom<proto::RetainedFloorRequest> for DecodedFloorRequest {
     type Error = Status;
 
     fn try_from(request: proto::RetainedFloorRequest) -> std::result::Result<Self, Status> {
-        database(&request.database_id).map(Self)
+        measured(&request.database_id).map(Self)
     }
 }
 
@@ -865,7 +865,7 @@ impl TryFrom<CensusBatch<'_>> for DecodedCensusRequest {
     fn try_from(batch: CensusBatch<'_>) -> std::result::Result<Self, Status> {
         let mut queries = Vec::with_capacity(batch.0.len());
         for query in batch.0 {
-            let database = database(&query.database_id)?;
+            let database = measured(&query.database_id)?;
             let expected_head_version = NonZeroU64::new(query.expected_head_version)
                 .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))?;
             queries.push(CensusQuery { database, expected_head_version });
@@ -893,7 +893,7 @@ impl TryFrom<&proto::RetainedFootprintRequest> for DecodedFootprintRequest {
         let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
             require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
-            let database = DatabaseId::from_slice(&query.database_id)
+            let database = measured(&query.database_id).ok()
                 .map_or_else(|| FootprintQuery::InvalidIdentity(query.database_id.clone()), FootprintQuery::Database);
             queries.push(database);
         }
@@ -1002,6 +1002,14 @@ impl TryFrom<proto::ReactionDebtRequest> for DecodedReactionDebt {
             .ok_or_else(|| invalid_request_status("Reaction debt requires a valid exact place"))?;
         Ok(Self { database, place })
     }
+}
+
+/// The database of a footprint read. No database has the all-zero id, so it names a mistake of the caller and not a database
+/// that is not the caller's.
+fn measured(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
+    let database = database(bytes)?;
+    require(database != DatabaseId([0; 16]), "a footprint read names a database id that is not zero")?;
+    Ok(database)
 }
 
 pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
@@ -1388,6 +1396,22 @@ mod tests {
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap().0, DatabaseId([11; 16]));
         let restorable = proto::RestorableFloorsRequest { database_id: vec![7; 15].into(), ..Default::default() };
         assert_eq!(DecodedFloorRequest::try_from(restorable).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn a_footprint_read_of_the_zero_id_is_a_mistake_and_not_an_unknown_database() {
+        let zero = Bytes::from_static(&[0; 16]);
+        let retained = proto::RetainedFloorRequest { database_id: zero.clone() };
+        let restorable = proto::RestorableFloorsRequest { database_id: zero.clone() };
+        for refused in [DecodedFloorRequest::try_from(retained), DecodedFloorRequest::try_from(restorable)] {
+            assert_eq!(refused.unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        let footprints = proto::RetainedFootprintRequest {
+            databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
+        };
+        assert_eq!(DecodedFootprintRequest::try_from(&footprints).unwrap().0, [FootprintQuery::InvalidIdentity(zero.clone())]);
+        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: 1 }];
+        assert_eq!(DecodedCensusRequest::try_from(CensusBatch(&census)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]
