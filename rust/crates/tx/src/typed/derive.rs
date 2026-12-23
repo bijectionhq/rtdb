@@ -19,7 +19,7 @@ use rtdb_index::derive::{Asserted, Edit, IndexTarget, Timeline, carries_valid_sl
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, router_target, section_keys};
 use rtdb_text_epochs::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_index::{projection::{Kind, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
+use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
@@ -164,7 +164,30 @@ pub(crate) fn begun_text_sections(previous: Option<&Defined>, next: &Defined, ge
         .map(|(.., key)| key.identity).collect();
     maintained_keys(next, generation, time)
         .filter(|(_, projection, _, key)| matches!(projection.kind, Kind::Text { .. }) && !held.contains(&key.identity))
-        .map(|(.., key)| key).collect()
+        .flat_map(|(_, projection, _, key)| statistics_names(&key, &projection))
+        .filter(|name| !held.contains(&name.identity)).collect()
+}
+
+/// The names under which builds hold and record the statistics of one text index, this build's first.
+fn statistics_names(key: &SectionKey, projection: &Projection) -> Vec<SectionKey> {
+    std::iter::once(key.identity).chain(projection.other_identities())
+        .map(|identity| SectionKey { identity, ..key.clone() }).collect()
+}
+
+/// The name under which a record carries the statistics of one text index: that of the build that wrote it. A record is of
+/// one build, so an index that it carries under two names leaves the second for nobody, and its replay refuses it.
+pub(crate) fn recorded_name<T>(key: &SectionKey, projection: &Projection, recorded: &BTreeMap<SectionKey, T>) -> Option<SectionKey> {
+    statistics_names(key, projection).into_iter().find(|name| recorded.contains_key(name))
+}
+
+/// Forgets what is held of one text index under every name but `name`, under which a record moves its statistics. The others
+/// miss that record, and a build that reads by one of them has to count the rows again.
+pub(crate) fn keep_only_name(
+    meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey, projection: &Projection, name: &SectionKey,
+) {
+    for other in statistics_names(key, projection) {
+        if other != *name { meta.begin_text_statistics(&other); }
+    }
 }
 
 /// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
@@ -387,15 +410,20 @@ pub(crate) fn derive_write(
         if epoch_eligible {
             let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
+                // The numbers count for the name they were recorded under. A record of another build says nothing of this
+                // build's, whose next writer counts the rows.
                 if let Some(recorded) = replay {
-                    if let Some(places) = recorded.get(&target.key) {
-                        consumed.insert(target.key.clone());
+                    if let Some(name) = recorded_name(&target.key, &target.projection, recorded)
+                        && let Some(places) = recorded.get(&name)
+                    {
+                        keep_only_name(meta, &target.key, &target.projection, &name);
                         for (place, edit) in places {
-                            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
+                            if text_erase.is_some_and(|evidence| evidence.covers(&name, place)) {
                                 return Err(crate::errors::invalid_record());
                             }
-                            publish_text_edit(meta, &target.key, place, visibility_column, edit.clone())?;
+                            publish_text_edit(meta, &name, place, visibility_column, edit.clone())?;
                         }
+                        consumed.insert(name);
                     }
                     continue;
                 }
@@ -437,6 +465,9 @@ pub(crate) fn derive_write(
                         writes.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                     }
                     publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
+                }
+                if let TextPublication::Author { writes, .. } = &text_publication && writes.contains_key(&target.key) {
+                    keep_only_name(meta, &target.key, &target.projection, &target.key);
                 }
             }
         }

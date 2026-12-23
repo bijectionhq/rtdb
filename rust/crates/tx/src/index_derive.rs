@@ -15,7 +15,7 @@ use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionI
 use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, key_terms, labelled_corpus_deltas, statistics_label};
+use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, keep_only_name, key_terms, labelled_corpus_deltas, recorded_name, statistics_label};
 use crate::record_effect::Effect;
 
 const HOME: &[u8] = b"";
@@ -33,7 +33,9 @@ pub(crate) fn needs_epoch_rows(
             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)
                 || (evidence.has_sources() && evidence.covers_place(table, place)))
             { continue; }
-            if text_writes.is_some_and(|updates| updates.covers_sql(&target.key, place)) { continue; }
+            // A record of another build carries the index under that build's name, and nothing is counted for this build's.
+            if text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
+                .is_some_and(|name| name != target.key || updates.covers_sql(&name, place))) { continue; }
             if begun.contains(&target.key) || meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
@@ -103,15 +105,19 @@ pub(crate) fn derive_write<'a>(
         let floor = meta.floor_version();
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
-            let carried = recorded.and_then(|updates| updates.get(&target.key));
-            if let Some(places) = carried {
-                consumed.insert(target.key.clone());
-                for (place, edit) in places {
-                    if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
+            let name = recorded.and_then(|updates| recorded_name(&target.key, &target.projection, updates));
+            let carried = recorded.zip(name).and_then(|(updates, name)| updates.get(&name).map(|places| (name, places)));
+            if let Some((name, places)) = &carried {
+                keep_only_name(meta, &target.key, &target.projection, name);
+                consumed.insert(name.clone());
+                for (place, edit) in *places {
+                    if text_erase.is_some_and(|evidence| evidence.covers(name, place)) {
                         return Err(crate::errors::invalid_record());
                     }
-                    publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
+                    publish_sql_edit(meta, name, place, visibility_column, edit.clone())?;
                 }
+                // The numbers count for the name they were recorded under. This build's next writer counts the rows for its own.
+                if *name != target.key { continue; }
             }
             let table_entries = table_delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
             let mut places = sql_source_deltas(at, time, table_entries, &labels, snapshot, &target.key)?;
@@ -119,7 +125,7 @@ pub(crate) fn derive_write<'a>(
             let mut work = Vec::new();
             for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
-                if carried.is_some_and(|updates| updates.contains_key(&place)) { continue; }
+                if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }
                 // A place several shards own takes this owner's deltas into its own partial: never a set, and never a recount
                 // of this owner's rows, which would count again the moved rows the giver's partial still counts (SHARD-v2
                 // R57 §3.1).
@@ -203,6 +209,9 @@ pub(crate) fn derive_write<'a>(
                         publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?;
                     }
                 }
+            }
+            if let TextPublication::Author { sql, .. } = &*publication && sql.contains_key(&target.key) {
+                keep_only_name(meta, &target.key, &target.projection, &target.key);
             }
         }
         delta.extend(table_delta);

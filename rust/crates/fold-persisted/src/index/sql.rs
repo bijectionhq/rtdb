@@ -84,7 +84,8 @@ pub fn maintained_targets(
 }
 
 /// The text projections of `table` that `next` maintains at `time` and `previous`, the definition it replaces, did not: the
-/// statistics held of one stopped at some earlier write ([`crate::history::DbHead::begin_text_statistics`]). A declaration
+/// statistics held of one stopped at some earlier write ([`crate::history::DbHead::begin_text_statistics`]). Each comes with
+/// the names that other builds give to it, because a record of such a build begins it under its own name. A declaration
 /// that does not decode maintains nothing.
 pub fn begun_text_sections(
     previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable, time: i64,
@@ -92,12 +93,14 @@ pub fn begun_text_sections(
     let sections = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(time)
         .filter(|declaration| !definition.dropped && declaration.kind == SEARCH_KIND)
         .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
-        .map(|target| target.key).collect::<BTreeSet<_>>();
+        .map(|target| (target.key, target.projection)).collect::<BTreeMap<_, _>>();
     let mut begun = sections(next);
-    if !begun.is_empty() && let Some(previous) = previous {
-        for key in sections(previous) { begun.remove(&key); }
-    }
-    begun
+    if begun.is_empty() { return BTreeSet::new(); }
+    let kept = previous.map(sections).unwrap_or_default();
+    for key in kept.keys() { begun.remove(key); }
+    let others: Vec<_> = begun.iter().flat_map(|(key, projection)| projection.other_identities().into_iter()
+        .map(|identity| SectionKey { identity, ..key.clone() })).filter(|other| !kept.contains_key(other)).collect();
+    begun.into_keys().chain(others).collect()
 }
 
 struct SqlImage<'a> {
@@ -455,6 +458,30 @@ mod tests {
 
         declaration.partition_columns.clear();
         assert_eq!(targets(&declaration, 0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_begun_text_index_is_forgotten_under_every_name_and_a_kept_one_under_none() {
+        let table = TableRef::new("public", "docs");
+        let declared = |columns: &[&str]| {
+            let mut definition = crate::meta::BranchTable { generation: 1, ..Default::default() };
+            for column in columns {
+                definition.side_indexes.insert((*column).into(), IndexDeclaration {
+                    table: table.clone(), name: (*column).into(), kind: SEARCH_KIND, columns: vec![(*column).into()],
+                    partition_columns: Vec::new(), generation: 1, spec: b"\x01\x01\x06simple".to_vec(),
+                });
+            }
+            definition
+        };
+        let (kept, both) = (declared(&["title"]), declared(&["title", "body"]));
+        let begun = begun_text_sections(Some(&kept), &both, 0);
+        for (column, is_begun) in [("body", true), ("title", false)] {
+            let target = targets(&both.side_indexes[column], 1).unwrap().remove(0);
+            for identity in target.projection.other_identities().into_iter().chain([target.key.identity]) {
+                assert_eq!(begun.contains(&SectionKey { identity, ..target.key.clone() }), is_begun, "{column}");
+            }
+        }
+        assert!(begun_text_sections(Some(&both), &both, 0).is_empty());
     }
 
     #[tokio::test]

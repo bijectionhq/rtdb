@@ -287,6 +287,19 @@ impl Projection {
 
     /// The identity of what a binary derives whose standard library has the Unicode version `standard`.
     fn identity_under(&self, standard: (u8, u8, u8)) -> [u8; 32] {
+        self.identity_by(rtdb_text::ANALYZER_VERSION, rtdb_text::other_tables(standard))
+    }
+
+    /// The identities that other builds give to this text declaration, whose analyzers split its words otherwise. Their
+    /// sections and counts never answer for this build's. A replay knows by them what a record of such a build names.
+    pub fn other_identities(&self) -> Vec<[u8; 32]> {
+        if !matches!(self.kind, Kind::Text { .. } | Kind::SqlText { .. }) { return Vec::new(); }
+        let own = self.identity();
+        rtdb_text::KNOWN_ANALYZERS.iter().map(|(version, tables)| self.identity_by(*version, *tables))
+            .filter(|identity| *identity != own).collect()
+    }
+
+    fn identity_by(&self, analyzer_version: i32, tables: Option<[u8; 3]>) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
             Kind::Ordered(ordered) => {
@@ -311,8 +324,8 @@ impl Projection {
                 digest.update([2]);
                 hash_field(&mut digest, column);
                 hash_field(&mut digest, analyzer.name());
-                digest.update(rtdb_text::ANALYZER_VERSION.to_be_bytes());
-                if let Some(tables) = rtdb_text::other_tables(standard) {
+                digest.update(analyzer_version.to_be_bytes());
+                if let Some(tables) = tables {
                     hash_field(&mut digest, "rtdb.index.v1/unicode-tables");
                     digest.update(tables);
                 }
@@ -761,6 +774,20 @@ mod tests {
         }
         let ordered = projection(Kind::Ordered(Ordered::Rows { columns: vec!["body".to_owned()] }));
         assert_eq!(ordered.identity_under((17, 0, 0)), ordered.identity_under((18, 0, 0)));
+    }
+
+    #[test]
+    fn a_text_declaration_knows_the_names_of_other_builds_and_no_other_kind_has_any() {
+        let text = projection(Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Simple });
+        let others = text.other_identities();
+        assert!(!others.is_empty() && !others.contains(&text.identity()));
+        for (version, tables) in rtdb_text::KNOWN_ANALYZERS {
+            let named = text.identity_by(version, tables);
+            assert!(named == text.identity() || others.contains(&named));
+        }
+        let other_column = projection(Kind::Text { column: "title".to_owned(), analyzer: Analyzer::Simple });
+        assert!(other_column.other_identities().iter().all(|identity| !others.contains(identity)));
+        assert!(projection(Kind::Ordered(Ordered::Rows { columns: vec!["body".to_owned()] })).other_identities().is_empty());
     }
 
     #[test]

@@ -555,6 +555,13 @@ The `erased` event of a commit before the erase does end every slice of its row.
 The slices that the row held at that commit now follow it as puts under the same receipt, and one page delivers them together.
 Before, a follower of a table with valid time lacked them until it applied the version of the erase, whose marker puts them again. No event said that they were missing.
 
+=== Logs that a build with another text analyzer wrote
+
+A log record names the counts of a text index by the analyzer of the build that wrote it.
+A build refused every record that another analyzer had named, so a database with a text index did not open after a change of `ANALYZER_VERSION`, or of the Unicode version that built it.
+A build now knows the names that builds since `db9b5d302f` gave, and it replays such a record.
+It counts nothing of it for its own index, whose ranking takes exact counts until the first write of the new build at a place counts the rows there.
+
 === Erases during a rolling release
 
 The records of a pass that audited an erase now name the passes that the audit came after (`869f66f709` and `bc4efd266d`).

@@ -134,8 +134,9 @@ mod tests {
         catalog::PageCache,
         index::sql,
         live::TransactionBuffer,
-        sections::{SqlTextWriteProjections, TextEraseSources, TextWriteProjections},
+        sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections},
     };
+    use rtdb_index::section::SectionKey;
     use rtdb_format::{
         derived::IndexDeclaration,
         event::{StoredEvent, StoredOperation},
@@ -302,6 +303,40 @@ mod tests {
         assert!(sql_writes.contains_key(&sql_target.key));
         assert!(meta.text_epochs(&typed_target.key, b"home").is_some());
         assert!(meta.text_epochs(&sql_target.key, b"").is_some());
+
+        // The same record as a build with another analyzer wrote it.
+        let (typed_edits, sql_edits) = (&typed_writes[&typed_target.key], &sql_writes[&sql_target.key]);
+        let replay = |typed: Vec<(SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>)>, sql: Vec<SectionKey>| -> Result<DbHead> {
+            let sql = sql.into_iter().map(|name| (name, sql_edits.clone())).collect();
+            let updates = TextWriteUpdates::new(now, typed.into_iter().collect(), sql)?;
+            let mut meta = base.meta.advance(now)?;
+            settle_write(&write, now.basis.position(), &histories, &base, &mut meta, None, TextPublication::Replay(&updates), None)?;
+            Ok(meta)
+        };
+        let typed_name = |identity| SectionKey { identity, ..typed_target.key.clone() };
+        let sql_name = |identity| SectionKey { identity, ..sql_target.key.clone() };
+        let typed_other = typed_name(typed_target.projection.other_identities()[0]);
+        let sql_other = sql_name(sql_target.projection.other_identities()[0]);
+        let replayed = replay(vec![(typed_other.clone(), typed_edits.clone())], vec![sql_other.clone()])?;
+        for (own, other, place) in [(&typed_target.key, &typed_other, &b"home"[..]), (&sql_target.key, &sql_other, &b""[..])] {
+            let documents = |head: &DbHead, name: &SectionKey| head.text_epochs(name, place)
+                .and_then(|epochs| epochs.statistics(now.basis.version(), &[])).map(|(_, statistics)| statistics.documents);
+            assert_eq!(documents(&replayed, other), Some(1), "the numbers count for the name they were recorded under");
+            assert_eq!(documents(&replayed, own), None, "this build has counted nothing yet");
+        }
+
+        // A name of no build, one index under two names, and numbers that do not continue what is held stay refused.
+        let own = || (typed_target.key.clone(), typed_edits.clone());
+        assert!(replay(vec![own()], vec![sql_target.key.clone()]).is_ok());
+        assert!(replay(vec![(typed_name([9; 32]), typed_edits.clone())], vec![sql_other.clone()]).is_err());
+        assert!(replay(vec![own()], vec![sql_name([9; 32])]).is_err());
+        assert!(replay(vec![own(), (typed_other.clone(), typed_edits.clone())], vec![sql_other.clone()]).is_err());
+        assert!(replay(vec![own()], vec![sql_target.key.clone(), sql_other.clone()]).is_err());
+        let TextWriteEdit::Seed { changes, .. } = &typed_edits[&b"home"[..]] else { panic!("a place without a checkpoint is seeded") };
+        for name in [typed_target.key.clone(), typed_other] {
+            let advance = BTreeMap::from([(b"home".to_vec(), TextWriteEdit::Advance(changes.clone()))]);
+            assert!(replay(vec![(name, advance)], vec![sql_target.key.clone()]).is_err());
+        }
         Ok(())
     }
 }

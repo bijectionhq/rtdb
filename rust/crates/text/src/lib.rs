@@ -28,6 +28,11 @@ pub fn other_tables(standard: (u8, u8, u8)) -> Option<[u8; 3]> {
     (standard != RELEASED_TABLES).then_some([standard.0, standard.1, standard.2])
 }
 
+/// The analyzers of all builds whose databases this one opens: the version of each and, where it named them, the Unicode
+/// tables ([`other_tables`]). A log record names its text statistics by the analyzer of the build that wrote it, so a
+/// version that is raised stays here.
+pub const KNOWN_ANALYZERS: [(i32, Option<[u8; 3]>); 2] = [(4, None), (4, Some([18, 0, 0]))];
+
 /// The maximum UTF-8 byte length of one token for this analyzer version.
 pub const MAX_TOKEN_BYTES: usize = 65_530;
 
@@ -349,6 +354,13 @@ mod tests {
         for tables in [(16, 0, 0), (17, 0, 1), (17, 1, 0), (18, 0, 0)] {
             assert_eq!(other_tables(tables), Some([tables.0, tables.1, tables.2]));
         }
+    }
+
+    #[test]
+    fn a_version_that_is_raised_stays_among_the_known_analyzers() {
+        let versions: Vec<_> = KNOWN_ANALYZERS.iter().map(|(version, _)| *version).collect();
+        assert!((4..ANALYZER_VERSION).all(|version| versions.contains(&version)));
+        assert!(versions.iter().all(|version| *version <= ANALYZER_VERSION));
     }
 
     #[test]
