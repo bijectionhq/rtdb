@@ -3549,8 +3549,8 @@ class HistoryShellTests(ShellCase):
             "let start = u64::from(hash) / self.width() * self.width();",
             ("let start = u64::from(hash) % self.width();",))
         self.check_rejected_replacements(shell, "layout views clip every run without replacing its exclusive cursor (R74)",
-            'intersection(window, range).expect("the selected run intersects the lane"), cursor',
-            ('intersection(window, range).expect("the selected run intersects the lane"), self.retained_after()',))
+            'intersection(window, range).map(|inside| (inside, cursor))',
+            ('intersection(window, range).map(|inside| (inside, self.retained_after()))',))
         self.check_rejected_replacements(shell, "an advance applies the monotone frontier only inside the lane (R74)",
             "push_run(&mut frontiers, inside, after.max(through));", ("push_run(&mut frontiers, inside, through);",))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
