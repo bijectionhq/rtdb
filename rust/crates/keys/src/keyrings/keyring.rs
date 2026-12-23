@@ -311,9 +311,10 @@ impl Keyrings {
 
     /// `name`'s keyring for a reader to open pages under. While the primary is unreachable the answer comes from the
     /// secondary, which may still lack a successor, a name or a puncture the primary holds: decide nothing destructive
-    /// from it, and read [`Self::read_primary`] for that.
+    /// from it, and read [`Self::read_primary`] for that. `None` is the primary's own answer: where only the secondary
+    /// answers and it lacks a whole copy, the read refuses [`Error::Busy`].
     pub async fn read(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<Keyring>> {
-        match self.stored(&path(lineage, name)).await? {
+        match self.lineages.home().read(&path(lineage, name)).await? {
             None => Ok(None),
             Some(stored) => Ok(Some(self.open(lineage, name, stored.payload()).await?)),
         }
@@ -325,18 +326,6 @@ impl Keyrings {
         match self.lineages.primary().read(&path(lineage, name)).await? {
             None => Ok(None),
             Some(stored) => Ok(Some(self.open(lineage, name, stored.payload()).await?)),
-        }
-    }
-
-    /// The serving copy at `path`. Only the primary declares an absence: the secondary lacks a keyring whose create
-    /// it never acknowledged, and a caller that took that for a missing keyring would fail for good, or skip it.
-    async fn stored(&self, path: &str) -> Result<Option<keyhome::StoredKey<'_>>> {
-        if let Some(stored) = self.lineages.home().read(path).await? {
-            return Ok(Some(stored));
-        }
-        match self.lineages.primary().read(path).await? {
-            None => Ok(None),
-            Some(_) => Err(Error::Busy("the keyring appeared while it was read".into())),
         }
     }
 
@@ -355,7 +344,7 @@ impl Keyrings {
         let home = self.lineages.home();
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
-        let mut stored = self.stored(&path).await?.ok_or_else(missing)?;
+        let mut stored = home.read(&path).await?.ok_or_else(missing)?;
         let mut doubt = Doubt::default();
         let mut attempt = 0;
         loop {
