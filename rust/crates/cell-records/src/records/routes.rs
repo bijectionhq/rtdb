@@ -572,7 +572,7 @@ impl ControlRecords {
                 }
                 if let Some(reference) = &projection.remove {
                     let key = self.pool_reference_key(cell, projection.database, reference)?;
-                    self.store.delete(key.as_str()).await?;
+                    self.pool_references().delete(&key).await?;
                 }
             }
         }
@@ -940,7 +940,7 @@ impl ControlRecords {
         if source.route.pool == *from && owner == relocation {
             let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
-            self.store.delete(reference.as_str()).await?;
+            self.pool_references().delete(&reference).await?;
             self.clear_route_intent(&key, &slot, RouteState::Routed(destination.clone())).await?;
         }
         Ok(())
@@ -961,7 +961,7 @@ impl ControlRecords {
             && *database == successor
         {
             let key_ref = self.pool_reference_key(cell, previous, reference)?;
-            self.store.delete(key_ref.as_str()).await?;
+            self.pool_references().delete(&key_ref).await?;
             self.clear_route_intent(&key, &slot, RouteState::Vacant).await?;
         }
         Ok(())

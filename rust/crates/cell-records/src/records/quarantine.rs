@@ -125,6 +125,6 @@ impl ControlRecords {
 
     /// Forgets how far a disposed database's quarantine was resolved. The evidence of each incident stays.
     pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
+        self.quarantines().delete(&self.quarantine_key(cell, db)?).await
     }
 }

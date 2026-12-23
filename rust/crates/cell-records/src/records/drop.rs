@@ -214,6 +214,6 @@ impl ControlRecords {
 
     /// Forgets `db`'s drop record once disposal and the retention window are complete.
     pub async fn forget_drop(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(self.drop_key(pool, db)?.as_str()).await
+        self.drops().delete(&self.drop_key(pool, db)?).await
     }
 }

@@ -799,7 +799,7 @@ impl RegisterDisposer<'_> {
                     cell.as_str(),
                     &[&db.to_string(), bound_pool.as_str(), name],
                 )?;
-                records.store().delete(reg_key.as_str()).await?;
+                records.name_indexes().delete(&reg_key).await?;
             }
             if complete { break; }
             after = page.into_iter().last();

@@ -99,6 +99,6 @@ impl ControlRecords {
 
     /// The end of `db` is recorded first, so that a later report takes back the row it creates.
     pub async fn forget_due_report(&self, pool: &Pool, db: Db) -> Result<()> {
-        self.store.delete(self.due_report_key(pool, db)?.as_str()).await
+        self.due_reports().delete(&self.due_report_key(pool, db)?).await
     }
 }
