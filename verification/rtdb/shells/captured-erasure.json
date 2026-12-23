@@ -182,7 +182,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "a tombstone stops older images without returning a value": "let \\(version, mask\\) = events\\.iter\\(\\)[\\s\\S]*?\\.filter\\(\\|\\(event, mask\\)\\| \\*mask != Some\\(Slot::Erased\\) && !erased_from\\.covers\\(event\\)\\)[\\s\\S]*?match \\(mask, &version\\.operation\\) \\{\\s*\\(None, StoredOperation::Put\\(_\\)\\) => Some\\(version\\),"
+        "a tombstone stops older images without returning a value": "gone: slot == Some\\(Slot::Erased\\) \\|\\| self\\.covers\\(event\\),\\s*masked: slot\\.is_some\\(\\),\\s*put: matches!\\(event\\.operation, StoredOperation::Put\\(_\\)\\),[\\s\\S]*?\\.map\\(\\|event\\| erased_from\\.judged\\(event, slot\\(event\\)\\)\\)\\s*\\.find_map\\(\\|edit\\| edit\\.holds\\(\\)\\.map\\(\\|shown\\| shown\\.then_some\\(edit\\.image\\)\\)\\)\\?"
       }
     },
     {

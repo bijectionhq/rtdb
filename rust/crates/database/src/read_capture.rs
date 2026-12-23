@@ -287,7 +287,7 @@ impl CapturedHead {
     pub fn visible_event<'e>(
         &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: rtdb_value::timestamp::Timestamp,
     ) -> Option<&'e rtdb_format::event::StoredEvent> {
-        crate::ordered_reads::visible(events, at, |_| true, |event| {
+        crate::ordered_reads::visible(events, at, |event| {
             rtdb_fold_persisted::erasure::stored_event_slot(self.0.snapshot().lineage_erasures(), table, event)
         })
     }

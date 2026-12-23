@@ -1744,10 +1744,10 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", snap_law,
-            "        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))\n        .filter(|(event, _)| event.system_from <= at && in_cut(event))",
+            "    let erased_from = SeenRangeErase::of(events);\n    events.iter()",
             (
-                "        .filter(|(event, _)| event.system_from <= at && in_cut(event))",
-                "        .filter(|(event, _)| event.system_from <= at && in_cut(event))\n        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))",
+                "    let erased_from = SeenRangeErase::default();\n    events.iter()",
+                "    let erased_from = SeenRangeErase::of(events);\n    events.iter().filter(|event| event.system_from <= at)",
             ),
         )
         self.check_rejected_replacements(

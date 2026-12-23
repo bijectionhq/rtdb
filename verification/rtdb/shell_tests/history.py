@@ -938,9 +938,9 @@ class HistoryShellTests(ShellCase):
             ("SQL fetches masked attachments and uses the shared operation before temporal resolution",
              "                erasure_units_of(table, &event, self.read.evaluator.memory())", "                Ok(Vec::new())"),
             ("a tombstone stops older images without returning a value",
-             "*mask != Some(Slot::Erased)", "mask.is_none()"),
+             "gone: slot == Some(Slot::Erased) || self.covers(event)", "gone: slot.is_some() || self.covers(event)"),
             ("a tombstone stops older images without returning a value",
-             "(None, StoredOperation::Put(_)) => Some(version),", "(_, StoredOperation::Put(_)) => Some(version),"),
+             "shown.then_some(edit.image)", "Some(edit.image)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
 

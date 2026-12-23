@@ -618,12 +618,18 @@ pub struct ErasedEdit<T> {
     pub image: T,
 }
 
+impl<T> ErasedEdit<T> {
+    /// Whether this version still holds its slice of valid time, and there whether it shows its image. None where the erase
+    /// removed it with everything below it.
+    pub fn holds(&self) -> Option<bool> { after_erase::after_erase(self.gone, self.masked, self.put) }
+}
+
 /// Every slice of valid time a key still holds after an erase, over its history newest first. An erase marker clears the
 /// key over all valid time, so a follower holds the key's rows again only once each of these is put after the marker
 /// (`RTDB.Read.EraseRepair`).
 pub fn surviving_slices<T: Clone>(edits: impl IntoIterator<Item = ErasedEdit<T>>) -> Vec<(ValidTime, T)> {
     prior_images(edits.into_iter().filter_map(|edit| {
-        after_erase::after_erase(edit.gone, edit.masked, edit.put).map(|stands| (edit.valid, stands.then_some(edit.image)))
+        edit.holds().map(|stands| (edit.valid, stands.then_some(edit.image)))
     }), ValidTime::ALWAYS)
 }
 

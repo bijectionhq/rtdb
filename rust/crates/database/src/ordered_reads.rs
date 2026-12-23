@@ -96,17 +96,14 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {
-        visible(events, self.cut.system_time, |_| true, |event| {
+        visible(events, self.cut.system_time, |event| {
             rtdb_fold_persisted::erasure::stored_event_slot(&self.erasures, table, event)
         })
     }
 
     /// The newest-first history visible at the cut, with masked coverage preserved for the table's row access.
     pub fn history(&self, table: &TableRef, events: &[StoredEvent], access: RowAccess<'_>) -> Vec<StoredEvent> {
-        let mut erased_from = SeenRangeErase::default();
-        for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
-            erased_from.observe(event);
-        }
+        let erased_from = SeenRangeErase::of(events);
         events.iter()
             .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
             .filter_map(|event| {
@@ -242,20 +239,8 @@ impl<'a> RangeErasures<'a> {
     pub(crate) fn surviving<'e>(
         &self, events: &'e [StoredEvent], in_cut: impl Fn(&StoredEvent) -> bool,
     ) -> Vec<(ValidTime, &'e StoredEvent)> {
-        let mut erased_from = SeenRangeErase::default();
-        for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
-            erased_from.observe(event);
-        }
-        surviving_slices(events.iter().filter(|event| in_cut(event)).map(|event| {
-            let slot = self.slot(event);
-            ErasedEdit {
-                valid: super::feeds::valid_slice(event.valid_time),
-                gone: slot == Some(Slot::Erased) || erased_from.covers(event),
-                masked: slot.is_some(),
-                put: matches!(event.operation, StoredOperation::Put(_)),
-                image: event,
-            }
-        }))
+        let erased_from = SeenRangeErase::of(events);
+        surviving_slices(events.iter().filter(|event| in_cut(event)).map(|event| erased_from.judged(event, self.slot(event))))
     }
 }
 
@@ -264,6 +249,25 @@ impl<'a> RangeErasures<'a> {
 pub struct SeenRangeErase(Option<(Timestamp, (u128, u64))>);
 
 impl SeenRangeErase {
+    fn of(events: &[StoredEvent]) -> Self {
+        let mut seen = Self::default();
+        for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
+            seen.observe(event);
+        }
+        seen
+    }
+
+    /// One version under the newest erase of its key and under its own mask, `slot`.
+    fn judged<'e>(&self, event: &'e StoredEvent, slot: Option<Slot>) -> ErasedEdit<&'e StoredEvent> {
+        ErasedEdit {
+            valid: super::feeds::valid_slice(event.valid_time),
+            gone: slot == Some(Slot::Erased) || self.covers(event),
+            masked: slot.is_some(),
+            put: matches!(event.operation, StoredOperation::Put(_)),
+            image: event,
+        }
+    }
+
     pub fn observe(&mut self, event: &StoredEvent) {
         self.0 = self.0.max(Some(event.header().precedence()));
     }
@@ -291,25 +295,16 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
     })
 }
 
-/// The put visible at `at` in a newest-first history, masking erased events before cut/valid filtering.
+/// The put visible at `at` in a newest-first history: the newest version that still holds that instant after every erase
+/// ([`ErasedEdit::holds`]), if it shows its image. An erase above the cut counts too.
 pub(crate) fn visible(
-    events: &[StoredEvent], at: Timestamp, in_cut: impl Fn(&StoredEvent) -> bool, slot: impl Fn(&StoredEvent) -> Option<Slot>,
+    events: &[StoredEvent], at: Timestamp, slot: impl Fn(&StoredEvent) -> Option<Slot>,
 ) -> Option<&StoredEvent> {
-    let mut erased_from = SeenRangeErase::default();
-    for event in events {
-        if let StoredOperation::Erase = event.operation {
-            erased_from.observe(event);
-        }
-    }
-    let (version, mask) = events.iter()
-        .map(|event| (event, slot(event)))
-        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))
-        .filter(|(event, _)| event.system_from <= at && in_cut(event))
-        .find(|(event, _)| event.valid_time.contains(at))?;
-    match (mask, &version.operation) {
-        (None, StoredOperation::Put(_)) => Some(version),
-        _ => None,
-    }
+    let erased_from = SeenRangeErase::of(events);
+    events.iter()
+        .filter(|event| event.system_from <= at && event.valid_time.contains(at))
+        .map(|event| erased_from.judged(event, slot(event)))
+        .find_map(|edit| edit.holds().map(|shown| shown.then_some(edit.image)))?
 }
 
 #[cfg(test)]
@@ -370,17 +365,17 @@ mod tests {
     fn a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted() {
         let put = |time| event(time, StoredOperation::Put(Default::default()));
         let history = [put(30), event(20, StoredOperation::DELETE), put(10)];
-        let at = |time| visible(&history, Timestamp(time), |_| true, |_| None).map(|event| event.system_from);
+        let at = |time| visible(&history, Timestamp(time), |_| None).map(|event| event.system_from);
         assert_eq!(at(15), Some(Timestamp(10)));
         assert_eq!(at(25), None, "deleted");
         assert_eq!(at(35), Some(Timestamp(30)));
-        assert_eq!(visible(&history, Timestamp(35), |_| true, |_| Some(Slot::Erased)), None, "hidden by the lineage's erase ledger");
+        assert_eq!(visible(&history, Timestamp(35), |_| Some(Slot::Erased)), None, "hidden by the lineage's erase ledger");
         let erased = [event(40, StoredOperation::Erase), put(10)];
-        assert_eq!(visible(&erased, Timestamp(45), |_| true, |_| None), None, "an erase ends the history");
-        assert_eq!(visible(&erased, Timestamp(25), |_| true, |_| None), None, "an erase masks earlier versions even at a historical cut before it");
+        assert_eq!(visible(&erased, Timestamp(45), |_| None), None, "an erase ends the history");
+        assert_eq!(visible(&erased, Timestamp(25), |_| None), None, "an erase masks earlier versions even at a historical cut before it");
         let re_put = [put(50), event(40, StoredOperation::Erase), put(10)];
-        assert_eq!(visible(&re_put, Timestamp(25), |_| true, |_| None), None, "an erase hides puts before it when re-put later");
-        assert_eq!(visible(&re_put, Timestamp(55), |_| true, |_| None).map(|e| e.system_from), Some(Timestamp(50)));
+        assert_eq!(visible(&re_put, Timestamp(25), |_| None), None, "an erase hides puts before it when re-put later");
+        assert_eq!(visible(&re_put, Timestamp(55), |_| None).map(|e| e.system_from), Some(Timestamp(50)));
     }
 
     #[test]
@@ -389,8 +384,8 @@ mod tests {
         let recent = StoredEvent { valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), ..put(20) };
         let history = [recent, put(10)];
         let mask = |event: &StoredEvent| (event.system_from == Timestamp(20)).then_some(Slot::Tombstone);
-        assert_eq!(visible(&history, Timestamp(25), |_| true, mask), None);
-        assert_eq!(visible(&history, Timestamp(35), |_| true, mask), Some(&history[1]));
+        assert_eq!(visible(&history, Timestamp(25), mask), None);
+        assert_eq!(visible(&history, Timestamp(35), mask), Some(&history[1]));
     }
 
     #[tokio::test]
@@ -409,8 +404,8 @@ mod tests {
         let labels = BTreeSet::from([vec![1]]);
         let restricted = ordered.history(&table, &history, RowAccess::Labels(&labels));
         assert_eq!(restricted, [StoredEvent { operation: StoredOperation::DELETE, ..redacted }, older]);
-        assert!(visible(&restricted, Timestamp(25), |_| true, |_| None).is_none());
-        assert_eq!(visible(&restricted, Timestamp(35), |_| true, |_| None), Some(&restricted[1]));
+        assert!(visible(&restricted, Timestamp(25), |_| None).is_none());
+        assert_eq!(visible(&restricted, Timestamp(35), |_| None), Some(&restricted[1]));
         Ok(())
     }
 }

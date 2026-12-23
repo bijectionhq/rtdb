@@ -29,6 +29,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_domain::cell::{CellMask, CellRange};
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
@@ -421,18 +422,12 @@ impl UnitScopes {
         next
     }
 
-    /// What a `Place` that moves `moved_cells` (each `[start, end)`, `end` up to `2^64`) or `Home` (`moves_home`) carries from
-    /// this giver (K13): the anchors whose cells it moves, the markers of every place a moved range meets, and every closure.
+    /// What a `Place` that moves the cells `moved` or `Home` (`moves_home`) carries from this giver (K13): the anchors
+    /// whose cells it moves, the markers of every place a moved range meets, and every closure. No handoff calls it yet.
     #[allow(clippy::indexing_slicing, reason = "`BindingPremises` inserts and removes a point together with its unit.")]
-    pub fn moved(&self, moved_cells: &[(u64, u128)], moves_home: bool, closures: &BTreeMap<[u8; 32], u64>) -> CarriedScopes {
-        let holds = |cell: Cell| match cell {
-            Cell::Home => moves_home,
-            Cell::At(cell) => moved_cells.iter().any(|&(start, end)| cell >= start && u128::from(cell) < end),
-        };
-        let meets = |place: Place| match place {
-            Place::Home => moves_home,
-            Place::At(prefix) => meets_place(prefix, moved_cells),
-        };
+    pub fn moved(&self, moved: &CellMask, moves_home: bool, closures: &BTreeMap<[u8; 32], u64>) -> CarriedScopes {
+        let holds = |cell: Cell| if cell == Cell::Home { moves_home } else { moved.holds(cell) };
+        let meets = |place: Place| CellRange::of_place(place).map_or(moves_home, |cells| moved.meets(&cells));
         let markers: BTreeSet<_> = self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect();
         let mut binding_premises = BindingPremises::default();
         for (digest, _) in &markers {
@@ -478,12 +473,6 @@ impl UnitScopes {
     }
 }
 
-fn meets_place(prefix: [u8; 4], cells: &[(u64, u128)]) -> bool {
-    let first = u64::from(u32::from_be_bytes(prefix)) << 32;
-    let end = u128::from(first) + (1u128 << 32);
-    cells.iter().any(|&(start, stop)| u128::from(start) < end && stop > u128::from(first))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,6 +484,8 @@ mod tests {
     fn key(byte: u8) -> UnitAnchorKey { UnitAnchorKey::of(&[byte; 8]).unwrap() }
 
     fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
+
+    fn cells(start: u64, end: u64) -> CellMask { CellMask::of([CellRange::new(start, Some(end)).unwrap()]) }
 
     #[test]
     fn positional_unit_scopes_write_empty_binding_premises_before_the_next_field() {
@@ -625,14 +616,14 @@ mod tests {
     fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff() {
         let (scopes, hold, generation, subject) = held_registered(place(0x20));
         let scopes = scopes.fold_marker(&subject, place(0x70));
-        let carried = scopes.moved(&[(0x2000_0000_0000_0000, 0x2100_0000_0000_0000)], false, &BTreeMap::new());
+        let carried = scopes.moved(&cells(0x2000_0000_0000_0000, 0x2100_0000_0000_0000), false, &BTreeMap::new());
         assert_eq!(carried.markers, BTreeSet::from([(hold.digest().0, place(0x20)), (generation.digest().0, place(0x20))]),
             "the copy's units follow its place; the subject's marker at another place stays");
         let receiver = UnitScopes::default().with_carried(&carried, &carried.closures);
         assert!(receiver.is_marked(&hold.digest().0, place(0x20)) && receiver.is_marked(&generation.digest().0, place(0x20)));
         assert!(!receiver.is_marked(&subject, place(0x20)) && !receiver.is_marked(&subject, place(0x70)), "no subject unit is carried for the copy");
         assert_eq!(receiver.with_carried(&carried, &carried.closures), receiver, "a carry folded twice");
-        let away = scopes.moved(&[(0x7000_0000_0000_0000, 0x7100_0000_0000_0000)], false, &BTreeMap::new());
+        let away = scopes.moved(&cells(0x7000_0000_0000_0000, 0x7100_0000_0000_0000), false, &BTreeMap::new());
         assert_eq!(away.markers, BTreeSet::from([(subject, place(0x70))]), "a place the copy is not at carries none of its units");
     }
 
@@ -645,12 +636,12 @@ mod tests {
         let scopes = UnitScopes::default()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x20) }).unwrap()
             .fold_anchor(&hold, &AnchorChange::Register { place: place(0x70) }).unwrap();
-        let cell = u128::from(hold.cell_number());
-        let moved = scopes.moved(&[(u64::try_from(cell).unwrap(), cell + 1)], false, &BTreeMap::new());
+        let cell = hold.cell_number();
+        let moved = scopes.moved(&cells(cell, cell + 1), false, &BTreeMap::new());
         let receiver = UnitScopes::default().with_carried(&moved, &moved.closures);
         assert_eq!(receiver.anchor(&hold).map(|anchor| anchor.places.clone()), Some(BTreeSet::from([place(0x20), place(0x70)])),
             "the receiver of the anchor's cell holds the hold's whole family");
-        let elsewhere = scopes.moved(&[(0, 1)], false, &BTreeMap::new());
+        let elsewhere = scopes.moved(&cells(0, 1), false, &BTreeMap::new());
         assert!(elsewhere.anchors.is_empty(), "a range that does not hold the anchor's cell moves no anchor");
     }
 
@@ -724,11 +715,11 @@ mod tests {
             .fold_marker(&low.digest().0, place(0x10)).fold_marker(&high.digest().0, place(0x90)).fold_marker(&high.digest().0, Place::Home);
         let closures = BTreeMap::from([(unit(9), 4)]);
         // Half of place 0x10 moves: its every marker is carried, though the marker's writing cell may stay.
-        let carried = scopes.moved(&[(0x1000_0000_8000_0000, 0x1100_0000_0000_0000)], false, &closures);
+        let carried = scopes.moved(&cells(0x1000_0000_8000_0000, 0x1100_0000_0000_0000), false, &closures);
         assert!(carried.anchors.is_empty(), "the anchor of `low` lies at cell 0x1000_0000_0000_0000, which stays");
         assert_eq!(carried.markers, BTreeSet::from([(low.digest().0, place(0x10))]));
         assert_eq!(carried.closures, closures);
-        let whole = scopes.moved(&[(0x1000_0000_0000_0000, 0x1100_0000_0000_0000)], true, &BTreeMap::new());
+        let whole = scopes.moved(&cells(0x1000_0000_0000_0000, 0x1100_0000_0000_0000), true, &BTreeMap::new());
         assert_eq!(whole.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
         assert_eq!(whole.markers, BTreeSet::from([(low.digest().0, place(0x10)), (high.digest().0, Place::Home)]));
         let receiver = UnitScopes::default().with_carried(&whole, &whole.closures);

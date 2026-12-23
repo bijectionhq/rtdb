@@ -1083,8 +1083,11 @@ entity ReplicaPushTail {
     -- A bounded, non-blocking push-tail channel notifies subscribed follower replicas when a committed batch lands on Logkeeper.
     -- Publishing never blocks or backpressures the primary writer even when subscribers are slow, stalled or disconnected.
     -- A subscriber that falls behind the bounded ring observes a coalesced Lagged event and falls back cleanly to catching up from Logkeeper.
-    -- Every notification carries a quorum-authenticated frame reference (segment, writer epoch, non-zero sealed frame digest and quorum acknowledgments).
-    -- Followers never serve unverified push payloads: a validated notification triggers an immediate targeted Logkeeper fetch of the notified LSN range without waiting for the poll timer.
+    -- No code sends a notification or subscribes to one today: only tests publish to the channel, and a follower learns of new frames from its poll.
+    -- A notification names a frame (segment, writer epoch, non-zero sealed frame digest and the keepers said to have acknowledged it).
+    -- These are the sender's words, and nothing signs them: a notification proves nothing about the frame that is then fetched.
+    -- The fetch proves its own records, exactly as a fetch after a poll does.
+    -- Followers never serve unverified push payloads: a well-formed notification only triggers an immediate targeted Logkeeper fetch of the notified LSN range without waiting for the poll timer.
     writer_blocked_by_follower: Boolean
     unverified_push_served: Boolean
     lagged_subscriber_stalled: Boolean
