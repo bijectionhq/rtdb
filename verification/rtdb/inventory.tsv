@@ -3990,6 +3990,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/log/src/unread/accounting.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/area.json	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/area.json	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/laws.rs	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/laws.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/proof.rs	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_accounting/proof.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 rust/crates/log/src/restorable_floor/raise.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
 verification/verus/floor_raise/area.json	-	verus	keep	r-w1-core	When the restorable floor may rise	design	active
 verification/verus/floor_raise/area.json	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active

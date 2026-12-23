@@ -11,6 +11,8 @@ use crate::{
     lost_end::GivenUp,
 };
 
+mod accounting;
+
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
 /// and neither does a quorum of keepers that hold nothing: a silent member can still hold the frames and return.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -126,8 +128,12 @@ fn split_asked(asked: Asked, ranges: &[(u64, u64)], last_from: Option<u64>) -> (
         (Asked::LastSegment, Some(from)) => from,
         (Asked::LastSegment, None) => return (Vec::new(), ranges.to_vec()),
     };
-    let needed = ranges.iter().filter(|range| range.1 >= from).map(|range| (range.0.max(from), range.1)).collect();
-    let left_out = ranges.iter().filter(|range| range.0 < from).map(|range| (range.0, range.1.min(from - 1))).collect();
+    let (mut needed, mut left_out) = (Vec::new(), Vec::new());
+    for range in ranges {
+        let (asked, rest) = accounting::split(*range, from);
+        needed.extend(asked);
+        left_out.extend(rest);
+    }
     (needed, left_out)
 }
 
@@ -244,7 +250,7 @@ impl DatabaseLog {
         for (from, last) in needed {
             if from == 0 || from > last || last > ended.end().0 { return Err(log_error(Refusal::InvalidBasis).into()); }
             let mut at = from;
-            while at <= last {
+            loop {
                 let through = match self.uncovered_extent(&head.value, Lsn(at), destroyed).await? {
                     Extent::BeforeOwn { through } => through.0,
                     Extent::Unreadable { through, evidence } => {
@@ -253,7 +259,7 @@ impl DatabaseLog {
                         through
                     }
                     Extent::Segment { segment, end } => {
-                        let owes = |at: Lsn, version: u64| at <= last_masking && erased_through.is_none_or(|mark| version > mark);
+                        let owes = |at: Lsn, version: u64| accounting::may_owe_erase(at.0, last_masking.0, version, erased_through);
                         let proven = history.unreadable.len();
                         let through = self.account_segment(&segment, end, at, last, owes, destroyed, &mut history).await?;
                         // An unreadable rest that starts at `at` means that nothing of the segment opened.
@@ -262,10 +268,11 @@ impl DatabaseLog {
                         through
                     }
                 };
-                // Every answer moves past the position it was asked for, or the walk proves nothing.
-                if through < at { return Err(log_error(Refusal::Corrupted).into()); }
-                let Some(next) = through.checked_add(1) else { break };
-                at = next;
+                match accounting::walked(at, through, last) {
+                    accounting::Walked::Stuck => return Err(log_error(Refusal::Corrupted).into()),
+                    accounting::Walked::Whole => break,
+                    accounting::Walked::Next(next) => at = next,
+                }
             }
         }
         Ok(history)
@@ -561,10 +568,10 @@ fn settled_members(
 ) -> std::result::Result<UnreadableEvidence, UndecidedOn> {
     let (mut destroyed, mut silent, mut answering) = (Vec::new(), Vec::new(), Vec::new());
     for (Owing { member, answered }, statement) in owing {
-        match statement {
-            _ if answered => answering.push(member),
-            Some(statement) => destroyed.push(DestroyedStore { member, statement }),
-            None => silent.push(member),
+        match accounting::owes(answered, statement) {
+            accounting::Owes::Answering => answering.push(member),
+            accounting::Owes::Destroyed(statement) => destroyed.push(DestroyedStore { member, statement }),
+            accounting::Owes::Silent => silent.push(member),
         }
     }
     if silent.is_empty() && answering.is_empty() {

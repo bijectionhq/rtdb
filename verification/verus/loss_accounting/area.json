@@ -1,0 +1,88 @@
+{
+  "summary": "The decisions of the walk that accounts for history no stored root covers. Every position of a range is asked for or reported as left out, a walk passes each position it was asked for, a silent member is gone only if its exact store is stated to be destroyed, a member that answers never is, and a masking record owes an erase unless a published erase covers its version.",
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::accounting::split": "rust/crates/log/src/unread/accounting.rs",
+    "proof::accounting::walked": "rust/crates/log/src/unread/accounting.rs",
+    "proof::accounting::owes": "rust/crates/log/src/unread/accounting.rs",
+    "proof::accounting::may_owe_erase": "rust/crates/log/src/unread/accounting.rs",
+    "proof::laws::no_position_is_left_unsaid": "verification/verus/loss_accounting/laws.rs",
+    "proof::laws::a_walk_skips_no_position": "verification/verus/loss_accounting/laws.rs",
+    "proof::laws::only_a_stated_silent_store_is_gone": "verification/verus/loss_accounting/laws.rs"
+  },
+  "controls": {
+    "an_answer_below_the_position_goes_on": {
+      "defect": "The walk takes an answer that does not reach the position asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "find": "if through < at {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_excuses_a_member_that_answers": {
+      "defect": "A store counts as destroyed though its member answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "find": "if answered { return Owes::Answering; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_mark_owes_nothing": {
+      "defect": "No published erase counts as every erase published.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "function": "may_owe_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_left_out_is_asked_for_as_well": {
+      "defect": "The part that was left out is asked for too, so a position is in both parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "find": "Some((if first < from { from } else { first }, last))",
+          "replace": "Some((first, last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/accounting.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
