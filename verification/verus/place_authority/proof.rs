@@ -1,0 +1,7 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/adapter-server/src/data/adapter/authority_step.rs"]
+mod authority_step;
+mod laws;
+
+fn main() {}

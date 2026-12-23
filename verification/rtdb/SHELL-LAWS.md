@@ -84,6 +84,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | The right and the seat that a call opens its writer with | `Call::bind` is private, and `Call::bind_writer` takes a `WriterVerb`, so no caller can name a right. Verus `writer_access` proves which right and seat each verb needs. `suspension` still binds that the epoch of an EraseStatus request reaches `WriterVerb::EraseStatus`. |
 | The lock call in `the read handoff still checks its custody delivery grant` (`scoped-delivery`) and in `a read publishes its delivery view only for a page that passed its checked read` (`suspension`) | Both laws are unchanged. Their text names the call that recovers a poisoned lock, because production no longer unwraps it. |
 
+| Prior law of `every-place-authority` and `span-admission` | What enforces it now |
+| --- | --- |
+| The rights and the scope that `the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)` and `only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)` combine | Verus `place_authority` over `reads_every_place` and `guard`. The rules still bind which facts of the principal the functions get, and the refusal. |
+
 | Prior law of `cell-ingress` and `authz-read-release` | What enforces it now |
 | --- | --- |
 | The part of `ingress requires the witness of every writer-port read` that lists the paths | Verus `ingress_route` over `needs_witness`. `unary_writer_read` takes a `WriterRead`, and the law covers every variant, so a new read of a writer port cannot be left out. The rule still binds the call. |

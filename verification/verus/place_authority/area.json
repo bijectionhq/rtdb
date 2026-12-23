@@ -1,0 +1,73 @@
+{
+  "summary": "What a data call may ask beyond the right that bound it. Without the writer epoch, only a caller that may read every row reads every place, and only one that may also write and span guards every place. A publication part never spans, and the writer epoch alone describes no table. That the epoch is current is confirmed at delivery, and what the principal holds is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/data/adapter.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::authority_step::reads_every_place": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::guard": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::part_guards": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::authority_step::describes": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+    "proof::laws::a_hidden_row_hides_every_place": "verification/verus/place_authority/laws.rs",
+    "proof::laws::a_spanned_guard_needs_all_its_rights": "verification/verus/place_authority/laws.rs",
+    "proof::laws::no_guard_over_every_place_passes_unnoticed": "verification/verus/place_authority/laws.rs",
+    "proof::laws::a_part_never_spans": "verification/verus/place_authority/laws.rs",
+    "proof::laws::an_epoch_alone_describes_nothing": "verification/verus/place_authority/laws.rs"
+  },
+  "controls": {
+    "a_scoped_reader_reads_every_place": {
+      "defect": "A reader that some label hides a row from reads every place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    at_epoch || (held.reads && held.every_row)\n}",
+          "replace": "    at_epoch || held.reads\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "reads_every_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_without_span": {
+      "defect": "A guard over every place is spanned without the right to span.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "} else if held.writes && held.spans &&",
+          "replace": "} else if held.writes &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "guard",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_describes": {
+      "defect": "The writer epoch alone describes a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "    held.hands_off || (at_epoch && held.writes)\n}",
+          "replace": "    held.hands_off || at_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "describes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

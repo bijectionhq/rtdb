@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 \u00a73.6)": "writer_epoch\\.is_some\\(\\) \\|\\| \\(rights\\.contains\\(Right::Read\\) && principal\\.reader_scope\\(name\\) == ReaderScope::Unrestricted\\)[\\s\\S]*?if every && !every_place_read_allowed\\(self\\.writer_epoch, &self\\.principal, self\\.database\\.database_name\\(\\)\\)"
+        "the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 \u00a73.6)": "reads: rights\\.contains\\(Right::Read\\), writes: rights\\.contains\\(Right::Write\\), spans: rights\\.contains\\(Right::Span\\),\\s*hands_off: principal\\.may_handoff_writer\\(name\\), every_row: principal\\.reader_scope\\(name\\) == ReaderScope::Unrestricted,[\\s\\S]*?if every && !reads_every_place\\(self\\.writer_epoch\\.is_some\\(\\), held\\(&self\\.principal, self\\.database\\.database_name\\(\\)\\)\\)"
       }
     },
     {

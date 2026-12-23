@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)": "rights\\.contains\\(Right::Write\\) && rights\\.contains\\(Right::Span\\) && every_place_read_allowed\\(None, principal, name\\)"
+        "only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)": "reads: rights\\.contains\\(Right::Read\\), writes: rights\\.contains\\(Right::Write\\), spans: rights\\.contains\\(Right::Span\\),\\s*hands_off: principal\\.may_handoff_writer\\(name\\), every_row: principal\\.reader_scope\\(name\\) == ReaderScope::Unrestricted,[\\s\\S]*?match guard\\(every, self\\.writer_epoch\\.is_some\\(\\), held\\(&self\\.principal, self\\.database\\.name\\(\\)\\)\\) \\{\\s*Guard::Plain => Ok\\(false\\),\\s*Guard::Spanned => Ok\\(true\\),\\s*Guard::Refused => Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),"
       }
     }
   ]

@@ -1,0 +1,45 @@
+use vstd::prelude::*;
+
+use crate::authority_step::{describes, guard, part_guards, reads_every_place, Guard, Held};
+
+verus! {
+
+/// Without the writer epoch, no caller that some label hides a row from reads every place.
+pub fn a_hidden_row_hides_every_place(held: Held)
+    requires !held.every_row,
+{
+    let out = reads_every_place(false, held);
+    assert(!out);
+}
+
+/// Without the writer epoch, a guard over every place needs Write, Span and a read of every place.
+pub fn a_spanned_guard_needs_all_its_rights(at_epoch: bool, held: Held) {
+    let out = guard(true, at_epoch, held);
+    let reads = reads_every_place(false, held);
+    assert(out is Spanned ==> !at_epoch && held.writes && held.spans && reads);
+}
+
+/// Only the right to span admits a guard over every place that names no epoch.
+pub fn no_guard_over_every_place_passes_unnoticed(held: Held)
+    requires !held.spans,
+{
+    let out = guard(true, false, held);
+    assert(out is Refused);
+}
+
+/// A publication part never spans. Where a Submit needs the right to span, a part is refused.
+pub fn a_part_never_spans(every: bool, at_epoch: bool, held: Held) {
+    let submit = guard(every, at_epoch, held);
+    let part = part_guards(every, at_epoch);
+    assert(part == (submit is Plain));
+}
+
+/// The writer epoch alone describes no table.
+pub fn an_epoch_alone_describes_nothing(at_epoch: bool, held: Held)
+    requires !held.writes && !held.hands_off,
+{
+    let out = describes(at_epoch, held);
+    assert(!out);
+}
+
+}

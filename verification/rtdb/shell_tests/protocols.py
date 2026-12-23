@@ -1253,9 +1253,9 @@ class ProtocolsShellTests(ShellCase):
     def test_r79_every_place_read_uses_its_own_authority(self):
         for law, original, mutants in (
             ("the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)",
-             "writer_epoch.is_some() || (rights.contains(Right::Read) && principal.reader_scope(name) == ReaderScope::Unrestricted)",
-             ("writer_epoch.is_some()", "writer_epoch.is_some() || rights.contains(Right::Read)",
-              "writer_epoch.is_some() || principal.reader_scope(name) == ReaderScope::Unrestricted")),
+             "every_row: principal.reader_scope(name) == ReaderScope::Unrestricted,", ("every_row: true,",)),
+            ("the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6)",
+             "if every && !reads_every_place(self.writer_epoch.is_some(),", ("if every && !reads_every_place(true,", "if false && !reads_every_place(self.writer_epoch.is_some(),")),
             ("a terminal snapshot checks unrestricted scope for every place after admitting Read (R79 §3.6)",
              "if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {",
              ("if queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {",
@@ -1279,7 +1279,9 @@ class ProtocolsShellTests(ShellCase):
     def test_r79_span_admission_precedes_ordered_grants_and_last_until_decision(self):
         for law, original, mutants in (
             ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
-             'rights.contains(Right::Write) && rights.contains(Right::Span) && every_place_read_allowed(None, principal, name)', ('rights.contains(Right::Write) && every_place_read_allowed(None, principal, name)', 'rights.contains(Right::Span)')),
+             'spans: rights.contains(Right::Span),', ('spans: true,', 'spans: rights.contains(Right::Write),')),
+            ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
+             'match guard(every, self.writer_epoch.is_some(),', ('match guard(every, true,', 'match guard(false, self.writer_epoch.is_some(),')),
         ):
             self.check_rejected_replacements("span-admission", law, original, mutants)
 

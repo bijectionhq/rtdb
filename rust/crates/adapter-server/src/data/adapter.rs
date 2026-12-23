@@ -61,8 +61,10 @@ use tonic::Status;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::chain::ChainAdmission;
 
+mod authority_step;
 mod publication;
 mod change_feed;
+use authority_step::{Guard, Held, describes, guard, part_guards, reads_every_place};
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
 pub(super) use publication::{PublicationTarget, target as publication_target};
@@ -330,20 +332,18 @@ impl Call<()> {
     }
 }
 
-fn every_place_read_allowed(writer_epoch: Option<u64>, principal: &Principal, name: &str) -> bool {
+fn held(principal: &Principal, name: &str) -> Held {
     let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
-    writer_epoch.is_some() || (rights.contains(Right::Read) && principal.reader_scope(name) == ReaderScope::Unrestricted)
-}
-
-fn span_guard_allowed(principal: &Principal, name: &str) -> bool {
-    let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
-    rights.contains(Right::Write) && rights.contains(Right::Span) && every_place_read_allowed(None, principal, name)
+    Held {
+        reads: rights.contains(Right::Read), writes: rights.contains(Right::Write), spans: rights.contains(Right::Span),
+        hands_off: principal.may_handoff_writer(name), every_row: principal.reader_scope(name) == ReaderScope::Unrestricted,
+    }
 }
 
 impl<D: Serves> Call<D> {
     /// Each interest uses its own bound authority. The delivery scope check confirms any named writer epoch.
     fn admit_every_place(&self, every: bool) -> Outcome<()> {
-        if every && !every_place_read_allowed(self.writer_epoch, &self.principal, self.database.database_name()) {
+        if every && !reads_every_place(self.writer_epoch.is_some(), held(&self.principal, self.database.database_name())) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
@@ -490,9 +490,7 @@ impl ReadCall {
     }
 
     fn admit_describe(&self) -> Outcome<()> {
-        let name = self.database.name();
-        let rights = self.principal.capability().map_or_else(|| self.principal.rights_on(name), |capability| capability.rights());
-        if !self.principal.may_handoff_writer(name) && !(self.writer_epoch.is_some() && rights.contains(Right::Write)) {
+        if !describes(self.writer_epoch.is_some(), held(&self.principal, self.database.name())) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
@@ -1181,17 +1179,15 @@ impl WriteCall {
     }
 
     fn span_for_guard(&self, every: bool) -> Outcome<bool> {
-        if !every || self.writer_epoch.is_some() {
-            return Ok(false);
+        match guard(every, self.writer_epoch.is_some(), held(&self.principal, self.database.name())) {
+            Guard::Plain => Ok(false),
+            Guard::Spanned => Ok(true),
+            Guard::Refused => Err(Reason::Unauthorized(Default::default())),
         }
-        if span_guard_allowed(&self.principal, self.database.name()) {
-            return Ok(true);
-        }
-        Err(Reason::Unauthorized(Default::default()))
     }
 
     fn admit_writer_guard(&self, every: bool) -> Outcome<()> {
-        if every && self.writer_epoch.is_none() {
+        if !part_guards(every, self.writer_epoch.is_some()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
@@ -2007,11 +2003,11 @@ mod tests {
         let scoped = principal(read).await;
         let unrestricted = principal(read.with(Right::ReadProtected)).await;
         let protected_only = principal(RightSet::only(Right::ReadProtected)).await;
-        assert!(every_place_read_allowed(Some(1), &scoped, "orders"));
-        assert!(!every_place_read_allowed(None, &scoped, "orders"));
-        assert!(every_place_read_allowed(None, &unrestricted, "orders"));
-        assert!(!every_place_read_allowed(None, &unrestricted, "other"));
-        assert!(!every_place_read_allowed(None, &protected_only, "orders"));
+        assert!(reads_every_place(true, held(&scoped, "orders")));
+        assert!(!reads_every_place(false, held(&scoped, "orders")));
+        assert!(reads_every_place(false, held(&unrestricted, "orders")));
+        assert!(!reads_every_place(false, held(&unrestricted, "other")));
+        assert!(!reads_every_place(false, held(&protected_only, "orders")));
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
@@ -2030,8 +2026,8 @@ mod tests {
             (RightSet::only(Right::Span).with(Right::Write).with(Right::ReadProtected), false),
         ] {
             let principal = configured_for_orders("background", effective, &MemoryBudget::new(1 << 20)).await;
-            assert_eq!(span_guard_allowed(&principal, "orders"), admitted);
-            assert!(!span_guard_allowed(&principal, "other"));
+            assert_eq!(guard(true, false, held(&principal, "orders")), if admitted { Guard::Spanned } else { Guard::Refused });
+            assert_eq!(guard(true, false, held(&principal, "other")), Guard::Refused);
         }
     }
 
