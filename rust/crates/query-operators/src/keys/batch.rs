@@ -1131,7 +1131,7 @@ impl BatchKeyIndex {
         if current.rows.len() == 0 {
             return Ok(());
         }
-        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.row)).collect();
+        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.item.row)).collect();
         drop((current.firsts, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
