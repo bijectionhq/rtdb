@@ -1,0 +1,81 @@
+//! How far a raise of the history floor goes, and what of it is still owed.
+//!
+//! `verification/verus/floor_raise_step` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn below(floor: Option<u64>, at: u64) -> bool {
+    match floor {
+        Some(floor) => floor < at,
+        None => true,
+    }
+}
+
+/// The lowest of the first `n` holds.
+pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
+    decreases n,
+{
+    if n <= 0 {
+        None
+    } else {
+        match lowest(holds, n - 1) {
+            Some(held) => if holds[n - 1] < held { Some(holds[n - 1]) } else { Some(held) },
+            None => Some(holds[n - 1]),
+        }
+    }
+}
+
+} // verus!
+
+/// Whether a hold at `at` clamps a raise further than the `clamp` found so far. The first of equal holds stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (clamp is None || at < clamp->0)))]
+pub(super) fn clamps_further(clamp: Option<u64>, at: u64) -> bool {
+    match clamp {
+        Some(clamp) => at < clamp,
+        None => true,
+    }
+}
+
+/// Where a raise to `requested` ends under the lowest hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if clamp is Some && clamp->0 < requested { clamp->0 } else { requested }),
+))]
+pub(super) fn raise_end(requested: u64, clamp: Option<u64>) -> u64 {
+    match clamp {
+        Some(clamp) => if clamp < requested { clamp } else { requested },
+        None => requested,
+    }
+}
+
+/// Whether a raise to `end` needs a record: it passes the floor in force and every raise that the head folded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (in_force < end && below(folded, end))))]
+pub(super) fn needs_record(end: u64, in_force: u64, folded: Option<u64>) -> bool {
+    match folded {
+        Some(folded) => in_force < end && folded < end,
+        None => in_force < end,
+    }
+}
+
+/// Whether a folded raise to `end` is still to be finished: the head annex, or the newest root, has a lower floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (in_force < end || below(root, end))))]
+pub(super) fn unfinished(end: u64, in_force: u64, root: Option<u64>) -> bool {
+    match root {
+        Some(root) => in_force < end || root < end,
+        None => true,
+    }
+}
+
+#[test]
+fn a_raise_stops_at_the_lowest_hold_and_is_recorded_once() {
+    assert!(clamps_further(None, 9) && clamps_further(Some(9), 8) && !clamps_further(Some(9), 9));
+    assert_eq!([None, Some(4), Some(7), Some(9)].map(|clamp| raise_end(7, clamp)), [7, 4, 7, 7]);
+    assert!(needs_record(7, 6, None) && needs_record(7, 6, Some(6)));
+    assert!(!needs_record(7, 7, None) && !needs_record(7, 6, Some(7)));
+    assert!(unfinished(7, 7, None) && unfinished(7, 6, Some(7)) && unfinished(7, 7, Some(6)) && !unfinished(7, 7, Some(7)));
+}

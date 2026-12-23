@@ -1,0 +1,88 @@
+{
+  "summary": "How far a raise of the history floor goes. clamps_further keeps the lowest hold, raise_end stops the raise there, needs_record says whether the raise passes the floor in force and every folded raise, and unfinished whether the head annex or the newest root still has a lower floor. So a raise never passes a hold.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/floor_raise.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::laws::the_lowest_is_below_each": "verification/verus/floor_raise_step/laws.rs",
+    "proof::laws::a_raise_never_passes_a_hold": "verification/verus/floor_raise_step/laws.rs",
+    "proof::laws::a_finished_raise_is_in_both_places": "verification/verus/floor_raise_step/laws.rs"
+  },
+  "controls": {
+    "a_higher_hold_wins": {
+      "defect": "The raise is clamped by a hold above the lowest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "        Some(clamp) => at < clamp,",
+          "replace": "        Some(clamp) => at > clamp,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "clamps_further",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_passed": {
+      "defect": "The raise goes to the asked batch over a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "if clamp < requested { clamp } else { requested }",
+          "replace": "requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "raise_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_folded_raise_is_recorded_again": {
+      "defect": "A raise that the head folded already is logged once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "in_force < end && folded < end",
+          "replace": "in_force < end && folded <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "needs_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_without_the_floor_finishes": {
+      "defect": "A raise counts as finished before a root records it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "in_force < end || root < end",
+          "replace": "in_force < end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "unfinished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

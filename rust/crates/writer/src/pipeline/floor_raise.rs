@@ -13,6 +13,9 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use super::*;
 
+mod raise_step;
+use raise_step::{clamps_further, needs_record, raise_end, unfinished};
+
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
     /// The raise is clamped to the lowest cut a live hold, a scoped hold, a pinned read or a fork child's birth still
@@ -32,9 +35,9 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
         }
         let clamp = self.floor_clamp(&head).await?.filter(|clamp| clamp.at < requested);
-        let raised_to = clamp.map_or(requested, |clamp| clamp.at);
+        let raised_to = raise_end(requested, clamp.map(|clamp| clamp.at));
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
+        if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
             let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
             let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
@@ -61,7 +64,7 @@ impl WriterCore {
             .unwrap_or(head.cut().basis.version()).0;
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let recorded = self.require_prefix()?.newest_root().map(|root| root.root_publish.writer_history_floor);
-        Ok(in_force < expected || recorded.is_none_or(|recorded| recorded < expected))
+        Ok(unfinished(expected, in_force, recorded))
     }
 
     /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
@@ -111,7 +114,7 @@ impl WriterCore {
     ) -> Result<Option<FloorClamp>> {
         let mut lowest = None::<FloorClamp>;
         let mut hold = |holder, at: u64| {
-            if lowest.is_none_or(|clamp| at < clamp.at) {
+            if clamps_further(lowest.map(|clamp| clamp.at), at) {
                 lowest = Some(FloorClamp { holder, at });
             }
         };
