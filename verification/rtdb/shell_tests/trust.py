@@ -524,7 +524,7 @@ class TrustShellTests(ShellCase):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
         self.check_rejected_replacements(
             "authz-firing-gate", "the original birth directory projects the same held answer",
-            "OriginalReceipt::Recorded(receipt.into_answer())", ("OriginalReceipt::Recorded(receipt)",), occurrences=2,
+            "OriginalReceipt::Recorded(receipt.into_answer())", ("OriginalReceipt::Recorded(receipt)",),
         )
 
     def test_firing_gate_call_site_mutants(self):
@@ -1203,7 +1203,9 @@ class TrustShellTests(ShellCase):
             ("each pending subscription event releases on the subscribed database after its read check",
              "watch.release_sealed_page(&node, &self.principal, self.database, RENEWAL_PATIENCE)", "watch.release_sealed_page(&node, &opener, self.database, RENEWAL_PATIENCE)"),
             ("sealed and fork reads take the birth key only for a member that the audience admits",
-             "node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?\n            .ok_or_else", "node.access.birth_feed_key(db).await?\n            .ok_or_else"),
+             "let (_, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?\n            .ok_or_else", "let (_, key) = node.access.birth_feed_key(db).await?\n            .ok_or_else"),
+            ("a fork opening is confirmed under the birth key that the audience admits",
+             "let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?\n            .ok_or_else", "let (child, key) = node.access.birth_feed_key(db).await?\n            .ok_or_else"),
             ("the watch multiplexer keeps the release of each subscription answer",
              "WatchFrame::Event(event, release)", "WatchFrame::Event(event, old)"),
             ("the watch multiplexer keeps the release of each subscription answer",
@@ -1275,7 +1277,8 @@ class TrustShellTests(ShellCase):
             ('a routed writer read carries a witness no later than its release',
              'Some(origin_witness(database.serving(), &cutoff).await?)', 'None'),
             ('ingress requires the witness of every writer-port read',
-             '.is_some_and(ingress_step::needs_witness)', '.is_some_and(Verb::is_mutating)'),
+             'let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);',
+             'let bounded = Verb::from_path(request.uri().path()).is_some_and(Verb::is_mutating);'),
             ('a unary answer announces a cutoff within its custody and its release',
              'custody.bounded_by(release)', 'Some(custody)'),
         ):

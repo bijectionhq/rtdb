@@ -93,7 +93,8 @@ class ReclamationShellTests(ShellCase):
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
             ("only attachment searches can exclude a file by its unit filter",
-             "file.may_contain_units(closed_units.iter().copied().map(UnitDigest))", "Ok(false)"),
+             "file.require_held_unit_evidence(table)?;\n    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))",
+             "file.require_held_unit_evidence(table)?;\n    Ok(false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(shell, "exact data page lookup cannot use a unit filter",
@@ -406,7 +407,8 @@ class ReclamationShellTests(ShellCase):
 
         for law, original, replacement in (
             (law, "        probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());\n", ""),
-            (law, "                    pending += 1;\n                    continue;\n", "                    pending += 1;\n"),
+            (law, "self.report_unsettled(db, [key]);\n                    pending += 1;\n                    continue;\n", "self.report_unsettled(db, [key]);\n                    pending += 1;\n"),
+            (law, "withdrawn.hold(&family.probes, key).await {\n                    pending += 1;\n                    continue;\n", "withdrawn.hold(&family.probes, key).await {\n                    pending += 1;\n"),
             (law, "if withdrawn.is_none() && !names_root {", "if false {"),
             ("no file goes before the object of a released root", "RemovalDecision::Delete(_) if withdrawn.hold(&family.probes, &key).await => {\n                        originals.replacement_waits(&key);\n                        left = true;\n                    }\n", ""),
             ("no file goes before the object of a released root",
@@ -422,10 +424,14 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_deletion_rests_on_whole_listings_read_after_its_probe(self):
         after = "a name closes for an absence only where every reading began after the probe"
+        ended = "an abandoned name closes only for its own evidence, read after the probe"
         whole = "a listing is made only from its last page"
         for law, original, mutant in (
             (after, "if !unneeded.follows(self.at) { return Ok(false); }", ""),
-            (after, "if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }", ""),
+            (after, "if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }\n        if !unneeded.follows(self.at) { return Ok(false); }", "if !unneeded.follows(self.at) { return Ok(false); }"),
+            (ended, "if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }\n        if !unneeded.follows(self.at) || decide_abandoned(", "if !unneeded.follows(self.at) || decide_abandoned("),
+            (ended, "if !unneeded.follows(self.at) || decide_abandoned(", "if decide_abandoned("),
+            (ended, "|| decide_abandoned(unneeded, ended).is_none() {", "{"),
             ("the evidence of a deletion forms only where the kernel step deletes", "if !matches!(step, Removal::Delete) { return Err(step); }", ""),
             (after, "let at = rtdb_blob::Observed::now();\n        Ok(Self", "Ok(Self"),
             (whole, "if !is_whole(self.progress) {", "if false {"),

@@ -38,8 +38,7 @@ impl ConfirmedHead {
     pub(crate) async fn feed_definition(
         &self, storage: &DatabaseFiles, table: &TableName, after: u64, inside: bool,
     ) -> Result<crate::feeds::FeedDefinition> {
-        let head = self.0.registers();
-        crate::feeds::read_feed_definition(head, storage, table, (after, inside), crate::feeds::applied_position(head)).await
+        crate::feeds::read_applied_feed_definition(self.0.registers(), storage, table, (after, inside)).await
     }
 
     /// Refuses unless the database signs the receipt history that a keyed interest reads. A page also says from which

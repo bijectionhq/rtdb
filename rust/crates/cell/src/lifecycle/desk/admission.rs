@@ -745,13 +745,14 @@ impl LifecycleDesk {
             Err(error) => error,
         };
         let key = self.records.receipt_key(pool, receipt_key)?;
-        let held = self.records.receipts().read(&key).await.ok().flatten()
-            .map(|record| record.value).filter(|record| record.request_fingerprint == fingerprint);
-        let unfinished = match held {
-            // Another attempt under the key finished the order.
-            Some(ReceiptRecord { outcome: Some(outcome), .. }) => return Ok(outcome),
-            Some(ReceiptRecord { outcome: None, .. }) => true,
-            None => false,
+        let unfinished = match self.records.receipts().read(&key).await {
+            Ok(Some(record)) if record.value.request_fingerprint == fingerprint => match record.value.outcome {
+                // Another attempt under the key finished the order.
+                Some(outcome) => return Ok(outcome),
+                None => true,
+            },
+            // A receipt that is gone, belongs to another request or could not be read does not say that nothing took effect.
+            Ok(_) | Err(_) => false,
         };
         let error = if !created_fresh && ([rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code)
             || error.moved_to().is_some())

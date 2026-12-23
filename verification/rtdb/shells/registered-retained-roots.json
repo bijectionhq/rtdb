@@ -297,7 +297,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/record_sections.rs",
         "rust/crates/writer/src/pipeline/tests/*.rs",
         "rust/crates/writer/src/pipeline/fork/import/tests.rs"
       ],

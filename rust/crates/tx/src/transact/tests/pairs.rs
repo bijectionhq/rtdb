@@ -362,7 +362,7 @@ impl Pairs {
         let put = self.next().ops(Batch::PutTwice);
         let request = self.submission(put);
         self.decide(&request).await?;
-        if self.next().now < stage.expires_at_micros { return Ok(()); }
+        if rtdb_index::lifecycle::stage_live_at(self.next().now, stage.expires_at_micros) { return Ok(()); }
         let expiry = stage.expiry(&Batches::table())?;
         let request = self.page(|database, _| Submit::expire_index_stage(database, expiry, [9; 32]));
         self.decide(&request).await?;

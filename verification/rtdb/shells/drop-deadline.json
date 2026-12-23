@@ -223,7 +223,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "forbid": {
-        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "\\A(?:(?!#\\[cfg\\(test\\)\\]\\s*mod \\w+ \\{)[\\s\\S])*?(?:LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\()"
+        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "\\A(?:(?!#\\[cfg\\((?:test|all\\(test, feature = \"\\w+\"\\))\\)\\]\\s*mod \\w+ \\{)[\\s\\S])*?(?:LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\()"
       }
     },
     {

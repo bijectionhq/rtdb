@@ -375,8 +375,9 @@ impl SessionState {
     fn told_undone_floor<T>(&mut self, read: Result<T>) -> Result<T> {
         let Err(refusal) = &read else { return read };
         let Some(held) = &self.read_floor else { return read };
-        let floor = self.service.placed_floor(&held.value).ok().flatten();
-        let Some(floor) = floor.filter(|floor| names_undone(refusal, *floor)) else { return read };
+        // A floor that cannot be placed stays: the client then hears of the restore again, and loses no floor by it.
+        let Ok(Some(floor)) = self.service.placed_floor(&held.value) else { return read };
+        if !names_undone(refusal, floor) { return read; }
         let mut kept = held.value.clone();
         kept.forget(&floor.database_id());
         self.read_floor = (!kept.is_empty()).then(|| HeldReadFloor::charge(kept, self.service.memory())).transpose()?;

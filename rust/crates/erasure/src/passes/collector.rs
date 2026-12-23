@@ -144,7 +144,7 @@ impl Collector {
         // A Dispose timer can be the only remaining visitor of the parent.
         // A child that fails keeps its place in the family, so this disposal is not gone before it, but it goes on.
         if let Err(error) = reclamation.prune_settled_disposing_children(database).await {
-            tracing::warn!(%database, code = %error.code.name, %error, "The disposal of a child has no receipt yet");
+            tracing::warn!(%database, code = %error.code.name, "The disposal of a child has no receipt yet");
         }
         if records.finish_disposal(database, self.storage.object_retirement()).await?.is_some() {
             return reclamation.disposal_progress(database).await;

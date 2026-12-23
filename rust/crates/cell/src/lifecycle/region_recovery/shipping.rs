@@ -225,7 +225,7 @@ impl ImageShipper {
             match tokio::time::timeout(this.period, this.ship_once(this.period * 3 / 4)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => tracing::warn!(
-                    cell = %this.cell, code = %error.code.name, reason = %error,
+                    cell = %this.cell, code = %error.code.name,
                     "recovery image pass did not publish, so the newest certified cut of every database of the cell stays as it is"
                 ),
                 Err(_) => tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period"),
@@ -252,7 +252,7 @@ impl ImageShipper {
                 .await.unwrap_or_else(|_| Err(unanswered()));
             if let Err(error) = &confirmed {
                 tracing::warn!(
-                    cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
+                    cell = %self.cell, database = %at.database, code = %error.code.name,
                     "a database gets no new recovery image in this pass and keeps the one it had"
                 );
             }
@@ -277,7 +277,7 @@ impl ImageShipper {
                 Ok(Some(cut)) => return Ok(cut),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(
-                    cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
+                    cell = %self.cell, database = %at.database, code = %error.code.name,
                     "the newest recovery image of a database does not confirm, so this pass makes another one"
                 ),
             }

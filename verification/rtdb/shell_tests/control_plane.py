@@ -1203,7 +1203,8 @@ class ControlPlaneShellTests(ShellCase):
              "DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(pool) => {",
              ("DuePlace::Held => return Ok(FireOutcome::NotYet),\n            DuePlace::Elsewhere(_) if false => {",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
-             "match claim_end(fired, after) {", ("match claim_end(fired, PlaceAfter::Here) {",)),
+             "match claim_end(fired, after) {\n            ClaimEnd::Discharge => timers",
+             ("match claim_end(fired, PlaceAfter::Here) {\n            ClaimEnd::Discharge => timers",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
              "return Ok(if moving { DuePlace::Held } else { DuePlace::Here });", ("return Ok(DuePlace::Here);",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
@@ -2811,8 +2812,8 @@ class ControlPlaneShellTests(ShellCase):
             target = root / "rust/crates/pool-feed/src/lib.rs"
             target.parent.mkdir(parents=True, exist_ok=True)
             mutated = source.replace(
-                "let read_result = self.source.read(&cursor, remaining).await;",
-                "let _ = self.source.current_head(&cursor);\n            let read_result = self.source.read(&cursor, remaining).await;",
+                "let read_result = self.source.read(cursor, read_limit).await;",
+                "let _ = self.source.current_head(cursor);\n            let read_result = self.source.read(cursor, read_limit).await;",
                 1,
             )
             self.assertNotEqual(mutated, source)
@@ -2953,8 +2954,8 @@ class ControlPlaneShellTests(ShellCase):
         for relative, anchor, injected in (
             (
                 "rust/crates/cell/src/agent.rs",
-                "self.run_writer_tick(cancellation),",
-                "self.restore_drop_timers().await; self.run_writer_tick(cancellation),",
+                "self.run_writer_tick(cancellation.clone()),",
+                "self.restore_drop_timers().await; self.run_writer_tick(cancellation.clone()),",
             ),
             (
                 "rust/crates/cell-due/src/due_runner.rs",
@@ -3573,7 +3574,7 @@ class ControlPlaneShellTests(ShellCase):
             ("ordinary node startup revisits lease pages without a writer",
              "self.restore_collections(cancellation.clone()),", ""),
             ("lease discovery pages the register family",
-             "ObjectKey::new(DIRECTORY)?, after, 16", "ObjectKey::new(DIRECTORY)?, None, 16"),
+             "&CollectionKind::SegmentDemand.directory()?, after, 16", "&CollectionKind::SegmentDemand.directory()?, None, 16"),
             ("first demand is advertised under a fresh identity before lease publication",
              "&& !self.advertise_segment_demand(database).await?", "&& false"),
             ("cleanup fences the empty lease before deleting just the sampled marker",
@@ -3995,8 +3996,8 @@ class ControlPlaneShellTests(ShellCase):
             ("lifecycle-receipts", "an expired lifecycle key carries indeterminate prior use",
              '\n        .with_prior_use_unknown()\n}', '\n}'),
             ("lifecycle-receipts", "a receipt the refused admission created is cleaned up after the confirming read",
-             "return Err(rtdb_cell_records::errors::receipt_expired());",
-             'return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_EXPIRED, "Expired"));'),
+             "return Err(rtdb_cell_records::errors::receipt_expired().into());",
+             'return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_EXPIRED, "Expired").into());'),
             ("lifecycle-receipts", "an expired fork reservation leaves prior use indeterminate",
              "return Err(rtdb_cell_records::errors::receipt_expired());",
              'return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Expired"));'),

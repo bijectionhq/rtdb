@@ -1791,7 +1791,8 @@ class WriterShellTests(ShellCase):
             ("let authority = self.database.authority()?;\n        self.database.erasure().require_predecessor_told().await?;",))
         self.check_rejected_replacements(
             "group-commit", "a section record of its own takes its position only behind every write in flight",
-            "self.database.require_settled_epoch(writer_epoch)?;\n        let mut write = ", ("let mut write = ",))
+            "// no position and leaves the writes in flight to land.\n        self.database.require_settled_epoch(writer_epoch)?;\n",
+            ("// no position and leaves the writes in flight to land.\n",))
         self.check_rejected_replacements(
             "group-commit", "an authority kept past a separate record is opened again",
             "&& authority.next != front.write.at", ("&& authority.next > front.write.at",))
@@ -2546,8 +2547,8 @@ class WriterShellTests(ShellCase):
              "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
              ("if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",)),
             ("fork decisions use the selected lifecycle pipeline",
-             "runtime.lifecycle.fork(ForkRequest::Position {",
-             ("rtdb_shard::fork(ForkRequest::Position {",)),
+             "let at = runtime.lifecycle.fork(ForkRequest::Position {",
+             ("let at = rtdb_shard::fork(ForkRequest::Position {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
         for law, original, mutant in (
@@ -2575,7 +2576,7 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (publication, "roots::journals(root.at.0, root_publish.through.0,", "roots::journals(root.at.0, root_publish.through.0 - 1,"),
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
-            (branch, "opening.last_masking == root.last_masking", "true"),
+            (branch, "prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking)", "prewarmed_root.as_ref().filter(|_| true)"),
             (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!root.owed.is_empty()"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!previous.owed().is_empty()"),
@@ -3133,8 +3134,13 @@ class WriterShellTests(ShellCase):
             "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
         )
         self.check_rejected_replacements(
-            "multi-replay", "writer activation follows replay and an epoch check", refresh,
-            ("", refresh.replace("await?;", "await.ok();")),
+            "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + refresh,
+            ("} else {\n", "} else {\n            " + refresh.replace("await?;", "await.ok();")),
+        )
+        silent = "put_silent_mark_back(writer_epoch).await {\n            "
+        self.check_rejected_replacements(
+            "multi-replay", "writer activation follows replay and an epoch check", silent + refresh,
+            (silent, silent + refresh.replace("await?;", "await.ok();")),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",

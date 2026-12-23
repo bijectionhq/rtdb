@@ -14,6 +14,7 @@
         "rust/crates/unit-store/src/retirement.rs",
         "rust/crates/unit-store/src/memory.rs",
         "rust/crates/erasure/src/passes/collection.rs",
+        "rust/crates/erasure/src/passes/collection/root_objects.rs",
         "rust/crates/reclaim-ledger/src/collection.rs",
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
@@ -39,6 +40,7 @@
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/unit-store/src/record_payload.rs",
         "rust/crates/log/src/segment_log.rs",
+        "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
         "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
         "rust/crates/erasure/src/passes/collection.rs",
         "rust/crates/erasure/src/passes/erasure/swap.rs",
@@ -79,6 +81,7 @@
         "rust/crates/cell-records/src/records.rs",
         "rust/crates/cell-records/src/records/control_members.rs",
         "rust/crates/cell-records/src/records/domain_media.rs",
+        "rust/crates/cell-records/src/records/due_reports.rs",
         "rust/crates/cell-records/src/records/drop.rs",
         "rust/crates/cell-records/src/records/fork.rs",
         "rust/crates/cell-records/src/records/keeper_release.rs",

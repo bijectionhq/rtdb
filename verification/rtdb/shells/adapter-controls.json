@@ -55,6 +55,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
+        "a writing port gets only a request that names the bound database": "async fn write_at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(WriteRefused::settled\\(rebound\\(bound\\)\\)\\), false\\) \\}\\s*\\}",
         "a port gets only a request that names the bound database": "async fn at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(rebound\\(bound\\)\\), false\\) \\}\\s*\\}"
       }
     }

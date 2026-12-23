@@ -118,7 +118,7 @@ impl WitnessBarriers {
                 Ok(None) => {}
                 Err(error) => {
                     tracing::warn!(
-                        cell = %self.cell.as_str(), database = %db.0, code = %error.code.name, reason = %error,
+                        cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
                         "a database gets no new recovery image in this pass and keeps the one it had"
                     );
                     census.unread.insert(db.0);
@@ -193,7 +193,7 @@ impl WitnessBarriers {
         if let Some(cut) = self.reusable_park(db, &head, &view).await? {
             if let Err(error) = &refresh {
                 tracing::warn!(
-                    cell = %self.cell.as_str(), database = %db.0, code = %error.code.name, reason = %error,
+                    cell = %self.cell.as_str(), database = %db.0, code = %error.code.name,
                     "a parked database keeps an old recovery image, and a region loss brings nothing of it back once that image expires"
                 );
             }

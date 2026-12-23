@@ -22,6 +22,13 @@ pub struct FeedDefinition {
     pub through: u64,
 }
 
+/// [`read_feed_definition`] of the history that `head` applied.
+pub(crate) async fn read_applied_feed_definition(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableName, page: (u64, bool),
+) -> Result<FeedDefinition> {
+    read_feed_definition(head, storage, table, page, super::applied_position(head)).await
+}
+
 /// The definition for a page after `after`, or inside that commit, of a history that is complete through `complete`.
 /// A name that no definition ever took is refused as unknown.
 pub async fn read_feed_definition(
