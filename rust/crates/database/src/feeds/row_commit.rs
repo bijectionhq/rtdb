@@ -9,6 +9,23 @@ use rtdb_typed::changes::PutOrigin;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A commit at `at` replaced the image that the newest erase of its row hides.
+// lean-link: feed_told = RTDB.Read.FeedCopy.replacedHidden
+pub(crate) open spec fn hidden_there(at: u64, newest_erase: Option<u64>, redacted: bool) -> bool {
+    match newest_erase { Some(erase) => at < erase, None => !redacted }
+}
+
+/// No erase after the commit at `at` can have taken an image that it replaced.
+// lean-link: feed_told = RTDB.Read.FeedCopy.settled
+pub(crate) open spec fn settled(at: u64, newest_erase: Option<u64>) -> bool {
+    match newest_erase { Some(erase) => erase < at, None => true }
+}
+
+}
+
 /// One commit of a row on a page.
 #[derive(Clone, Copy)]
 pub(crate) struct RowCommit {
@@ -26,7 +43,7 @@ impl RowCommit {
     /// marker puts them again. `redacted` says that the image is stored without its content. Where no ledger entry names the
     /// erase of such an image any more, the erase is older than every open cursor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.discloses && match self.newest_erase { Some(erase) => self.at < erase, None => !redacted }),
+        out == (self.discloses && hidden_there(self.at, self.newest_erase, redacted)),
     ))]
     pub(super) fn replaced_hidden(self, redacted: bool) -> bool {
         self.discloses && match self.newest_erase { Some(erase) => self.at < erase, None => !redacted }
@@ -34,7 +51,7 @@ impl RowCommit {
 
     /// Whether the history still has a trace of every image that the commit replaced.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.newest_erase { Some(erase) => erase < self.at, None => true },
+        out == settled(self.at, self.newest_erase),
     ))]
     pub(super) fn is_settled(self) -> bool {
         match self.newest_erase { Some(erase) => erase < self.at, None => true }
@@ -43,7 +60,7 @@ impl RowCommit {
     /// What a put of the commit may state. `masked` says that it replaced an image that an erase hides. An image that
     /// the reader sees proves nothing: an erase can have taken the one that replaced it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (if self.discloses && (masked || match self.newest_erase { Some(erase) => erase < self.at, None => true }) {
+        out == (if self.discloses && (masked || settled(self.at, self.newest_erase)) {
             PutOrigin::Written { masked }
         } else {
             PutOrigin::Unstated

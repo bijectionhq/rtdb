@@ -8,6 +8,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// An event can lie at the cut or before it.
+// lean-link: feed_told = RTDB.Read.FeedCopy.liesThrough
+pub(crate) open spec fn lies_through(own: Option<u64>, own_time: i64, cut: Option<u64>, cut_time: i64) -> bool {
+    match own {
+        Some(a) => match cut { Some(b) => a <= b, None => own_time <= cut_time },
+        None => own_time <= cut_time,
+    }
+}
+
+/// An event lies before the cut for certain.
+// lean-link: feed_told = RTDB.Read.FeedCopy.liesBefore
+pub(crate) open spec fn lies_before(own: Option<u64>, own_time: i64, cut: Option<u64>, cut_time: i64) -> bool {
+    match own {
+        Some(a) => match cut { Some(b) => a < b, None => own_time < cut_time },
+        None => own_time < cut_time,
+    }
+}
+
+}
+
 /// Where a stored event or an erase lies: its version, where it records one, and its time in microseconds.
 #[derive(Clone, Copy)]
 pub(crate) struct LinePoint {
@@ -20,7 +43,7 @@ impl LinePoint {
     /// Whether the event can lie at `cut` or before it. A tie counts: an erase then puts a slice again that the row can still
     /// hold, and leaves none out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time <= cut.time },
+        out == lies_through(self.version, self.time, cut.version, cut.time),
     ))]
     pub(super) fn is_through(self, cut: Self) -> bool {
         match (self.version, cut.version) { (Some(own), Some(end)) => own <= end, _ => self.time <= cut.time }
@@ -29,7 +52,7 @@ impl LinePoint {
     /// Whether the event lies before `cut` for certain. A tie does not count: a reader of some rows is told of an erase only if
     /// it could read an earlier image.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match (self.version, cut.version) { (Some(own), Some(end)) => own < end, _ => self.time < cut.time },
+        out == lies_before(self.version, self.time, cut.version, cut.time),
     ))]
     pub(super) fn is_before(self, cut: Self) -> bool {
         match (self.version, cut.version) { (Some(own), Some(end)) => own < end, _ => self.time < cut.time }

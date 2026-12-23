@@ -1,0 +1,45 @@
+import RTDB.Link.Generated
+import RTDB.Read.FeedTold
+import RTDB.System.Compose.FeedCopy
+
+/-! What a change feed tells of one change of a row. The contracts of `told_of_put` and `told_of_end`, of the steps of
+`RowCommit` and of those of `LinePoint` are stated over these functions, and `Read.FeedCopy` is the law of a follower. -/
+
+namespace RTDB.Link.feed_told
+
+open RTDB.Read
+
+theorem link_deleted (shown ended : Bool) : deleted shown ended ↔ FeedTold.deleted shown ended = true := by
+  cases shown <;> cases ended <;> simp [deleted, FeedTold.deleted]
+
+theorem link_erased (shown ended masked : Bool) : erased shown ended masked ↔ FeedTold.erased shown ended masked = true := by
+  cases shown <;> cases ended <;> cases masked <;> simp [erased, FeedTold.erased]
+
+theorem link_end_told (visible ended whole : Bool) :
+    end_told visible ended whole ↔ FeedTold.endTold visible ended whole = true := by
+  cases visible <;> cases ended <;> cases whole <;> simp [end_told, FeedTold.endTold]
+
+theorem link_hidden_there (at_ : Nat) (newest : Option Nat) (redacted : Bool) :
+    hidden_there at_ newest redacted ↔ FeedCopy.replacedHidden at_ newest redacted = true := by
+  cases newest <;> cases redacted <;> simp [hidden_there, FeedCopy.replacedHidden]
+
+theorem link_settled (at_ : Nat) (newest : Option Nat) : settled at_ newest ↔ FeedCopy.settled at_ newest = true := by
+  cases newest <;> simp [settled, FeedCopy.settled]
+
+theorem link_lies_through (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime : Int) :
+    lies_through own ownTime cut cutTime ↔ FeedCopy.liesThrough own ownTime cut cutTime = true := by
+  cases own <;> cases cut <;> simp [lies_through, FeedCopy.liesThrough]
+
+theorem link_lies_before (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime : Int) :
+    lies_before own ownTime cut cutTime ↔ FeedCopy.liesBefore own ownTime cut cutTime = true := by
+  cases own <;> cases cut <;> simp [lies_before, FeedCopy.liesBefore]
+
+#print axioms link_deleted
+#print axioms link_erased
+#print axioms link_end_told
+#print axioms link_hidden_there
+#print axioms link_settled
+#print axioms link_lies_through
+#print axioms link_lies_before
+
+end RTDB.Link.feed_told

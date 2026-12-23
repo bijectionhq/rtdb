@@ -30,11 +30,28 @@ pub enum PutTold {
     Nothing,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A put that shows no new row ends one that the selection held.
+// lean-link: feed_told = RTDB.Read.FeedTold.deleted
+pub open spec fn deleted(shown: bool, ended: bool) -> bool { !shown && ended }
+
+/// A put shows no row and ends none that can be seen, and an erase hides an image that it replaced.
+// lean-link: feed_told = RTDB.Read.FeedTold.erased
+pub open spec fn erased(shown: bool, ended: bool, masked: bool) -> bool { !shown && !ended && masked }
+
+/// A change that leaves no image is told.
+// lean-link: feed_told = RTDB.Read.FeedTold.endTold
+pub open spec fn end_told(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Put <==> seen.shown,
-        out is Delete <==> !seen.shown && seen.ended,
-        out is Erased <==> !seen.shown && !seen.ended && seen.masked,
+        out is Delete <==> deleted(seen.shown, seen.ended),
+        out is Erased <==> erased(seen.shown, seen.ended, seen.masked),
 ))]
 pub fn told_of_put(seen: PutSeen) -> PutTold {
     if seen.shown { PutTold::Put }
@@ -46,5 +63,5 @@ pub fn told_of_put(seen: PutSeen) -> PutTold {
 /// Whether a change that leaves no image is told. `visible` says that the reader may be told of the row, and `ended` that the
 /// selection takes an image that the change ends. `whole` says that the change is no delete of some of the row's slices, whose
 /// ended images would say whether the selection held one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ended || (visible && whole))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == end_told(visible, ended, whole)))]
 pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }

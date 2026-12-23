@@ -633,8 +633,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/changes/told.rs",
-          "find": "{ ended || (visible && whole) }",
-          "replace": "{ ended || whole }"
+          "find": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }",
+          "replace": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || whole }"
         }
       ],
       "expect": [

@@ -1,0 +1,51 @@
+[
+  {
+    "name": "a_put_that_leaves_is_not_told",
+    "file": "rust/crates/typed/src/changes/told.rs",
+    "find": "-> bool { !shown && ended }",
+    "replace": "-> bool { false && ended }",
+    "theorem": "link_deleted"
+  },
+  {
+    "name": "a_seen_end_hides_an_image",
+    "file": "rust/crates/typed/src/changes/told.rs",
+    "find": "{ !shown && !ended && masked }",
+    "replace": "{ !shown && masked }",
+    "theorem": "link_erased"
+  },
+  {
+    "name": "an_unseen_end_is_told",
+    "file": "rust/crates/typed/src/changes/told.rs",
+    "find": "-> bool { ended || (visible && whole) }\n\n}",
+    "replace": "-> bool { ended || whole }\n\n}",
+    "theorem": "link_end_told"
+  },
+  {
+    "name": "a_told_marker_is_told_again",
+    "file": "rust/crates/database/src/feeds/row_commit.rs",
+    "find": "    match newest_erase { Some(erase) => at < erase, None => !redacted }",
+    "replace": "    match newest_erase { Some(erase) => true, None => !redacted }",
+    "theorem": "link_hidden_there"
+  },
+  {
+    "name": "a_later_erase_settles",
+    "file": "rust/crates/database/src/feeds/row_commit.rs",
+    "find": "    match newest_erase { Some(erase) => erase < at, None => true }",
+    "replace": "    match newest_erase { Some(erase) => at < erase, None => true }",
+    "theorem": "link_settled"
+  },
+  {
+    "name": "a_tie_lies_after_the_cut",
+    "file": "rust/crates/database/src/feeds/line_point.rs",
+    "find": "Some(b) => a <= b, None => own_time <= cut_time }",
+    "replace": "Some(b) => a < b, None => own_time <= cut_time }",
+    "theorem": "link_lies_through"
+  },
+  {
+    "name": "a_tie_lies_before_the_cut",
+    "file": "rust/crates/database/src/feeds/line_point.rs",
+    "find": "Some(b) => a < b, None => own_time < cut_time }",
+    "replace": "Some(b) => a <= b, None => own_time < cut_time }",
+    "theorem": "link_lies_before"
+  }
+]

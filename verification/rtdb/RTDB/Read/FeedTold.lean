@@ -227,6 +227,33 @@ theorem speaks_of {t : Told V} (said : t ≠ .nothing) : t.speaks = true := by
   | gone => rfl
   | hidden => rfl
 
+/-! ## The answers as decisions over what is seen
+
+`told_of_put` and `told_of_end` of `rtdb_typed::changes` decide by these (`RTDB.Link.feed_told`). -/
+
+/-- A put that shows no new row ends one that the selection held. -/
+def deleted (shown ended : Bool) : Bool := !shown && ended
+
+/-- A put shows no row and ends none that can be seen, and an erase hides an image that it replaced. -/
+def erased (shown ended masked : Bool) : Bool := !shown && !ended && masked
+
+/-- An event without a new image is told. -/
+def endTold (visible ended whole : Bool) : Bool := ended || (visible && whole)
+
+theorem a_put_is_told_by_its_decision {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V} {v : V}
+    (after : e.after = some v) : told S whole e held =
+      if S v && e.live v then .put v (shown S e held)
+      else if deleted (S v && e.live v) ((readable e held).any S) then .gone (shown S e held)
+      else if erased (S v && e.live v) ((readable e held).any S) (e.masked && whole) then .hidden
+      else .nothing := by
+  cases new : (S v && e.live v) <;> cases old : (readable e held).any S <;> cases hides : (e.masked && whole) <;>
+    simp only [told, leaving, after, new, old, hides, deleted, erased, Option.isNone] <;> rfl
+
+theorem an_end_is_told_by_its_decision {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V}
+    (after : e.after = none) : (told S whole e held).speaks = endTold true ((readable e held).any S) whole := by
+  cases old : (readable e held).any S <;> cases every : whole <;> cases hides : e.masked <;>
+    simp only [told, leaving, after, old, hides, endTold, Option.isNone] <;> rfl
+
 /-- Events that move the answer at a key tell something. -/
 theorem a_moved_answer_is_told {k : K} : ∀ (items : List (Item K V)) (v : View K V),
     (∀ g, g ∈ traces v items → Clear g) → (v.after items).answer k ≠ v.answer k →
