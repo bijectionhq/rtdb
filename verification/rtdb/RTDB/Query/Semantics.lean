@@ -1087,12 +1087,12 @@ theorem hashed_probe_order (keeps tracks : Bool) (on : α → β → Truth) {l m
   rw [hashed_is, hashed_is, rest]
   exact (h.flatMap_right (probedRow keeps on r)).append_right _
 
-private theorem flatMap_same {γ δ : Type} {f g : γ → List δ} :
+private theorem flatMap_agrees {γ δ : Type} {f g : γ → List δ} :
     ∀ rows : List γ, (∀ x ∈ rows, f x = g x) → rows.flatMap f = rows.flatMap g
   | [], _ => rfl
   | x :: rows, h => by
     rw [List.flatMap_cons, List.flatMap_cons, h x (List.mem_cons.mpr (Or.inl rfl)),
-      flatMap_same rows fun y m => h y (List.mem_cons.mpr (Or.inr m))]
+      flatMap_agrees rows fun y m => h y (List.mem_cons.mpr (Or.inr m))]
 
 private theorem flatMap_perm {γ δ : Type} {f g : γ → List δ} :
     ∀ rows : List γ, (∀ x ∈ rows, (f x).Perm (g x)) → (rows.flatMap f).Perm (rows.flatMap g)
@@ -1158,7 +1158,7 @@ theorem parts_are_the_join {κ : Type} [DecidableEq κ] (partLeft : α → κ) (
         (l.filter fun a => decide (partLeft a = p)).flatMap (probedRow keeps on r) := by
     intro p
     unfold probed
-    refine flatMap_same _ fun a m => ?_
+    refine flatMap_agrees _ fun a m => ?_
     have e : partLeft a = p := of_decide_eq_true (List.mem_filter.mp m).2
     unfold probedRow
     rw [← e, a_bucket_holds_the_matches partLeft partRight on same keeps a r]
@@ -1688,20 +1688,24 @@ def takeFirst (all : Bool) (a : α) : List (α × Bool) → Option (List (α × 
     if (standsFor all x.2 && decide (a = x.1)) = true then some ((x.1, takenAfter all x.2) :: rows)
     else (takeFirst all a rows).map fun rest => x :: rest
 
+omit [DecidableEq α] in
 private theorem standing_open {all : Bool} {x : α × Bool} (h : standsFor all x.2 = true) (rows : List (α × Bool)) :
     standing all (x :: rows) = x.1 :: standing all rows := by
   unfold standing
   rw [List.filter_cons_of_pos (p := fun x : α × Bool => standsFor all x.2) (a := x) (l := rows) h, List.map_cons]
 
+omit [DecidableEq α] in
 private theorem standing_taken {all : Bool} {x : α × Bool} (h : standsFor all x.2 = false) (rows : List (α × Bool)) :
     standing all (x :: rows) = standing all rows := by
   unfold standing
   rw [List.filter_cons_of_neg (p := fun x : α × Bool => standsFor all x.2) (a := x) (l := rows) (by simp [h])]
 
+omit [DecidableEq α] in
 private theorem found_behind (x : α × Bool) (found : Option (List (α × Bool))) :
     (found.map fun rest => x :: rest).isSome = found.isSome := by
   cases found <;> rfl
 
+omit [DecidableEq α] in
 private theorem rows_behind (x : α × Bool) (rows : List (α × Bool)) (found : Option (List (α × Bool))) :
     (found.map fun rest => x :: rest).getD (x :: rows) = x :: found.getD rows := by
   cases found <;> rfl
@@ -1791,6 +1795,7 @@ private theorem scan_excepts : ∀ (l : List α) (rows : List (α × Bool)),
       else scanAll false l ((takeFirst true a rows).getD rows)) = _
     rw [exceptAll_step, scan_excepts l, takeFirst_erases, takeFirst_finds]
 
+omit [DecidableEq α] in
 private theorem all_stand : ∀ r : List α, standing true (r.map fun b => (b, false)) = r
   | [] => rfl
   | b :: r => by
