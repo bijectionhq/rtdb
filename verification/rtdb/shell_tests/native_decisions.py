@@ -314,3 +314,10 @@ class NativeDecisions(ShellCase):
             "native-decisions", "a control record takes its sections only as RecordSections",
             "            write.carry(sections);\n            writes.push(write);",
             ("            write.entry.sections = sections;\n            writes.push(write);",))
+        self.check_forbidden_replacements(
+            "native-decisions", "a restore makes its record only from RecordSections",
+            "let mut entry = RecordSections::plain(sections)?.into_beacon(successor);\n                self.seal_restore_entry",
+            ("let mut entry = Entry { epoch: successor, record: Record::Beacon, sections };\n                self.seal_restore_entry",))
+        self.check_rejected_replacements(
+            "native-decisions", "a record that names stored objects cannot be sealed without a writer",
+            "    pub(super) fn files(", ("    pub(in crate::pipeline) fn files(",))

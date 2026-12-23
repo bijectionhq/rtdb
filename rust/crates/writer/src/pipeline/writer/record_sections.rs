@@ -4,26 +4,35 @@
 //! objects are known to be stored. [`RecordSections`] has one maker for each, and a maker for the records that name no
 //! object.
 
-use super::{Anomaly, Append, DatabaseId, Lsn, Result, SectionFamily, Timestamp, WriterEpoch};
+use super::{Anomaly, Append, DatabaseId, Lsn, Record, Result, SectionFamily, Timestamp, WriterEpoch};
 use rtdb_catalog::publish::RootPublish;
 use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow};
 use rtdb_history::Entry;
+use rtdb_log::segment_log::Entry as LogEntry;
 use rtdb_tx::replay::AdmittedRoot;
 
 /// The sections of one record, and the time by which a keeper must admit it.
-pub(super) struct RecordSections {
+pub(in crate::pipeline) struct RecordSections {
     sections: Entry,
     until: Option<Timestamp>,
 }
 
 impl RecordSections {
     /// Sections that name no stored object. It refuses a file record and a root record.
-    pub(super) fn plain(sections: Entry) -> Result<Self> {
+    pub(in crate::pipeline) fn plain(sections: Entry) -> Result<Self> {
         if sections.any_in(SectionFamily::names_stored_objects) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED,
                 "A file record or a root record is appended only with the evidence that its objects are stored"));
         }
         Ok(Self { sections, until: None })
+    }
+
+    /// The record of a restore or of a birth that seals its frame with no writer seated, in the writer epoch `epoch`.
+    /// A restore reaches no other maker than [`Self::plain`], so the record names no stored object.
+    pub(in crate::pipeline) fn into_beacon(self, epoch: WriterEpoch) -> LogEntry<Record> {
+        LogEntry {
+            epoch, record: Record::Beacon, sections: self.sections, witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+        }
     }
 
     /// The file records of `ready`, one record each, for an append by the writer `epoch` of `database`.

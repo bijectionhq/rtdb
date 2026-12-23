@@ -16,7 +16,7 @@
 | The last masking position (`last_masking`) | The boundary root of a loss (`sealed_last_masking`), and the check of a prewarmed state | The signed genesis of the segment that holds the position gives `masking_base`, and the records from the segment's base to the position are folded over it (`masking_fold`). For a root at the end of a segment, the `masking_base` of the next genesis is the value. |
 | The checkpoint seal | The proof that a parked root is covered (`observe_seal`), and the basis that a loss or a fork signs | Nothing in the log stands for it. A published root needs none: the `RootCovered` record proves its cover. A parked root has no such record. |
 | The older roots that still cover the log (`history`) | The choice of what a drop may take | The replay finds only the records above the root. The history starts with this one root, and a drop waits for the next. |
-| The family erases that the root owes (`owed`) | The mask of every read from the first one | None are owed. Only a seated writer appends a `RootPublish`: `RecordSections::root` alone makes such a record, from a root that the writer stored (`append_root`), and that root owes none. A root that was cut without a writer can owe some, and it has no publication in the log. |
+| The family erases that the root owes (`owed`) | The mask of every read from the first one | The debt of the older image that the open starts from, without what the database's own ledger resolved at or below the publication (`WriterCore::unresolved_birth_erases`). |
 | The depth below the first ancestor | The next root | The lineage manifest of the birth. |
 
 ## What is never guessed

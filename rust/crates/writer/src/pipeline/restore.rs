@@ -28,7 +28,7 @@ use rtdb_log::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{TerminalCut, Version};
 
-use super::{AppendAuthority, fork::{ForkHistory, Forks}};
+use super::{AppendAuthority, fork::{ForkHistory, Forks}, writer::record_sections::RecordSections};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, next}};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
 use rtdb_reclaim_ledger::collection::ParkAdmission;
@@ -1088,10 +1088,8 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let (sections, stored_census) = self.restore_sections(epoch, at, restore, &parked, recorded.custody_edep).await?;
-        let entry = Entry {
-            epoch: WriterEpoch(placed.scope.successor_epoch), witnessed: Vec::new(), fork: None, sections,
-            coordinates: self.database.require_prefix()?.stream, record: Record::Beacon,
-        };
+        let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(placed.scope.successor_epoch));
+        entry.coordinates = self.database.require_prefix()?.stream;
         // Nothing holds the record's bytes here, so the log is charged none and keeps no digest of them for a later read.
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, 0).await?;
@@ -1299,10 +1297,7 @@ impl Forks<'_> {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let (sections, stored_census) = self.restore_sections(epoch, at, &restore, &parked, custody_edep).await?;
-                let mut entry = Entry {
-                    epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
-                    record: Record::Beacon,
-                };
+                let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(scope.successor_epoch));
                 let segment = attempt.reserve(at).await?;
                 let frame_log = self.restore_frame_log(log, &segment, entry.epoch);
                 let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
@@ -1503,7 +1498,7 @@ impl Forks<'_> {
         let through = base.value.recorded();
         let cold = ColdImage::of_cold_head(&base.value).ok_or_else(invalid_restore)?.decode()?;
         let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
-        let sections = marker.entry(cover.clone())?;
+        let mut sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through)?;
         let recovered = attempt.recover(at, gate.as_deref()).await?;
         let (masking, pending_frame, accepted) = if let Some((attempt::ClosedSegment { segment, .. }, page)) = &recovered {
@@ -1512,34 +1507,33 @@ impl Forks<'_> {
             self.drop_parked_restore_segment(log, base).await?;
             (page.records.first().ok_or_else(invalid_restore)?.1.masking, None, accepted)
         } else {
-            let mut entry = Entry {
-                epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
-                witnessed: Vec::new(), fork: None, coordinates: Default::default(),
-            };
+            let successor = WriterEpoch(scope.successor_epoch);
             let first = self.database.prepare_birth_append(&cold, parked.is_none()).await?;
             let stream = self.database.require_prefix()?.stream;
             self.drop_parked_restore_segment(log, base).await?;
             let segment = attempt.reserve(at).await?;
-            let frame_log = self.restore_frame_log(log, &segment, entry.epoch);
+            let frame_log = self.restore_frame_log(log, &segment, successor);
             let frame = if let Some(first) = first {
                 let mut stored_census = None;
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
-                    let mut sections = entry.sections.sections().to_vec();
+                    let mut qualified = sections.sections().to_vec();
                     if let Some(admission) = self.database.applied_head()?.meta.inherited_birth_admission()? {
-                        sections.push(rtdb_value::schema::Framed::encode(&admission)?);
+                        qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
                     }
                     if let Some((section, stored)) = self.database.persist_birth_census(epoch, at).await? {
-                        sections.push(section);
+                        qualified.push(section);
                         stored_census = Some(stored);
                     }
-                    entry.sections = rtdb_history::Entry::new(sections)?;
+                    sections = rtdb_history::Entry::new(qualified)?;
                 }
+                let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
                 let frame = frame_log.encode_genesis(at, stream, &mut entry, &first).await?;
                 if let Some(stored) = &stored_census {
                     self.database.claim_birth_census(at, stored).await?;
                 }
                 frame
             } else {
+                let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
                 self.seal_restore_entry(&frame_log, at, &mut entry).await?
             };
             (frame.record.masking, Some(frame.record), frame.accepted)

@@ -11,7 +11,7 @@ mod leave;
 mod maintenance_authority;
 mod ports;
 mod publication;
-mod record_sections;
+pub(super) mod record_sections;
 mod recovery;
 mod revocations;
 mod stages;
