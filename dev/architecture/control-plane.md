@@ -651,7 +651,7 @@ A move first fences the database at this node and then asks a target to take it.
 | After the fence, and the target refuses, drains itself or has died | served by nobody, every acknowledged write is in the log | the drain asks the next node of the rank in the rest of the 30 s (`hand_over_to`) |
 | After the fence, and the target does not answer | served by nobody, or by the target if it seals late | the drain asks the next node after 10 s (`TARGET_WITHIN`); both would seal over the one handed version, so one takes it |
 | After the fence, and the target died after it sealed the head | the head names the dead target | the first request once the target's member record is gone, at most 30 s |
-| No node took it | the head still names this node, its segment is fenced | the first request once this node's member record is gone, which the end of the drain removes |
+| No node confirmed it before the drain ended | the head still names this node and its segment is fenced, unless a node that did not answer sealed it late | the first request once this node's member record is gone, which the end of the drain removes |
 | The 80 s end with databases that were never moved | the head names this node, its segment is open | the first request once the member record is gone and the keepers have not heard this node for `q` |
 | The process is killed before the member record goes | as above | the same, but the record first runs out after at most 30 s |
 

@@ -468,7 +468,7 @@ impl Mover {
             tracing::error!(%db_id, code = %error.code.name,
                 "A drain could not move this database; this node serves it until it stops, and then the next request moves it");
         } else {
-            tracing::warn!(%db_id, code = %error.code.name, "No node took a database that this node fenced to move it; the first request after this node has left wakes it");
+            tracing::warn!(%db_id, code = %error.code.name, "No node confirmed before the drain ended that it took a database which this node fenced to move it; if none did, the first request after this node has left wakes it");
         }
     }
 
