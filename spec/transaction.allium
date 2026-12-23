@@ -1300,7 +1300,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.
 -- A front end that ends the transaction of a failed write tells the error of that write. The session may be cancelled by then, and its refusal to roll back never takes the place of that error.
 -- A CancelRequest does not interrupt a COMMIT, and a COMMIT goes on when its client closes the connection.
--- A pgwire client whose connection ends before the reply to its COMMIT learns nothing: it takes the outcome as unknown, reads the data, or runs the same transaction again under the client key that it declared.
+-- A pgwire client whose connection ends before the reply to its COMMIT learns nothing: it takes the outcome as unknown and reads the data. The PostgreSQL protocol and Flight SQL carry no client key, so a transaction that must be safe to repeat asserts and writes a row that names its operation.
 -- A client CopyFail during pgwire COPY IN discards the input, fails any open transaction and reports Cancelled (57014) once.
 -- Simple COPY reports readiness immediately after that error and extended COPY waits for Sync.
 -- Pgwire Parse registrations and portals belong to the live connection.

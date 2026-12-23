@@ -109,6 +109,28 @@ A client that pauses for longer between rows must ask for them in parts: `Execut
 A panic in one connection closes that connection alone.
 These protocol choices are compatibility behavior; transaction lifecycle semantics are specified in `spec/transaction.allium`.
 
+== After a COMMIT without an answer
+
+SQLSTATE `40003`, and a connection that ends before the answer to `COMMIT` or to a statement that commits by itself, leave the outcome unknown.
+A new `COMMIT` cannot ask for it, and a failed retry does not say that the first one was not applied: it can still be on its way.
+The PostgreSQL protocol and Flight SQL carry no retry key, so the application names its own operation in the transaction:
+
+[source,sql]
+----
+BEGIN READ WRITE;
+ASSERT NOT EXISTS (SELECT 1 FROM operations WHERE _id = 'order-7');
+INSERT INTO operations (_id, outcome) VALUES ('order-7', 'done');
+-- the writes of the operation
+COMMIT;
+----
+
+If the answer is lost, run the same transaction again.
+If it commits, the operation has now been done once. If its `ASSERT` fails, an earlier one was applied.
+If it fails for another reason and the operation is to be given up, close it with a small transaction of the same form that writes `'given up'` and nothing else.
+Once that commits, the first `COMMIT` fails on its own `ASSERT` whenever it arrives. If its `ASSERT` fails, read `outcome`: the operation was done, or it was given up before.
+
+A program that uses the C ABI declares a `ClientKey` for the transaction and needs no table (`rust/crates/ffi/README.adoc`).
+
 == Hosted capacity publication
 
 The configured writer on an ordered placement may include

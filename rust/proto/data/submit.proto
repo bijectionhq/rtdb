@@ -327,6 +327,7 @@ message SubmitRequest {
   reserved 7;
   reserved "seal_evidence";
   // Optional witnessed history-time window judged against the RTDB-assigned time.
+  // A window that ended before every recorded time closes a retry key whose first send had no answer (Refusal.Effect).
   HistoryWindow within = 9;
   // The rows puts name, one entry per table.
   repeated TableRows rows = 10;

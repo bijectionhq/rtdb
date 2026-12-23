@@ -468,6 +468,9 @@ message Refusal {
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
+  // Any other caller can close the key itself: it sends another request under it, with one mutation and with
+  // within.before_micros = 0. The answer OutsideWindow (SIDE_LATE) with a recorded_cut says that the original was not applied
+  // and never will be. KeyConflict says that the original was decided first, and an exact retry returns that decision.
   // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
   // Refusal; EFFECT_UNSPECIFIED is never emitted.
   enum Effect {

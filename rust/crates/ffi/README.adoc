@@ -18,6 +18,8 @@ Queries and `SET` accept one bound row per execution, while a data modification 
 Transaction control through SQL is refused in favor of the ABI's transaction functions.
 Transit encoding and `rtdb-pg-codec` are absent from `rtdb-ffi`.
 Session configuration and transaction characteristics (including read-write `ClientKey`) cross `session_configure` as `rtdb.session.v1.Settings` and `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
+After a commit whose outcome is unknown, run the same transaction again under the same `ClientKey`: it is applied once, and a repeat is answered with the first decision.
+If the repeat is refused before a decision and the transaction is to be given up, commit another small transaction under that `ClientKey`. Once it is decided, the first one can no longer be applied. If it is refused as `rtdb/idempotency-conflict`, the first one was decided before, and an exact repeat tells how.
 Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `Kind` and `Diagnostics`, carrying no SQLSTATE and no Transit payload.
 `session_open` and `session_open_as` require non-empty `database` and `application_name` strings; application defaults belong in the caller.
 

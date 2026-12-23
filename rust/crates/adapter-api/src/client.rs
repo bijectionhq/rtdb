@@ -226,6 +226,37 @@ where
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.
     /// A subsequent speculative read in that generation observes the decision at its position or later.
     /// A terminal `Applied`, `Validated` or `Refusal` completes the request, and a session-ending refusal closes the stream.
+    ///
+    /// # After an answer that was lost
+    ///
+    /// Send the same request again under the same retry key until an answer settles it. An `Applied` or a refusal with a
+    /// `recorded_cut` does. A refusal without one speaks for the retry only: the first send can still be on its way and be
+    /// applied later. A caller that does not want to repeat the request for ever closes the key with another request:
+    ///
+    /// ```no_run
+    /// use rtdb_adapter_api::data::v1::{HistoryWindow, SubmitRequest};
+    ///
+    /// /// The request that closes the key of `original`. Its window ended long ago, so it changes nothing.
+    /// fn closing(original: &SubmitRequest) -> SubmitRequest {
+    ///     SubmitRequest {
+    ///         within: Some(HistoryWindow { not_before_micros: None, before_micros: Some(0) }),
+    ///         guards: Vec::new(),
+    ///         alternative: None,
+    ///         fence_claims: Vec::new(),
+    ///         expect_global: Vec::new(),
+    ///         expect_epochs: None,
+    ///         basis_generation: None,
+    ///         ..original.clone()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// It keeps the retry key, the principal, the database and at least one mutation.
+    ///
+    /// - `OutsideWindow` with `SIDE_LATE` and a `recorded_cut`: the key is closed. The original was not applied and never
+    ///   will be, because it now gets `KeyConflict`.
+    /// - `KeyConflict`: the original was decided first. Send it once more, unchanged, and its recorded answer comes back.
+    /// - Anything else settles nothing: send the closing request again.
     pub async fn submit(
         &mut self,
         requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,
