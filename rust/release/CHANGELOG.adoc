@@ -603,6 +603,12 @@ After an hour, and again after each hour, it now logs the class under `rtdb.inci
 A node that stops moved its databases one after the other, so one node that did not answer cost each of its databases 30 seconds out of the 80 that the drain has.
 Now up to four at once go to each node, and a node that hangs holds up only its own.
 
+=== A drain asks another node when the first one refuses
+
+A node that stops gives up a database before it asks another node to take it.
+When that node was full, was stopping itself or had died, nobody served the database until the first node had stopped, which can take 90 seconds.
+It now asks the next node.
+
 === A process that stops names what holds it
 
 A process waited without a bound for its parts to stop, and its container was then killed without a word about which one hung.

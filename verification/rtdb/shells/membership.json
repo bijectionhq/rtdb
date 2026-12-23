@@ -222,7 +222,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\(Db\\(db_id\\.uuid\\(\\)\\),\\s*target, budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
+        "planned moves send only to the selected authenticated writer": "async fn hand_over_to\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\(Db\\(db_id\\.uuid\\(\\)\\),\\s*target, budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};[\\s\\S]*?for candidate in candidates \\{\\s*if budget\\.expired\\(\\) \\{ break; \\}\\s*let error = match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await \\{",
         "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {

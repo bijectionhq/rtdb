@@ -33,8 +33,8 @@ pub const DEFAULT_PREWARM_TIMEOUT: Duration = Duration::from_secs(15);
 /// Default poll pause between incremental Phase-1 tail catch-up passes while Node A is actively committing.
 pub const DEFAULT_PREWARM_POLL_INTERVAL: Duration = Duration::from_millis(2);
 
-/// Asks a handed-off database's `rank` successor in this node's pool to seal over it. A successor that does not seal
-/// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
+/// Asks a handed-off database's `rank` successor in this node's pool to seal over it. If it does not, the next request or due
+/// for the database wakes it, on this node or on another one.
 pub struct HandToSuccessor {
     wall: Arc<dyn WallClock>,
     membership: Arc<Membership>,
@@ -57,7 +57,7 @@ impl HandToSuccessor {
     pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest) {
         let database = DatabaseId(database);
         if let Err(error) = self.seal_successor(database, version, last_writer).await {
-            tracing::warn!(code = %error.code.name, "A handoff's successor did not seal over it; the database wakes after q");
+            tracing::warn!(code = %error.code.name, "A handoff's successor did not seal over it; the next request wakes the database");
         }
     }
 

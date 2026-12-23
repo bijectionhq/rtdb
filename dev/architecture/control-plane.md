@@ -626,9 +626,29 @@ The log names it under `rtdb.incident` by the line that added it to the process,
 A node's drain starts 20 moves a second (`drain_per_second`), up to four at once to each node (`MOVES_PER_NODE`), and one move has 30 s.
 The node that takes them admits each by its own memory and open slots.
 One that hangs therefore holds up only the databases that go to it, until its member record runs out and they go to another node.
+Two nodes that drain at once may choose the same target. It admits up to four from each, and the rest wait in its queue or are refused.
 The drain makes two passes over what is held, and beside the first it waits up to 20 s for the acts that run on the node.
 The parts of a drain have no shares of the 80 s.
-At its end every database that has not moved fails over after `q`, and the member record goes while the components stop.
+
+A move first fences the database at this node and then asks a target to take it. What an interruption leaves depends on where it comes:
+
+| When | State of the database | Who takes it over |
+| --- | --- | --- |
+| Before the fence | still served here | the drain tries no second time; at the end of the process it is as after the death of a node |
+| After the fence, and the target refuses, drains itself or has died | served by nobody, every acknowledged write is in the log | the drain asks the next node of the rank in the rest of the 30 s (`hand_over_to`) |
+| After the fence, and the target died after it sealed the head | the head names the dead target | the first request once the target's member record is gone, at most 30 s |
+| No node took it | the head still names this node, its segment is fenced | the first request once this node's member record is gone, which the end of the drain removes |
+| The 80 s end with databases that were never moved | the head names this node, its segment is open | the first request once the member record is gone and the keepers have not heard this node for `q` |
+| The process is killed before the member record goes | as above | the same, but the record first runs out after at most 30 s |
+
+Every row ends in the ordinary takeover: the next writer opens from the head, fences what is not fenced and replays the log. No state needs an operator.
+A request or a due starts it. The `awake` timer does not, because nothing arms it for a database whose node has gone; only a takeover of an erase hold does.
+A database that nobody asks for and that owes nothing stays as it is until somebody asks.
+
+When the time is short, the drain gives way first: its future is dropped at 80 s, and the moves under way with it.
+The stop (8 s) and the cleanup (1 s) keep their own time and never start later for it.
+A target that already has the request goes on and takes the database, because it runs a handoff to its end.
+The second left of the 90 s is for the runtime. If a component uses it up, the container is killed, and that costs at most the 30 s of the member record.
 The metric exporter gives up its last export after 5 s, so an outage of the metric service does not look like a component that hangs.
 
 ### Regional import admission

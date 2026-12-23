@@ -900,6 +900,13 @@ impl Membership {
         self.ranked_writer_peers(cell, pool, key, now, None).into_iter().find(|candidate| candidate.node != *source)
     }
 
+    /// The nodes that a move away from `source` may go to, best placed first: [`Self::handoff_successor`] and those after it.
+    pub fn handoff_successors(
+        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis,
+    ) -> Vec<WriterPeer> {
+        self.ranked_writer_peers(cell, pool, key, now, None).into_iter().filter(|candidate| candidate.node != *source).collect()
+    }
+
     pub(crate) fn ranked_writer_peers(
         &self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>,
     ) -> Vec<WriterPeer> {

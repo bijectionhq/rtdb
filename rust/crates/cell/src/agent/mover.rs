@@ -315,8 +315,9 @@ impl Mover {
     pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
 
     /// A planned move to the selected member: this node settles and fences its segment, stops serving, then asks the
-    /// peer to seal the head to itself. If the peer does not, the database waits for the `awake` timer's failover. A move
-    /// that fails before its fence leaves the database served here.
+    /// peer to seal the head to itself. A move that fails before its fence leaves the database served here. If the peer does
+    /// not take it after the fence, nobody serves the database until a request or a due wakes it: this node while it may
+    /// hold databases, another one once this node's member record is gone.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: &DispatchBudget) -> Result<()> {
         self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
     }
@@ -325,6 +326,19 @@ impl Mover {
         &self,
         db_id: DatabaseId,
         candidate: &WriterPeer,
+        budget: &DispatchBudget,
+        target: crate::lifecycle::acts::MoveFenceTarget,
+    ) -> Result<()> {
+        self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await
+    }
+
+    /// As [`Self::hand_over_for`], to the first of `candidates` that takes the database. The fence comes before the first
+    /// question, so a refusal by a node that is full, that drains itself or that has died must not end the move. Two of them
+    /// never both take it: each seals over the one handed head version.
+    async fn hand_over_to(
+        &self,
+        db_id: DatabaseId,
+        candidates: &[WriterPeer],
         budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<()> {
@@ -340,16 +354,24 @@ impl Mover {
         }
         let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(()) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
-        match self.dialer.request_writer_peer(candidate, &request, budget).await? {
-            Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),
+        let mut refused = None;
+        for candidate in candidates {
+            if budget.expired() { break; }
+            let error = match self.dialer.request_writer_peer(candidate, &request, budget).await {
+                Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(()),
+                Ok(Answer::Refused(refusal)) => refusal,
+                Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
+                Err(error) => error,
+            };
+            tracing::warn!(%db_id, node = candidate.addr(), code = %error.code.name, "A node did not take a database that was handed to it");
+            refused = Some(error);
         }
+        Err(refused.unwrap_or_else(dispatch_unavailable))
     }
 
     /// Drain: member `draining`. From then on the node claims no due and starts no act. Each database moves to its `rank`
-    /// successor at the drain rate, while the acts that run here end, and the member record goes. Databases left at the stop
-    /// timeout fail over after `q`.
+    /// successor at the drain rate, while the acts that run here end, and the member record goes. A database left at the stop
+    /// timeout goes to the next node that is asked for it, once the member record is gone and `q` has passed.
     pub async fn drain(&self) {
         self.presence.begin_drain(self.residency.utilization()).await;
         let mut stuck = BTreeSet::new();
@@ -376,6 +398,13 @@ impl Mover {
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
+    }
+
+    fn successors(&self, db_id: DatabaseId) -> Vec<WriterPeer> {
+        let seats = self.residency.seats();
+        let key = Db(db_id.uuid()).to_string();
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        self.presence.membership().handoff_successors(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 
     /// Moves every database that is not in `stuck`, and adds those whose move fails. One that stays because this node cannot
@@ -414,9 +443,9 @@ impl Mover {
     fn left_behind(&self, db_id: DatabaseId, error: &Anomaly) {
         if self.residency.seats().held(Db(db_id.uuid())).is_some() {
             tracing::error!(%db_id, code = %error.code.name,
-                "A drain could not move this database; this node serves it until it stops, and then it fails over after q");
+                "A drain could not move this database; this node serves it until it stops, and then the next request moves it");
         } else {
-            tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
+            tracing::warn!(%db_id, code = %error.code.name, "No node took a database that this node fenced to move it; the first request after this node has left wakes it");
         }
     }
 
@@ -442,13 +471,15 @@ impl Mover {
         stuck.extend(failed);
     }
 
-    /// Whether the move of `db_id` failed. Its successor is chosen now, because the membership can have changed since the
+    /// Whether the move of `db_id` failed. Its successors are chosen now, because the membership can have changed since the
     /// drain began.
     async fn move_one(&self, db_id: DatabaseId, stayed: &mpsc::UnboundedSender<(DatabaseId, Anomaly)>) -> bool {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-        let moved = match self.successor(db_id) {
-            Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
-            None => self.residency.park(db_id).await,
+        let successors = self.successors(db_id);
+        let moved = if successors.is_empty() {
+            self.residency.park(db_id).await
+        } else {
+            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
         };
         let Err(error) = moved else { return false };
         if self.residency.key_seat(db_id).is_none() {

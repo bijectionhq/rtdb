@@ -801,6 +801,21 @@ rule PlannedHandoffTurnUsesCallerDeadline {
         fence.dispatch_deadline = caller.deadline
 }
 
+rule DrainAsksTheNextNodeAfterARefusal {
+    -- A drain fences a database before it asks anybody to take it, so from then on nobody serves it.
+    -- A node that is full, that drains itself or that has died does not end the move: the drain asks the next node of the rank, within the time of the one move.
+    -- Each question names the same handed head version, so two nodes never both take the database.
+    -- An operator's move, and a move for want of a key, name one node and ask no other.
+    -- When no node takes it, the first request or due after the draining node's member record is gone wakes it.
+    when: DrainMoveRefused(database, candidates, refused, next)
+    requires: refused in candidates
+        and next in candidates
+        and next != refused
+
+    ensures:
+        next.asked_version == refused.asked_version
+}
+
 rule HandoffConsumesExactPredecessor {
     -- The private handoff opening is admitted from the authenticated source writer in the same pool.
     -- One check admits every seat seal, at the head the seal replaces.

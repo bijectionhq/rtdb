@@ -1711,6 +1711,39 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_drain_gives_what_a_full_or_a_dead_node_does_not_take_to_the_next_one() {
+    use rtdb_cell::agent::admission::AdmissionOptions;
+
+    for dead in [false, true] {
+        let cell = Cell::new();
+        let source = cell.start_node().await.unwrap();
+        let mut databases = Vec::new();
+        for n in 0..6 {
+            let db = cell.create(&format!("orders{n}"), &source).await.unwrap();
+            source.put(db, &[(1, "before the drain")]).await.unwrap();
+            databases.push(db);
+        }
+        let full = NodeOptions { admission: AdmissionOptions { max_open: 0, ..AdmissionOptions::default() }, ..NodeOptions::default() };
+        let useless = cell.start_node_with(if dead { NodeOptions::default() } else { full }).await.unwrap();
+        let roomy = cell.start_node().await.unwrap();
+        // The source learns of both, and then one of them dies with its member record still live.
+        tokio::time::sleep(MEMBER_TTL).await;
+        let useless = if dead { useless.kill().await; None } else { Some(useless) };
+
+        source.agent().mover().drain().await;
+
+        for db in databases {
+            let Head::Hot { writer, .. } = head(&roomy, db).await else { panic!("the drain hands the database over") };
+            assert_eq!(writer, roomy.writer_key(), "dead: {dead}");
+            assert_eq!(roomy.session(db).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "before the drain")]));
+        }
+        source.kill().await;
+        if let Some(useless) = useless { useless.kill().await; }
+        roomy.kill().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
