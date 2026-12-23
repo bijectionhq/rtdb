@@ -207,6 +207,7 @@ impl Node {
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = basis.read_settings(principal.decision_visibility(database), guard);
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
+                    .map(QueryAdmission::for_decisions)
             } else {
                 let settings = basis.read_settings(authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };

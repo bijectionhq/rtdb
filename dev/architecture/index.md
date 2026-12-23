@@ -181,6 +181,7 @@ The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex
 
 Spatial areas are broken in rare cells: a stored area can lack a cell that it meets, so a read by region can miss it ([proposal](spatial-recipe-proposal.md)).
 No law is stated for them, because it would be false of the shipped recipe.
+SQL statements that write or assert, and reads inside a read-write transaction, therefore do not read a spatial index.
 
 The ordered law is the pattern for the other kinds: keep its facts about writes and runs, and replace `window` by the keys that the kind seeks.
 

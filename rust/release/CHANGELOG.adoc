@@ -809,6 +809,11 @@ Text and shapes:
 The extra argument used to be ignored.
 * `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
 * Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
+* A spatial condition in a statement that writes or asserts, and in any read inside a read-write transaction, now tests every row of the table.
+It used the spatial index, which in rare cases leaves out a stored area: an `ERASE`, `DELETE` or `UPDATE` passed over the area without an error, and an `ASSERT NOT EXISTS` held.
+Such a statement is slower over a large table, and is refused where it exceeds the memory budget, its time or the work limit of a shape.
+Run an `ERASE` with a spatial condition again: an earlier one can have left an area behind.
+A read outside a read-write transaction still uses the index and can leave out such an area, so base no check of untrusted shapes on it.
 
 A key of a join now also filters the pages beneath a `GROUP BY` of the joined side.
 A total that would overflow in a group which the join drops may then be missing as an error.
