@@ -4002,6 +4002,13 @@ verification/verus/slot_end/laws.rs	-	verus	keep	r-w2-fold	The first displacemen
 verification/verus/slot_end/laws.rs	slot_end	verus	keep	r-w2-fold	The first displacement of each sample of a transaction block (instant series admission, retention and settlement)	design	active
 verification/verus/slot_end/proof.rs	-	verus	keep	r-w2-fold	The first displacement of each sample of a transaction block (instant series admission, retention and settlement)	design	active
 verification/verus/slot_end/proof.rs	slot_end	verus	keep	r-w2-fold	The first displacement of each sample of a transaction block (instant series admission, retention and settlement)	design	active
+rust/crates/query-operators/src/slot_table.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/area.json	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/laws.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
+verification/verus/slot_table/proof.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
 rust/crates/tx/src/transact/peer/part.rs	forwarded_part	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/forwarded_part/area.json	-	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/forwarded_part/area.json	forwarded_part	verus	keep	r-w1-core	a forwarded request's optional part reads back whole and has one encoding [spec/transaction.allium; rtdb-tx]	design	active

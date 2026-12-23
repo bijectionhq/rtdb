@@ -806,7 +806,7 @@ async fn vectorized_grouped_demotes_cleanly_on_midstream_selected_batch() {
     ).unwrap());
     let runtime = EmittedRelation::derive(rel, &[], mem).unwrap();
 
-    // Batch 1: flat Arrow (uses VectorizedGroupTable + VectorizedAccumulator).
+    // Batch 1: flat Arrow (uses GroupTable + VectorizedAccumulator).
     let b1 = make_batch(
         vec![
             arrow_col("k", Arc::new(Int64Array::from(vec![Some(1), Some(2), None])), f_k.data_type.clone()),

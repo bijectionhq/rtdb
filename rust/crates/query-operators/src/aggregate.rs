@@ -21,8 +21,9 @@ use crate::{decimal128_value, vector_float};
 use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, KeyHash, compact_group_key_columns};
 use crate::morsel::MorselConfig;
+use crate::group_table::GroupTable;
 use crate::vectorized_agg::{
-    ParallelAggTarget, VectorizedAccumulator, VectorizedGroupTable, try_accumulate_counts,
+    ParallelAggTarget, VectorizedAccumulator, try_accumulate_counts,
     try_accumulate_global_parallel, try_accumulate_grouped_parallel,
 };
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
@@ -199,7 +200,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         &mut self, input: BatchInput, mut spill: Option<GroupSpill>,
     ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
         enum GroupIndex {
-            Vectorized(VectorizedGroupTable),
+            Vectorized(GroupTable),
             General(BatchKeyIndex),
         }
 
@@ -219,7 +220,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let key_schema = Schema::new(self.runtime.schema().fields()[..group_width].to_vec())?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
         let (group_positions, arguments) = positions.split_at(group_width);
-        let mut index = match VectorizedGroupTable::try_new(&key_schema, memory)? {
+        let mut index = match GroupTable::try_new(&key_schema, memory)? {
             Some(table) => GroupIndex::Vectorized(table),
             None => GroupIndex::General(BatchKeyIndex::groups(context)?),
         };
