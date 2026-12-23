@@ -48,7 +48,7 @@ use crate::protocol::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
     proto,
     status::{
-        FeedPin, RefusalVerbExt as _, attach_read_evidence, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
+        FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
     watch::{MAX_WATCH_COMMAND_BYTES, WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -62,7 +62,7 @@ pub struct Answered<R> {
 
 /// One admitted submit session, with its fixed writer binding.
 pub struct SubmitSession {
-    writer: Outcome<WriterBinding>,
+    writer: WriterBinding,
 }
 
 /// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
@@ -74,9 +74,7 @@ pub struct Submitted {
 
 impl SubmitSession {
     /// The session bound to the writer captured at its admission.
-    pub fn new(
-        writer: Outcome<WriterBinding>,
-    ) -> Self {
+    pub fn new(writer: WriterBinding) -> Self {
         Self { writer }
     }
 
@@ -92,16 +90,16 @@ impl SubmitSession {
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
         let mut after_handoff = false;
-        let SubmitAnswer { outcome: resolved, work } = match &self.writer {
-            Ok(writer) if writer.database == request.database => match request.order {
+        let SubmitAnswer { outcome: resolved, work } = if self.writer.database == request.database {
+            match request.order {
                 Some(order) => {
                     after_handoff = true;
-                    dispatch(*writer, order).await
+                    dispatch(self.writer, order).await
                 }
                 None => SubmitAnswer { outcome: Err(Reason::AppendEnvelopeExceeded(proto::Empty {})), work: None },
-            },
-            Ok(writer) => SubmitAnswer { outcome: Err(rebound(writer.database)), work: None },
-            Err(reason) => SubmitAnswer { outcome: Err(reason.clone()), work: None },
+            }
+        } else {
+            SubmitAnswer { outcome: Err(rebound(self.writer.database)), work: None }
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
         let (mut refusal_site, mut refusal_evidence) = (None, None);
@@ -154,17 +152,7 @@ impl SubmitSession {
                 ..Default::default()
             });
         }
-        let end_session = self.writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
-            reason: Some(Reason::Unavailable(_)
-                | Reason::Fenced(proto::refusal::Fenced { fence: None, .. })
-                | Reason::WriterEpochStale(_)
-                | Reason::LogRegressed(_)
-                | Reason::HistoryTruncated(_)
-                | Reason::Gone(_)
-                | Reason::Moved(_)
-                | Reason::NotWriter(_)
-                | Reason::Redirect(_)), ..
-        }));
+        let end_session = matches!(&outcome, Outcome::Refusal(proto::Refusal { reason: Some(reason), .. }) if ends_submit_session(reason));
         Ok(Submitted {
             reply: proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site, refusal_evidence },
             handed_off: after_handoff,

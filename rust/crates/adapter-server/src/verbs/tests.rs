@@ -39,7 +39,7 @@ fn ungrouped_register() -> (u32, Bytes) {
 /// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
 /// `dispatch` answers each submit the session hands to its writer.
 fn submit_session<F>(
-    writer: Outcome<WriterBinding>,
+    writer: WriterBinding,
     mut dispatch: impl FnMut(WriterBinding, proto::SubmitRequest, usize) -> F + Send + 'static,
     requests: impl IntoIterator<Item = proto::SubmitRequest>,
 ) -> BoxStream<'static, Result<proto::SubmitReply, Status>>
@@ -164,12 +164,12 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    fn bind_writer(&self) -> Outcome<WriterBinding> {
-        Ok(WriterBinding {
+    fn bind_writer(&self) -> WriterBinding {
+        WriterBinding {
             database: BOUND,
             db_log: LogId::from_bytes([17; 32]),
             epoch: WriterEpoch(self.writer_epoch.load(Ordering::Acquire)),
-        })
+        }
     }
 
     async fn submit(
@@ -336,7 +336,7 @@ struct SubmitOnly {
 }
 
 impl SubmitOnly {
-    fn bind_writer(&self) -> Outcome<WriterBinding> {
+    fn bind_writer(&self) -> WriterBinding {
         self.admissions.fetch_add(1, Ordering::Relaxed);
         self.backend.bind_writer()
     }
@@ -350,7 +350,7 @@ impl SubmitOnly {
 
 impl TestBackend {
     fn submit_session_bound(
-        &self, writer: Outcome<WriterBinding>, requests: impl IntoIterator<Item = proto::SubmitRequest>,
+        &self, writer: WriterBinding, requests: impl IntoIterator<Item = proto::SubmitRequest>,
     ) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
         let backend = self.clone();
         submit_session(writer, move |writer, request, wire_bytes| {
@@ -1075,7 +1075,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
     let writer = WriterBinding {
         database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
     };
-    let session = SubmitSession::new(Ok(writer));
+    let session = SubmitSession::new(writer);
     for (site, wire) in [
         (SubmitSite::Condition, proto::SubmitSite::Condition),
         (SubmitSite::Primary, proto::SubmitSite::Primary),
@@ -2366,7 +2366,7 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     assert!(wide.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize);
     let mut request = submit(52);
     request.guards = vec![wide.clone()];
-    let writer = TestBackend::new().bind_writer().unwrap();
+    let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len()).is_ok());
     assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
@@ -2395,7 +2395,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     request.guards = vec![answer(Bytes::from(recipe))];
     let wire = request.encoded_len();
     assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
-    let writer = TestBackend::new().bind_writer().unwrap();
+    let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire).is_ok());
     assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
 
@@ -2460,7 +2460,7 @@ fn app_items_put(row: u32) -> proto::Mutation {
 fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
     use crate::protocol::{DataSubmitError, lower_data_submit};
 
-    let binding = TestBackend::new().bind_writer().unwrap();
+    let binding = TestBackend::new().bind_writer();
     let mut request = submit_with_rows(&[1 << 20]);
     request.mutations = vec![app_items_put(0)];
     assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "one put charges its row once");
@@ -2516,7 +2516,7 @@ fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
 fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() {
     use crate::protocol::{DataSubmitError, lower_data_submit};
 
-    let binding = TestBackend::new().bind_writer().unwrap();
+    let binding = TestBackend::new().bind_writer();
     let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
     let mut request = submit_with_rows(&[limit]);
     request.mutations = vec![app_items_put(0)];
@@ -4299,7 +4299,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
     let database = DatabaseId([4; 16]);
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let session = SubmitSession::new(Ok(writer));
+    let session = SubmitSession::new(writer);
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),

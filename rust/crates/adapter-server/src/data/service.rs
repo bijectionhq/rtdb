@@ -2088,7 +2088,7 @@ impl DataService {
         };
         let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
-        let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?);
+        let binding = run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?;
         let database = Arc::clone(call.database());
         let session = verbs::SubmitSession::new(binding);
         let service = self.clone();

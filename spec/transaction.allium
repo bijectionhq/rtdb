@@ -1428,6 +1428,10 @@ entity TypedSubmit {
 -- Hosted single-log part admission accepts protected payloads under their staged allocation keys.
 -- Hosted part admission refuses a part that itself carries an erase.
 
+-- A refusal that speaks against the writer binding of a submit session ends the session: the writer is unavailable, its epoch is fenced or stale, its log regressed or its history was truncated, or the database is gone, moved or served elsewhere.
+-- Every other refusal leaves the session open, also one that leaves the outcome of its own request unknown.
+-- The writer confirms the binding at each ordered append, so a session that stays open too long applies nothing.
+
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.
     bound_database: String

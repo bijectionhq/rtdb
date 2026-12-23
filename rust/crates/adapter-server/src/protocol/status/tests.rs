@@ -301,6 +301,27 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
 }
 
 #[test]
+fn a_submit_session_ends_only_on_a_refusal_against_its_writer_binding() {
+    for reason in all_reasons() {
+        let against_the_binding = matches!(
+            reason,
+            Reason::Unavailable(_)
+                | Reason::Fenced(refusal::Fenced { fence: None, .. })
+                | Reason::WriterEpochStale(_)
+                | Reason::LogRegressed(_)
+                | Reason::HistoryTruncated(_)
+                | Reason::Gone(_)
+                | Reason::Moved(_)
+                | Reason::NotWriter(_)
+                | Reason::Redirect(_)
+        );
+        assert_eq!(ends_submit_session(&reason), against_the_binding, "{reason:?}");
+    }
+    let named = Reason::Fenced(refusal::Fenced { fence: Some(Default::default()), ..Default::default() });
+    assert!(!ends_submit_session(&named));
+}
+
+#[test]
 fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     use rtdb_value::error::{ForbiddenKind, Kind, RejectedGrantRoot};
 

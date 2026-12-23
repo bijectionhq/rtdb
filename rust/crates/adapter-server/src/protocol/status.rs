@@ -18,7 +18,7 @@ use crate::protocol::{
     proto::{
         Empty, Refusal,
         refusal::{
-            Effect, LimitExceeded, LimitKind, Reason, Unsupported,
+            Effect, Fenced, LimitExceeded, LimitKind, Reason, Unsupported,
         },
     },
 };
@@ -83,25 +83,49 @@ pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
     if effect::feed_may_have_applied(pin, true) { status_from_external(error, RefusalEffect::MayHaveApplied) } else { error }
 }
 
-/// Whether `reason` leaves unknown what a mutating backend did with the attempt. Every reason is listed, so a new one
-/// is classified where it is added.
-fn outcome_unknown(reason: &Reason) -> bool {
+/// What a refusal says of the attempt it refuses, and of the writer binding that the attempt ran under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// It is known what the attempt did, and nothing speaks against the binding.
+    Settled,
+    /// It is unknown what a mutating backend did with the attempt. Nothing speaks against the binding.
+    Unsettled,
+    /// The attempt did nothing, and the binding no longer reaches the writer of the database.
+    Unbound,
+    /// It is unknown what the attempt did, and whether the binding still reaches the writer.
+    UnsettledUnbound,
+}
+
+/// Every reason is listed, so a new one is classified where it is added. `Unsettled` and `Unbound` are the safe sides: a
+/// client asks again for the key, or opens another session. A binding that is wrongly kept applies nothing either, because
+/// the writer confirms it at each ordered append.
+fn standing(reason: &Reason) -> Standing {
     match reason {
-        Reason::Unavailable(_)
-        | Reason::SealUnavailable(_)
+        Reason::Unavailable(_) => Standing::UnsettledUnbound,
+
+        Reason::SealUnavailable(_)
         | Reason::RetryUnverifiable(_)
         | Reason::RetryHistoryLost(_)
         | Reason::RetryAnotherPlace(_)
         | Reason::KeyExpired(_)
         | Reason::KeyMissing(_)
         | Reason::Cancelled(_)
-        | Reason::Internal(_) => true,
+        | Reason::Internal(_) => Standing::Unsettled,
 
-        Reason::BasisRetired(_)
-        | Reason::CursorExpired(_)
+        // A fence without an identity is the epoch of the writer.
+        Reason::Fenced(Fenced { fence: None, .. })
+        | Reason::WriterEpochStale(_)
         | Reason::LogRegressed(_)
+        | Reason::HistoryTruncated(_)
+        | Reason::Gone(_)
+        | Reason::Moved(_)
+        | Reason::NotWriter(_)
+        | Reason::Redirect(_) => Standing::Unbound,
+
+        Reason::Fenced(Fenced { fence: Some(_), .. })
+        | Reason::BasisRetired(_)
+        | Reason::CursorExpired(_)
         | Reason::BackupErased(_)
-        | Reason::Fenced(_)
         | Reason::FencesUnconfirmed(_)
         | Reason::FencesUnenrolled(_)
         | Reason::LayoutGenerationStale(_)
@@ -144,7 +168,6 @@ fn outcome_unknown(reason: &Reason) -> bool {
         | Reason::Unauthorized(_)
         | Reason::NoStableActor(_)
         | Reason::ConfigurationDrift(_)
-        | Reason::HistoryTruncated(_)
         | Reason::Unindexed(_)
         | Reason::CounterBound(_)
         | Reason::Withheld(_)
@@ -154,14 +177,10 @@ fn outcome_unknown(reason: &Reason) -> bool {
         | Reason::CounterType(_)
         | Reason::EpochExhausted(_)
         | Reason::Overloaded(_)
-        | Reason::Gone(_)
-        | Reason::Moved(_)
-        | Reason::NotWriter(_)
         | Reason::NotSeat(_)
         | Reason::GenerationEnded(_)
         | Reason::GenerationBelowFloor(_)
         | Reason::Withdrawn(_)
-        | Reason::Redirect(_)
         | Reason::NotResident(_)
         | Reason::OutOfWindow(_)
         | Reason::UnknownTable(_)
@@ -186,7 +205,6 @@ fn outcome_unknown(reason: &Reason) -> bool {
         | Reason::Terminal(_)
         | Reason::Suspended(_)
         | Reason::WriterQuarantined(_)
-        | Reason::WriterEpochStale(_)
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_)
         | Reason::CertificateRequired(_)
@@ -220,8 +238,18 @@ fn outcome_unknown(reason: &Reason) -> bool {
         | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_)
         | Reason::EpochMismatch(_)
-        | Reason::InvalidRequest(_) => false,
+        | Reason::InvalidRequest(_) => Standing::Settled,
     }
+}
+
+/// Whether `reason` leaves unknown what a mutating backend did with the attempt.
+fn outcome_unknown(reason: &Reason) -> bool {
+    matches!(standing(reason), Standing::Unsettled | Standing::UnsettledUnbound)
+}
+
+/// Whether a submit session ends after a refusal for `reason`, because its writer binding serves no later request.
+pub(crate) fn ends_submit_session(reason: &Reason) -> bool {
+    matches!(standing(reason), Standing::Unbound | Standing::UnsettledUnbound)
 }
 
 /// The gRPC status code corresponding to a typed refusal reason.
