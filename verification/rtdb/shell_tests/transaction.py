@@ -3464,10 +3464,6 @@ class TransactionShellTests(ShellCase):
     def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):
         shell = "placed-typed-reads"
         for law, original, mutants in (
-            ("owner authority decodes the place from the signed key and propagates errors",
-             "match owns(&place) {", ("match Ok(true) {",)),
-            ("owner authority decodes the place from the signed key and propagates errors",
-             "failure.map_or(Ok(sections), Err)", ("Ok(sections)",)),
             ("a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)",
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
@@ -5160,8 +5156,6 @@ class TransactionShellTests(ShellCase):
              "observation.compare(head, *time, buffers, &self.memory, admission)", "observation.compare(head, head.cut().system_time, buffers, &self.memory, admission)"),
             ("all selected total windows require an owner answer",
              "let owned = captured.owner_sections(key, &window, budget).await?;", "let Some(owned) = captured.owner_sections(key, &window, budget).await.ok() else { continue; };"),
-            ("empty, stale and mixed-cut unions refuse before mask combination",
-             "EraseMask::union(parts.iter().map(|part| part.mask.as_ref()))", "EraseMask::default()"),
             ("typed issuance refuses retired placement before redemption and records only admitted answers",
              "require_read_owner(head.fold(), cut.basis)?;\n    let TypedReadOptions", "let TypedReadOptions"),
             ("typed issuance refuses retired placement before redemption and records only admitted answers",

@@ -20,7 +20,7 @@ Source, bound in `shells/placed-row-keys.json`:
 - `tx/src/transact/db_writer.rs` `stage_over`: `Effect::DeletePlaced` stages `TransactionBuffer::delete_iid` at its
   own iid (`PlacedKeys.stageEffect`).
 - `tx/src/record_effect/kind.rs` `EffectKind::{erases, commits_beyond_erasure}`, `tx/src/transact.rs`
-  `ResolvedTransact::{retaining_places, written_rows}` and `shard/src/owner/writer.rs` `{row_places, home_only, may_gate}`: a
+  `ResolvedTransact::written_rows` and `shard/src/owner/writer.rs` `{row_places, home_only, may_gate}`: a
   placed delete is a row write that never masks, commits beyond erasure, never gates a grant, is routed and retained by
   its iid's prefix, the place `TableIids::at` writes first.
 
@@ -178,13 +178,13 @@ theorem a_delete_by_id_is_today_s_unless_placed_by_a_column [DecidableEq Iid] {i
 
 /-! ## Where a placed delete is applied -/
 
-/-- `retaining_places`' owner of an `Effect::DeletePlaced`: `Home` (`none`) for a home table, else its iid's prefix. -/
+/-- The owner of an `Effect::DeletePlaced`: `Home` (`none`) for a home table, else its iid's prefix. -/
 def placedDeleteOwner (prefixOf : Iid → Place) (placement : Placement Id Place) (iid : Iid) : Option Place :=
   match placement with
   | .home => none
   | _ => some (prefixOf iid)
 
-/-- `retaining_places`' owner of a put (`row_place` over its cells); `none` is `row_place`'s refusal. -/
+/-- The owner of a put (`row_place` over its cells); `none` is `row_place`'s refusal. -/
 def putOwner (placement : Placement Id Place) (cells : Cells Id) : Option (Option Place) :=
   match placement with
   | .home => some none
@@ -200,8 +200,8 @@ def deletePlacedRoute (iids : Iids Id Place Iid) (prefixOf : Iid → Place) (pla
   | .byColumn _ place => some (prefixOf (iids.placed (place locality) id))
 
 /-- With `TableIids::at` writing its place first (`prefixed`), an `Op::DeletePlaced` of a column-placed row is routed
-to, and its `Effect::DeletePlaced` retained by, exactly the shard owning its put's place: a share split by
-`retaining_places` keeps the delete with the row it deletes. -/
+to, and its `Effect::DeletePlaced` retained by, exactly the shard owning its put's place: so the owner
+of a row takes its delete. -/
 theorem a_placed_delete_goes_to_the_shard_of_its_put [DecidableEq Iid] {iids : Iids Id Place Iid}
     {prefixOf : Iid → Place} (prefixed : ∀ place id, prefixOf (iids.placed place id) = place) {column : Nat}
     {place : Id → Place} {id value : Id} {cells : Cells Id} {row : Option (PlacedRow Iid)} {keyed : Option Iid}

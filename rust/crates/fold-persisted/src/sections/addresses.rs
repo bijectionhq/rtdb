@@ -206,23 +206,6 @@ impl RowAddresses {
     /// The point route signed at this exact writer receipt.
     pub fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
 
-    /// These addresses, keeping the rows `keep` holds; `None` where it keeps none.
-    pub fn retaining(&self, mut keep: impl FnMut(&RowAddress) -> bool) -> Option<Self> {
-        let Events::Routed(routed) = &self.events else { return None; };
-        let mut rows = Vec::new();
-        let mut writer_receipts = Vec::new();
-        for (row, receipt) in routed.rows.iter().zip(&routed.writer_receipts) {
-            if keep(row) {
-                rows.push(row.clone());
-                writer_receipts.push(*receipt);
-            }
-        }
-        let keyed_rows = writer_receipts.iter().filter_map(|receipt| {
-            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))
-        }).collect();
-        (!rows.is_empty()).then_some(Self { events: Events::Routed(Routed { rows, writer_receipts }), keyed_rows, ..*self })
-    }
-
     fn decode_rows(rows: Vec<proto::RowAddress>) -> Result<Vec<RowAddress>> {
         rows.into_iter().map(|row| Ok(RowAddress {
             table: TableRef::new(row.table_schema.ok_or_else(invalid)?, row.table_name.ok_or_else(invalid)?),
@@ -340,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn keyed_routes_carry_only_the_receipts_selected_by_the_owner_share() {
+    fn a_commit_keeps_one_keyed_route_for_a_receipt_it_names() {
         let route = |receipt, hash| KeyedRowAddress {
             writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: Iid([5; 16]), row_hash: hash,
             column_coordinates: BTreeMap::from([("tenant".into(), u32::from(receipt))]),
@@ -353,9 +336,7 @@ mod tests {
         assert!(addresses.clone().with_keyed_rows(vec![route(1, 0), route(1, 1)]).is_err());
         let addresses = addresses.with_keyed_rows(vec![route(1, 3), route(2, 4)]).unwrap();
         assert_eq!(RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap(), addresses);
-        let kept = addresses.retaining(|row| row.cell.is_home()).unwrap();
-        assert!(kept.keyed_row([1; 32]).is_none());
-        assert_eq!(kept.keyed_row([2; 32]), Some(&route(2, 4)));
+        assert_eq!(addresses.keyed_row([2; 32]), Some(&route(2, 4)));
     }
 
     #[test]
@@ -396,17 +377,6 @@ mod tests {
     fn an_empty_commit_or_a_zero_version_is_refused() {
         assert!(RowAddresses::from_writer([4; 16], Version(9), Vec::new()).is_err());
         assert!(RowAddresses::from_writer([4; 16], Version(0), vec![(address(Cell::Home, false), [1; 32])]).is_err());
-    }
-
-    #[test]
-    fn retaining_keeps_the_addresses_a_shard_owns_and_none_of_the_rest() {
-        let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![
-            (address(Cell::At(1), false), [1; 32]), (address(Cell::At(2), false), [2; 32]),
-        ]).unwrap();
-        let retained = addresses.retaining(|row| row.cell == Cell::At(2)).unwrap();
-        assert_eq!(retained.positioned_rows().unwrap().map(|(row, receipt)| (row.cell, receipt)).collect::<Vec<_>>(),
-            vec![(Cell::At(2), [2; 32])]);
-        assert!(addresses.retaining(|_| false).is_none());
     }
 
     #[test]

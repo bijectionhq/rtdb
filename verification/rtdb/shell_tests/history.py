@@ -1578,9 +1578,6 @@ class HistoryShellTests(ShellCase):
             ("each route has one original receipt in writer order",
              "receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
              ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != rows.len()")),
-            ("filtering preserves the original receipt rather than renumbering the addresses",
-             "writer_receipts.push(*receipt);",
-             ("writer_receipts.push(routed.writer_receipts[writer_receipts.len()]);",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
@@ -3533,11 +3530,6 @@ class HistoryShellTests(ShellCase):
             ("for (key, hash) in [(KeySelector::RowId, row.row_hash)] {\n                keys.entry(key)",))
         self.check_rejected_replacements(shell, "a keyed owner seeks only the requested key selector's namespace (R74)",
             ".and_then(|keys| keys.get(key))", (".and_then(|keys| keys.get(&KeySelector::RowId))",))
-        self.check_rejected_replacements(shell, "an owner share keeps only the keyed routes of its retained receipts (R74)",
-            "let keyed_rows = writer_receipts.iter().filter_map(|receipt| {\n"
-            "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
-            "        }).collect();",
-            ("let keyed_rows = self.keyed_rows.clone();",))
         self.check_rejected_replacements(shell, "canonical widths route each hash to exactly one derived lane (R74)",
             "let start = u64::from(hash) / self.width() * self.width();",
             ("let start = u64::from(hash) % self.width();",))

@@ -24,8 +24,6 @@ use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
 use rtdb_index::total::clearance::ClearanceSection;
 use rtdb_value::index_key::KeyRange;
-#[cfg(test)]
-use rtdb_value::index_key::{ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use rtdb_store::ObjectRead;
@@ -144,39 +142,6 @@ impl IndexSections {
         let sections: Vec<Section> = self.sections.iter().map(|section| section.retaining(&mut keep)).collect();
         // The kept entries are copies, so no cached run stays in use.
         Self { sections: sections.into(), mask: Arc::clone(&self.mask), cut: self.cut, _memory: self._memory.clone(), _resident: Vec::new() }
-    }
-
-    /// Applies a cut's place authority to every signed entry before any owner runs are merged.
-    #[cfg(test)]
-    fn retaining_places(&self, mut owns: impl FnMut(&[u8]) -> Result<bool>) -> Result<Self> {
-        let mut failure = None;
-        let mut last: Option<(Vec<u8>, bool)> = None;
-        let sections = self.retaining(|entry| {
-            if failure.is_some() { return false; }
-            if let Some((prefix, keep)) = &last && entry.key.starts_with(prefix) { return *keep; }
-            let Some((place, _)) = split_ordered_place(&entry.key) else {
-                failure = Some(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
-                    "A signed index entry names no place"));
-                return false;
-            };
-            match owns(&place) {
-                Ok(keep) => { last = Some((ordered_place(&place), keep)); keep }
-                Err(error) => { failure = Some(error); false }
-            }
-        });
-        failure.map_or(Ok(sections), Err)
-    }
-
-    /// Counterhistories only. A bag of same-cut responses cannot establish authority.
-    #[cfg(test)]
-    fn union(cut: u64, parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
-        let parts: Vec<IndexSections> = parts.into_iter().collect();
-        if parts.is_empty() || parts.iter().any(|part| part.cut != cut) { return None; }
-        let mask = EraseMask::union(parts.iter().map(|part| part.mask.as_ref()));
-        let sections: Vec<Section> = parts.iter().flat_map(|part| part.sections.iter().cloned()).collect();
-        let memory = parts.iter().flat_map(|part| part._memory.iter().cloned()).collect();
-        let resident = parts.iter().flat_map(|part| part._resident.iter().cloned()).collect();
-        Some(Self { sections: sections.into(), mask: Arc::new(mask), cut, _memory: memory, _resident: resident })
     }
 }
 
@@ -1177,63 +1142,8 @@ mod tests {
         }
     }
 
-    fn keys_of(sections: &IndexSections) -> Vec<Vec<u8>> {
-        sections.read().scan(&(Vec::new(), Vec::new())).iter().map(|entry| entry.key.clone()).collect()
-    }
-
-    #[test]
-    fn a_union_requires_the_requested_cut_even_for_empty_runs() {
-        let current = held(Vec::new());
-        let mut stale = current.clone();
-        stale.cut = 8;
-        assert!(IndexSections::union(9, []).is_none());
-        assert!(IndexSections::union(9, [stale.clone(), stale.clone()]).is_none());
-        assert!(IndexSections::union(9, [current.clone(), stale]).is_none());
-        assert_eq!(IndexSections::union(9, [current]).unwrap().cut(), 9);
-    }
-
-    #[test]
-    fn owner_sections_keep_only_the_places_their_owner_held_and_merge_in_key_order() {
-        let giver = held(vec![entry(&place_key(b"a", b"1"), 1, 3, Sign::Plus), entry(&place_key(b"b", b"1"), 2, 3, Sign::Plus)]);
-        let receiver = held(vec![entry(&place_key(b"b", b"0"), 3, 4, Sign::Plus), entry(&place_key(b"c", b"1"), 4, 4, Sign::Plus)]);
-        let stale = IndexSections::union(9, [giver.clone(), receiver.clone()]).unwrap();
-        assert_eq!(keys_of(&stale).len(), 4, "unfiltered, the giver's entry of the moved place b is read twice");
-        let authoritative = IndexSections::union(9, [
-            giver.retaining_places(|place| Ok(place == b"a")).unwrap(),
-            receiver.retaining_places(|place| Ok(place != b"a")).unwrap(),
-        ]).unwrap();
-        assert_eq!(keys_of(&authoritative), [place_key(b"a", b"1"), place_key(b"b", b"0"), place_key(b"c", b"1")]);
-        assert_eq!(authoritative.cut(), 9);
-    }
-
-    #[test]
-    fn a_retraction_and_an_empty_run_mask_both_survive_owner_union() {
-        let key = place_key(b"a", b"1");
-        let plus = entry(&key, 1, 3, Sign::Plus);
-        let minus = entry(&key, 1, 5, Sign::Minus);
-        let erased = entry(&place_key(b"a", b"2"), 2, 4, Sign::Plus);
-        let mut empty = held(Vec::new());
-        Arc::make_mut(&mut empty.mask).extend([erased.version]);
-        let assertions = held(vec![plus, erased]);
-        let retractions = held(vec![minus]);
-        assert_eq!(keys_of(&IndexSections::union(9, [assertions.clone(), empty.clone()]).unwrap()), [key]);
-        for parts in [
-            [assertions.clone(), retractions.clone(), empty.clone()],
-            [empty, retractions, assertions],
-        ] {
-            let combined = IndexSections::union(9, parts).unwrap();
-            assert!(keys_of(&combined).is_empty());
-        }
-    }
-
-    #[test]
-    fn filtering_owned_sections_refuses_a_key_without_a_place() {
-        let sections = held(vec![entry(b"unterminated", 1, 3, Sign::Plus)]);
-        assert_eq!(sections.retaining_places(|_| Ok(true)).err().unwrap().code.name, "rtdb.index/corrupt-section");
-    }
-
     /// Two owners each hold an `i128::MAX` sum: each partial fits, their exact combination does not, and the policy acts once.
-    /// The union read's summary equals the combination (R35). (Unrun.)
+    /// (Unrun.)
     #[test]
     fn owner_totals_combine_exactly_and_overflow_only_in_the_total() {
             use rtdb_index::total::{self, Overflow};
@@ -1250,8 +1160,6 @@ mod tests {
         let combined = total::combine(&partials, 1);
         assert!(total::finish(combined.clone(), Overflow::Refuse).is_err(), "refused once, in the total");
         assert_eq!(total::finish(combined.clone(), Overflow::Clamp).unwrap(), total::Total { count: 2, sums: vec![i128::MAX] });
-        let union = IndexSections::union(9, [giver, receiver]).unwrap().read().summary(&whole, 1);
-        assert_eq!((union.rows, union.sums), (combined.rows, combined.sums));
     }
 
     #[tokio::test]

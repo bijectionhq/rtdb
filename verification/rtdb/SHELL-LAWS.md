@@ -6676,3 +6676,12 @@ These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.p
 | `placed-row-keys` · a placed delete never masks | RETIRED. | The Verus contract of `EffectKind::erases` states it, and its control `a_placed_delete_masks` takes a placed delete for an erase. |
 | `placed-row-keys` · a placed delete commits beyond erasure | RETIRED. | The contract of `EffectKind::commits_beyond_erasure` states it, with the control `a_suspension_admits_a_placed_delete`. |
 | `suspension` · erase tallies may pass but puts are commits | RETIRED. | The same contract, with the controls `a_count_stops_an_erase` and `a_suspension_admits_a_put`. |
+
+## Splitting and joining the evidence of several owners
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `keyed-changes` · an owner share keeps only the keyed routes of its retained receipts (R74) | RETIRED. Only tests split the addresses of a commit. | One writer holds every place, so `RowAddresses::retaining` is deleted. |
+| `row-addresses` · filtering preserves the original receipt rather than renumbering the addresses | RETIRED with the filter. | Every address keeps the receipt it was signed with, because nothing rebuilds the list. |
+| `placed-typed-reads` · owner authority decodes the place from the signed key and propagates errors | RETIRED. Only tests filtered sections by an owner's places. | The cell window of a holder read (`IndexSections::retaining`) stays. |
+| `answer-owners` · empty, stale and mixed-cut unions refuse before mask combination | RETIRED. Only tests joined the sections of two owners. | `IndexSections::union` and `EraseMask::union` are deleted, and `require_read_owner` still refuses a head that is not the single owner. |

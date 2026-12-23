@@ -29,8 +29,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/index.rs"],
       "require": {
-        "the catalog selects the owner and resident inventory before reading signs": "(?s)fn require_read_owner.*?require_single_log_meta\\(&head\\.meta\\)\\?;\\s*.*?basis\\.database_id\\(\\) != head\\.cut\\(\\)\\.basis\\.database_id\\(\\).*?fn section_snapshot.*?if !head\\.unresident\\(\\[table\\]\\)\\.is_empty\\(\\) \\{ return Err\\(section_missing\\(table\\)\\); \\}",
-        "empty, stale and mixed-cut unions refuse before mask combination": "if parts\\.is_empty\\(\\) \\|\\| parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.cut != cut\\) \\{ return None; \\}\\s*let mask = EraseMask::union\\(parts\\.iter\\(\\)\\.map\\(\\|part\\| part\\.mask\\.as_ref\\(\\)\\)\\);"
+        "the catalog selects the owner and resident inventory before reading signs": "(?s)fn require_read_owner.*?require_single_log_meta\\(&head\\.meta\\)\\?;\\s*.*?basis\\.database_id\\(\\) != head\\.cut\\(\\)\\.basis\\.database_id\\(\\).*?fn section_snapshot.*?if !head\\.unresident\\(\\[table\\]\\)\\.is_empty\\(\\) \\{ return Err\\(section_missing\\(table\\)\\); \\}"
       }
     }
   ]
