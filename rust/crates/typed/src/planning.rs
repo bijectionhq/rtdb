@@ -27,6 +27,11 @@ use crate::{
     read::{AccessPath, ExactFallback},
 };
 
+mod disclosed;
+
+pub use disclosed::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
+use disclosed::{is_public_clear, is_public_clear_atemporal};
+
 /// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
 pub const PLAN_JOIN_ORDER_FEATURE: &str = "typed.plan-join-order";
 
@@ -224,23 +229,6 @@ impl PhysicalStrategy {
     }
 }
 
-/// How the winning strategy was selected among legal candidates.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum SelectionBasis {
-    /// Only one physical strategy satisfied algebra, disclosure, order, and memory legality.
-    OnlyLegalCandidate,
-    /// A complete-zero witness or empty domain settled the query without scanning.
-    CompleteZero,
-    /// Valid unrestricted statistics or exact search-cost modeling chose the lowest-cost legal strategy.
-    CostEstimated,
-    /// A deterministic declarative rule (index, order, or access preference) chose among legal candidates.
-    DeclarativePreference,
-    /// Request-local runtime feedback adapted the strategy across windows or probes.
-    AdaptiveRuntime,
-    /// Missing, stale, staged, or disclosure-withheld statistics triggered deterministic static fallback.
-    DeterministicFallback,
-}
-
 impl SelectionBasis {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -254,76 +242,7 @@ impl SelectionBasis {
     }
 }
 
-/// Whether a [`RejectionReason`] depends only on static policy/schema or on runtime data/statistics.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum RejectionClass {
-    /// Derived purely from schema, query declaration, authority/disclosure policy, or static algebra.
-    StaticPolicy,
-    /// Derived from runtime row counts, cardinalities, memory headroom, router state, or cache occupancy.
-    DataDependent,
-}
-
-/// Closed, non-leaking reason why an alternative [`PhysicalStrategy`] was rejected.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum RejectionReason {
-    DisallowedByDisclosure,
-    RequiresExactAnswer,
-    ContinuationForbidsApproximate,
-    StagedOverlayPresent,
-    ExpiryProjectionRequired,
-    ValidTimeIncompatible,
-    ErasureUnitSensitive,
-    MissingIndex,
-    OrderNotSatisfied,
-    NonUniqueKey,
-    ResidualPredicatePresent,
-    OverflowRequiresCompleteFold,
-    EagerBoundCheckRequired,
-    OverMemoryBound,
-    NoActiveRouter,
-    NoRetainedState,
-    NotDeltaEligible,
-    HigherEstimatedCost,
-    SpeculationBudgetExhausted,
-    StatisticsUnavailable,
-    UnsupportedShape,
-    StatisticsStale,
-    NonCommutingJoin,
-}
-
 impl RejectionReason {
-    pub const fn disclosure_class(self) -> RejectionClass {
-        match self {
-            Self::DisallowedByDisclosure
-            | Self::RequiresExactAnswer
-            | Self::ContinuationForbidsApproximate
-            | Self::StagedOverlayPresent
-            | Self::ExpiryProjectionRequired
-            | Self::ValidTimeIncompatible
-            | Self::ErasureUnitSensitive
-            | Self::MissingIndex
-            | Self::OrderNotSatisfied
-            | Self::NonUniqueKey
-            | Self::ResidualPredicatePresent
-            | Self::OverflowRequiresCompleteFold
-            | Self::EagerBoundCheckRequired
-            | Self::NotDeltaEligible
-            | Self::UnsupportedShape
-            | Self::NonCommutingJoin => RejectionClass::StaticPolicy,
-            Self::OverMemoryBound
-            | Self::NoActiveRouter
-            | Self::NoRetainedState
-            | Self::HigherEstimatedCost
-            | Self::SpeculationBudgetExhausted
-            | Self::StatisticsUnavailable
-            | Self::StatisticsStale => RejectionClass::DataDependent,
-        }
-    }
-
-    pub const fn is_data_dependent(self) -> bool {
-        matches!(self.disclosure_class(), RejectionClass::DataDependent)
-    }
-
     /// Map an authoritative algebra [`FastPathRefusal`] directly into a closed
     /// planner [`RejectionReason`] without duplicating admissibility checks (`X16-G3`).
     pub const fn from_fast_path_refusal(refusal: FastPathRefusal) -> Self {
@@ -429,56 +348,16 @@ impl PlanReceipt {
         }
     }
 
-    /// True iff all participating tables are public, clear, non-erasable, non-expiring,
-    /// and caller policy permits cost-based alternatives (`allow_cost_alternatives == true`,
-    /// excluding protected, member-placed, dynamic-labelled, and guard-scoped reads per
-    /// `04-contract.md` §4.4 / `F16-05` / `F16-12`).
-    pub const fn is_public_clear(disclosure: &Disclosure, allow_cost_alternatives: bool) -> bool {
-        allow_cost_alternatives
-            && !disclosure.per_row_admitted
-            && disclosure.clear_fields_only
-            && !disclosure.erasure_unit_sensitive
-            && !disclosure.expiry_enforced
-    }
-
-    /// True iff [`Self::is_public_clear`] holds AND the relation is atemporal
-    /// (`ValidTime::Atemporal`), so table-wide committed counts and key distinctness
-    /// do not include versions outside the read's valid instant (`CH-03`).
-    pub const fn is_public_clear_atemporal(props: &Properties, allow_cost_alternatives: bool) -> bool {
-        Self::is_public_clear(&props.disclosure, allow_cost_alternatives)
-            && matches!(props.valid_time, ValidTime::Atemporal)
-    }
-
-    /// Strip all data- and statistics-dependent planning details whenever the read touches
-    /// protected, non-clear, erasable, expiring, member-placed, or guard-scoped inputs
+    /// Drops every reason that depends on data or statistics, and any basis that does, unless the read is public and clear
     /// (`F16-05`, `F16-12`).
     pub fn sanitize_for_disclosure(
         mut self,
         disclosure: &Disclosure,
         allow_cost_alternatives: bool,
     ) -> Self {
-        if !Self::is_public_clear(disclosure, allow_cost_alternatives) {
-            self.rejected.retain(|candidate| !candidate.reason.is_data_dependent());
-            if matches!(self.basis, SelectionBasis::CostEstimated | SelectionBasis::CompleteZero) {
-                self.basis = SelectionBasis::DeterministicFallback;
-            }
-        }
-        self
-    }
-
-    /// Like [`Self::sanitize_for_disclosure`], also stripping data-dependent reasons when
-    /// `props.valid_time` is non-atemporal (`CH-03`).
-    pub fn sanitize_for_properties(
-        mut self,
-        props: &Properties,
-        allow_cost_alternatives: bool,
-    ) -> Self {
-        if !Self::is_public_clear_atemporal(props, allow_cost_alternatives) {
-            self.rejected.retain(|candidate| !candidate.reason.is_data_dependent());
-            if matches!(self.basis, SelectionBasis::CostEstimated | SelectionBasis::CompleteZero) {
-                self.basis = SelectionBasis::DeterministicFallback;
-            }
-        }
+        let clear = is_public_clear(disclosure, allow_cost_alternatives);
+        self.rejected.retain(|candidate| candidate.reason.is_shown(clear));
+        self.basis = self.basis.shown(clear);
         self
     }
 
@@ -520,41 +399,6 @@ pub struct PlanChoice<T> {
     pub receipt: PlanReceipt,
 }
 
-/// Where committed relation statistics originated at the read snapshot.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
-pub enum StatsSource {
-    /// No statistics were collected or available for this relation/index.
-    #[default]
-    Unavailable,
-    /// Exact committed counts and indexed key distinctness/fanout maintained
-    /// incrementally at the exact snapshot cut (e.g. `rtdb-typed-memory` cut snapshot).
-    ExactSnapshotSummary,
-    /// Committed flushed catalog metadata (`TableMeta::row_count`, `TableMeta::hlls`)
-    /// combined with live segment counts at the applied head cut (`rtdb-database`).
-    CatalogSketchAtHead,
-    /// Exact admitted counts of an already-materialized in-request intermediate relation.
-    MaterializedInput,
-}
-
-/// Snapshot-bound provenance attached to [`RelationStats`].
-/// Verified fail-closed by the planner before any cost comparison runs.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct StatsProvenance {
-    pub source: StatsSource,
-    /// Commit cut position at which these statistics were captured.
-    pub stats_cut: Option<u64>,
-    /// True iff the statistics correspond to the exact requested read cut.
-    pub cut_exact: bool,
-    /// True iff the statistics describe committed rows only (no staged overlay).
-    pub committed_only: bool,
-    /// True iff column distinctness / HLL sketches were dropped (e.g., after erasure).
-    pub sketches_dropped: bool,
-    /// True iff table-wide stats could include invisible valid-time or expired versions.
-    pub includes_invisible_versions: bool,
-    /// True iff row-level visibility, placement, or protection could hide rows from this reader.
-    pub covers_hidden_rows: bool,
-}
-
 impl StatsProvenance {
     pub const UNAVAILABLE: Self = Self {
         source: StatsSource::Unavailable,
@@ -565,40 +409,6 @@ impl StatsProvenance {
         includes_invisible_versions: false,
         covers_hidden_rows: false,
     };
-
-    /// Whether provenance certifies fresh, cut-exact, non-leaking statistics for `expected_cut`.
-    pub const fn is_admissible(&self, expected_cut: Option<u64>) -> bool {
-        if matches!(self.source, StatsSource::Unavailable) {
-            return false;
-        }
-        if !self.cut_exact
-            || !self.committed_only
-            || self.includes_invisible_versions
-            || self.covers_hidden_rows
-        {
-            return false;
-        }
-        match (expected_cut, self.stats_cut) {
-            (Some(expected), Some(actual)) => expected == actual,
-            (Some(_), None) => false,
-            (None, _) => true,
-        }
-    }
-
-    /// True when provenance explicitly witnesses stale or cut-mismatched statistics
-    /// (distinct from completely unavailable stats).
-    pub const fn is_stale_for(&self, expected_cut: Option<u64>) -> bool {
-        if self.sketches_dropped {
-            return true;
-        }
-        if !matches!(self.source, StatsSource::Unavailable) && !self.cut_exact {
-            return true;
-        }
-        match (expected_cut, self.stats_cut) {
-            (Some(expected), Some(actual)) => expected != actual,
-            _ => false,
-        }
-    }
 }
 
 /// Physical index shape observed for one probed right join key.
@@ -844,7 +654,7 @@ impl RelationStats {
     ) -> bool {
         !self.stale
             && !staged
-            && PlanReceipt::is_public_clear(disclosure, allow_cost_alternatives)
+            && is_public_clear(disclosure, allow_cost_alternatives)
             && self.provenance.is_admissible(None)
             && !self.provenance.sketches_dropped
             && self.committed_rows.is_some()
@@ -867,7 +677,7 @@ impl RelationStats {
     ) -> bool {
         if self.stale
             || staged
-            || !PlanReceipt::is_public_clear_atemporal(props, allow_cost_alternatives)
+            || !is_public_clear_atemporal(props, allow_cost_alternatives)
             || !self.provenance.is_admissible(expected_cut)
         {
             return false;
@@ -1910,7 +1720,7 @@ impl ValidatedJoinOrder {
 
         let (basis, rejection) = if fixed {
             (OnlyLegalCandidate, Some(DisallowedByDisclosure))
-        } else if self.covers_hidden || !PlanReceipt::is_public_clear(&self.all_disclosure, true) {
+        } else if self.covers_hidden || !is_public_clear(&self.all_disclosure, true) {
             (DeterministicFallback, Some(DisallowedByDisclosure))
         } else if !self.all_atemporal {
             (DeterministicFallback, Some(ValidTimeIncompatible))
@@ -1987,7 +1797,7 @@ pub fn validate_join_order_choice(
     }
 
     // 6. Eligible for snapshot statistics: either costed or lawful static fallback.
-    debug_assert!(PlanReceipt::is_public_clear(
+    debug_assert!(is_public_clear(
         &valid.all_disclosure,
         request.allow_cost_alternatives,
     ));

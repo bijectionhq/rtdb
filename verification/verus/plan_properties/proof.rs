@@ -16,4 +16,12 @@ pub mod properties;
 #[path = "../../../rust/crates/typed/src/algebra/evidence.rs"]
 pub mod evidence;
 
+/// The names that `planning` takes from `algebra`.
+pub mod algebra {
+    pub use crate::properties::{Disclosure, Properties, ValidTime};
+}
+
+#[path = "../../../rust/crates/typed/src/planning/disclosed.rs"]
+pub mod disclosed;
+
 fn main() {}

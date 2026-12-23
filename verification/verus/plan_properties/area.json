@@ -1,5 +1,5 @@
 {
-  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did.",
+  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did. A plan receipt keeps what depends on data only for a read whose input every reader may see, and statistics steer a plan only where they describe exactly the rows of the read.",
   "caller_sources": [
     "rust/crates/typed/src/algebra.rs",
     "rust/crates/typed/src/planning.rs"
@@ -68,7 +68,15 @@
     "proof::evidence::AdmittedPlan::validate_maintained_admission": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::accept": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::check_source": "rust/crates/typed/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed/src/algebra/evidence.rs"
+    "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::disclosed::is_public_clear": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::is_public_clear_atemporal": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::SelectionBasis::shown": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::RejectionReason::is_data_dependent": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::RejectionReason::is_shown": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -254,6 +262,74 @@
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
           "function": "is_claimed_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_of_a_protected_read_names_costs": {
+      "defect": "A receipt of a protected read names a cost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "{ clear || !self.is_data_dependent() }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiring_read_is_clear": {
+      "defect": "A read of expiring rows counts as clear.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "        && !disclosure.expiry_enforced\n}\n\n/// [`is_public",
+          "replace": "}\n\n/// [`is_public"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_public_clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_protected_read_shows": {
+      "defect": "A protected read shows that it found nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "Self::CostEstimated | Self::CompleteZero => Self::DeterministicFallback,\n            Self::OnlyLegal",
+          "replace": "Self::CostEstimated => Self::DeterministicFallback,\n            Self::CompleteZero | Self::OnlyLegal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hidden_rows_steer_a_plan": {
+      "defect": "Statistics that count hidden rows steer a plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": " || self.covers_hidden_rows {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_admissible",
           "category": "postcondition not satisfied"
         }
       ]
