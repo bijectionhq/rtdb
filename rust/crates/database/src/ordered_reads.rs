@@ -41,6 +41,7 @@ impl<'a> OrderedRanges<'a> {
         let head = head.fold();
         let table_list: Vec<_> = tables.iter().cloned().collect();
         rtdb_fold_persisted::read::check_erasure_pending(head, cut.basis, &table_list).await?;
+        head.meta.check_held_copies_shown(cut.basis.version(), &table_list)?;
         let missing = head.unresident(tables);
         let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&table_list).await?) };
         let erasures = rtdb_fold_persisted::read::masks(&head);

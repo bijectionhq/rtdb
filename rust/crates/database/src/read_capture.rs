@@ -564,6 +564,9 @@ impl StatelessAnalyticalReader {
         &self,
         entities: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
     ) -> Result<super::read_files::PointHistories> {
+        let entities: Vec<_> = entities.into_iter().collect();
+        let tables: Vec<TableRef> = entities.iter().map(|(table, _)| table).filter(|table| table.stores_legal_holds()).cloned().collect();
+        self.head.0.meta.check_held_copies_shown(self.cut.basis.version(), &tables)?;
         self.storage
             .point_histories(&self.head, self.cut, entities, self.memory.limit_bytes() as u64, &self.reader_scope)
             .await

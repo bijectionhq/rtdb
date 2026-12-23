@@ -46,6 +46,7 @@ pub fn due_commit(set: &DueSet) -> Vec<Due> {
             DuePurpose::ReceiptReclamation { at_micros } => {
                 items.push(Due { kind: DueKind::Maintenance, at: pacing_millis(*at_micros) });
             }
+            DuePurpose::HeldCopies => items.push(Due { kind: DueKind::HeldCopies, at: 0 }),
             _ => {}
         }
     }
@@ -69,6 +70,17 @@ mod tests {
     fn receipt_reclamation_arms_maintenance_at_or_after_earliest_horizon() {
         let set = DueSet::from_iter([DuePurpose::ReceiptReclamation { at_micros: 10_001 }]);
         assert_eq!(due_commit(&set), [Due { kind: DueKind::Maintenance, at: 11 }]);
+    }
+
+    /// Unrun.
+    #[test]
+    fn copies_without_the_record_of_their_erase_are_due_now_whether_the_database_serves_or_is_parked() {
+        let input = DeriveInput { has_open_held_copies: true, ..DeriveInput::default() };
+        for disposition in [Disposition::Serving, Disposition::Parked] {
+            assert_eq!(due_commit(&derive(&input, disposition)), [Due { kind: DueKind::HeldCopies, at: 0 }]);
+            assert!(due_commit(&derive(&DeriveInput::default(), disposition)).is_empty(), "the last removal ends it");
+        }
+        assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());
     }
 
     #[test]

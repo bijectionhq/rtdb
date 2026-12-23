@@ -213,6 +213,10 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 |A parked database is not woken to remove expired rows.
 |Expired rows stay stored. Check that the database opens.
 
+|`held_copies`
+|Copies under a legal hold stand without the erase that makes them final, and the writer that removes them does not get through.
+|The copies are hidden and still stored, and the database takes no write. Handle it as `RtdbErasePartsStalled`. Check that the database opens.
+
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.
 |The hold still stands where it was not closed, so nothing is lost. Check that the database opens and that nodes reach each other.
@@ -290,7 +294,7 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`RtdbEraseLedgerFull`
 
 |`rtdb_erase_parts_stalled_total`
-|An attempt to go on with an erase that is recorded in parts failed, or to remove copies under a legal hold whose erase never closed. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The log line says which of the two it is. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
+|An attempt to go on with an erase that is recorded in parts failed, or to remove copies under a legal hold whose erase never closed. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries the removal again every minute, also when nobody asks for the database. The log line says which of the two it is. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
 |`RtdbErasePartsStalled`
 
 |`rtdb_root_object_damaged_total`

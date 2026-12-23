@@ -583,12 +583,16 @@ rule HeldCopiesGoAhead {
     -- Every copy of one preparation carries the unit of that preparation beside its own. The unit is the writer's alone: a client's row or erase that names one is refused.
     -- The records of one preparation follow each other in one turn of the writer, and one preparation is open at a time. The head counts its copies.
     -- The guards, the holds and every other operation of the request are judged at the closing record, never at a record of copies.
+    -- They are judged before the first copy too, as if the copies stood, and nothing of that judgement is recorded. An erase that already fails there is answered and writes no copy.
+    -- Room in the erase ledger is asked for before the first copy, for the closing record and the removal of every copy together. Without it nothing is written, so a repeat never makes a full ledger fuller.
+    -- The due of the database that finishes or removes the copies is armed before the first of them. Where it cannot be armed, nothing is written.
     -- A copy whose held unit an earlier erase closed is not written, and the closing record judges its source by the same rule.
     -- The closing record names how many copies stand. A number other than the one the head counted closes nothing.
     -- The erase answers success only when the closing record is durable, and then every copy is readable. No answer says that copies follow. A lost answer is asked again under the same retry key.
     -- A copy keeps the position of the record that wrote it. That position is below the closing record's, and above every commit that was answered before the request was sent.
     -- So a reader that looks for the copies of one erase compares with a commit from before the request, never with the position of the erase.
     -- A batch with a second arm carries its copies itself, because only its decision says which arm applies. It is refused whole where they do not fit.
+    -- A batch that guards a read of sys.held carries its copies itself too, because copies ahead of it would change what the guard read.
     -- The capture and the copies are charged to the memory for reads. An erase whose versions do not fit there is refused retryably before the first copy, and nothing is closed.
     when: HeldCopiesTooLarge(issuer)
     ensures:
@@ -603,6 +607,7 @@ rule UnfinishedCopiesAreRemoved {
     -- Each record of it is an erase of exact versions with a ledger entry and a mark of its own, and the files that hold the copies are purged as for any other erase.
     -- An erase that is refused at its closing record, or stops before it, leaves its copies to this rule. A repeat of the request copies everything again.
     -- A failed attempt counts rtdb_erase_parts_stalled_total.
+    -- A head with an open preparation names a due of its own. It wakes the database, a suspended one too, and is repeated within a minute until the copies are gone, so the removal and its alert wait for no caller.
     -- A fork, copy or restore into a new database whose cut lies between a record of copies and its closing record has no closing record in its own log. Its first writer removes the copies, whatever the parent did after the cut.
     -- The erase of another person finds no unfinished copy. The writer removed them before it decides that erase, and at a closing record no copy stands that a completed erase should have taken.
     when: WriterDecides(database)
@@ -616,7 +621,7 @@ rule UnfinishedCopiesAreHidden {
     -- A head that serves a read masks the unit of an open preparation, so no point read, scan, count, index read, answer or witness shows one of its copies.
     -- A change feed goes no further than the last position before an open preparation. A cursor that stood between its first copy and its closing record reads the table again, because no change after the cursor names the copies below it.
     -- A guard on sys.held whose basis lies there conflicts at the closing record for the same reason.
-    -- An erase that itself guards a read of sys.held finds its own copies changed and is refused when they went ahead of it.
+    -- Once the closing record stands, a read of sys.held at a cut between the first copy and that record is refused by name and told the first position that shows every copy. The sources of the copies are hidden at every cut, so a part of the copies, or none, would read as the whole hold.
     when: ReadServed(database)
     ensures:
         reply.unfinished_copies = 0

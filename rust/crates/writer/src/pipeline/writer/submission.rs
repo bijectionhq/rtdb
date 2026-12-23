@@ -1603,8 +1603,9 @@ fn stage_sync(
             let Work { origin, timing, .. } = work;
             Some(Held { origin, timing, unsent })
         }
-        // The decision's own refusal, already judged by [`WriterCore::answer_decided`].
-        Err(error) => {
+        // The decision's own refusal, already judged by [`WriterCore::answer_decided`]. No group rehearses.
+        decision @ (Err(_) | Ok(Planned::Rehearsed(_))) => {
+            let error = decision.err().unwrap_or_else(|| order_error("A member of a group was only rehearsed"));
             let key = work.key();
             joined.unleased.remove(&key);
             JoinedRetries::fail_parts(joined.retries.remove(&key), work.origin, error);

@@ -38,6 +38,9 @@ pub const GROUP_COUNT_FULL: Code = Code::new("rtdb/group-count-full", Kind::Busy
 pub const GROUP_COUNT_ROW: Code = Code::new("rtdb/group-count-row", Kind::Fault(FaultKind::Internal));
 pub const HEAD_INSTALL: Code = Code::new("rtdb.index/head-install", Kind::Fault(FaultKind::Internal));
 pub const HEAD_STEP: Code = Code::new("rtdb.index/head-step", Kind::Fault(FaultKind::Internal));
+/// The cut lies between the first held copy of an erase and the record that closed it, so a read of the held copies there
+/// would show some of them. The context names the first position that shows all.
+pub const HELD_COPIES_LATER: Code = Code::new("rtdb/held-copies-later", Kind::Conflict(ConflictKind::Conflict));
 pub const HISTORY_FLOOR_LOWERED: Code = Code::new("rtdb.history/floor-lowered", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const HORIZON_ABOVE_HOLDS: Code = Code::new("rtdb/horizon-above-holds", Kind::Incorrect(IncorrectKind::Invalid));

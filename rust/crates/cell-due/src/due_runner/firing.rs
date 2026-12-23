@@ -372,6 +372,10 @@ impl DueRunner {
                 };
                 return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
+            DueKind::HeldCopies => {
+                let _permit = permit(&self.wake_permits).await;
+                return self.executor.maintain(db()?, &MaintenanceWork::HeldCopies).await;
+            }
             DueKind::Restore => {
                 let due_since = timers.marker_deadline(claimed).await?;
                 let _permit = permit(&self.wake_permits).await;

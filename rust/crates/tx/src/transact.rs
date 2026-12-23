@@ -20,7 +20,7 @@ use {
 pub use crate::model::{
     AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
-    GuardRound, GuardedWrite, LayoutRead, LiveWitness, PlacedEntity,
+    GuardRound, GuardedWrite, HeldCopiesAhead, LayoutRead, LiveWitness, PlacedEntity,
     Receipt, Row, RowEffect, SideIndexDeclaration, Version, When, Window,
     firing_sources_retired, recorded_admission, recorded_total_bound_refusal, reservation_deferred,
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,

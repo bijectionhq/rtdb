@@ -774,10 +774,15 @@ impl ErasureView<'_> {
     /// Refuses an erase whose entry the nodes that open this database might not hold in memory: no read can go without a mask,
     /// so an entry that is recorded cannot be left out later. A resolution of a family erase is no new erase and is not asked.
     pub(super) fn require_ledger_room(&self, erase: &rtdb_tx::transact::ResolvedTransact) -> Result<()> {
+        self.require_room_for(erase.ledger_subjects())
+    }
+
+    /// [`Self::require_ledger_room`] for an erase that adds at most `added` subjects.
+    pub(super) fn require_room_for(&self, added: usize) -> Result<()> {
         use rtdb_erase_ledger::erase_ledger::{LedgerRoom, SUBJECT_BYTES};
 
         let options = &self.database.options;
-        let (held, added) = (self.database.erasure_reader.held_subjects(), erase.ledger_subjects());
+        let held = self.database.erasure_reader.held_subjects();
         let after = held.saturating_add(added);
         if LedgerRoom::of(after, options.erase_ledger_bytes) != LedgerRoom::Full { return Ok(()); }
         let bytes = |subjects: usize| (subjects as u64).saturating_mul(SUBJECT_BYTES);
@@ -910,6 +915,7 @@ impl ErasureView<'_> {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
+            has_open_held_copies: meta.open_held_copies().is_some(),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

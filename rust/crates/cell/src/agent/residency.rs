@@ -748,6 +748,13 @@ impl NodeServing {
             self.require_in_tenure(db, &hold).await?;
             return Ok(MaintenanceProgress::Done);
         }
+        if matches!(work, MaintenanceWork::HeldCopies) {
+            // It waits its turn behind an erase that is writing its copies here. The turn holds the family's closure, whose
+            // first act removes the copies that no closing record keeps.
+            seat.writer().apply_lineage_masks().await?;
+            self.require_in_tenure(db, &hold).await?;
+            return Ok(MaintenanceProgress::Done);
+        }
         if matches!(work, MaintenanceWork::PruneHistory) {
             // It leaves a maintenance pass that is running here alone.
             self.prune_seated(db, &seat).await?;

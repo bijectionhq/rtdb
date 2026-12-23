@@ -350,7 +350,7 @@ New erases may fill `domainStorage.eraseLedgerBytes`, by default 256 MiB, or a q
 The default holds about 280,000 rows of one version, or 700,000 more versions of rows it already holds, over every erase the database and its ancestors ever recorded.
 
 - Above half of the setting, `rtdb_erase_ledger_filling_total` rises at each growth and with each new writer.
-- An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
+- An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. An erase that writes copies under a hold ahead of its record needs room for their removal too, and is refused before the first of them. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
 - Reads, new writers and the resolution of a family erase are never refused for room. A fork can neither refuse nor foresee what its ancestors erase, so it reads on above the setting, and only its own new erases are refused. The operator is told all the same.
 
 The ledgers are charged to the memory of the whole node and not to the database's fair share of it.
@@ -403,28 +403,33 @@ The copies under a hold cannot come after the record that closes the units. A he
 So they go first (`rtdb_writer::pipeline::erasure::held_copies`).
 
 1. The writer opens the family's fence and captures every version that the erase reaches, as for any erase under a hold.
-2. It writes the copies in records of their own, about 2 MiB of them in each. Every copy carries a unit that names this preparation.
-3. The erase record closes the units. It says in `Effect::HeldCopies` how many copies stand, and it judges the guards of the request. Until here nothing is erased.
+2. It judges the erase record as if the copies stood, and appends nothing of that. A guard or hold that already fails, or a record that does not fit, is answered here.
+3. It asks for room in the erase ledger, for the erase record and for the removal of every copy together. Without that room nothing is written.
+4. It arms the due `held_copies`. Where that fails, nothing is written.
+5. It writes the copies in records of their own, about 2 MiB of them in each. Every copy carries a unit that names this preparation.
+6. The erase record closes the units. It says in `Effect::HeldCopies` how many copies stand, and it judges the guards of the request. Until here nothing is erased.
 
 The head has a register of these preparations, folded from the log and stored in the root with it (`rtdb_fold_persisted::history::held_copies`).
-With the third record in the log the copies are final. Without it they go: the next write, flush, job result or open removes them before it does anything else.
+With the erase record in the log the copies are final. Without it they go: the next write, flush, job result or open removes them before it does anything else.
 A crash in the middle of the removal leaves the same register with a higher part number, and the next writer goes on from there.
+The due `held_copies` wakes a database for it that nobody asks for, also a suspended one, and comes back every minute at the latest until the copies are gone. A head that holds copies without an erase record names this due with its others, so a fork or a restore has it too.
 A log or root that cannot be read opens no writer, so it never counts as an answer.
 
 - **Readers.** A head that serves reads masks the unit of an open preparation (`HeadState::for_readers`). Nobody who reads `sys.held` has to know about it. The change feed waits below the first copy, and a cursor from between the records reads the table again.
+- **A read at an older position.** Once the erase has closed, a position between its first copy and its record holds some of the copies. A read of `sys.held` there is refused as `rtdb/held-copies-later`, and `readable-from` names the first position with all of them. Hiding them would not do, because the erased rows are hidden at every position and the hold would look empty. Other tables are read there as before.
 - **The answer.** The erase answers success only when its record is durable, and from then on all its copies are readable. No answer says that copies follow. An error or a lost answer says nothing of the copies, and the same request under the same retry key settles it.
 - **Positions.** A copy keeps the position of the record that wrote it. That is below the position of the erase, and above every commit that was answered before the request was sent. To find the copies of an erase, compare with such a commit, for example a mark written first, and not with the position of the erase.
-- **Forks and restores.** A fork that is cut between the records has no third record in its own log, so its first writer removes the copies. An in-place restore keeps the copies of an erase that closed, and those alone.
+- **Forks and restores.** A fork that is cut between the records has no erase record in its own log, so its first writer removes the copies. An in-place restore keeps the copies of an erase that closed, and those alone.
 - **Retry.** A repeat of a request that did not close copies everything again.
 - **The count.** The erase record stores the number of copies, each counted once. `EraseStatus` and the purge receipt read it there, also when the batch itself was collected.
 - **Refusals.** `rtdb.adapter/held-copies-unfinished` is retryable. It says that the copies ahead of the erase were not the ones it keeps, so it closed nothing.
-- **A failed removal** raises `rtdb_erase_parts_stalled_total`.
+- **A failed removal** raises `rtdb_erase_parts_stalled_total`. The due repeats it, so the alert stays until a removal succeeds.
 
 Three limits stay:
 
 - **Memory.** All captured versions are in memory until the erase closes. They are charged to the memory for reads (`rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES`, 512 MiB, unless the node sets another). An erase whose versions do not fit is refused as `rtdb/memory-budget-exceeded`. Nothing is copied or closed, and a repeat succeeds only with more free memory.
 - **A second arm.** A batch with an alternative carries its copies in its own record and is refused as `rtdb/log-record-too-large` where they do not fit.
-- **A guard on `sys.held`.** A request that guards its own read of `sys.held` finds its copies there when they went ahead, and is refused each time.
+- **A guard on `sys.held`.** Copies ahead of the erase would change what such a guard read. So this batch carries its copies in its own record too, and is refused as `rtdb/log-record-too-large` where they do not fit.
 
 ## When a fork has resolved an erase
 

@@ -487,6 +487,7 @@ impl Writes<'_> {
                 let receipts = self.commit_one(authority, write).await?;
                 submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
             }
+            Planned::Rehearsed(_) => Err(order_error("The writer's own order was only rehearsed")),
         }
     }
 
@@ -620,6 +621,13 @@ impl Writes<'_> {
             None,
             Preparation::Pinned,
         ).await?.pinned()?;
+        // The copies that this judgement counts are not written, so its record must never reach the log. The candidate is dropped
+        // and leaves the speculative head as it was.
+        if request.plans_held_copies() && let SpeculationDecision::Append(candidate) = &decision {
+            let tx = candidate.transaction();
+            let closes = matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+            return Ok(Planned::Rehearsed(closes.then(|| tx.ledger_subjects())));
+        }
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
             write.reaction_edits = reaction_edits;
@@ -1535,7 +1543,7 @@ impl WriterCore {
             return self.resolve_admitted_serial_transaction(request, order, premises, None, Some(firing)).await;
         }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let prepared = Box::pin(self.erasure_work().write_held_copies(request)).await;
+            let prepared = Box::pin(self.write_held_copies(request, order, premises)).await;
             let result = match prepared {
                 Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await,
                 Err(refused) => Err(refused),
@@ -1559,6 +1567,48 @@ impl WriterCore {
             return result;
         }
         self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
+    }
+
+    /// Writes the held copies of `request` ahead of it where one record does not carry them, and answers the request that
+    /// closes them. Everything that can refuse the erase is asked before the first copy: its guards and holds, whether its
+    /// record fits an append, and room in the ledger for the record and for the removal of every copy, should the record not
+    /// follow. So an erase that is refused for want of room writes nothing, however often it is repeated.
+    async fn write_held_copies(
+        &mut self, request: GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+    ) -> Result<GuardedWrite> {
+        let Some(plan) = self.erasure_work().held_copies_plan(&request)? else { return Ok(request) };
+        let closing = request.clone().with_held_copies(rtdb_tx::transact::HeldCopiesAhead::Planned, plan.copied());
+        // One that would be refused is decided as it came, and that decision records and answers why.
+        let Some(closing) = Box::pin(self.rehearse(&closing, order, premises)).await? else { return Ok(request) };
+        self.erasure().require_room_for(closing.saturating_add(plan.removal_subjects()))?;
+        // A writer that stops after the first copy may be the last that anybody asks for. So the due that finishes or removes
+        // the copies stands before them.
+        if let Some(reporter) = self.options.due_reporter.clone() {
+            reporter.arm_held_copies(self.options.database).await?;
+        }
+        Box::pin(self.erasure_work().write_held_copies(request, plan)).await
+    }
+
+    /// What the record of `request` would add to the ledger, judged as if its copies stood. `None` where it would close nothing.
+    async fn rehearse(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+    ) -> Result<Option<usize>> {
+        let labels = order.authority().and_then(|authority| authority.labels);
+        let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
+        let judged = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await {
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+                self.erasure_work().follow_successors().await?;
+                self.erasure_work().refresh_ledgers_now().await?;
+                self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await
+            }
+            judged => judged,
+        };
+        match judged? {
+            Planned::Rehearsed(closing) => Ok(closing),
+            Planned::Answer(_) => Ok(None),
+            Planned::Append(_) => Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(
+                order_error("The rehearsal of a held erase was staged")))),
+        }
     }
 
     async fn resolve_admitted_serial_transaction(
@@ -1608,7 +1658,7 @@ impl WriterCore {
         };
         if let Err(error) = self.require_fresh_transaction_order(request, order).await {
             return Err(match planned {
-                Planned::Answer(_) => error,
+                Planned::Answer(_) | Planned::Rehearsed(_) => error,
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
             });
         }
@@ -1641,6 +1691,7 @@ impl WriterCore {
                 return Ok(SerialReceipt { receipt, new_position: None });
             }
             Planned::Append(write) => write,
+            Planned::Rehearsed(_) => return Err(order_error("A decision whose copies stand was only rehearsed")),
         };
         let writer_epoch = self.authority()?;
         let namespace = scope.map(|authority| authority.receipt_namespace);

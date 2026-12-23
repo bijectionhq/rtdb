@@ -291,6 +291,10 @@ class ReadShellTests(ShellCase):
             "view-cache", "read admission selects the cut and checks erasure on the same head",
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
+        shown = "    head.meta.check_held_copies_shown(cut.basis.version(), tables)?;\n"
+        self.check_rejected_replacements(
+            "view-cache", "read admission selects the cut and checks erasure on the same head", shown, ("",),
+        )
 
     def test_a_nearest_join_refuses_a_list_that_was_cut_short(self):
         self.check_rejected_replacements(

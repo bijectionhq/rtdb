@@ -285,7 +285,9 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             // a copy that it did not count was to be taken by an erase before it, and one that it misses was never written.
             match (view.meta().open_held_copies(), adapter.held_copies) {
                 (None, None) if *copies_ahead == 0 => {}
-                (Some(open), Some(unit)) if open.unit == unit && open.state == (Phase::Writing { copies: *copies_ahead }) => {
+                // The writer asks before it writes the copies, and appends nothing of this.
+                (None, Some(crate::transact::HeldCopiesAhead::Planned)) => {}
+                (Some(open), Some(crate::transact::HeldCopiesAhead::Written(unit))) if open.unit == unit && open.state == (Phase::Writing { copies: *copies_ahead }) => {
                     decided.effects.push(Effect::HeldCopies { unit, step: HeldCopiesStep::Finished { copies: *copies_ahead } });
                 }
                 _ => return Err(Anomaly::from_code(crate::errors::HELD_COPIES_UNFINISHED,

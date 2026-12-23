@@ -98,7 +98,7 @@ impl DatabaseDue {
                     },
                 })
             }
-            DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry | DueKind::IndexExpiry => None,
+            DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry | DueKind::HeldCopies | DueKind::IndexExpiry => None,
             DueKind::Awake | DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
             | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),

@@ -306,7 +306,7 @@ fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact)
         refused.message = Some(format!(
             "Nothing was erased. The erase takes {} entries of the ledger, one for each row, version and unit and its boundary, and one log record \
             cannot hold it whole. No setting raises that. An erase by unit is recorded in parts, and its copies under a \
-            hold go ahead of it, where the other operations of its batch fit and the batch has no alternative", erase.ledger_subjects()));
+            hold go ahead of it, where the other operations of its batch fit and the batch has no alternative and no guard on sys.held", erase.ledger_subjects()));
     }
     refused
 }

@@ -3100,6 +3100,9 @@ pub(super) enum Planned {
     /// Nothing is appended.
     Answer(Unsent),
     Append(Append),
+    /// The judgement of a held erase whose copies are not written yet ([`GuardedWrite::plans_held_copies`]). Nothing is
+    /// staged. `Some` is what the record adds to the ledger, `None` says that it would record a refusal.
+    Rehearsed(Option<usize>),
 }
 
 impl Planned {
@@ -3395,6 +3398,7 @@ impl Writes<'_> {
         let write = match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
             Planned::Answer(unsent) => return unsent.answer(self.database).await.map(Answer::into_receipt),
             Planned::Append(write) => write,
+            Planned::Rehearsed(_) => return Err(order_error("A router order was only rehearsed")),
         };
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;

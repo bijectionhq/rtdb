@@ -263,7 +263,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The statement opens its selected stored tables at that same cut": "let read = self\\.open_read\\(tables\\)\\.await\\?;[\\s\\S]*?pub async fn open_read\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(self.head\\(\\), self.cut\\(\\)\\.basis, tables\\)\\.await\\?;\\s*let head = self.head\\(\\)\\.make_resident\\(tables\\)\\.await\\?;\\s*statement_cap\\(read_prefix\\(&head, None, self.cut\\(\\)\\)\\?, self\\)\\s*\\}"
+        "The statement opens its selected stored tables at that same cut": "let read = self\\.open_read\\(tables\\)\\.await\\?;[\\s\\S]*?pub async fn open_read\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(self.head\\(\\), self.cut\\(\\)\\.basis, tables\\)\\.await\\?;\\s*self\\.head\\(\\)\\.meta\\.check_held_copies_shown\\(self\\.cut\\(\\)\\.basis\\.version\\(\\), tables\\)\\?;\\s*let head = self.head\\(\\)\\.make_resident\\(tables\\)\\.await\\?;\\s*statement_cap\\(read_prefix\\(&head, None, self.cut\\(\\)\\)\\?, self\\)\\s*\\}"
       }
     },
     {
@@ -298,7 +298,7 @@
       ],
       "require": {
         "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: TimedCut\\) -> Result<Read> \\{.*?check_read_floor\\(root, selected\\)\\?;.*?let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);.*?fn check_read_floor\\(head: &HeadState, cut: ReadCut\\) -> Result<\\(\\)> \\{\\s*let floor = head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*if cut\\.recorded_time\\.map_or\\(floor > Timestamp::MIN, \\|time\\| time < floor\\) \\{\\s*return Err\\(history_window\\(floor\\)\\);\\s*\\}\\s*check_single_log_floor\\(&head\\.meta, cut\\.basis\\)",
-        "read admission selects the cut and checks erasure on the same head": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
+        "read admission selects the cut and checks erasure on the same head": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*head\\.meta\\.check_held_copies_shown\\(cut\\.basis\\.version\\(\\), tables\\)\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
     {

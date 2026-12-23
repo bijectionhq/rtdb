@@ -118,6 +118,9 @@ pub enum DueKind {
     ReactionConversion,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
     RowExpiry,
+    /// `held_copies/<db>`: armed before an erase writes the first held copy ahead of its record. Reach the database's writer,
+    /// waking it if parked or suspended: it removes every copy whose erase never closed.
+    HeldCopies,
     /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
     /// writer, waking a cold database, unless the owner's witness is recorded already.
@@ -140,10 +143,10 @@ const _: () = {
 };
 
 impl DueKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
-        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::Restore,
+        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::HeldCopies, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -164,6 +167,7 @@ impl DueKind {
             Self::RowDeadline => "row_deadline",
             Self::ReactionConversion => "reaction_conversion",
             Self::RowExpiry => "row_expiry",
+            Self::HeldCopies => "held_copies",
             Self::AfterErase => "after_erase",
             Self::ScopeJob => "scope_job",
             Self::Restore => "restore",
@@ -177,7 +181,7 @@ impl DueKind {
     pub(crate) fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
-            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
+            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
@@ -198,14 +202,14 @@ impl DueKind {
             Self::Unbound => Some(Told { after: DAY, every: Some(7 * DAY) }),
             Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
-            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
+            | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
 
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
-            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry)
+            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies)
     }
 }
 
@@ -992,6 +996,7 @@ impl DueRegisters<'_> {
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
             MaintenanceWork::ExpireIndex(expiry) => DueMarker::index_expiry(pool.clone(), db, expiry),
+            MaintenanceWork::HeldCopies => DueMarker::of_db(pool.clone(), 0, DueKind::HeldCopies, db),
             // It comes from the collection of any member and has no due of its own. The root it names is its guard: the
             // writer cuts one root in the place of its newest, and does nothing for another.
             MaintenanceWork::ReplaceDamagedRoot { .. } => return Ok(true),

@@ -34,6 +34,8 @@ impl UnpublishedDecision {
     pub(crate) fn cut(&self) -> Cut { self.pending.cut() }
 
     pub(crate) fn write(&self) -> &StagedWrite { self.pending.write() }
+
+    pub(crate) fn transaction(&self) -> &ResolvedTransact { self.decision.transaction() }
 }
 
 /// The record of a decision that the speculative head made. It is not `Clone`, so one decision reaches one append.

@@ -317,6 +317,7 @@ impl AdmittedCut {
     /// Opens the selected tables against the admitted fold. Residency replaces only the snapshot.
     pub async fn open_read(&self, tables: &[TableRef]) -> Result<Read> {
         check_erasure_pending(self.head(), self.cut().basis, tables).await?;
+        self.head().meta.check_held_copies_shown(self.cut().basis.version(), tables)?;
         let head = self.head().make_resident(tables).await?;
         statement_cap(read_prefix(&head, None, self.cut())?, self)
     }

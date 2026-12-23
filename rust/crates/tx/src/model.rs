@@ -247,8 +247,18 @@ pub struct AdapterSubmission {
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
-    /// The digest of the unit of the held copies that the writer wrote ahead of this erase, which its record keeps.
-    pub(crate) held_copies: Option<[u8; 32]>,
+    /// The held copies that go ahead of this erase, `None` where its own record writes them all.
+    pub(crate) held_copies: Option<HeldCopiesAhead>,
+}
+
+/// The held copies that lie ahead of the record of their erase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldCopiesAhead {
+    /// None is written yet. The writer judges the closing record as if they stood, to learn whether it would be refused and
+    /// what it adds to the ledger. That judgement is never appended.
+    Planned,
+    /// They stand, each with the unit that has this digest, and the record of the erase keeps them.
+    Written([u8; 32]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -574,11 +584,12 @@ impl GuardedWrite {
         self
     }
 
-    /// This request after the writer wrote copies ahead of it, each carrying the unit with digest `unit`. `copied` says of
-    /// each version of [`Self::hold_family`], in order, whether its copies are among them.
-    pub fn with_held_copies(mut self, unit: [u8; 32], copied: &[bool]) -> Self {
+    /// This request with copies `ahead` of it. `copied` says of each version of [`Self::hold_family`], in order, whether its
+    /// copies are among them. A planned one is a request of the writer's own, so it marks no exchange as appended.
+    pub fn with_held_copies(mut self, ahead: HeldCopiesAhead, copied: &[bool]) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.held_copies = Some(unit);
+            adapter.held_copies = Some(ahead);
+            if ahead == HeldCopiesAhead::Planned { adapter.append = Default::default(); }
             if let Some(versions) = &mut adapter.hold_family {
                 for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| **copied) {
                     version.presence = rtdb_typed::submit::CopyPresence::Present;
@@ -588,10 +599,33 @@ impl GuardedWrite {
         self
     }
 
+    /// Whether a guard of this request reads the held copies. Copies that went ahead of it would fail that guard each time.
+    pub fn guards_held_copies(&self) -> bool {
+        let Some(adapter) = &self.adapter else { return false };
+        adapter.submit.all_guards().filter_map(rtdb_typed::submit::Guard::predicate).any(|predicate| predicate.table.is_legal_hold())
+            || adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_legal_hold())
+            || adapter.witnesses.values().flatten().any(|opened| match opened {
+                OpenedWitness::Derived(witness) => witness.selection().table.is_legal_hold()
+                    || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold()),
+                OpenedWitness::ReactionLayout(_) => false,
+            })
+    }
+
     /// The custody dependency that the request names for what it writes.
     pub fn custody_edep(&self) -> Option<u64> { self.adapter.as_ref()?.custody_edep }
 
-    pub fn held_copies(&self) -> Option<[u8; 32]> { self.adapter.as_ref()?.held_copies }
+    /// The digest of the unit of the copies that stand ahead of this erase.
+    pub fn held_copies(&self) -> Option<[u8; 32]> {
+        match self.adapter.as_ref()?.held_copies? {
+            HeldCopiesAhead::Written(unit) => Some(unit),
+            HeldCopiesAhead::Planned => None,
+        }
+    }
+
+    /// Whether this is the judgement of a closing record before its copies are written ([`HeldCopiesAhead::Planned`]).
+    pub fn plans_held_copies(&self) -> bool {
+        self.adapter.as_ref().is_some_and(|adapter| adapter.held_copies == Some(HeldCopiesAhead::Planned))
+    }
 
     pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
         self.adapter.as_ref()?.hold_family.as_deref()

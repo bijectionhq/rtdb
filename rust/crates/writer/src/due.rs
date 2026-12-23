@@ -281,6 +281,8 @@ pub enum DuePurpose {
     RowExpiry { at_micros: i64 },
     /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
     ReceiptReclamation { at_micros: i64 },
+    /// Held copies stand without the record of their erase. The database's writer closes the erase or removes them, now.
+    HeldCopies,
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(EventTimer),
     /// Single application-contributed due entry.
@@ -332,6 +334,7 @@ impl DuePurpose {
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
             Self::ReceiptReclamation { .. } => DueKey::ReceiptReclamation,
+            Self::HeldCopies => DueKey::HeldCopies,
             Self::RowDeadline(timer) => DueKey::RowDeadline(timer.id),
             Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
@@ -360,7 +363,7 @@ impl DuePurpose {
             | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Some(*at_micros),
             Self::RowDeadline(timer) => Some(timer.at_micros),
             Self::App(app) => Some(app.at_micros),
-            Self::AfterErase(_) => None,
+            Self::AfterErase(_) | Self::HeldCopies => None,
         }
     }
 
@@ -388,6 +391,7 @@ pub enum DueKey {
     Awake,
     RowExpiry,
     ReceiptReclamation,
+    HeldCopies,
     AfterErase(AfterErase),
     ScopeJob(ScopeJobDue),
 }
@@ -571,6 +575,8 @@ pub struct DeriveInput {
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
     pub earliest_receipt_reclamation_micros: Option<i64>,
+    /// Whether the head holds copies under a legal hold without the record that closes their erase.
+    pub has_open_held_copies: bool,
     /// Optional single application due entry.
     pub app_due: Option<AppDue>,
     /// Optional disposal instant for `Ended(Dropped)`.
@@ -606,6 +612,9 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     if let Some(at_micros) = input.earliest_receipt_reclamation_micros {
         items.push(DuePurpose::ReceiptReclamation { at_micros });
+    }
+    if input.has_open_held_copies {
+        items.push(DuePurpose::HeldCopies);
     }
     if let Some(app) = &input.app_due {
         items.push(DuePurpose::App(app.clone()));
@@ -704,6 +713,13 @@ pub trait DueReporter: Send + Sync {
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+    }
+
+    /// Arms the due that has the writer of `database` finish or remove the held copies an erase writes ahead of its record.
+    /// It is armed before the first copy, so no copy stands without it. Arming it again arms the same due.
+    fn arm_held_copies(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::HeldCopies]);
+        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
     }
 
     /// Arms `after`, a follow-up the erase of `issuer` owes, as a due of `issuer` targeted at its owner (SHARD-v2 R52,
