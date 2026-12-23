@@ -144,7 +144,9 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     assert_eq!(seen.entries[0].len(), wanted.get());
     assert_eq!(seen.work.versions, wanted.get() as u64);
     assert_eq!(seen.work.pages, 0);
+    // One more key than the window may read.
     allowance.live_rows = rtdb_value::budget::Budget::new(0);
+    allowance.read(1);
     let ended = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
     assert!(ended.entries[0].is_empty() && !ended.exhausted, "the window gave its keys and ends");
     let mut allowance = RowWindowAllowance::new(wanted);
@@ -775,14 +777,16 @@ mod row_pages {
 
     #[tokio::test]
     async fn a_page_of_rows_opens_one_page_of_a_row_with_ten_thousand_versions() {
+        // A page records its times as rounded seconds, so a bound lies up to some microseconds outside its versions.
+        const LATEST: i64 = 10_100;
         for hot in [0u8, 5, 9] {
             let store = Store::new();
             let history = (0..10).map(|page| (1..=1_000).rev().map(|at| put(hot, page * 1_000 + at)).collect()).collect();
-            let rows = (0..10).map(|row| put(row, 10_001)).collect();
-            let files = vec![store.file(1, dated(10_000), history).await, store.file(2, current(10_001), vec![rows]).await];
+            let rows = (0..10).map(|row| put(row, LATEST)).collect();
+            let files = vec![store.file(1, dated(10_000), history).await, store.file(2, current(LATEST as u64), vec![rows]).await];
             let snapshot = store.snapshot(files);
             for reverse in [false, true] {
-                let mut expected: Vec<_> = (0..10).map(|row| (key(row), 10_001)).collect();
+                let mut expected: Vec<_> = (0..10).map(|row| (key(row), LATEST)).collect();
                 if reverse { expected.reverse(); }
                 let mut present = reader(&store, &snapshot, &store.storage, NOW);
                 let found = page(&present, &store.table, (b"k", b"l"), reverse, 11, 1 << 20).await;

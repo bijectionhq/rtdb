@@ -7670,3 +7670,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   build, `cargo test --locked -p rtdb-typed-memory ordered_section_guards`, `-p rtdb-typed recorded_answer`, `-p rtdb-tx answer`, the shell checks of `answer-guard.json`.
 - fix(tx), 2026-12-23: the replay of a recorded answer reads of each row only the versions that stand (`SignedRanks::rows` over `ReadKey::Believed`). Not run:
   build, `cargo test --locked -p rtdb-tx answer`, `-p rtdb-database --lib engine_equivalence`, `-p rtdb-host --test session_serving answer`.
+- test(fold-persisted), 2026-12-23: the two seek tests that failed at b0bd19227ab: one spends its window by a read, the other keeps the rows further from the history than a page bound is wide. Not run:
+  `cargo test --locked -p rtdb-fold-persisted --lib read_set::tests`.
