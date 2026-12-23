@@ -1,5 +1,5 @@
 {
-  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign. Of the postings of one shape exactly one fetches its row, in the first ring that meets the shape.",
+  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign. Of the postings of one shape exactly one fetches its row, in the first ring that meets the shape. The page is settled only at the last ring, or where the hit after it lies within the rings.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -26,7 +26,9 @@
     "proof::leaf_range::first_meeting": "rust/crates/index/src/spatial/leaf_range.rs",
     "proof::leaf_range::canonical_meeting": "rust/crates/index/src/spatial/leaf_range.rs",
     "proof::laws::one_posting_fetches_the_row": "verification/verus/leaf_cover/laws.rs",
-    "proof::laws::a_met_shape_is_fetched": "verification/verus/leaf_cover/laws.rs"
+    "proof::laws::a_met_shape_is_fetched": "verification/verus/leaf_cover/laws.rs",
+    "proof::leaf_range::settles": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::laws::an_open_page_seeks_another_ring": "verification/verus/leaf_cover/laws.rs"
   },
   "controls": {
     "skip_the_leaves_after_a_ring": {
@@ -93,6 +95,23 @@
         {
           "file": "rust/crates/index/src/spatial/leaf_range.rs",
           "function": "canonical_meeting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hit_past_the_rings_settles_the_page": {
+      "defect": "A page ends with a hit past the rings, and a nearer one that no ring reached is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "        Some(false) | None => reached,",
+          "replace": "        Some(false) => true,\n        None => reached,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "settles",
           "category": "postcondition not satisfied"
         }
       ]

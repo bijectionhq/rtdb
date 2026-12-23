@@ -1265,8 +1265,8 @@ class ReadShellTests(ShellCase):
     def test_distance_rings(self):
         for law, original, mutants in (
             ("a distance read stops only at its radius or with its lookahead inside the ring",
-             "window.lookahead().is_some_and(|rank| rank.score.0 <= reach)",
-             ("window.lookahead().is_some()", "window.lookahead().is_some_and(|rank| rank.score.0 >= reach)")),
+             "window.lookahead().map(|rank| rank.score.0 <= reach)",
+             ("window.lookahead().map(|_| true)", "window.lookahead().map(|rank| rank.score.0 >= reach)")),
             ("the next ring is its whole cover less what was sought",
              "clip(uncovered(&self.area.leaves(Some(next)), &self.sought), self.envelope)",
              ("clip(uncovered(&self.area.leaves(Some(reach)), &self.sought), self.envelope)",)),

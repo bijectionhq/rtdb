@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_open_page_is_settled",
+    "file": "rust/crates/index/src/spatial/leaf_range.rs",
+    "find": "        Some(within_reach) => within_reach,\n        None => false,",
+    "replace": "        Some(within_reach) => within_reach,\n        None => true,",
+    "theorem": "link_settles_spec"
+  }
+]

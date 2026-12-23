@@ -1,4 +1,4 @@
-use crate::leaf_range::{LeafRange, canonical_meeting, disjoint, filled, first_meeting, holds, joined, meets_first, uncovered, within};
+use crate::leaf_range::{LeafRange, canonical_meeting, disjoint, filled, first_meeting, holds, joined, meets_first, settles, uncovered, within};
 use vstd::prelude::*;
 
 verus! {
@@ -87,6 +87,14 @@ pub fn a_met_shape_is_fetched(cover: &[LeafRange], leaves: &[LeafRange], prior: 
         assert(false);
     }
     0
+}
+
+// LAW READ-RING-3. Short of the last ring, a page that has no hit after it, or one past the rings, is not settled.
+pub fn an_open_page_seeks_another_ring(lookahead_within: Option<bool>)
+    requires lookahead_within != Some(true),
+{
+    let out = settles(false, lookahead_within);
+    assert(!out);
 }
 
 }

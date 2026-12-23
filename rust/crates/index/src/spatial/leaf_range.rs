@@ -59,6 +59,14 @@ pub open spec fn filled(ranges: Seq<LeafRange>) -> bool {
     forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).first <= ranges[i].last
 }
 
+// lean-link: leaf_cover = RTDB.Read.JoinPages.settles
+pub open spec fn settles_spec(reached: bool, lookahead_within: Option<bool>) -> bool {
+    reached || match lookahead_within {
+        Some(within_reach) => within_reach,
+        None => false,
+    }
+}
+
 pub proof fn pushed(ranges: Seq<LeafRange>, range: LeafRange, leaf: u64)
     ensures within(ranges.push(range), leaf) == (within(ranges, leaf) || holds(range, leaf)),
 {
@@ -291,6 +299,16 @@ pub fn joined(ranges: &[LeafRange]) -> Vec<LeafRange> {
     }
     merged.push(open);
     merged
+}
+
+/// Whether the rings that were read decide the page of a distance read. `reached` says that they reach every hit, and
+/// `lookahead_within` whether the hit after the page lies within them. A page with no hit after it can still grow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settles_spec(reached, lookahead_within)))]
+pub fn settles(reached: bool, lookahead_within: Option<bool>) -> bool {
+    match lookahead_within {
+        Some(true) => true,
+        Some(false) | None => reached,
+    }
 }
 
 /// The first leaf that `cell` and ascending disjoint `leaves` have in common.

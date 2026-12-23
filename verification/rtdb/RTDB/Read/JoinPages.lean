@@ -19,11 +19,12 @@ The pages of a spatial join, of a nearest join and of a list of instant series.
 * `nearest_pages_are_whole`: a nearest join stops only after a left row, so its pages are those of its left ranking.
 * `a_settled_ring_is_the_page`: a distance read that has read every hit within a reach, and holds a full page within it,
   has the page of the whole radius. A page that also holds a hit past the reach need not be it
-  (`a_hit_past_the_ring_hides_a_nearer_one`). `the_last_ring_is_whole` is the end at the radius.
+  (`a_hit_past_the_ring_hides_a_nearer_one`). `the_last_ring_is_whole` is the end at the radius, and
+  `a_settled_read_has_its_page` joins both to the test that `widen` makes.
 * `a_finished_series`: the samples of every selected series come once, in the order of the series and then of time.
 
-Rust refinement: `rtdb_typed::query::spatial::SpatialRead::widen` for the rings, with Verus `leaf_cover` for the leaves
-that each one seeks; `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
+Rust refinement: `rtdb_typed::query::spatial::SpatialProbe::widen` for the rings, with Verus and link area `leaf_cover` for
+the leaves that each one seeks and for the test that settles the page; `rtdb_typed::read::{join_answer, nearest_answer}`, `query::ranked::RankedPosition` and
 `RankOrder::compare_position`, `read::series::select`. Premises, by reading: the order of positions is strict, since a
 page refuses two hits with one position; each right read is the ranked read of its left row at the cut of the join; and
 a cursor resumes the same left row (its digest is checked). For the rings: the leaves of a reach hold every fact
@@ -116,6 +117,47 @@ theorem the_last_ring_is_whole (distance : H → Nat) (seen : H → Bool) (reach
     (near : ∀ h, h ∈ hits → distance h ≤ reach → seen h = true) (all : ∀ h, h ∈ hits → distance h ≤ reach) :
     hits.filter seen = hits :=
   List.filter_eq_self.mpr fun h member => near h member (all h member)
+
+/-- Whether the rings that were read decide the page. Rust `leaf_range::settles`, by link area `leaf_cover`. -/
+def settles (reached : Bool) (lookahead : Option Bool) : Bool :=
+  reached || match lookahead with
+    | some within => within
+    | none => false
+
+/-- What `widen` asks after a ring: `hits` are all hits in rank order, `seen` those that the rings lead to, and the
+lookahead is the seen hit after a page of `per`. Where it settles, the page is the one of the whole radius. -/
+theorem a_settled_read_has_its_page (distance : H → Nat) (seen : H → Bool) (reach per : Nat) (reached : Bool)
+    {hits : List H} (ordered : hits.Pairwise fun a b => distance a ≤ distance b)
+    (near : ∀ h, h ∈ hits → distance h ≤ reach → seen h = true)
+    (last : reached = true → ∀ h, h ∈ hits → distance h ≤ reach)
+    (settled : settles reached ((hits.filter seen)[per]?.map fun h => decide (distance h ≤ reach)) = true) :
+    (hits.filter seen).take per = hits.take per := by
+  cases reached with
+  | true => rw [the_last_ring_is_whole distance seen reach near (last rfl)]
+  | false =>
+    cases next : (hits.filter seen)[per]? with
+    | none => simp [settles, next] at settled
+    | some after =>
+      have within : distance after ≤ reach := by simpa [settles, next] using settled
+      obtain ⟨full, is⟩ := List.getElem?_eq_some_iff.mp next
+      have ranked := ordered.filter seen
+      have inside : ∀ h, h ∈ (hits.filter seen).take (per + 1) → distance h ≤ reach := by
+        intro h among
+        obtain ⟨at_, below, here⟩ := List.mem_take_iff_getElem.mp among
+        have short : at_ < (hits.filter seen).length := Nat.lt_of_lt_of_le below (Nat.min_le_right _ _)
+        have early : at_ ≤ per := Nat.le_of_lt_succ (Nat.lt_of_lt_of_le below (Nat.min_le_left _ _))
+        rw [← here]
+        rcases Nat.lt_or_eq_of_le early with sooner | same
+        · have rises : distance (hits.filter seen)[at_] ≤ distance (hits.filter seen)[per] :=
+            List.pairwise_iff_getElem.mp ranked at_ per short full sooner
+          rw [is] at rises
+          exact Nat.le_trans rises within
+        · subst same
+          rw [is]
+          exact within
+      have page := a_settled_ring_is_the_page distance seen reach (per + 1) hits ordered near full inside
+      have cut := congrArg (List.take per) page
+      rwa [List.take_take, List.take_take, Nat.min_eq_left (Nat.le_add_right per 1)] at cut
 
 end Positions
 

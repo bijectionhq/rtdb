@@ -13,7 +13,7 @@ use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_range;
 use leaf_range::{first_meeting, joined};
-pub use leaf_range::{LeafRange, canonical_meeting, uncovered};
+pub use leaf_range::{LeafRange, canonical_meeting, settles, uncovered};
 
 pub const COVERING_GEOMETRY: u8 = 0;
 /// This row requires exact evaluation even if a query's cover names no posting for it.
