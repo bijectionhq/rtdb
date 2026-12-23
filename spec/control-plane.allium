@@ -1465,7 +1465,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- RetainedFootprint judges whether the caller may read footprints at all before it looks at the identities: a malformed identity is refused as InvalidRequest to a caller with the right and as Unauthorized to one without it.
 -- A capability has the right by its own rights over all labels, and a configured account by its default or any of its named grants. The right on a named database is judged afterwards in its entry.
 -- A RetainedFootprint request without a database asks only for that right. It is answered with an empty page, or with a refusal of the whole reply.
--- LogicalCensus, RetainedFloor and RestorableFloors refuse a malformed identity as an invalid argument to every caller, before any right is judged.
+-- LogicalCensus, RetainedFloor and RestorableFloors judge the same right before they look at the identities or at the expected head versions. A caller without it is refused Unauthorized, in each entry of a census.
+-- To a caller with the right they refuse a malformed identity, or a head version of zero, as an invalid argument.
+-- An empty census, one of more than 1024 entries and one that repeats an identity are refused as invalid before the right is judged.
 -- A RetainedFootprint answer gives the order time of its recorded cut beside the time of the data, as the later of that time and the commit time of the newest in-place restore.
 -- It is never below the time of the data and does not go back with a restore, and it is absent only where neither time is recorded.
 -- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.

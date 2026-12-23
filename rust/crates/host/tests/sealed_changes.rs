@@ -870,7 +870,9 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let runtime = rtdb_host::database_runtime::install();
     let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.frame_facts(), Default::default());
     let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), LabelScope::default());
-    let (running, mut client) = serve_directory(heads, &[("reader", grant)]).await;
+    let (running, mut client) = serve_directory(heads, &[
+        ("reader", grant), ("footprints", rtdb_auth::PolicyGrant::rights(RightSet::only(Right::ReadFootprint))),
+    ]).await;
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let absent = Bytes::copy_from_slice(Uuid::from_u128(999).as_bytes());
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
@@ -894,7 +896,31 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
     let reply = client.restorable_floors(directory_request("reader", proto::RestorableFloorsRequest { database_id: id }))
         .await.unwrap().into_inner();
+    assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected.clone())));
+
+    // The right is judged before the id: only a caller that has it learns that an id is malformed.
+    let malformed = Bytes::from_static(b"fifteen bytes..");
+    let census = || proto::LogicalCensusRequest {
+        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: 0 }],
+    };
+    let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
+    let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };
+    let reply = client.logical_census(directory_request("reader", census())).await.unwrap().into_inner();
+    let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
+    assert_eq!(censuses.databases, [proto::LogicalCensusEntry {
+        database_id: malformed.clone(), outcome: Some(proto::logical_census_entry::Outcome::Refusal(expected.clone())),
+    }]);
+    let reply = client.retained_floor(directory_request("reader", retained())).await.unwrap().into_inner();
+    assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
+    let reply = client.restorable_floors(directory_request("reader", restorable())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected)));
+    for refused in [
+        client.logical_census(directory_request("footprints", census())).await.unwrap_err(),
+        client.retained_floor(directory_request("footprints", retained())).await.unwrap_err(),
+        client.restorable_floors(directory_request("footprints", restorable())).await.unwrap_err(),
+    ] {
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+    }
     running.stop().await;
 }
 

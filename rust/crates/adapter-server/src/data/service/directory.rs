@@ -5,7 +5,7 @@ use bytes::Bytes;
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
-    DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedReactionDebt,
+    CensusBatch, DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedReactionDebt,
 }};
 use crate::verbs::directory;
 
@@ -47,8 +47,14 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         self.released_directory(Verb::LogicalCensus, request, |heads, body| async move {
             use proto::logical_census_reply::Outcome;
-            let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(&body)?;
-            let answer = heads.logical_census(queries).await;
+            let batch = CensusBatch::try_from(&body)?;
+            let answer = match heads.footprint_right() {
+                Ok(()) => {
+                    let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(batch)?;
+                    heads.logical_census(queries).await
+                }
+                Err(reason) => UnaryAnswer::refused(batch.refused(&reason)),
+            };
             directory::logical_census_batch_reply(&body, answer.reply())?;
             Ok(answer.map(|databases| proto::LogicalCensusReply {
                 outcome: Some(Outcome::Read(proto::LogicalCensuses { databases })),
@@ -60,15 +66,17 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         self.released_directory(Verb::RestorableFloors, request, |heads, body| async move {
             use proto::restorable_floors_reply::Outcome;
-            let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(body)?;
-            let database_id = Bytes::copy_from_slice(&database.0);
+            let database_id = body.database_id.clone();
             let reply = |outcome| proto::RestorableFloorsReply { database_id: database_id.clone(), outcome: Some(outcome) };
+            let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true))));
+            if let Err(reason) = heads.footprint_right() { return Ok(refused(reason)); }
+            let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(body)?;
             Ok(match heads.restorable_floors(database).await {
                 Ok((floors, release)) => {
                     directory::restorable_floors_reply(&database_id, &floors)?;
                     UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Floors(floors)), NoErasable::HistoryFloors), release)
                 }
-                Err(reason) => UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)))),
+                Err(reason) => refused(reason),
             })
         }).await
     }

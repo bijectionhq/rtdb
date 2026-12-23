@@ -736,6 +736,9 @@ A `RetainedFootprint` that names no database now asks whether the caller may rea
 A caller without the right gets a refusal with `Unauthorized`; earlier releases sent it an empty page.
 A configured account without that right on any database now also gets `Unauthorized` for a malformed id, instead of `InvalidRequest`.
 
+`LogicalCensus`, `RetainedFloor` and `RestorableFloors` judge this right first as well.
+A caller without it that sends a malformed id now gets a reply with `Unauthorized` instead of the status `INVALID_ARGUMENT`.
+
 === Required features on Cell calls
 
 A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.

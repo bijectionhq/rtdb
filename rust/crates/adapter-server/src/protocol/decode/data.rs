@@ -825,23 +825,49 @@ pub struct CensusQuery {
     pub expected_head_version: NonZeroU64,
 }
 
-#[derive(Debug)]
-pub struct DecodedCensusRequest(pub Vec<CensusQuery>);
+/// The batch of a census as it is admitted before the right of the caller is judged. It says nothing about the ids.
+#[derive(Clone, Copy, Debug)]
+pub struct CensusBatch<'a>(&'a [proto::LogicalCensusQuery]);
 
-impl TryFrom<&proto::LogicalCensusRequest> for DecodedCensusRequest {
+impl<'a> TryFrom<&'a proto::LogicalCensusRequest> for CensusBatch<'a> {
     type Error = Status;
 
-    fn try_from(request: &proto::LogicalCensusRequest) -> std::result::Result<Self, Status> {
+    fn try_from(request: &'a proto::LogicalCensusRequest) -> std::result::Result<Self, Status> {
         const SIZE: &str = "a logical census names 1 to 1024 databases";
         require(!request.databases.is_empty(), SIZE)?;
         require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, SIZE)?;
         let mut ids = BTreeSet::new();
-        let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
+            require(ids.insert(query.database_id.as_ref()), "a logical census names each database once")?;
+        }
+        Ok(Self(&request.databases))
+    }
+}
+
+impl CensusBatch<'_> {
+    /// The answer to a caller that may read no census at all: each entry is refused, whatever its id is.
+    pub fn refused(self, reason: &proto::refusal::Reason) -> Vec<proto::LogicalCensusEntry> {
+        self.0.iter().map(|query| proto::LogicalCensusEntry {
+            database_id: query.database_id.clone(),
+            outcome: Some(proto::logical_census_entry::Outcome::Refusal(proto::Refusal::new(
+                reason.clone(), crate::protocol::RefusalEffect::NotApplied,
+            ))),
+        }).collect()
+    }
+}
+
+#[derive(Debug)]
+pub struct DecodedCensusRequest(pub Vec<CensusQuery>);
+
+impl TryFrom<CensusBatch<'_>> for DecodedCensusRequest {
+    type Error = Status;
+
+    fn try_from(batch: CensusBatch<'_>) -> std::result::Result<Self, Status> {
+        let mut queries = Vec::with_capacity(batch.0.len());
+        for query in batch.0 {
             let database = database(&query.database_id)?;
             let expected_head_version = NonZeroU64::new(query.expected_head_version)
                 .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))?;
-            require(ids.insert(database), "a logical census names each database once")?;
             queries.push(CensusQuery { database, expected_head_version });
         }
         Ok(Self(queries))
