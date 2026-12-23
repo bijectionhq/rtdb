@@ -87,7 +87,7 @@
         "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
-        "the pool feed derives row due changes from the committed fired root in the head annex": "if let Some\\(fired_root\\) = annex\\.row_deadlines\\.fired\\s+\\&\\& previous_fired_root != Some\\(fired_root\\)\\s+\\{\\s+return FeedChangeKind::RowDue \\{ fired_root \\};\\s+\\}"
+        "the pool feed derives row due changes from the committed fired root in the head annex": "if let Some\\(fired_root\\) = annex\\.row_deadlines\\.fired\\s+\\&\\& previous_fired_root != Some\\(fired_root\\)\\s+\\{\\s+return Ok\\(FeedChangeKind::RowDue \\{ fired_root \\}\\);\\s+\\}"
       }
     },
     {

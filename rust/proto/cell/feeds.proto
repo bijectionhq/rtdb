@@ -396,11 +396,14 @@ message PoolWatchLifecycle {
     PARKED = 3;
     WOKEN = 4;
     RESTORED = 5;
+    // Somebody dropped the database, or RTDB ended one that no name served. No other kind says that the data goes. It is
+    // unsigned: before anything is deleted, take the signed end (DatabaseEnd) and look at the head.
     DROPPED = 6;
     LOST = 7;
     MOVED = 8;
     SUSPENDED = 9;
     RESUMED = 10;
+    // A terminal seal ended the database, and the database that its order named carries the data on.
     CONTINUED = 11;
     reserved 12, 13;
     reserved "DUE", "ROOTS_ROTATED";
@@ -459,6 +462,7 @@ message PoolWatchEnded {
     rtdb.data.v1.SealEvidence last_segment = 3;
   }
   message Loss { Destination successor = 1; }
+  // A drop or a terminal seal. PoolWatchLifecycle.kind says which.
   message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }
   // The split head retains its final cut and basis, and names each child at its birth pool.
   message Split {

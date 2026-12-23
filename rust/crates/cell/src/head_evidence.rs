@@ -2,6 +2,7 @@
 
 use logkeeper_contract::{CheckpointEvidence, EndCause, Head, RootBasis};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
+use rtdb_pool_feed::FeedEndKind;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
@@ -9,7 +10,7 @@ use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossSt
 use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}},
-    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+    rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, terminal_memo::TerminalMemo, writer_seal::WriterSeal},
 };
 
 
@@ -139,12 +140,32 @@ fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Opti
 pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
 
 pub(crate) fn end_of(head: &Head) -> EndRead {
-    let Head::End { cause, .. } = head else { return EndRead::Silent };
+    match head {
+        Head::End { cause, .. } => read_cause(cause),
+        Head::Hot { .. } | Head::Cold(..) => EndRead::Silent,
+    }
+}
+
+pub(crate) fn read_cause(cause: &EndCause) -> EndRead {
     read_end(match cause {
         EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },
         EndCause::Split { .. } => EndKind::Split,
         EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
     })
+}
+
+/// How the pool feed tells the end of `head`. `None` for a head without an End. A terminal seal whose memo cannot be read is
+/// refused: nothing then says that another database carries the data on, and it is no drop either.
+pub fn feed_end(head: &Head) -> Result<Option<FeedEndKind>> {
+    let Head::End { cause, .. } = head else { return Ok(None) };
+    Ok(Some(match (read_cause(cause), cause) {
+        (EndRead::Dropped, _) => FeedEndKind::Dropped,
+        (_, EndCause::Terminal { memo, .. }) if TerminalMemo::decode(memo).is_some() => FeedEndKind::Continued,
+        (_, EndCause::Terminal { .. }) =>
+            return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout")),
+        (_, EndCause::Split { .. }) => FeedEndKind::Split,
+        (_, EndCause::Lost { .. }) => FeedEndKind::Lost,
+    }))
 }
 
 /// How a census member with this `head` had ended. `None` for a head without an End, and for a loss that names no successor.
@@ -372,6 +393,25 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A subscriber takes a drop for the proof that the data goes, and other databases carry on what a terminal seal ended.
+    #[test]
+    fn the_pool_feed_tells_a_drop_only_for_a_drop() {
+        let ended = |cause| Head::End {
+            end: logkeeper_contract::Lsn(7), root: None, chain: logkeeper_contract::EMPTY_CHAIN, basis: RootBasis::Empty, cause,
+            last_masking: logkeeper_contract::Lsn(0),
+        };
+        let terminal = |memo| ended(EndCause::Terminal { last: None, held: None, memo });
+        let named = TerminalMemo { successor: uuid::Uuid::from_u128(9), capture_digest: [7; 32] }.encode().into_bytes();
+        assert_eq!(feed_end(&terminal(bytes::Bytes::new())).unwrap(), Some(FeedEndKind::Dropped));
+        assert_eq!(feed_end(&terminal(named)).unwrap(), Some(FeedEndKind::Continued));
+        assert_eq!(
+            feed_end(&terminal(bytes::Bytes::from_static(b"unknown layout"))).unwrap_err().code,
+            rtdb_store::errors::FORMAT_UNSUPPORTED,
+        );
+        assert_eq!(feed_end(&ended(EndCause::Split { successors: Vec::new() })).unwrap(), Some(FeedEndKind::Split));
+        assert_eq!(feed_end(&ended(EndCause::Lost { successor: None })).unwrap(), Some(FeedEndKind::Lost));
+    }
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {

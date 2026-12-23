@@ -2681,8 +2681,8 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "pool-feed",
             "every selected head or lifecycle transition reaches the replay page",
-            "let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);\n        out.push(FeedChange {",
-            ("let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);\n        if matches!(kind, FeedChangeKind::RowDue { .. }) { continue; }\n        out.push(FeedChange {",),
+            "let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {\n            FeedPollError::MalformedFrame { detail: e.to_string() }\n        })?;\n        out.push(FeedChange {",
+            ("let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {\n            FeedPollError::MalformedFrame { detail: e.to_string() }\n        })?;\n        if matches!(kind, FeedChangeKind::RowDue { .. }) { continue; }\n        out.push(FeedChange {",),
         )
         self.check_rejected_replacements(
             "pool-feed",

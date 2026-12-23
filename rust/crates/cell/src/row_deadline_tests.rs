@@ -599,7 +599,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
 
     let annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
     assert!(matches!(
-        rtdb_pool_feed::classify_head(&fired_head.value, &annex, &rtdb_pool_feed::FeedStanding::Serving, None),
+        rtdb_pool_feed::classify_head(&fired_head.value, &annex, &rtdb_pool_feed::FeedStanding::Serving, None).unwrap(),
         rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
     ));
     });
@@ -1004,7 +1004,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let after_annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
     assert_ne!(before_annex.row_deadlines.fired, after_annex.row_deadlines.fired);
     assert!(matches!(
-        rtdb_pool_feed::classify_head(&fired_head.value, &after_annex, &rtdb_pool_feed::FeedStanding::Serving, before_annex.row_deadlines.fired),
+        rtdb_pool_feed::classify_head(&fired_head.value, &after_annex, &rtdb_pool_feed::FeedStanding::Serving, before_annex.row_deadlines.fired).unwrap(),
         rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
     ));
     });
@@ -1230,7 +1230,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let refired_head = log.head().await.unwrap();
     let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();
     assert!(matches!(
-        rtdb_pool_feed::classify_head(&refired_head.value, &refired_annex, &rtdb_pool_feed::FeedStanding::Serving, None),
+        rtdb_pool_feed::classify_head(&refired_head.value, &refired_annex, &rtdb_pool_feed::FeedStanding::Serving, None).unwrap(),
         rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
     ));
     });

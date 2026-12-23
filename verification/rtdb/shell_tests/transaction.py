@@ -4047,7 +4047,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "row-deadline-head",
             "the pool feed derives row due changes from the committed fired root in the head annex",
-            "return FeedChangeKind::RowDue { fired_root };",
+            "return Ok(FeedChangeKind::RowDue { fired_root });",
             ("",),
         )
 

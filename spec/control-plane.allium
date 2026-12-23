@@ -1457,6 +1457,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
+-- An ended head is told as dropped only where its End is a drop. A terminal seal is told as continued, a split as split and a loss as lost, by the same reading of the End as every other answer.
+-- An End that cannot be read fails the page and is never told as a drop.
+-- A head without an End is never told as ended.
+-- An event told as continued, dropped, split or lost carries no detail.
 -- PoolWatch and the WatchSession pool-feed subscription carry raw deadline discovery and require unrestricted row visibility in addition to the feed grant.
 -- A restricted pool-feed request receives Unsupported(row-visibility) with NotApplied before reading the feed or issuing a resume position.
 -- The per-database WatchSession subscription carries head changes and no row-due events.

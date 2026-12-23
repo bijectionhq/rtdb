@@ -808,12 +808,14 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             }).await.map_err(ReadRangeError::KeeperRefused)?;
             let birth = observed.birth(&db).map_err(rtdb_log::log_error)
                 .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
-            let standing = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
-                Ok(FeedStanding::Serving)
-            } else {
-                let bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                    .await.map_err(ReadRangeError::KeeperRefused)?;
-                rtdb_cell::head_access::decode_feed_standing(&bytes)
+            let standing = match rtdb_cell::head_evidence::feed_end(&observed.head.value) {
+                Ok(Some(end)) => Ok(FeedStanding::Ended(end)),
+                Ok(None) => {
+                    let bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                        .await.map_err(ReadRangeError::KeeperRefused)?;
+                    rtdb_cell::head_access::decode_feed_standing(&bytes)
+                }
+                Err(error) => Err(error),
             };
             entries.push(KeeperAdvance {
                 db,

@@ -291,7 +291,7 @@ pub fn park_refused(kind: &Kind) -> ParkRefused {
 /// Whether an `End` was a drop: terminal, with no memo (a `seal_terminal` decision carries one). Only a drop is
 /// disposed of.
 pub fn dropped(cause: &EndCause) -> bool {
-    matches!(cause, EndCause::Terminal { memo, .. } if memo.is_empty())
+    crate::head_evidence::read_cause(cause) == rtdb_cell_records::told_end::EndRead::Dropped
 }
 
 /// The segment a park of `head` leaves behind, which the parker drops once the `Cold` head is confirmed: the one a

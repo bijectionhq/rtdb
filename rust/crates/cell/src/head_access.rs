@@ -17,9 +17,9 @@ use crate::PoolLogs;
 use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
+use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
-use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::standing::{Service, Standing};
 use rtdb_cell_records::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -53,15 +53,13 @@ pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::GroupTotals;
 pub use rtdb_row_deadlines::{EventTimer, NamedSlot, TimerId};
 
-/// Opens the control section and supplies the lifecycle state the pool feed needs.
+/// Opens the control section of a head without an End and supplies the lifecycle state the pool feed needs. How a database
+/// ended comes from the End of its head alone ([`head_evidence::feed_end`]).
 pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
     Ok(match Standing::decode(bytes)? {
-        Standing::Ended(decision) => FeedStanding::Ended(match decision {
-            TerminalDecision::Dropped { .. } => FeedEndKind::Dropped,
-            TerminalDecision::Sealed { .. } => FeedEndKind::Continued,
-            TerminalDecision::Split { .. } => FeedEndKind::Split,
-            TerminalDecision::Lost { .. } => FeedEndKind::Lost,
-        }),
+        Standing::Ended(_) => return Err(Anomaly::from_code(
+            rtdb_cell_records::errors::STANDING_STEP, "A head without an End states that its database ended",
+        )),
         Standing::Live { quarantine: Some(_), .. } => FeedStanding::Quarantined,
         Standing::Live { service, quarantine: None, .. } => match service {
             Service::Serving { .. } => FeedStanding::Serving,
@@ -782,7 +780,10 @@ impl HeadAccess {
         };
         let annex = HeadAnnex::decode(&head.annex).ok_or_else(|| keeper_refusal(Refusal::Corrupted))?;
         let standing = match (&head.value, &log.scoped_heads) {
-            (Head::End { .. }, _) => FeedStanding::Serving,
+            (Head::End { .. }, _) => match head_evidence::feed_end(&head.value)? {
+                Some(end) => FeedStanding::Ended(end),
+                None => return Err(keeper_refusal(Refusal::Corrupted)),
+            },
             (_, Some(registers)) => decode_feed_standing(
                 &registers.read_control_record(&log.db, &head.annex, ControlKind::Standing).await.map_err(keeper_refusal)?,
             )?,
@@ -795,7 +796,7 @@ impl HeadAccess {
             db: log.db.clone(),
             feed_key: feed_key.into(),
             head_version: head.version.0,
-            kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing, None),
+            kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing, None)?,
             head: head.value.clone(),
             source_id: 0,
             source_seq: 0,

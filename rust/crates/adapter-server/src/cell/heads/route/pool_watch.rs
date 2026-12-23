@@ -672,13 +672,7 @@ impl PoolWatch {
             None
         };
 
-        let kind = wire_change_kind(&change.kind, detail.is_some());
-        let event = proto::PoolWatchLifecycle {
-            kind: kind as i32,
-            head: Some(head),
-            detail,
-            previous_scope: None,
-        };
+        let event = wire_event(&change.kind, head, detail);
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
         let committed_version = line.zip(state.committed.as_ref())
             .map(|(line, cut)| line.version(Lsn(cut.position)).map(|version| version.0))
@@ -745,6 +739,19 @@ impl PoolWatch {
 /// A position as the wire carries it, empty for none.
 fn position_bytes(position: Option<&FeedPosition>) -> Reply<Bytes> {
     position.map_or(Ok(Bytes::new()), |position| position.encode().map(Bytes::from).map_err(|error| refusal(&error)))
+}
+
+/// `detail` is the birth of a fork, and an event that carries it is told as FORKED. Every other kind goes out without a detail,
+/// and a reader may refuse one that has it.
+fn wire_event(
+    kind: &FeedChangeKind, head: proto::PoolWatchHead, detail: Option<proto::pool_watch_lifecycle::Detail>,
+) -> proto::PoolWatchLifecycle {
+    proto::PoolWatchLifecycle {
+        kind: wire_change_kind(kind, detail.is_some()) as i32,
+        head: Some(head),
+        detail,
+        previous_scope: None,
+    }
 }
 
 fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_lifecycle::Kind {
@@ -1113,6 +1120,21 @@ mod page_changes_tests {
     fn a_malformed_keeper_request_is_an_internal_refusal() {
         let error = FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed);
         assert_eq!(feed_poll_refusal(error), Reason::Internal(Empty {}));
+    }
+
+    #[test]
+    fn an_end_is_told_by_its_kind_and_carries_no_detail() {
+        use proto::pool_watch_lifecycle::Kind;
+        for (end, kind) in [
+            (FeedEndKind::Continued, Kind::Continued),
+            (FeedEndKind::Dropped, Kind::Dropped),
+            (FeedEndKind::Split, Kind::Split),
+            (FeedEndKind::Lost, Kind::Lost),
+        ] {
+            let event = wire_event(&FeedChangeKind::Ended(end), proto::PoolWatchHead::default(), None);
+            let sent = proto::PoolWatchLifecycle::decode(event.encode_to_vec().as_slice()).unwrap();
+            assert_eq!((sent.kind(), sent.detail), (kind, None));
+        }
     }
 
     #[test]

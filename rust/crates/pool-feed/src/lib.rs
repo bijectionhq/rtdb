@@ -365,40 +365,39 @@ pub enum FeedStanding {
     Suspended,
     Resuming,
     Quarantined,
+    /// How the End of the head says that the database ended. Every ended head comes with it.
     Ended(FeedEndKind),
 }
 
-/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing.
+/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing. A head and a standing
+/// of which only one says that the database ended are refused, because a subscriber takes a drop for the proof that the data goes.
 pub fn classify_head(
     head: &Head,
     annex: &HeadAnnex,
     standing: &FeedStanding,
     previous_fired_root: Option<[u8; 32]>,
-) -> FeedChangeKind {
+) -> Result<FeedChangeKind> {
     let service_kind = match *standing {
-        FeedStanding::Ended(kind) => return FeedChangeKind::Ended(kind),
+        FeedStanding::Ended(kind) if matches!(head, Head::End { .. }) => return Ok(FeedChangeKind::Ended(kind)),
+        FeedStanding::Ended(_) => return Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "A head without an End came as ended")),
         FeedStanding::Suspended => Some(FeedChangeKind::Suspended),
         FeedStanding::Resuming => Some(FeedChangeKind::Resuming),
         FeedStanding::Serving | FeedStanding::Quarantined => None,
     };
     let active_kind = match head {
-        Head::End { cause, .. } => return FeedChangeKind::Ended(match cause {
-            EndCause::Terminal { .. } => FeedEndKind::Dropped,
-            EndCause::Split { .. } => FeedEndKind::Split,
-            EndCause::Lost { .. } => FeedEndKind::Lost,
-        }),
+        Head::End { .. } => return Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "An ended head came without how it ended")),
         Head::Hot { .. } => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
         Head::Cold(_) => FeedChangeKind::Cold { through: head.recorded().0 },
     };
     if *standing == FeedStanding::Quarantined {
-        return FeedChangeKind::Quarantined;
+        return Ok(FeedChangeKind::Quarantined);
     }
     if let Some(fired_root) = annex.row_deadlines.fired
         && previous_fired_root != Some(fired_root)
     {
-        return FeedChangeKind::RowDue { fired_root };
+        return Ok(FeedChangeKind::RowDue { fired_root });
     }
-    service_kind.unwrap_or(active_kind)
+    Ok(service_kind.unwrap_or(active_kind))
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -609,7 +608,9 @@ fn decode_advances(
         let birth = adv.birth.map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
-        let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
+        let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root).map_err(|e| {
+            FeedPollError::MalformedFrame { detail: e.to_string() }
+        })?;
         out.push(FeedChange {
             db: adv.db,
             feed_key: adv.feed_key,
@@ -1885,18 +1886,15 @@ mod tests {
         let mut annex = HeadAnnex::default();
         annex.row_deadlines = RowDeadlineRoots { slots: None, fired: Some([9; 32]) };
         assert_eq!(
-            classify_head(&cold, &annex, &FeedStanding::Serving, None),
+            classify_head(&cold, &annex, &FeedStanding::Serving, None).unwrap(),
             FeedChangeKind::RowDue { fired_root: [9; 32] }
         );
         assert_eq!(
-            classify_head(&cold, &annex, &FeedStanding::Serving, Some([9; 32])),
+            classify_head(&cold, &annex, &FeedStanding::Serving, Some([9; 32])).unwrap(),
             FeedChangeKind::Cold { through: 5 }
         );
         let ended = FeedStanding::Ended(FeedEndKind::Dropped);
-        assert_eq!(
-            classify_head(&cold, &HeadAnnex::default(), &ended, None),
-            FeedChangeKind::Ended(FeedEndKind::Dropped)
-        );
+        assert!(classify_head(&cold, &HeadAnnex::default(), &ended, None).is_err(), "a living database is never told as dropped");
     }
 
     fn ended_head(cause: EndCause) -> Head {
@@ -1911,24 +1909,16 @@ mod tests {
     }
 
     #[test]
-    fn classify_head_reports_a_terminal_end_as_dropped_without_ended_standing() {
+    fn an_ended_head_is_never_classified_without_how_it_ended() {
         for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
             let head = ended_head(EndCause::Terminal { last: None, held: None, memo });
+            assert!(classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None).is_err());
+            let continued = FeedStanding::Ended(FeedEndKind::Continued);
             assert_eq!(
-                classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None),
-                FeedChangeKind::Ended(FeedEndKind::Dropped)
+                classify_head(&head, &HeadAnnex::default(), &continued, None).unwrap(),
+                FeedChangeKind::Ended(FeedEndKind::Continued)
             );
         }
-    }
-
-    #[test]
-    fn classify_head_reports_a_split_from_the_committed_head() {
-        let successor = advance(b"child", 2, 1, 1).db;
-        let head = ended_head(EndCause::Split { successors: vec![(successor, [7; 32])] });
-        assert_eq!(
-            classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None),
-            FeedChangeKind::Ended(FeedEndKind::Split)
-        );
     }
 
     #[test]

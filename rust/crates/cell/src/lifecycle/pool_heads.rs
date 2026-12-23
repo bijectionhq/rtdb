@@ -81,7 +81,7 @@ fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) 
         EndCause::Lost { successor: None } => {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::STANDING_STEP, "A declared loss ended with no successor"));
         }
-        EndCause::Terminal { memo, .. } if memo.is_empty() => TerminalDecision::Dropped { end_position },
+        cause if crate::decide::dropped(cause) => TerminalDecision::Dropped { end_position },
         EndCause::Terminal { memo, .. } => {
             let Some(TerminalMemo { successor, capture_digest }) = TerminalMemo::decode(memo) else {
                 return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout"));
@@ -1159,7 +1159,7 @@ impl PoolHeads {
     pub async fn birth_slot(&self, db: Db) -> Result<BirthSlot> {
         match self.log(db).head().await {
             Ok(head) => Ok(match &head.value {
-                Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => BirthSlot::Dropped,
+                Head::End { cause, .. } if crate::decide::dropped(cause) => BirthSlot::Dropped,
                 _ => BirthSlot::Held,
             }),
             Err(Refusal::RetiredUnborn { .. }) => Ok(BirthSlot::Fenced),
