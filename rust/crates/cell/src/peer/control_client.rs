@@ -14,7 +14,7 @@ use rtdb_cell_records::{
     timing::{ForkTimeWitness, ValidatedClockBounds},
 };
 use logkeeper_contract::effects::WallClock;
-use rtdb_store::register::Db;
+use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
 use crate::lifecycle::{dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
