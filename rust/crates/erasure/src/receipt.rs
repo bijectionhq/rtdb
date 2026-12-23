@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window;
+pub(crate) mod standing;
 
 use crate::progress::{EraseEvidence, RewriteWork};
 use window::{Debt, Member, Way};

@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use self::{lost_regions::LostRegions, source_region::{PurgeStanding, purge_standing}};
 use crate::progress::{EraseEvidence, EraseProgressRecords, RewriteWork};
-use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle};
+use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle, standing::{Archived, Claim, Shown, still_stands}};
 
 /// An erase whose ledger entry is covered by its issuer's publication boundary.
 pub struct CommittedErase { basis: Basis, entry: Entry }
@@ -437,16 +437,19 @@ impl<'a> ErasureRecords<'a> {
 }
 
 fn discharge_current(progress: &EraseEvidence, db: Uuid, at: u64, discharge: MemberDischarge) -> bool {
-    let Some(&through) = progress.covered.get(&db) else { return false };
-    match discharge {
-        MemberDischarge::CoveredThrough(required) => through >= required,
-        MemberDischarge::Disposed { at: source, end } => source == at && progress.disposed.get(db.as_bytes()) == Some(&end),
-        MemberDischarge::RewrittenAt(source) | MemberDischarge::ClearAt(source) => {
-            source == at && matches!((discharge, crate::receipt::completed_claim(at, progress, db.as_bytes())),
-                (MemberDischarge::RewrittenAt(_), Some(Discharge::Rewritten { .. }))
-                | (MemberDischarge::ClearAt(_), Some(Discharge::Clear { .. })))
-        }
-    }
+    let archived = match discharge {
+        MemberDischarge::CoveredThrough(through) => Archived::Covered { through },
+        MemberDischarge::Disposed { at, end } => Archived::Disposed { at, end },
+        MemberDischarge::RewrittenAt(at) => Archived::Rewritten { at },
+        MemberDischarge::ClearAt(at) => Archived::Clear { at },
+    };
+    let claim = match crate::receipt::completed_claim(at, progress, db.as_bytes()) {
+        Some(Discharge::Rewritten { .. }) => Some(Claim::Rewritten),
+        Some(Discharge::Clear { .. }) => Some(Claim::Clear),
+        Some(Discharge::Disposed { .. }) | None => None,
+    };
+    let (covered, disposed) = (progress.covered.get(&db).copied(), progress.disposed.get(db.as_bytes()).copied());
+    still_stands(archived, Shown { at, covered, disposed, claim })
 }
 
 /// What a purged erase's receipt is made of.
@@ -654,6 +657,21 @@ mod tests {
         assert!(!discharge_current(&progress, db, 12, MemberDischarge::CoveredThrough(10)));
         progress.rewrite_staged.insert([1; 16], [db.into_bytes()].into());
         assert!(!discharge_current(&progress, db, 12, clear));
+    }
+
+    #[test]
+    fn a_member_archived_as_clear_stands_after_a_later_pass_rewrote_it() {
+        let db = Uuid::from_u128(7);
+        let mut progress = EraseEvidence::default();
+        progress.covered.insert(db, 9);
+        progress.rewrite_clear.insert([1; 16], [db.into_bytes()].into());
+        progress.swept_by_pass.insert([1; 16], RewriteWork::default());
+        progress.rewrite_claims.insert([2; 16], [db.into_bytes()].into());
+        for finished in [false, true] {
+            if finished { progress.swept_by_pass.insert([2; 16], RewriteWork::default()); }
+            assert!(discharge_current(&progress, db, 12, MemberDischarge::ClearAt(12)));
+            assert_eq!(discharge_current(&progress, db, 12, MemberDischarge::RewrittenAt(12)), finished);
+        }
     }
 
     fn settled_at(micros: i64) -> crate::audits::Audits {

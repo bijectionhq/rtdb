@@ -1,0 +1,137 @@
+{
+  "summary": "Whether the evidence by which a receipt discharged a member database still stands when the erase retires. No later pass of the job withdraws it, so retirement does not wait for ever. A yes names a completed pass or a disposal of the very job that the receipt names, and coverage replaces neither.",
+  "caller_sources": [
+    "rust/crates/erasure/src/settlement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::standing::stands": "rust/crates/erasure/src/receipt/standing.rs",
+    "proof::standing::still_stands": "rust/crates/erasure/src/receipt/standing.rs",
+    "proof::laws::what_was_told_stays": "verification/verus/standing_discharge/laws.rs",
+    "proof::laws::no_later_pass_withdraws_a_discharge": "verification/verus/standing_discharge/laws.rs",
+    "proof::laws::a_yes_rests_on_the_named_job": "verification/verus/standing_discharge/laws.rs"
+  },
+  "controls": {
+    "a_later_rewrite_withdraws_a_clear_member": {
+      "defect": "An erase never retires, because a later pass rewrote a member that the receipt names as clear.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "            Some(Claim::Rewritten) | Some(Claim::Clear) => at == shown.at,\n            None => false,",
+          "replace": "            Some(Claim::Clear) => at == shown.at,\n            Some(Claim::Rewritten) | None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_replaces_a_completed_pass": {
+      "defect": "An erase retires although no pass of the named job completed for a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "            Some(Claim::Rewritten) | Some(Claim::Clear) => at == shown.at,\n            None => false,",
+          "replace": "            Some(Claim::Rewritten) | Some(Claim::Clear) => at == shown.at,\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clear_pass_replaces_a_rewrite": {
+      "defect": "An erase retires on a pass that found a member clear, although the receipt names a rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "            Some(Claim::Rewritten) => at == shown.at,\n            Some(Claim::Clear) | None => false,",
+          "replace": "            Some(Claim::Rewritten) | Some(Claim::Clear) => at == shown.at,\n            None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_end_counts": {
+      "defect": "An erase retires on a disposal that ended the log of the member elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "Some(settled) => at == shown.at && end == settled,",
+          "replace": "Some(_) => at == shown.at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_job_counts": {
+      "defect": "An erase retires on a disposal that another job recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "Some(settled) => at == shown.at && end == settled,",
+          "replace": "Some(settled) => end == settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "older_coverage_counts": {
+      "defect": "An erase retires although the job covers a member through an older root than the receipt says.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "Archived::Covered { through } => through <= covered,\n        Archived::Disposed { at, end } => match",
+          "replace": "Archived::Covered { through: _ } => true,\n        Archived::Disposed { at, end } => match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_without_coverage_counts": {
+      "defect": "An erase retires on a member that the named job never covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "find": "let Some(covered) = shown.covered else { return false };",
+          "replace": "let Some(covered) = shown.covered else { return true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/standing.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

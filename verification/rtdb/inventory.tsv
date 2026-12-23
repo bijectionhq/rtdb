@@ -4053,6 +4053,14 @@ verification/verus/time_span/laws.rs	-	verus	keep	r-w2-fold	A time falls in one 
 verification/verus/time_span/laws.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
 verification/verus/time_span/proof.rs	-	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
 verification/verus/time_span/proof.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+rust/crates/erasure/src/receipt/standing.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+rust/crates/erasure/src/settlement.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/area.json	-	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/area.json	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/laws.rs	-	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/laws.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/proof.rs	-	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+verification/verus/standing_discharge/proof.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
 rust/crates/history/src/audit/bound_step.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 rust/crates/history/src/audit.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 verification/verus/audit_bound/area.json	-	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active

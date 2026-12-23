@@ -90,7 +90,7 @@
       "paths": ["rust/crates/erasure/src/settlement.rs"],
       "require": {
         "reopen the original and later positions and compare source progress after review": "(?s)async fn sources_current.*?scope\\.iter\\(\\)\\.any.*?sources\\.entry\\(own\\)\\.or_default\\(\\).*?committed\\.entry\\.recovery_bucket != entry\\.recovery_bucket.*?closes\\.contains\\(unit\\).*?progress\\.reader_leases_expired\\(lower\\).*?discharge_current\\(&progress, db, at, discharge\\).*?progress\\.settle_keyrings.*?records\\.evidence\\(self\\.issuer, at\\)\\.await\\? != source\\.progress",
-        "coverage alone cannot replace a completed pass or disposal": "(?s)fn discharge_current.*?through >= required.*?progress\\.disposed\\.get\\(db\\.as_bytes\\(\\)\\) == Some\\(&end\\).*?crate::receipt::completed_claim\\(at, progress, db\\.as_bytes\\(\\)\\).*?Some\\(Discharge::Rewritten.*?Some\\(Discharge::Clear"
+        "coverage alone cannot replace a completed pass or disposal": "(?s)fn discharge_current.*?CoveredThrough\\(through\\) => Archived::Covered \\{ through \\}.*?Disposed \\{ at, end \\} => Archived::Disposed \\{ at, end \\}.*?RewrittenAt\\(at\\) => Archived::Rewritten \\{ at \\}.*?ClearAt\\(at\\) => Archived::Clear \\{ at \\}.*?crate::receipt::completed_claim\\(at, progress, db\\.as_bytes\\(\\)\\).*?Discharge::Rewritten \\{ \\.\\. \\}\\) => Some\\(Claim::Rewritten\\).*?Discharge::Clear \\{ \\.\\. \\}\\) => Some\\(Claim::Clear\\).*?progress\\.covered\\.get\\(&db\\)\\.copied\\(\\), progress\\.disposed\\.get\\(db\\.as_bytes\\(\\)\\)\\.copied\\(\\).*?still_stands\\(archived, Shown \\{ at, covered, disposed, claim \\}\\)"
       }
     },
     {
