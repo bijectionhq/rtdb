@@ -92,7 +92,8 @@ The walk, the difference, the image and the section land in one commit, so no bu
 | Fork | the child starts with none. The addresses belong to the parent, as today |
 | Restore to a version | runs above it are dropped. The run that contains it stays whole, and the list says where it ends now, so nothing after that is read |
 | Raised history floor | whole runs below the floor are dropped, and the list says where the first one that is left begins |
-| Export, import, regional copy | the pages go with the root. The export lists them by the same walk, and an import stores what the image holds without a list of its own |
+| Export and regional copy | the pages go with the root. The export lists them by the same walk |
+| Import, and the replacement of a lost region | the replacement keeps the addresses of its source. But an import writes a new root from the image and copies no page of it, so it has to write each run again under names of its own, one run at a time |
 | End of a database | the pages go with the other pages of its roots |
 
 **A rolling upgrade.** The section is a new schema family that is admitted at its first use (`SchemaInventory::add_lazy`).
@@ -133,6 +134,13 @@ The page is repaired like other pages of a root, from the copy of another region
 ### 7. No hold for addresses
 
 Reactions and feeds need no hold on the history for the sake of addresses, and none is built.
+
+## How a root names its runs
+
+- The list of runs lies on one page of its own, which is named again when the list changes. The top page names that page and nothing else, so it does not grow with the years.
+- The walk goes from the top page to the list, from there to the index page of each run, and then to its pages. These are two more steps of the kind that the census has.
+- The list is not part of the registers of the head. An attempt to write a root can move the numbers of its new pages (`with_shifted_fresh_pages`), and only the image can rewrite the names then. An opened head gets the list from the image, like the rows of the census.
+- `changes_to` compares the lists of two roots and opens the index page of each run that only one of them has.
 
 ## Which code changes
 
