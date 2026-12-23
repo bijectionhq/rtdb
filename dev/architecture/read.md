@@ -421,7 +421,7 @@ The adapter reads typed tables: at most 64 queries answered at one cut (none rea
 A query naming no place and no family selects every place and seeks its table whole as one key range.
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
-A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
+A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed::seek::predicate_seeks`).
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
 An unrestricted scalar fallback compares the static seek with whole alternatives fitting one additional `MAX_ORDERED_PREFIXES` range allowance across distinct places.

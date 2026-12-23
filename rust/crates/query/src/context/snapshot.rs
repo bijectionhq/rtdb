@@ -362,15 +362,6 @@ impl CatalogSnapshot {
         self.database(database)?.table_oid(table)
     }
 
-    /// Reserves schema enumeration and joins before creating the returned table bindings.
-    /// Clones of the result share its retained allocation charge.
-    pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
-        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
-        let mut bytes = SystemCatalog::rtdb().allocation_bound(database)?;
-        for partition in self.database(database)?.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
-        let reservation = memory.reserve(bytes)?;
-        Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
-    }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
         self.databases.get(name).ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
     }

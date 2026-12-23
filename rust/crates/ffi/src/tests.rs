@@ -1046,7 +1046,9 @@ fn admitted_argument_types_cannot_be_attached_to_different_decimal_metadata() {
 
     let memory = MemoryBudget::new(1 << 20);
     let field = Field::new("value", DataType::Decimal128(3, 1), false);
-    let extended = rtdb_value::decimal_arrow::with_decimal_scale(field.clone(), -129).unwrap();
+    let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(&field).unwrap().unwrap();
+    let extended = rtdb_value::decimal_arrow::with_decimal_parameters(field.clone(),
+        rtdb_value::decimal_arrow::DecimalParameters { scale: -129, ..parameters }).unwrap();
     let original = RecordBatch::new_empty(Arc::new(Schema::new(vec![field])));
     let other = RecordBatch::new_empty(Arc::new(Schema::new(vec![extended])));
     let admitted = ReadableSqlArgumentSchema::admit(original.schema(), original.columns(), &memory).unwrap();

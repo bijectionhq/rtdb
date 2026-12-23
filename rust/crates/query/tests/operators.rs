@@ -1084,21 +1084,12 @@ async fn pull_many_keeps_document_field_order_offsets_and_array_custody() {
 }
 
 #[test]
-fn catalog_bindings_reserve_before_enumeration_and_clones_retain_the_charge() {
-    let context = query_context(Default::default()); let memory = MemoryBudget::new(8 << 20);
-    let tables = context.catalog.tables_reserved("xtdb", &memory).unwrap(); assert!(!tables.rows().is_empty()); let used = memory.used_bytes(); assert!(used > 0);
-    let retained = tables.clone(); drop(tables); assert_eq!(memory.used_bytes(), used); drop(retained); assert_eq!(memory.used_bytes(), 0);
-    let exhausted = MemoryBudget::new(1); assert!(context.catalog.tables_reserved("xtdb", &exhausted).is_err()); assert_eq!(exhausted.used_bytes(), 0);
-}
-
-#[test]
 fn table_names_and_one_selected_binding_fit_without_funding_the_whole_catalog() {
     use rtdb_plan::QualifiedTable;
     use rtdb_value::id::TableRef;
 
     let context = query_context(Default::default());
     let memory = MemoryBudget::new(1 << 16);
-    assert!(context.catalog.tables_reserved("xtdb", &memory).is_err());
     let names = context.catalog.table_names_reserved("xtdb", &memory).unwrap();
     let table = TableRef::new("pg_catalog", "pg_views");
     assert!(names.rows().binary_search(&table).is_ok());

@@ -88,18 +88,6 @@ impl TransitCodec {
         wire::encode_json(&wire).map_err(TransitRefusal::from)
     }
 
-    /// Decodes a sequence of consecutive Transit JSON values, resetting the Transit cache for each value.
-    pub fn decode_json_sequence(bytes: &[u8]) -> Result<Vec<Value>, TransitRefusal> {
-        let inputs = wire::decode_json_sequence_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
-        inputs.into_iter().map(Input::into_value).collect()
-    }
-
-    /// Decodes a sequence of consecutive Transit MessagePack values, resetting the Transit cache for each value.
-    pub fn decode_msgpack_sequence(bytes: &[u8]) -> Result<Vec<Value>, TransitRefusal> {
-        let inputs = wire::decode_msgpack_sequence_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
-        inputs.into_iter().map(Input::into_value).collect()
-    }
-
     /// Streams consecutive Transit JSON values from a seekable reader, invoking `visit` on each decoded value.
     /// Wire validation continues across the remainder of the sequence even after `visit` breaks.
     pub fn visit_json_sequence(
@@ -1047,10 +1035,10 @@ mod tests {
     #[test]
     fn decodes_sequences_and_resets_cache_between_values() {
         let input = br#"{"_id":1,"k":"~:cached/value"}{"_id":2,"k":"~:cached/value"}"#;
-        let values = TransitCodec::decode_json_sequence(input).unwrap();
+        let values = wire::decode_json_sequence(input).unwrap();
         assert_eq!(values.len(), 2);
 
         let broken = br#"["~:cache/first",1] ["^0"]"#;
-        assert!(matches!(TransitCodec::decode_json_sequence(broken), Err(TransitRefusal::Malformed(_))));
+        assert!(matches!(wire::decode_json_sequence(broken).map_err(TransitRefusal::from), Err(TransitRefusal::Malformed(_))));
     }
 }

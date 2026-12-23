@@ -137,10 +137,6 @@ impl PatchEndpoint {
         Self::At(PatchDateTime::from_instant(instant))
     }
 
-    pub fn at_date(date: CivilDate) -> Self {
-        Self::At(PatchDateTime::from_date(date))
-    }
-
     pub const fn parameter(index: usize) -> Self {
         Self::Parameter(ParameterIndex(index))
     }

@@ -53,7 +53,7 @@ fn typed_patch_endpoints_reject_non_temporal_values_and_track_parameter_indices(
         PatchEndpoint::Default,
         PatchEndpoint::CurrentTime,
         PatchEndpoint::at_timestamp(Timestamp(0)),
-        PatchEndpoint::at_date(CivilDate::from_epoch_day(0).unwrap()),
+        PatchEndpoint::At(PatchDateTime::from_date(CivilDate::from_epoch_day(0).unwrap())),
         PatchEndpoint::parameter(0),
     ] {
         relation(endpoint, endpoint).unwrap();

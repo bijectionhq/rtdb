@@ -67,13 +67,6 @@ pub fn with_decimal_parameters(mut field: Field, parameters: DecimalParameters) 
     Ok(field)
 }
 
-/// Replaces the logical scale while preserving and validating the field's logical precision.
-pub fn with_decimal_scale(field: Field, scale: i32) -> Result<Field> {
-    let mut parameters = decimal_field_parameters(&field)?.ok_or_else(|| invalid("Decimal scale requires decimal storage"))?;
-    parameters.scale = scale;
-    with_decimal_parameters(field, parameters)
-}
-
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message) }
 
 

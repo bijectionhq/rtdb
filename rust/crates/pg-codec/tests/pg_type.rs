@@ -35,8 +35,6 @@ fn pgwire_bind_compatible_column_types_include_empty_arrays() {
 
 #[test]
 fn information_schema_format_type_modifiers() {
-    assert_eq!(P::format_oid(0, -1), "-");
-    assert_eq!(P::format_oid(99999, -1), "???");
     assert_eq!(P::VarChar.format_type(24), "character varying(20)");
     assert_eq!(P::Numeric.format_type((10 << 16) + 2 + 4), "numeric(10,2)");
     assert_eq!(P::TimestampTz.format_type(6), "timestamp(6) with time zone");

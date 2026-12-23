@@ -83,7 +83,8 @@ pub fn decide_page_patch(
     decide_page_patch_with_existing(total_pages, &BTreeSet::new(), candidates, max_patch_ratio_bps)
 }
 
-/// Like [`decide_page_patch`], accounting for `existing_patched` overlay pages already present on the base unit
+/// Evaluates whether `candidates` can be applied as an in-place zero-padded [`PageView`] overlay under
+/// `max_patch_ratio_bps`, accounting for `existing_patched` overlay pages already present on the base unit
 /// so repeated erasures cannot silently accumulate beyond `max_patch_ratio_bps`.
 pub fn decide_page_patch_with_existing(
     total_pages: usize,

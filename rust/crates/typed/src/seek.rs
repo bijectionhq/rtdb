@@ -836,11 +836,12 @@ pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> O
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
 /// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
+#[cfg(test)]
 pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
     predicate_seeks(def, predicate).into_iter().next().unwrap_or(ReadSeek::Places)
 }
 
-/// Every seek [`predicate_seek`] may choose, its static choice first: the `units` seek alone where the filter requires a
+/// Every seek a read of `predicate` may choose, its static choice first: the `units` seek alone where the filter requires a
 /// unit, none where the predicate selects every place, and otherwise each of [`read_seeks`].
 pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
     if let Some(unit) = predicate.row_filter().and_then(sought_unit) {

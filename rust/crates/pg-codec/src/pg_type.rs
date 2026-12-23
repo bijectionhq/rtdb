@@ -194,10 +194,6 @@ impl PgType {
         }
     }
 
-    pub fn format_oid(oid: i32, modifier: i32) -> String {
-        if oid == 0 { "-".into() } else { Self::from_oid(oid).map(|ty| ty.format_type(modifier)).unwrap_or_else(|| "???".into()) }
-    }
-
     /// PostgreSQL Bind accepts a resolved null or an untyped prepared column.
     /// An empty Arrow list also preserves a prepared PostgreSQL array signature.
     pub fn accepts_result(self, actual: &LogicalType) -> Result<bool> {

@@ -2,7 +2,7 @@
 //! immutable retained group pages.
 //!
 //! Two execution strategies replace whole-join recomputation per page:
-//! 1. [`plan_group_seek`] decides purely from declarations whether a grouped
+//! 1. [`plan_group_seek_with_receipt`] decides purely from declarations whether a grouped
 //!    join's total output order aligns with the leading free column of the
 //!    base index so partitions can stream and seek without materializing the
 //!    whole input. Two-phase seeking (`SeekPhase::NonNull` with `lower > Null`,
@@ -232,7 +232,7 @@ pub struct SeekColumn {
     pub nullable: bool,
 }
 
-/// Declarative inputs to [`plan_group_seek`]. No data, cardinality or runtime
+/// Declarative inputs to [`plan_group_seek_with_receipt`]. No data, cardinality or runtime
 /// estimate enters the plan.
 #[derive(Clone, Copy, Debug)]
 pub struct SeekInputs<'a> {
@@ -354,6 +354,7 @@ pub fn plan_group_seek_with_receipt(inputs: SeekInputs<'_>) -> crate::planning::
 
 /// Choose between stateless partition-ordered seeks and materialized paging
 /// purely from declarations.
+#[cfg(test)]
 pub fn plan_group_seek(inputs: SeekInputs<'_>) -> SeekPlan {
     plan_group_seek_with_receipt(inputs).plan
 }
