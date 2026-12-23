@@ -357,9 +357,9 @@ class ProtocolsShellTests(ShellCase):
         law = "a call appends only under a verb that the table calls a change"
         for original, mutants in (
             ("let changes = verb_of(call).is_mutating();", ("let changes = true;",)),
-            ("if self.changes { Ok(()) } else { Err(Reason::Internal(proto::Empty {})) }", ("Ok(())",)),
-            ("        self.permit_change()?;\n        self.bound_scope().await?;\n        self.raise_floor_bound(requested).await",
-             ("        self.bound_scope().await?;\n        self.raise_floor_bound(requested).await",)),
+            ("authority_step::change(self.changes)", ("authority_step::change(true)",)),
+            ("        let change = self.permit_change()?;\n        self.bound_scope().await?;\n        self.raise_floor_bound(change, requested).await",
+             ("        self.bound_scope().await?;\n        self.raise_floor_bound(change, requested).await",)),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 

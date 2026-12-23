@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::authority_step::{describes, guard, part_guards, reads_every_place, Guard, Held};
+use crate::authority_step::{change, describes, guard, lineage_swap, part_guards, reads_every_place, Guard, Held};
 
 verus! {
 
@@ -40,6 +40,15 @@ pub fn an_epoch_alone_describes_nothing(at_epoch: bool, held: Held)
 {
     let out = describes(at_epoch, held);
     assert(!out);
+}
+
+/// No call swaps a lineage under a verb that reads, or without Write over every label.
+pub fn a_swap_needs_a_change_and_every_label(changes: bool, every_label: bool) {
+    let swap = match change(changes) {
+        Some(change) => lineage_swap(change, every_label),
+        None => None,
+    };
+    assert(swap is Some == (changes && every_label));
 }
 
 }

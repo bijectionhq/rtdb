@@ -35,14 +35,14 @@ impl DataService {
                 ).await;
             }
         };
-        call.permit_change().map_err(refused)?;
-        call.permit_lineage_swap().map_err(refused)?;
+        let change = call.permit_change().map_err(refused)?;
+        let permit = call.permit_lineage_swap(change).map_err(refused)?;
         crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let effect = relay_effect(Verb::SwapFenceLineage);
         let own = self.fence_lineage(&admitted)?;
-        let swap = run(&admitted, own.swap_fence_lineage(&lineage, &proposal, call.database().placed()), effect)
+        let swap = run(&admitted, own.swap_fence_lineage(permit, &lineage, &proposal, call.database().placed()), effect)
             .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
         Ok(Response::new(crate::protocol::fences::reply(actor, namespace, swap)))
     }

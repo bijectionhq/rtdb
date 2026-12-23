@@ -352,8 +352,8 @@ impl BoundHeads {
 }
 
 impl BoundFenceLineage {
-    pub async fn swap_fence_lineage(
-        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
+    pub(crate) async fn swap_fence_lineage(
+        &self, _permit: crate::data::adapter::LineageSwap, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
         database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
         self.0.heads.access.swap_fence_lineage(self.0.fence_namespace(lineage)?, proposal, database).await

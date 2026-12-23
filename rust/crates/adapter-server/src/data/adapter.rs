@@ -65,7 +65,8 @@ use rtdb_auth::chain::ChainAdmission;
 mod authority_step;
 mod publication;
 mod change_feed;
-use authority_step::{Guard, Held, describes, guard, part_guards, reads_every_place};
+pub(crate) use authority_step::LineageSwap;
+use authority_step::{Change, Guard, Held, describes, guard, part_guards, reads_every_place};
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
 pub(super) use publication::{PublicationTarget, target as publication_target};
@@ -1516,7 +1517,7 @@ impl WriteCall {
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
-    async fn raise_floor_bound(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
+    async fn raise_floor_bound(&self, _change: Change, requested: Version) -> Outcome<proto::RaisedFloor> {
         use rtdb_tx::floor::FloorHolder;
         let raise = self.lifecycle()
             .raise_floor(requested.0, &self.cancellation).await
@@ -1564,7 +1565,7 @@ impl WriteCall {
     /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
     /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
     /// successor never claims is woken again by the deployment's own timers.
-    async fn handoff_bound(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let handed = self.attachment()
             .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
@@ -1593,27 +1594,22 @@ impl WriteCall {
         self.erase_status_bound(request).await
     }
 
-    /// Refuses a change under a verb that the verb table calls a read. The effect of a lost call follows from that table,
-    /// so such a change could be lost and still answer NOT_APPLIED.
-    pub(super) fn permit_change(&self) -> Outcome<()> {
-        if self.changes { Ok(()) } else { Err(Reason::Internal(proto::Empty {})) }
+    /// Refuses a change under a verb that the verb table calls a read ([`authority_step::change`]).
+    pub(super) fn permit_change(&self) -> Outcome<Change> {
+        authority_step::change(self.changes).ok_or(Reason::Internal(proto::Empty {}))
     }
 
     /// Refuses a swap of a fence lineage whose next ledger is this database, unless the caller writes every label of it.
-    /// A swap seals the ledger before it, which holds back the writes of others.
-    pub(super) fn permit_lineage_swap(&self) -> Outcome<()> {
-        if self.principal.decision_visibility(self.database.name()).writes_every_label() {
-            Ok(())
-        } else {
-            Err(Reason::Forbidden(proto::Empty {}))
-        }
+    pub(super) fn permit_lineage_swap(&self, change: Change) -> Outcome<LineageSwap> {
+        let every_label = self.principal.decision_visibility(self.database.name()).writes_every_label();
+        authority_step::lineage_swap(change, every_label).ok_or(Reason::Forbidden(proto::Empty {}))
     }
 
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
     pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
-        self.permit_change()?;
+        let change = self.permit_change()?;
         self.bound_scope().await?;
-        self.raise_floor_bound(requested).await
+        self.raise_floor_bound(change, requested).await
     }
 
     /// One submission of the call's submit session, bound to `writer`.
@@ -1712,9 +1708,9 @@ impl WriteCall {
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
     pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        self.permit_change()?;
+        let change = self.permit_change()?;
         self.bound_scope().await?;
-        self.handoff_bound(predecessor, successor).await
+        self.handoff_bound(change, predecessor, successor).await
     }
 
     /// The history pin runs from the feed cursor's batch until `until`, named by the authenticated
@@ -3242,9 +3238,9 @@ mod tests {
                 let call = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
                     principal, CancellationToken::new(), None)
                     .bind_writer(Arc::clone(&orders), WriterVerb::SwapFenceLineage).unwrap();
-                call.permit_change().unwrap();
+                let Ok(change) = call.permit_change() else { panic!("the verb table calls a swap a change") };
                 let expected = if admitted { Ok(()) } else { Err(Reason::Forbidden(proto::Empty {})) };
-                assert_eq!(call.permit_lineage_swap(), expected);
+                assert_eq!(call.permit_lineage_swap(change).map(drop), expected);
             }
         }
 

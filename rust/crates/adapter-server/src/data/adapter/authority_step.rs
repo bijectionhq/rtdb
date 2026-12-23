@@ -1,4 +1,5 @@
-//! What a data call may ask beyond the right that bound it: every place, a guard over every place, and a table's layout.
+//! What a data call may ask beyond the right that bound it: every place, a guard over every place, a table's layout, a change,
+//! and the swap of a fence lineage.
 //!
 //! The Verus area `place_authority` proves over these functions that a caller without the writer epoch reads every place
 //! only when it may read every row, and guards every place only when it may also write and span.
@@ -61,4 +62,27 @@ pub(super) fn part_guards(every: bool, at_epoch: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held.hands_off || (at_epoch && held.writes))))]
 pub(super) fn describes(at_epoch: bool, held: Held) -> bool {
     held.hands_off || (at_epoch && held.writes)
+}
+
+/// Permits one change under a verb that the verb table calls a change. Only [`change`] makes one.
+pub(crate) struct Change {
+    _sealed: (),
+}
+
+/// The effect of a lost call follows from the verb table, so a change under a verb that reads could be lost and still answer
+/// NOT_APPLIED.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some == changes))]
+pub(super) fn change(changes: bool) -> Option<Change> {
+    if changes { Some(Change { _sealed: () }) } else { None }
+}
+
+/// Permits one swap of a fence lineage. Only [`lineage_swap`] makes one.
+pub(crate) struct LineageSwap {
+    _sealed: (),
+}
+
+/// A swap seals the ledger before it, which holds back the writes of others, so its caller writes every label.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some == writes_every_label))]
+pub(super) fn lineage_swap(_change: Change, writes_every_label: bool) -> Option<LineageSwap> {
+    if writes_every_label { Some(LineageSwap { _sealed: () }) } else { None }
 }

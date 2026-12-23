@@ -31,7 +31,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a call appends only under a verb that the table calls a change": "(?s)let changes = verb_of\\(call\\)\\.is_mutating\\(\\);\\s*Ok\\(Call \\{ changes, \\.\\.self\\.bind\\(database, right_of\\(needs\\(call\\)\\.grant\\)\\)\\? \\}\\).*?fn permit_change\\(&self\\) -> Outcome<\\(\\)> \\{\\s*if self\\.changes \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Reason::Internal\\(proto::Empty \\{\\}\\)\\) \\}.*?fn raise_floor\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;.*?async fn submit\\(.*?if let Err\\(reason\\) = self\\.permit_change\\(\\) \\{\\s*return unsettled\\(reason\\);.*?async fn handoff\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;.*?async fn pin_feed\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;.*?async fn release_feed_pin\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;"
+        "a call appends only under a verb that the table calls a change": "(?s)let changes = verb_of\\(call\\)\\.is_mutating\\(\\);\\s*Ok\\(Call \\{ changes, \\.\\.self\\.bind\\(database, right_of\\(needs\\(call\\)\\.grant\\)\\)\\? \\}\\).*?fn permit_change\\(&self\\) -> Outcome<Change> \\{\\s*authority_step::change\\(self\\.changes\\)\\.ok_or\\(.*?fn raise_floor\\([^{]*\\{\\s*let change = self\\.permit_change\\(\\)\\?;.*?async fn submit\\(.*?if let Err\\(reason\\) = self\\.permit_change\\(\\) \\{\\s*return unsettled\\(reason\\);.*?async fn handoff\\([^{]*\\{\\s*let change = self\\.permit_change\\(\\)\\?;.*?async fn pin_feed\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;.*?async fn release_feed_pin\\([^{]*\\{\\s*self\\.permit_change\\(\\)\\?;"
       }
     },
     {
@@ -48,7 +48,7 @@
       ],
       "require": {
         "a fence swap runs only under a verb that the table calls a change": "call\\.permit_change\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?own\\.swap_fence_lineage\\(",
-        "a fence swap needs Write over every label of the next ledger": "call\\.permit_lineage_swap\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?own\\.swap_fence_lineage\\("
+        "a fence swap needs Write over every label of the next ledger": "let permit = call\\.permit_lineage_swap\\(change\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?own\\.swap_fence_lineage\\(permit,"
       }
     },
     {
