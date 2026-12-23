@@ -19,6 +19,11 @@ use crate::{
 
 use super::{AdapterRow, Admission, ReadSections, SectionSource, invalid_predicate};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod occupied;
+
+use occupied::Counted;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, index: &str, after: Version, lower: &[u8], upper: &[u8],
@@ -70,9 +75,6 @@ fn first_occupied(
             }
         }
     }
-    for (at, rows) in commits {
-        if rows > 0 { return Ok(Some(Version(at))); }
-        if rows < 0 { return Err(invalid_count()); }
-    }
-    Ok(None)
+    let commits: Vec<_> = commits.into_iter().map(|(at, rows)| Counted { at, rows }).collect();
+    occupied::first_occupied(&commits).map(|first| first.map(Version)).map_err(|_| invalid_count())
 }

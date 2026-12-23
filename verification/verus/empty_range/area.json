@@ -1,0 +1,68 @@
+{
+  "summary": "Whether a key range held no row through an interval. The read counts the rows at the first version, nets what each later commit adds and asks first_occupied. A range that is told empty holds no row at any version, the version that is named is the first that holds one, and a refusal means that the count went below zero.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/empty_range.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::laws::an_empty_range_never_held_a_row": "verification/verus/empty_range/laws.rs",
+    "proof::laws::the_named_version_is_the_first_with_a_row": "verification/verus/empty_range/laws.rs",
+    "proof::laws::a_refused_count_went_below_zero": "verification/verus/empty_range/laws.rs"
+  },
+  "controls": {
+    "a_corrupt_count_is_passed_over": {
+      "defect": "A count below zero is taken for an empty range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "        if commit.rows < 0 { return Err(Negative); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "first_occupied",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_commit_that_adds_a_row_is_passed_over": {
+      "defect": "A commit that adds one row does not occupy the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "if commit.rows > 0 { return",
+          "replace": "if commit.rows > 1 { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "first_occupied",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_commit_is_not_looked_at": {
+      "defect": "The first commit is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "let mut next: usize = 0;",
+          "replace": "let mut next: usize = if commits.len() > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "first_occupied",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}
