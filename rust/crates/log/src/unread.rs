@@ -469,12 +469,14 @@ impl DatabaseLog {
     /// records from `from` on. Every member is asked now. A signed absence settles a member. Silence settles one only
     /// under the operator's statement `stated` about that member (premise X-4, the rule of the lost segment itself), and
     /// every other answer outranks a statement. An outage of a register or a key proves nothing here, and none is read.
+    /// `from` lies in that segment: its members say nothing about the records of an older one.
     pub async fn account_replaced(
         &self, hot: &SegmentGenesis, from: Lsn, stated: &dyn DestroyedStores,
     ) -> Result<std::result::Result<GivenUp, UndecidedOn>> {
         let (Predecessor::Segment { header, .. }, Some(end)) = (&hot.predecessor, hot.replaced_end()) else {
             return Err(log_error(Refusal::InvalidBasis));
         };
+        if from < header.base { return Err(log_error(Refusal::InvalidBasis)); }
         let named = Named {
             db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
             base: header.base, end: end.through,

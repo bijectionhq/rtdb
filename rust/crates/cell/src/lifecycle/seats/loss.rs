@@ -128,7 +128,8 @@ impl Seats {
     /// checkpoint the genesis names is the evidence that the head published it, and it is registered from that.
     ///
     /// The sealed segment can be lost too. When its keepers gave the recovery nothing, the point stays below the frontier,
-    /// and the answer holds the end that the hot genesis records for that segment. That proves no loss yet: the caller must
+    /// and the answer holds the end that the hot genesis records for that segment. The point must then cover everything below
+    /// that segment, or the loss is refused: nobody asks the keepers of an older one. That proves no loss yet: the caller must
     /// pass [`Self::give_up_replaced`] before it acts on it. The End is then sealed there, without a root. The recovery runs
     /// first each time, so a member that answers with the records keeps them, whatever the operator named. Every other
     /// failure of the recovery is the answer: nothing changed, and the operator repeats the call.
@@ -147,6 +148,9 @@ impl Seats {
                 Predecessor::Segment { .. } => if let Err(error) = self.recover_boundary(db, observed).await {
                     let (Some(durable), Some(end), true) = (point, genesis.replaced_end(), decide::keepers_gave_nothing(&error))
                         else { return Err(error) };
+                    // Only the members of the replaced segment are asked. An older segment that no root covers can still
+                    // be stored whole, so its records are not given up with it.
+                    decide::loss_cover(&db.to_string(), db, &durable, Some(end.genesis().base))?;
                     return Ok(Some((durable, Some(end))));
                 },
                 Predecessor::Checkpoint(parked) => {

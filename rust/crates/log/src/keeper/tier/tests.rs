@@ -2267,6 +2267,38 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
         Err(UndecidedOn::Members { silent: vec![], answering: vec![members[1].clone()] }), "a member that answers late still counts");
 }
 
+/// An empty segment lies between the lost one and the records. Its members store nothing, and that says nothing about the
+/// older segment, whose keepers still hold an acknowledged record.
+#[tokio::test(start_paused = true)]
+async fn giving_up_a_replaced_segment_never_reaches_the_records_of_an_older_one() {
+    use logkeeper_contract::{Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(77));
+    let mut head = log.create(Bytes::from_static(b"root")).await.unwrap();
+    for records in [1, 0, 0] {
+        let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+        for position in 1..=records {
+            writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
+        }
+        head = hot;
+    }
+    let hot = head.value.segment().unwrap().genesis;
+    let end = hot.replaced_end().unwrap();
+    assert_eq!((end.genesis().base, end.through), (Lsn(2), Lsn(1)), "the replaced segment is empty");
+    let members = end.genesis().members.clone();
+    for member in &members { keepers.stop(member.keeper); }
+
+    let named = Shredded(members);
+    assert_eq!(log.account_replaced(&hot, Lsn(1), &named).await.unwrap_err().code, crate::log_error(Refusal::InvalidBasis).code);
+    assert!(log.account_replaced(&hot, Lsn(2), &named).await.unwrap().is_ok(), "the segment itself is given up");
+}
+
 /// The cell asked every member of the segment before the lost one, and all were silent. One of them comes back before the
 /// End is written. The register asks them again right before its write, so the End is refused and the head stays. Once that
 /// member is gone again, the same End lands and gives both segments up.

@@ -530,6 +530,12 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== A declared loss never gives up a segment that nobody asked about
+
+A declared loss could also give up the segment before the lost one, when its keepers held nothing of it.
+If that segment was empty, the loss gave up the records of the segment below it as well, though their keepers were never asked and could hold them all.
+Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is declared.
+
 === The balance of a pool class that keeps failing is an incident
 
 Control wrote a failed balance step only to its debug log, so a draining pool could keep its databases without a word.

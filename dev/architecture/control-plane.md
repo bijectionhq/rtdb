@@ -243,6 +243,8 @@ RTDB never deletes the birth record of a lost database, so that comparison stays
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.
 Only a recovery that got nothing from the keepers leads further (`decide::keepers_gave_nothing`). An error of the object store, a register, a key or a permission is returned as it is: nothing is declared and the operator repeats the call.
+The newest checkpoint must cover everything below that segment. Otherwise an older segment holds acknowledged records that nobody asked about, and the loss is refused (`rtdb.multi/loss-uncovered`).
+That happens after two takeovers in a row that wrote nothing: the empty segment between is gone, and the records lie whole in the segment below it.
 Then every member of that segment is asked once in the birth of the successor and once more before the seal (`Seats::give_up_replaced`, `DatabaseLog::account_replaced`). The head, the key home and the listing of stored roots must answer first.
 A root object at or below the end of that segment that does not open refuses the loss with its own error, even when nobody published it: put back from an older version of the object, it can hold the records.
 A signed absence settles a member. Silence settles only a member that `replaced` names by its own id, under the confirmed statement that its instance is terminated and its store gone (premise X-4). A silent member that nobody named refuses the loss (`rtdb.multi/loss-evidence`), and any other answer outranks the statement and refuses it (`rtdb.multi/loss-refuted`). Both name the member.
@@ -562,7 +564,7 @@ The table says who finds the mark when the process dies between the two.
 | --- | --- | --- | --- |
 | The claim of a due item | The node that owns the shard next. A node that drains gives its claims back itself. | When the claim runs out, at most a minute, and the next review of the shard, every 5 seconds. At once after a drain. | The timer is late. |
 | A Resume whose annex says `Resuming` | The next wake or due item of the database, or the caller's repeat | With that wake | `rtdb/resuming` |
-| A Suspend | Nobody has to: one seal parks the database and suspends it. A head that was fenced before the seal is served again by the `Awake` due item or the next wake. | With that wake | The writer changes. The caller repeats the Suspend. |
+| A Suspend | Nobody has to: one seal parks the database and suspends it. A head that was fenced before the seal is served again by the next wake: a request, or a due item that needs the writer. No timer opens it. | With that wake | The writer changes. The caller repeats the Suspend. |
 | A route that says `Moving` | Every control process (`recover_moves`) | Two scans, every 5 seconds each | `rtdb.multi/move-in-flight` |
 | The balance work of a pool class (`ClassTenure`) | The control process that ranks first for the class takes over the holder and its work. | The next publication of a pool's membership, about every heartbeat. A step that fails for an hour is an incident. | As for a move |
 | A fork whose attach is claimed | Every control process (`recover_attaches`) | Two scans, every 5 seconds each. After an hour an incident. | `rtdb.multi/database-under-way` |

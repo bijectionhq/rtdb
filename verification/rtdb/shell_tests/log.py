@@ -1642,6 +1642,8 @@ class LogShellTests(ShellCase):
              ("            true => Some(earlier),\n",)),
             ("a failed recovery leads to a given-up segment only when the keepers gave it nothing",
              "genesis.replaced_end(), decide::keepers_gave_nothing(&error))", ("genesis.replaced_end(), true)",)),
+            ("a failed recovery leads to a given-up segment only when the keepers gave it nothing",
+             "                    decide::loss_cover(&db.to_string(), db, &durable, Some(end.genesis().base))?;\n", ("",)),
             ("the head, the key home and the stored roots answer before the members of a replaced segment are asked",
              "            return Err(log_error(refusal));\n        }\n        let buffers", ("        }\n        let buffers",)),
             ("the head, the key home and the stored roots answer before the members of a replaced segment are asked",
