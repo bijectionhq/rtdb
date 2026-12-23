@@ -21,7 +21,6 @@
     "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs",
     "proof::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
-    "proof::own_write::Ended::span": "rust/crates/typed/src/judge/own_write.rs",
     "proof::laws::a_put_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_end_of_the_judge_is_appended": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
@@ -180,23 +179,6 @@
         }
       ]
     },
-    "a_reclaimed_row_ends_from_the_commit": {
-      "defect": "A page of the reclamation ends a ledger row from its commit on, which the check of the page refuses.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/own_write.rs",
-          "find": "Self::Block | Self::Time => Span::FromCommit,\n            Self::Attachment | Self::Swept | Self::Reclaimed => Span::Always,",
-          "replace": "Self::Block | Self::Time | Self::Reclaimed => Span::FromCommit,\n            Self::Attachment | Self::Swept => Span::Always,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/own_write.rs",
-          "function": "span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "owntable_owner_confuses_parents_blocks_times_ends": {
       "defect": "`owner` answers `Owner::Bindings` where it must answer `Owner::Bounds` for `Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds`.",
       "mutate": [
@@ -210,6 +192,40 @@
         {
           "file": "rust/crates/typed/src/judge/own_write.rs",
           "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_account_is_refused": {
+      "defect": "A batch may not end a ledger row over all valid time, so the refund that empties an account is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "(named && (bare || !bindings)) || (bounds && bare),",
+          "replace": "named && (bare || !bindings),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_keeps_an_emptied_block": {
+      "defect": "The record of a refusal may not end a ledger row over all valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Put | Change::RemoveFromCommit | Change::RemoveAlways => true,",
+          "replace": "Change::Put | Change::RemoveFromCommit => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
           "category": "postcondition not satisfied"
         }
       ]

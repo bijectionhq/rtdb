@@ -116,7 +116,7 @@ message Refusal {
     repeated uint32 contributing_condition_add_indices = 6;
     // Present only in a cleared disclosure with a single submitted order.
     Crossing first_crossing = 7;
-    // The ordered refusal left the cleared bound in exact mode.
+    // The ordered refusal left the cleared bound without leased headroom: in exact mode, or without an account.
     bool exact_bound = 8;
     OrderedBoundAttempt ordered_attempt = 9;
     // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the

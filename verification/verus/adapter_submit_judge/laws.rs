@@ -645,6 +645,29 @@ pub(crate) fn account_moves(max: u64, blocks: u64, free: u64, debt: u64, back: u
     }
 }
 
+/// An absent account gives every answer that the deleted one would give, under the maximum `next` that holds at the next use, zero
+/// and a changed one included. `counted` is the quantity of the stored rows that the account was charged, which is what its blocks
+/// spent less what is owed to its owners.
+///
+/// Nothing that belonged to it can come later and find it missing. `counted` is zero, so no row is left with a charge that is not
+/// already balanced, and a later refund starts a credit at the absent account as it would at the kept one. The account and the rows
+/// that it counts are read at one cut, so the same holds after a restore to an earlier cut and in a fork.
+pub(crate) fn a_deleted_account_answers_as_an_absent_one(
+    max: u64, spent: u64, headroom: u64, free: u64, debt: u64, credit: u64, leased: bool, next: u64, counted: Ghost<int>,
+)
+    requires spent + headroom <= u64::MAX, counted@ == spent - credit,
+{
+    if !crate::pool::emptied(max, spent + headroom, headroom, free, debt, credit != 0, leased) { return; }
+    assert(spent == 0 && credit == 0 && counted@ == 0);
+    // Once its headroom is back, the kept account is all free, as an account that was never opened is.
+    let (free, debt) = crate::pool::returned(free, debt, headroom);
+    assert(crate::pool::conserves(max, 0, free, debt));
+    assert(free == max && debt == 0);
+    let (free, debt) = crate::pool::resized(max, free, debt, next);
+    assert(crate::pool::conserves(next, 0, free, debt));
+    assert(free == next && debt == 0);
+}
+
 /// The order in which `spend` compares two crossings: the operation that made it, then the bound's key.
 pub(crate) open spec fn sooner() -> spec_fn((u64, u64), (u64, u64)) -> bool {
     |a: (u64, u64), b: (u64, u64)| a.0 < b.0 || a.0 == b.0 && a.1 < b.1

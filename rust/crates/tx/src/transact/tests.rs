@@ -2843,6 +2843,26 @@ async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() 
     Ok(())
 }
 
+/// The erase empties the account and deletes its rows. A replay follows it, and the next charge has the whole maximum.
+#[tokio::test]
+async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay() -> Result<()> {
+    use rtdb_typed::submit::{EraseUnits, Mutation};
+
+    let mut seats = BoundedSeats::new().await?;
+    let unrestricted = DecisionVisibility::unrestricted;
+    let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(3), 0) else { unreachable!("a put") };
+    row.units = [b"unit/subject".to_vec()].into();
+    let named = BoundedSeats::request(2, vec![Mutation::Put { table, row }], unrestricted());
+    assert_eq!(seats.adopt_and_replay(&named, 2).await?.outcome, Outcome::Then);
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
+    let full = BoundedSeats::request(4, vec![BoundedSeats::put(2, Some(5), 0)], unrestricted());
+    assert_eq!(seats.adopt_and_replay(&full, 4).await?.outcome, Outcome::Then);
+    let over = BoundedSeats::request(5, vec![BoundedSeats::put(3, Some(1), 0)], unrestricted());
+    assert!(matches!(seats.adopt_and_replay(&over, 5).await?.outcome, Outcome::Refused { .. }));
+    Ok(())
+}
+
 #[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_format::event::EventAdmission;

@@ -26,6 +26,26 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
     Ok(())
 }
 
+/// A log can hold the end of a ledger row from its commit on beside one over all valid time. Each lowers to its own span, in a
+/// batch and in the record of a refusal.
+#[test]
+fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
+    use rtdb_typed::bound::{self, ledger::{BoundRow, Mode}};
+
+    let group = adapter::BoundGroup { table: table(), index: "total".into(), scope: Vec::new() }.bound_key().unwrap().begun(3);
+    let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
+    let parent = bound::parent_row(&group, &BoundRow { mode: Mode::Exact, ..BoundRow::new(2) }).unwrap();
+    let from_commit = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    for (valid, ends) in [(adapter::DeleteValidTime::FromCommit, from_commit), (adapter::DeleteValidTime::All, rtdb_value::time::Interval::ALL)] {
+        let end = adapter::Write::Delete { table: bound::bound_blocks_table().table, key: group.block_key(0), valid, units: Default::default() };
+        let lowered = lower(std::slice::from_ref(&end), &BTreeSet::new(), 7, cut.system_time, &|_| false)?;
+        assert!(matches!(lowered.as_slice(), [LoweredOp::Delete { valid: Some(ValidTime::Literal(valid)), .. }] if *valid == ends), "{lowered:?}");
+        let effects = reclaim_effects(&[parent.clone().into(), end], cut)?;
+        assert!(matches!(&effects[1], Effect::Delete { valid, .. } if *valid == ends));
+    }
+    Ok(())
+}
+
 #[test]
 fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork() {
     use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};

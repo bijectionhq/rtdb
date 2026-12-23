@@ -454,6 +454,10 @@ After the reclaim, the parent alone can deny further charges.
 The parent stores nonzero negative balances by owner in `credits`, replacing the reserved `asked` column.
 The typed judge uses the same canonical ordered owner encoding as `blocks`.
 The physical grant equation remains `sum(spent + headroom) + free = max + debt`.
+An account that holds nothing is deleted (`BoundRow::emptied`, Verus `a_deleted_account_answers_as_an_absent_one`).
+A live lease keeps it, unless the commit is a page of the sweep or erases.
+The judge ends its own ledger rows over all valid time, so the horizon rewrite can drop their older versions.
+A record of an older build ends them from its commit on, and it replays as it was written.
 For admission the signed row sum is `sum(spent) - sum(credits)`.
 A credit of three at a zero maximum admits a later charge of three only in that group.
 Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
@@ -561,7 +565,7 @@ The projection needs the complete prefix from birth and returns unavailable for 
 The installation supplies the independent group declarations and typed cell interpretation.
 Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.
 A credit that leaves more than one eighth of the maximum free with no debt reopens lending.
-Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
+Cleared `CapacityExceeded.exact_bound` reports that the refused bound has no leased headroom: its parent is in exact mode, or it has no account.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.

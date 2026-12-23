@@ -21,7 +21,8 @@
 //! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
 //! `sys.bound_ends` naming the ended generation and deletes nothing. The writer later deletes the generation's rows in pages
 //! ([`crate::submit::Mutation::ReclaimBounds`]), its end row with the last of them. A block row exists exactly while its
-//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is.
+//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. An account that
+//! holds nothing has no row either, once no lease counts on its headroom.
 //!
 //! A bound that begins on a table with rows is **seeded** first. The stage that prepares its index begins the generation and one row
 //! of `sys.bound_seeds`, which records how far, in storage key order, the ledger counts the table's rows ([`SeedRow`]). The writer

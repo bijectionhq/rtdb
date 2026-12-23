@@ -114,3 +114,15 @@ pub(super) fn stored(spent: u64, headroom: u64, listed: u64) -> Option<bool> {
         _ => None,
     }
 }
+
+/// Whether an account may be deleted: every block holds headroom alone, no owner has a credit, and no lease still counts on
+/// the headroom. `blocks` is what the parent lists and `headroom` what the blocks that were read hold, so a block that was not
+/// read keeps the account.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> !leased && !credited && blocks == headroom && conserves(max, blocks, free, debt),
+        !out ==> leased || credited || blocks != headroom || !conserves(max, blocks, free, debt) || blocks + free > u64::MAX,
+))]
+pub(super) fn emptied(max: u64, blocks: u64, headroom: u64, free: u64, debt: u64, credited: bool, leased: bool) -> bool {
+    !leased && !credited && blocks == headroom && conserved(max, blocks, free, debt)
+}

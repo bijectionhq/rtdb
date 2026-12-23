@@ -844,6 +844,11 @@ mod tests {
         assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
+        for by in [By::Batch, By::Sweep, By::Refusal] {
+            for end in [Change::RemoveFromCommit, Change::RemoveAlways] {
+                assert_eq!(licensed(by, owner_of(&bounds), end, false, true), Licence::Given, "the old end of a ledger row and the new one");
+            }
+        }
         for refund in [Change::Put, Change::RemoveFromCommit] {
             assert_eq!(licensed(By::Sweep, owner_of(&bounds), refund, false, true), Licence::Given);
             assert_eq!(licensed(By::Sweep, owner_of(&table), refund, false, true), Licence::Refused);
@@ -866,13 +871,14 @@ mod tests {
         assert!(check_sweep(&page, &[delete.clone(), end([2].into())]).is_err());
         assert!(check_sweep(&page, &[end([1].into()), end([1].into())]).is_err());
 
-        let refund = |table: TableName| adapter::Write::Delete {
-            table, key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: BTreeSet::new(),
-        };
-        let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
-        assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
-        assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
-        assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
+        for valid in [adapter::DeleteValidTime::FromCommit, adapter::DeleteValidTime::All] {
+            let refund = |table: TableName| adapter::Write::Delete { table, key: key.clone(), valid, units: BTreeSet::new() };
+            let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
+            assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed::bound::bounds_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
+            assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
+        }
     }
 
     #[test]

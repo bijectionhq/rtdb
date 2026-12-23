@@ -412,9 +412,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
     assert_eq!(denied(decide(&held, &debit)), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary));
 
     let refund = writes(&held, vec![delete_seat(b"existing")]);
-    let (parent, blocks) = moved(&refund);
-    assert_eq!(parent, None);
-    assert_eq!((blocks[&0].spent, blocks[&0].live_headroom(0, NOW)), (0, 0));
+    assert_eq!((moved(&refund), deleted(&refund)), ((None, BTreeMap::new()), account(&key)), "no lease lives under a lower maximum");
 }
 
 #[test]
@@ -712,10 +710,10 @@ fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
             _ => None,
         }).collect();
         assert_eq!(rows, vec![expected_row]);
-        assert_eq!(moved(writes).0.unwrap().mode, match expected_branch {
-            Branch::Primary => Mode::Lending,
-            Branch::Alternative => Mode::Exact,
-        });
+        assert_eq!(moved(writes).0.map(|parent| parent.mode), match expected_branch {
+            Branch::Primary => Some(Mode::Lending),
+            Branch::Alternative => None,
+        }, "an absent account denies without a row");
     }
 
     let other_group = put_group_seat(b"other", 3, "other");
@@ -800,11 +798,7 @@ fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
         let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("applied arm") };
         assert_eq!(fit_denials, &expected);
-        assert_eq!(writes.iter().filter(|write| match write {
-            Write::Put { table, row } if *table == bound::bounds_table().table =>
-                bound::read_parent(row).is_some_and(|parent| parent.mode == Mode::Exact),
-            _ => false,
-        }).count(), expected.len());
+        assert_eq!(ledger_puts(writes).is_empty(), !expected.is_empty(), "an absent account denies without a row");
         assert_eq!(*branch, if expected.is_empty() { Branch::Primary } else { Branch::Alternative });
     }
 
@@ -855,8 +849,8 @@ fn expiry_keeps_the_charge_until_the_sweep_deletes_the_stored_row() {
     let charge = submit(vec![put_seat(b"y", 1)]);
     assert_eq!(denied(decide(&held, &charge)), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary));
     let page = vec![super::ExpiryEntry { table: seats(), key: expired.key(), expires: NOW }];
-    let (_, refunded) = moved(&super::swept_writes(&held, page));
-    assert_eq!((refunded[&0].spent, refunded[&0].headroom), (0, 10));
+    let swept = super::swept_writes(&held, page);
+    assert_eq!((moved(&swept), deleted(&swept)), ((None, BTreeMap::new()), account(&group)), "the sweep empties the account");
 }
 
 #[test]
@@ -1169,6 +1163,11 @@ fn deleted(writes: &[Write]) -> BTreeSet<(TableName, Vec<u8>)> {
     }).collect()
 }
 
+/// The rows of an account with a block at home.
+fn account(key: &LedgerKey) -> BTreeSet<(TableName, Vec<u8>)> {
+    [(bound::bounds_table().table, key.parent_key()), (bound::bound_blocks_table().table, key.block_key(0))].into()
+}
+
 /// The bound generations a batch's writes end.
 fn ended(writes: &[Write]) -> Vec<Row> {
     writes.iter().filter_map(|write| match write {
@@ -1280,6 +1279,64 @@ fn every_ledger_row_names_the_end_of_its_generation_and_lies_in_its_range() {
     assert_eq!(bound::end_key(&seats(), &group.parent_key()), None);
 }
 
+/// A minute that ended must leave no rows behind, and a scope that goes to zero and back must not write its parent each time.
+#[test]
+fn an_account_that_holds_nothing_is_deleted_once_no_lease_counts_on_it() {
+    let group = key(10, "amount");
+    let held = |spent, headroom, lease_until| {
+        let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 4) };
+        let mut held = view(10, "amount", std::slice::from_ref(&row));
+        held.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row, 50) }];
+        let granted = spent + headroom;
+        with_parent(&mut held, &group, &BoundRow { free: 10 - granted, blocks: [(0, granted)].into(), ..BoundRow::new(10) });
+        with_block(&mut held, &group, 0, &BlockRow { spent, headroom, lease_until, lent_under: 10 });
+        held
+    };
+    let within = writes(&held(4, 3, ALIVE), vec![delete_seat(b"a")]);
+    assert!(deleted(&within).is_empty(), "a live lease keeps the account");
+    assert_eq!((moved(&within).0, moved(&within).1[&0].headroom), (None, 7), "and the refund moves the block alone");
+    let erase = super::erase_of(b"unit/a");
+    for (view, op) in [(held(4, 3, NOW), delete_seat(b"a")), (held(4, 3, ALIVE), erase)] {
+        let writes = writes(&view, vec![op]);
+        assert_eq!((moved(&writes), deleted(&writes)), ((None, BTreeMap::new()), account(&group)));
+        assert!(writes.iter().all(|write| !matches!(write, Write::Delete { table, valid, .. }
+            if bound::is_bound_table(table) && *valid != DeleteValidTime::All)));
+    }
+    assert!(deleted(&writes(&held(5, 2, NOW), vec![delete_seat(b"a")])).is_empty(), "one unit is still spent");
+}
+
+/// The next use of a deleted account finds what the kept one would have given it, under the maximum that holds then.
+#[test]
+fn a_deleted_account_answers_the_next_charge_as_the_kept_one() {
+    for max in [0, 4, 10, 25] {
+        let kept = |mode| {
+            let mut kept = view(max, "amount", &[]);
+            with_parent(&mut kept, &key(max, "amount"), &BoundRow { mode, ..BoundRow::new(10) });
+            kept
+        };
+        for amount in [-2, 0, 1, 5, 11, 26] {
+            let request = submit(vec![put_seat(b"next", amount)]);
+            let absent = decide(&view(max, "amount", &[]), &request).unwrap();
+            for mode in [Mode::Lending, Mode::Exact] {
+                let kept = decide(&kept(mode), &request).unwrap();
+                let (Resolution::Append(absent), Resolution::Append(kept)) = (absent.clone(), kept) else { panic!("appended decisions") };
+                match (absent.into_outcome(), kept.into_outcome()) {
+                    (BatchOutcome::Refused(absent), BatchOutcome::Refused(kept)) => assert_eq!(absent, kept, "{amount} of {max}"),
+                    (BatchOutcome::Writes { .. }, BatchOutcome::Writes { .. }) => {}
+                    _ => panic!("{amount} of {max} is judged differently"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refusal_of_an_absent_account_writes_no_ledger_row() {
+    let Resolution::Append(batch) = decide(&view(2, "amount", &[]), &submit(vec![put_seat(b"a", 3)])).unwrap() else { panic!("a recorded refusal") };
+    assert!(matches!(batch.outcome(), BatchOutcome::Refused(_)));
+    assert!(batch.reclaimed_bounds().is_empty());
+}
+
 #[test]
 fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
     let mut view = view(10, "", &[]);
@@ -1312,15 +1369,15 @@ fn negative_stock_survives_frame_replay_and_only_funds_its_own_group() {
     let other = submit(vec![put_group_seat(b"other", 1, "other")]);
     let refusal = denied(decide(&next, &other));
     assert_eq!(refusal.bound_denial().unwrap().1.scope, vec![Value::Utf8("other".into())]);
-    let (settled, blocks) = moved(&writes(&next, vec![put_seat(b"debit", 3)]));
-    assert_eq!(settled.unwrap().exposure(0), Some(0));
-    assert!(blocks.is_empty());
+    let group = BTreeSet::from([(bound::bounds_table().table, key(0, "amount").parent_key())]);
+    let settled = writes(&next, vec![put_seat(b"debit", 3)]);
+    assert_eq!((moved(&settled), deleted(&settled)), ((None, BTreeMap::new()), group.clone()), "the debit takes the whole credit");
     let replaced = submit(vec![put_seat(b"credit", 1)]);
     assert_eq!(denied(decide(&next, &replaced)), capacity(false, &[0], (0, 3)).at(SubmitSite::Primary));
     let no_debt = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::None);
     assert!(matches!(judge_as(&next, &no_debt, vec![delete_seat(b"credit")]), Err(Refusal::Unauthorized)));
-    let (deleted, _) = moved(&writes(&next, vec![delete_seat(b"credit")]));
-    assert!(deleted.unwrap().credits.is_empty());
+    let withdrawn = writes(&next, vec![delete_seat(b"credit")]);
+    assert_eq!((moved(&withdrawn), deleted(&withdrawn)), ((None, BTreeMap::new()), group));
 }
 
 #[test]
@@ -1596,7 +1653,7 @@ fn a_timeline_past_one_leaf_still_bounds_every_instant() {
         for write in writes(&held, ops) {
             match write {
                 Write::Put { table, row } => { held.rows.insert((table, row.key()), vec![row]); }
-                Write::Delete { table, key, valid: DeleteValidTime::FromCommit, .. } => { held.rows.remove(&(table, key)); }
+                Write::Delete { table, key, valid: DeleteValidTime::All, .. } => { held.rows.remove(&(table, key)); }
                 _ => {}
             }
         }

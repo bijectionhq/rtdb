@@ -1741,7 +1741,7 @@ pub struct CapacityDisclosure {
     pub contributors: BoundContributors,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_crossing: Option<BoundCrossing>,
-    /// The decided bound has no leased headroom and takes charges at its parent.
+    /// The decided bound has no leased headroom: it takes charges at its parent, or it has no account yet.
     #[serde(default)]
     pub exact_bound: bool,
 }

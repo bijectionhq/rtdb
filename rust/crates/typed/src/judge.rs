@@ -26,7 +26,7 @@ mod bounds;
 pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
-use own_write::{Ended, OwnTable, Span};
+use own_write::{Ended, OwnTable};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1144,13 +1144,10 @@ impl crate::erase::binding::BindingRef {
 }
 
 impl Ended {
-    /// The end of the row at `key`. It names no unit, because no removal by a client asks for it.
+    /// The end of the row at `key` over all valid time, which leaves no older version of it to show or to keep. It names no
+    /// unit, because no removal by a client asks for it.
     fn write(self, table: TableName, key: Vec<u8>) -> Write {
-        let valid = match self.span() {
-            Span::Always => DeleteValidTime::All,
-            Span::FromCommit => DeleteValidTime::FromCommit,
-        };
-        Write::Delete { table, key, valid, units: BTreeSet::new() }
+        Write::Delete { table, key, valid: DeleteValidTime::All, units: BTreeSet::new() }
     }
 }
 
@@ -2114,6 +2111,7 @@ fn materialize<'v, V: Predecessor>(
     let ordered = bounds::OrderedWrites {
         writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, condition, branch, position: identity.position,
         seed: submit.bound_seed(),
+        removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| matches!(op, Mutation::Erase(_))),
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {

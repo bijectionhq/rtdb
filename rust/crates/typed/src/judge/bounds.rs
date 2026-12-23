@@ -27,7 +27,8 @@
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
 //! (lifted, or its index dropped), records the end of the bound's generation in the same commit, and a table the batch
 //! drops or defines anew spends against every bound unlent, reading no row of the generation before. A block the judge empties is
-//! deleted, never written empty, so a parent lists every block row there is. A redefine that moves only the maximum rewrites no row:
+//! deleted, never written empty, so a parent lists every block row there is. An account that holds nothing is deleted whole
+//! ([`BoundRow::emptied`]), and a refusal of an absent account writes none. A redefine that moves only the maximum rewrites no row:
 //! the next movement of the bound sets it ([`BoundRow::set_max`]), and a lowering binds at once, since headroom lent under a higher
 //! maximum is not spendable ([`BlockRow::live_headroom`]).
 //!
@@ -277,6 +278,8 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) position: Version,
     /// The page whose one write advances its seed. It counts the page's rows.
     pub(super) seed: Option<&'a BoundSeedPage>,
+    /// The batch is a page of the sweep, or it erases. A lease then keeps no emptied account.
+    pub(super) removes_for_good: bool,
 }
 
 /// Where the submit made one debit, and its place in the judged order.
@@ -801,7 +804,8 @@ impl Reclaims {
         let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
         let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
-        if parent.mode == Mode::Exact {
+        // An account that holds nothing lends nothing, and its refusal needs no row.
+        if parent.mode == Mode::Exact || (parent.blocks.is_empty() && parent.credits.is_empty()) {
             return Ok(true);
         }
         let before = predecessor.read_blocks(view, key, parent.owners())?;
@@ -873,7 +877,7 @@ pub(super) fn spend<V: Predecessor>(
         )));
     }
 
-    let mut settled = settle(view, held, reclaims)?;
+    let mut settled = settle(view, held, reclaims, ordered.removes_for_good)?;
     settled.extend(timelines(view, &plan, &active)?);
     let mut moved = BTreeMap::new();
     for write in reclaims.writes().cloned().chain(settled) { moved.insert(ledger_write_key(&write)?, write); }
@@ -889,9 +893,11 @@ fn timelines<S: StoredRows>(view: &S, groups: &[GroupPlan], active: &Groups<Boun
     Ok(gathered(moved).map_err(refusal)?.into_iter().flatten().collect())
 }
 
-/// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here.
+/// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here. An account that the
+/// change empties is deleted with its blocks. A live lease keeps it, so a scope that goes to zero and back within the lease moves
+/// its block alone, unless the commit removes rows `for_good`.
 fn settle<S: StoredRows>(
-    view: &S, held: BTreeMap<LedgerKey, Held>, reclaims: &Reclaims,
+    view: &S, held: BTreeMap<LedgerKey, Held>, reclaims: &Reclaims, for_good: bool,
 ) -> Result<Vec<Write>, Refusal> {
     let mut writes = Vec::new();
     for (key, mut state) in held {
@@ -900,6 +906,13 @@ fn settle<S: StoredRows>(
         let Some(parent) = &state.parent else { continue };
         if !parent.accounts().is_some_and(|accounts| accounts.conserved()) {
             return Err(contradicts(&bound::bounds_table().table));
+        }
+        let leased = !for_good && state.blocks.values().any(|block| block.live_headroom(state.max, view.time()) != 0);
+        if parent.emptied(&state.blocks, leased) {
+            writes.push(Ended::Parent.write(OwnTable::Parents.table(), key.parent_key()));
+            let owners: BTreeSet<u64> = parent.owners().chain(state.moved.iter().copied()).collect();
+            writes.extend(owners.into_iter().map(|owner| Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner))));
+            continue;
         }
         if state.moved_parent {
             writes.push(parent_write(&key, parent)?);
@@ -933,7 +946,7 @@ pub fn settle_erased<'r, S: StoredRows>(
     charges.admit(moves)?;
     let held = charges.spends(|key| Ok(definitions.get(&key.table)
         .and_then(|defined| maximum(Some(&defined.def), &defined.staged, &key.index))))?;
-    let mut writes = settle(stored, held, &Reclaims::default())?;
+    let mut writes = settle(stored, held, &Reclaims::default(), true)?;
     writes.extend(timelines(stored, &charges.groups, &charges.active)?);
     Ok(writes)
 }

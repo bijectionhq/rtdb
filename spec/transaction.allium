@@ -1950,7 +1950,8 @@ rule SweepExpiredRows {
     requires: sweep.from_writer and sweep.alone
     ensures:
         sweep.removed_live_rows = 0
-        sweep.records <= 192
+        -- Each of 64 rows can be the last of its own scope: its delete, the end of its postings, and the deletes of the block and the parent.
+        sweep.records <= 256
 }
 
 entity BoundReclaim {
@@ -2348,7 +2349,16 @@ rule RefuseIncompatibleDefinition {
 -- The committed bounded row change and the matching change to the bound's rows land in one decision.
 -- Lowering max records debt and never retroactively refuses committed spent quantity.
 -- A bound uses its recorded parent identifier and ends with the definition that declares it.
--- An empty account is deleted.
+-- An account that holds nothing is deleted: its parent row and its block row end over all valid time.
+-- It holds nothing where no block has spent, no owner has a credit, and the parent has or gets back the whole maximum.
+-- An absent account gives every later answer that the deleted one would give, also at a maximum of zero and after the maximum changed.
+-- A refund that comes after the deletion starts a credit, as it would at the kept account.
+-- A lease that still lives keeps the account, so a scope that goes to zero and back within 30 seconds writes its block alone.
+-- The expiry sweep and an erase delete it whatever the lease, so a scope whose rows have ended leaves no ledger row.
+-- An account that a client's own deletes empty within the lease stays until the scope is used again.
+-- That is the price: a scope that goes to zero after its lease and comes back writes its parent once more each time.
+-- A refusal of an absent account writes no ledger row.
+-- The rows of accounts that an earlier build left empty stay until their scope is used or their bound ends.
 -- Every parent row of a bound lies in the place of the bounds table from its creation.
 -- A database written before that is refused at its opening for its fold encoder, so an open reads no parent row to check it.
 -- The minting prefix uses the declared row's logical cell.
