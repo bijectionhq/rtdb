@@ -1,4 +1,4 @@
-use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{NullEquality, member_hash::{add_member, fold_member}}};
 #[cfg(test)]
@@ -33,6 +33,7 @@ pub(super) fn group_hash(values: &[Value], timezone: &str) -> u32 {
 }
 
 const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
+const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 
 /// The hash a table of keys is built by, with the equality it follows.
 ///
@@ -44,7 +45,7 @@ const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 /// `join`. A leaf hashes only what its equality reads: a double that is an integer as that integer does (verified
 /// `scalar_order::numeral`, so `=` across numbers never splits a bucket), another number its value rounded to binary64,
 /// with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
-/// a time hashes the instant it is placed at (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
+/// a time hashes its normal form (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
@@ -76,20 +77,16 @@ impl KeyHash {
         }
     }
 
-    /// The hash of the instant a date or timestamp is placed at. Values that cannot be placed share one hash, and
-    /// comparing them reports why.
-    ///
-    /// Two readings that a zone skipped can resolve to different instants, one of them equal to a date and one to a local
-    /// time of that same midnight, so every instant that stands for a skipped reading hashes as the transition.
+    /// The hash of the normal form of a date or timestamp, which decides its equality ([`OrderKey::time_place`]).
+    /// Values that cannot be placed share one hash, and comparing them reports why.
     pub(super) fn placed<'a>(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'a>>) -> u32 {
         let Some(zone) = self.zone else { return TEMPORAL_HASH; };
-        let (seconds, nanos) = match place(zone) {
-            Ok(OrderKey::Day(day)) => (day.wrapping_mul(86_400), 0),
-            Ok(OrderKey::Local(local)) => (local.instant().seconds(), local.instant().nanos()),
-            Ok(OrderKey::Instant(instant)) => (instant.seconds(), instant.nanos()),
-            _ => return TEMPORAL_HASH,
+        let (seconds, nanos, kind) = match place(zone).ok().and_then(|key| key.time_place()) {
+            Some(TimePlace::At { seconds, nanos }) => (seconds, nanos, TEMPORAL_HASH),
+            Some(TimePlace::Skipped { seconds, nanos }) => (seconds, nanos, SKIPPED_HASH),
+            None => return TEMPORAL_HASH,
         };
-        fold_member(ScalarKey::Signed(zone.gap_representative(seconds)).hash(), nanos) ^ TEMPORAL_HASH
+        fold_member(ScalarKey::Signed(seconds as i64).hash(), nanos) ^ kind
     }
 
     pub fn value(self, value: &Value) -> Result<u32> {

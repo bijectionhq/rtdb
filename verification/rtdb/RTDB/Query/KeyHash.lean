@@ -14,6 +14,10 @@ all their equality reads. `hash_of_together` carries it through lists and struct
 `total_perm` is the case of sets, maps and struct fields, whose members hash to a sum. Equality sorts both sides and then
 ties them pair by pair, while the hash adds the members in stored order: `unordered_of_tied` says that this is enough.
 `Time.hash_of_same` is the leaf of dates and times, which are compared as readings or by the instant a zone gives them.
+
+Each leaf has a normal form (`Normal`): two keys are equal exactly when their normal forms are. So equality is an
+equivalence (`Normal.refl`, `Normal.symm`, `Normal.trans`), and any hash of the normal form follows it
+(`Normal.hash_of_same`), whatever word it uses. `Scalar.normal` and `Time.place` are the two.
 Verus `member_hash` states the two steps of production, `fold_member` and `add_member`. A sum of members is `total` of
 their hashes modulo 2^32 (`sum_is_total`), which `summed_of_tied` consumes.
 `raw_bits_separate_one_number` and `types_separate_one_group` are the hashes that fail.
@@ -28,6 +32,29 @@ Rust refinement: `rtdb_query_operators::keys::equality::KeyHash::{scalar, value}
 namespace RTDB.Query.KeyHash
 
 open RTDB.Query.Operators
+
+/-! ## Normal forms -/
+
+/-- `form` decides `same`. -/
+def Normal {κ φ : Type} (same : κ → κ → Bool) (form : κ → φ) : Prop := ∀ a b, same a b = true ↔ form a = form b
+
+section
+variable {κ φ : Type} {same : κ → κ → Bool} {form : κ → φ}
+
+theorem Normal.refl (n : Normal same form) (a : κ) : same a a = true := (n a a).mpr rfl
+
+theorem Normal.symm (n : Normal same form) {a b : κ} (h : same a b = true) : same b a = true :=
+  (n b a).mpr ((n a b).mp h).symm
+
+theorem Normal.trans (n : Normal same form) {a b c : κ} (h : same a b = true) (k : same b c = true) :
+    same a c = true :=
+  (n a c).mpr (((n a b).mp h).trans ((n b c).mp k))
+
+/-- A hash that reads only the normal form never separates equal keys. -/
+theorem Normal.hash_of_same {ω : Type} (n : Normal same form) (word : φ → ω) {a b : κ} (h : same a b = true) :
+    word (form a) = word (form b) := congrArg word ((n a b).mp h)
+
+end
 
 /-! ## Leaves -/
 
@@ -51,6 +78,22 @@ def Scalar.same [DecidableEq Q] [DecidableEq β] (value : ν → Q) : Scalar ν 
   | .bytes _ _, .reference _ _ => false
   | .reference _ _, .number _ => false
   | .reference _ _, .bytes _ _ => false
+
+/-- What equality reads of a present scalar key. -/
+inductive Scalar.Form (Q β : Type) where
+  | number (q : Q)
+  | bytes (content : β)
+  | reference (kind : Nat) (q : Q)
+
+def Scalar.normal (value : ν → Q) : Scalar ν β → Scalar.Form Q β
+  | .number n => .number (value n)
+  | .bytes _ content => .bytes content
+  | .reference kind n => .reference kind (value n)
+
+theorem Scalar.same_iff_normal [DecidableEq Q] [DecidableEq β] (value : ν → Q) :
+    Normal (Scalar.same (β := β) value) (Scalar.normal value) := by
+  intro a b
+  cases a <;> cases b <;> simp [Scalar.same, Scalar.normal]
 
 /-- The hash of a leaf: `word` of a number's value, `raw` of a byte string's content. -/
 def Scalar.hash (value : ν → Q) (word : Q → W) (raw : β → W) : Scalar ν β → W
@@ -179,25 +222,63 @@ def Time.same (resolve : Int → Int) (skipped : Int → Bool) : Time → Time �
   | .reading a, .instant i => !skipped a && decide (resolve a = i)
   | .instant i, .reading a => !skipped a && decide (resolve a = i)
 
-/-- The hash of the instant, through `representative`, which may only make it coarser (`ZoneId::gap_representative`). -/
-def Time.hash (resolve representative : Int → Int) (word : Int → W) : Time → W
-  | .reading a => word (representative (resolve a))
-  | .instant i => word (representative i)
+/-- The normal form of a time (`OrderKey::time_place`). -/
+inductive Place where
+  | shown (instant : Int)
+  | skipped (reading : Int)
 
-theorem Time.hash_of_same (resolve representative : Int → Int) (skipped : Int → Bool) (word : Int → W) (a b : Time)
+/-- A reading that the zone showed is decided by its instant. A skipped one stands for itself. -/
+def Time.place (resolve : Int → Int) (skipped : Int → Bool) : Time → Place
+  | .reading a => if skipped a then .skipped a else .shown (resolve a)
+  | .instant i => .shown i
+
+/-- Equal times have one place, whatever the zone's rules are. -/
+theorem Time.place_of_same (resolve : Int → Int) (skipped : Int → Bool) (a b : Time)
+    (h : Time.same resolve skipped a b = true) : a.place resolve skipped = b.place resolve skipped := by
+  cases a <;> cases b <;> simp_all [Time.same, Time.place]
+
+/-- `offset` is the zone's offset at an instant (`ZoneId::offset_at`). A reading is shown exactly when its own offset is
+the one that the zone has at its instant, which is the test of `ZoneId::locate`. -/
+theorem Time.same_iff_place (resolve offset : Int → Int) (skipped : Int → Bool)
+    (shown : ∀ a, skipped a = false → a = resolve a + offset (resolve a)) :
+    Normal (Time.same resolve skipped) (Time.place resolve skipped) := by
+  intro a b
+  refine ⟨Time.place_of_same resolve skipped a b, fun h => ?_⟩
+  cases a with
+  | reading a =>
+    cases b with
+    | reading b =>
+      cases ha : skipped a <;> cases hb : skipped b <;> simp [Time.place, ha, hb] at h
+      · have readings : a = b := by rw [shown a ha, shown b hb, h]
+        subst readings
+        simp [Time.same]
+      · subst h
+        simp [Time.same]
+    | instant i =>
+      clear shown
+      cases ha : skipped a <;> simp_all [Time.place, Time.same]
+  | instant i =>
+    cases b with
+    | reading b =>
+      clear shown
+      cases hb : skipped b <;> simp_all [Time.place, Time.same]
+    | instant j => simp_all [Time.place, Time.same]
+
+/-- The hash that `KeyHash::placed` reads from the place alone. -/
+theorem Time.hash_of_same (resolve : Int → Int) (skipped : Int → Bool) (word : Place → W) (a b : Time)
     (h : Time.same resolve skipped a b = true) :
-    a.hash resolve representative word = b.hash resolve representative word := by
-  cases a <;> cases b <;> simp_all [Time.same, Time.hash]
+    word (a.place resolve skipped) = word (b.place resolve skipped) :=
+  congrArg word (Time.place_of_same resolve skipped a b h)
 
 /-! ## Hashes that fail -/
 
 /-- A hash of the reading separates a local time from the instant that it equals. -/
 theorem readings_separate_one_time :
     Time.same (fun a => a - 3600) (fun _ => false) (.reading 3600) (.instant 0) = true ∧
-      Time.hash id id id (.reading 3600) ≠ Time.hash id id id (.instant 0) := by
+      Time.place id (fun _ => false) (.reading 3600) ≠ Time.place id (fun _ => false) (.instant 0) := by
   constructor
   · simp [Time.same]
-  · simp [Time.hash]
+  · simp [Time.place]
 
 /-- A hash that folds the members of a set in stored order separates one set from itself. -/
 theorem a_fold_separates_one_set :

@@ -1002,7 +1002,7 @@ class ReadShellTests(ShellCase):
             ("both zeros and every spelling of a URI share a join hash", "uri.java_hash_code() as u32", ("ScalarKey::Text(text).hash()",)),
             ("a date-time hashes as the instant the session zone places it at", "self.placed(|zone| OrderKey::from_value(value, zone)),",
              ("rtdb_columnar::hash_value(value, 0)? as u32,",)),
-            ("every reading a transition skipped shares one hash", "zone.gap_representative(seconds)", ("seconds",)),
+            ("a date-time hashes the normal form that decides its equality", "key.time_place()", ("key.stored_place()",)),
             ("a group hashes a date-time as a join does", "Self { grouped: true, ..Self::join(timezone) }", ("Self { grouped: true, zone: None }",)),
             ("a set, map or struct hashes its members in any order", "add_member(sum, combine_equality_hash(0, member?))",
              ("combine_equality_hash(sum, member?)",)),

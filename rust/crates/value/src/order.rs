@@ -211,6 +211,17 @@ impl LocalTime {
     }
 }
 
+/// The normal form of a date or a time in one session zone: two of them are equal exactly when their places are
+/// (Lean `RTDB.Query.KeyHash.Time.same_iff_place`).
+///
+/// The zone showed every reading that it did not skip, so the instant of such a reading decides it. A skipped reading
+/// equals no instant and no other reading, so it stands for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TimePlace {
+    At { seconds: i128, nanos: u32 },
+    Skipped { seconds: i128, nanos: u32 },
+}
+
 /// Structural order key: the sole total order over RTDB values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum OrderKey<'a> {
@@ -399,6 +410,19 @@ impl<'a> OrderKey<'a> {
         match (self.byte_buffer(), other.byte_buffer()) {
             (Some(left), Some(right)) => crate::lex_native::compare(left, right),
             _ => self.cmp(other),
+        }
+    }
+
+    /// The normal form of a date or a time, and `None` for a key of any other family.
+    pub fn time_place(&self) -> Option<TimePlace> {
+        let at = |instant: Instant| TimePlace::At { seconds: instant.seconds().into(), nanos: instant.nanos() };
+        match self {
+            Self::Day(day) => Some(TimePlace::At { seconds: i128::from(*day) * 86_400, nanos: 0 }),
+            Self::Local(LocalTime { reading, skipped_at: Some(_), .. }) =>
+                Some(TimePlace::Skipped { seconds: reading.seconds().into(), nanos: reading.nanos() }),
+            Self::Local(local) => Some(at(local.instant)),
+            Self::Instant(instant) => Some(at(*instant)),
+            _ => None,
         }
     }
 
@@ -609,19 +633,7 @@ impl Hash for OrderKey<'_> {
             Self::Int(v) => hash_canonical_int(*v, state),
             Self::Decimal { unscaled, scale } => hash_canonical_decimal(unscaled, *scale, state),
             Self::Float(f) => hash_canonical_float(*f, state),
-            Self::Day(d) => {
-                (i128::from(*d) * 86_400).hash(state);
-                0u32.hash(state);
-            }
-            Self::Local(local) => {
-                let place = local.skipped_at.unwrap_or(local.instant);
-                i128::from(place.seconds()).hash(state);
-                place.nanos().hash(state);
-            }
-            Self::Instant(inst) => {
-                i128::from(inst.seconds()).hash(state);
-                inst.nanos().hash(state);
-            }
+            Self::Day(_) | Self::Local(_) | Self::Instant(_) => self.time_place().hash(state),
             Self::TimeNanos(t) => t.hash(state),
             Self::DurationNanos(d) => d.hash(state),
             Self::IntervalYearMonth(m) => m.hash(state),
@@ -1843,6 +1855,7 @@ mod tests {
             for (index, left) in keys.iter().enumerate() {
                 for right in &keys[index..] {
                     assert!(left <= right && right >= left, "{left:?} {right:?}");
+                    assert_eq!(left == right, left.time_place() == right.time_place(), "{left:?} {right:?}");
                     if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
                     assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
                 }
@@ -1913,9 +1926,9 @@ mod tests {
         let zone = ZoneId::parse("America/New_York").unwrap();
         let at = |value, zoned| OrderKey::from_timestamp(value, Second, zoned, zone).unwrap();
         let float = |value| OrderKey::Float(TotalF64::new(value));
-        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30.
+        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30 and equals no instant.
         let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
-        assert_eq!(skipped.sql_eq(&instant), Some(true));
+        assert_eq!(skipped.sql_eq(&instant), Some(false));
         assert_eq!(shown.sql_eq(&instant), Some(true));
         let times = [skipped, shown, instant];
         let set = |mut members: Vec<OrderKey<'static>>, flip: bool| {
