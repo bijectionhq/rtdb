@@ -26,7 +26,9 @@
     "proof::span::KeySpan::reaches": "rust/crates/value/src/index_key/span.rs",
     "proof::span::KeySpan::is_open": "rust/crates/value/src/index_key/span.rs",
     "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
-    "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs"
+    "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs",
+    "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs",
+    "proof::lex_native::bytes_in_order": "rust/crates/value/src/lex_native.rs"
   },
   "controls": {
     "an_empty_end_holds_nothing": {
@@ -76,6 +78,23 @@
         {
           "file": "rust/crates/value/src/index_key/span.rs",
           "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_are_compared_backwards": {
+      "defect": "The library comparison is asked for the opposite order.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lex_native.rs",
+          "find": "    left.cmp(right)\n",
+          "replace": "    right.cmp(left)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lex_native.rs",
+          "function": "compare",
           "category": "postcondition not satisfied"
         }
       ]
