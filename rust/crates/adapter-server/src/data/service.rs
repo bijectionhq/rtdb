@@ -2042,13 +2042,13 @@ impl DataService {
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?;
         let database = Arc::clone(call.database());
-        let session = verbs::SubmitSession::new(binding);
+        let mut next = Some(verbs::SubmitSession::new(binding));
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
             // The submit read ahead to bind the session goes first.
             let mut pending = Some((first_decoded, first_charge, first_digest));
-            loop {
+            while let Some(session) = next {
                 let (request, _charged, digest) = match pending.take() {
                     Some(request) => request,
                     None => {
@@ -2092,9 +2092,7 @@ impl DataService {
                 }??;
                 service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
                 yield submitted.reply;
-                if submitted.end_session {
-                    break;
-                }
+                next = submitted.next;
             }
         });
         Ok(Ok(Response::new(replies)))

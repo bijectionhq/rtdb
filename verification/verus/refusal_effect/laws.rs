@@ -1,7 +1,7 @@
 // What a refusal may claim about its attempts (RTDB `Core.PinSettlement`: the register frees a request's
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // MAY_HAVE_APPLIED exactly when `may_have_applied` holds.
-use crate::effect::{feed_may_have_applied, may_have_applied, FeedPin};
+use crate::effect::{ends_session, feed_may_have_applied, may_have_applied, FeedPin};
 use crate::table::{is_keyed_write, is_mutating, work, Verb};
 use vstd::prelude::*;
 
@@ -56,6 +56,25 @@ pub fn a_lost_change_is_never_settled(verb: Verb)
 {
     let effect = may_have_applied(false, is_keyed_write(verb), is_mutating(verb), true, true);
     assert(effect);
+}
+
+/// A submit session that goes on leaves behind no request that a retry can still apply.
+pub fn a_session_goes_on_only_past_a_closed_request(unbound: bool, open: bool, retry_is_final: bool) {
+    let ends = ends_session(unbound, open, retry_is_final);
+    assert(!ends ==> !unbound && (open ==> retry_is_final));
+}
+
+/// A Submit whose outcome is lost ends its session, unless its reason says that no retry of it applies.
+pub fn a_lost_submit_ends_its_session(unbound: bool) {
+    let open = may_have_applied(false, is_keyed_write(Verb::Submit), is_mutating(Verb::Submit), true, true);
+    let ends = ends_session(unbound, open, false);
+    assert(ends);
+}
+
+/// A definite refusal under a live binding leaves the session open.
+pub fn a_settled_refusal_keeps_the_session(retry_is_final: bool) {
+    let ends = ends_session(false, false, retry_is_final);
+    assert(!ends);
 }
 
 /// A feed never denies a pin that its writer granted.

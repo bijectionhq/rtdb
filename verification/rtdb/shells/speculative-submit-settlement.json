@@ -50,6 +50,22 @@
       "require": {
         "the Submit wire effect for an ended basis does not depend on handoff": "fn effect_for\\([^)]*\\) -> RefusalEffect \\{\\s*let ended_submit = verb == Verb::Submit && matches!\\(reason, Reason::GenerationEnded\\(_\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs.rs"
+      ],
+      "require": {
+        "a submit session is spent by a refusal that leaves its request open": "async fn submit<F>\\(\\s*self,[\\s\\S]*?let ends = matches!\\(&outcome, Outcome::Refusal\\(refusal\\) if ends_submit_session\\(refusal\\)\\);[\\s\\S]*?next: \\(!ends\\)\\.then_some\\(self\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "the submit driver takes a request only with the session that the last reply gave back": "while let Some\\(session\\) = next \\{\\s*let \\(request, _charged, digest\\) = match pending\\.take\\(\\)[\\s\\S]*?yield submitted\\.reply;\\s*next = submitted\\.next;"
+      }
     }
   ]
 }

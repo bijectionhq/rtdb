@@ -1,5 +1,5 @@
 {
-  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted.",
+  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -27,7 +27,11 @@
     "proof::effect::feed_may_have_applied": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_held_pin_is_never_denied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_enrolment_answers_as_pin_feed": "verification/verus/refusal_effect/laws.rs",
-    "proof::laws::a_feed_without_a_pin_is_a_read": "verification/verus/refusal_effect/laws.rs"
+    "proof::laws::a_feed_without_a_pin_is_a_read": "verification/verus/refusal_effect/laws.rs",
+    "proof::effect::ends_session": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::laws::a_session_goes_on_only_past_a_closed_request": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_lost_submit_ends_its_session": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_settled_refusal_keeps_the_session": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
     "keyed_write_settled_before_handoff": {
@@ -98,6 +102,26 @@
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_definite_reason_after_handoff_is_not_applied",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "before_handoff_only_a_keyed_write_is_open",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_lost_change_is_never_settled",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_enrolment_answers_as_pin_feed",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_lost_submit_ends_its_session",
+          "category": "assertion failed"
         }
       ]
     },
@@ -148,6 +172,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "function": "feed_may_have_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_outlives_an_open_request": {
+      "defect": "A submit session goes on after a request whose outcome is unknown, so a later request applies before its retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    unbound || (may_have_applied && !retry_is_final)\n}",
+          "replace": "    unbound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "ends_session",
           "category": "postcondition not satisfied"
         }
       ]

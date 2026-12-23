@@ -247,9 +247,25 @@ fn outcome_unknown(reason: &Reason) -> bool {
     matches!(standing(reason), Standing::Unsettled | Standing::UnsettledUnbound)
 }
 
-/// Whether a submit session ends after a refusal for `reason`, because its writer binding serves no later request.
-pub(crate) fn ends_submit_session(reason: &Reason) -> bool {
-    matches!(standing(reason), Standing::Unbound | Standing::UnsettledUnbound)
+/// Whether a submit session ends after `refusal`: its writer binding serves no later request, or the refused request can
+/// still apply on a retry, which a later request of the session must not overtake.
+pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
+    let Some(reason) = &refusal.reason else { return true };
+    let unbound = matches!(standing(reason), Standing::Unbound | Standing::UnsettledUnbound);
+    effect::ends_session(unbound, refusal.effect() != Effect::NotApplied, retry_never_applies(reason))
+}
+
+/// Whether no retry of a submit that was refused for `reason` applies, although an earlier send of its key may have.
+fn retry_never_applies(reason: &Reason) -> bool {
+    matches!(
+        reason,
+        // The key is decided at a known position, and its answer was erased or undone.
+        Reason::RetryUnverifiable(_)
+            // The key is past its horizon, so nothing is decided under it again.
+            | Reason::KeyExpired(_)
+            // A submit over the envelope is refused before it is ordered, on every send.
+            | Reason::AppendEnvelopeExceeded(_)
+    )
 }
 
 /// The gRPC status code corresponding to a typed refusal reason.

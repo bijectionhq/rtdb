@@ -82,6 +82,7 @@ message Refusal {
   // a lookup by key gets this. It is final for the key: no retry gets the answer
   // back. The original may have applied its writes, so this is never evidence
   // that it did not, and never a reason to send the request under a new key.
+  // A Submit session continues after it.
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidPredicateDetail {
     string code = 1;
@@ -272,7 +273,7 @@ message Refusal {
     OVERLOAD_DIMENSION_CHANGE_FEED_BYTES = 13;
   }
   // Refused before any effect, with no charge: the caller may retry the same
-  // request. A Submit session continues after it.
+  // request. A Submit session continues after it when the effect is NOT_APPLIED.
   message Overloaded { OverloadDimension dimension = 1; }
 
   // Where the name or database is served now (Gone), when RTDB knows.
@@ -562,6 +563,7 @@ message Refusal {
     // send under it did: it may have applied (effect MAY_HAVE_APPLIED). This
     // send applied nothing, and no send under the key ever will. An erase is idempotent in
     // effect, so its caller issues the same erase again under a new retry key.
+    // A Submit session continues after it.
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;

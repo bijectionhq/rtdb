@@ -301,7 +301,7 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
 }
 
 #[test]
-fn a_submit_session_ends_only_on_a_refusal_against_its_writer_binding() {
+fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_can_still_apply() {
     for reason in all_reasons() {
         let against_the_binding = matches!(
             reason,
@@ -315,10 +315,14 @@ fn a_submit_session_ends_only_on_a_refusal_against_its_writer_binding() {
                 | Reason::NotWriter(_)
                 | Reason::Redirect(_)
         );
-        assert_eq!(ends_submit_session(&reason), against_the_binding, "{reason:?}");
+        let final_for_its_key =
+            matches!(reason, Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) | Reason::AppendEnvelopeExceeded(_));
+        let ends = |effect| ends_submit_session(&Refusal::new(reason.clone(), effect));
+        assert_eq!(ends(RefusalEffect::NotApplied), against_the_binding, "{reason:?}");
+        assert_eq!(ends(RefusalEffect::MayHaveApplied), against_the_binding || !final_for_its_key, "{reason:?}");
     }
     let named = Reason::Fenced(refusal::Fenced { fence: Some(Default::default()), ..Default::default() });
-    assert!(!ends_submit_session(&named));
+    assert!(!ends_submit_session(&Refusal::new(named, RefusalEffect::NotApplied)));
 }
 
 #[test]

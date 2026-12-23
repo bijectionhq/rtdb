@@ -69,16 +69,17 @@ where
     if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }
 }
 
-/// One admitted submit session, with its fixed writer binding.
+/// One admitted submit session, with its fixed writer binding. A submit consumes the session and gives it back only when a
+/// later request may follow, so nothing is submitted after a reply or an error that ends it.
 pub struct SubmitSession {
     writer: WriterBinding,
 }
 
-/// One submit's reply, whether it was handed to the writer, and whether the session ends after it.
+/// One submit's reply, whether it was handed to the writer, and the session for the next request, if there may be one.
 pub struct Submitted {
     pub reply: proto::SubmitReply,
     pub handed_off: bool,
-    pub end_session: bool,
+    pub next: Option<SubmitSession>,
 }
 
 impl SubmitSession {
@@ -89,7 +90,7 @@ impl SubmitSession {
 
     /// Answer one submit of the session in request order. The writer confirms the binding at the ordered append.
     pub(crate) async fn submit<F>(
-        &self,
+        self,
         request: DecodedSubmit,
         dispatch: impl FnOnce(WriterBinding, SubmitOrder) -> F,
     ) -> Result<Submitted, Status>
@@ -160,11 +161,11 @@ impl SubmitSession {
                 ..Default::default()
             });
         }
-        let end_session = matches!(&outcome, Outcome::Refusal(proto::Refusal { reason: Some(reason), .. }) if ends_submit_session(reason));
+        let ends = matches!(&outcome, Outcome::Refusal(refusal) if ends_submit_session(refusal));
         Ok(Submitted {
             reply: proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site, refusal_evidence },
             handed_off: after_handoff,
-            end_session,
+            next: (!ends).then_some(self),
         })
     }
 }

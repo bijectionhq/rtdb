@@ -35,6 +35,15 @@ pub(crate) fn may_have_applied(
     mutating && unknown_outcome
 }
 
+/// Whether a submit session ends after a refusal. `unbound`: its writer binding serves no later request;
+/// `may_have_applied`: the refusal leaves open whether the request applied; `retry_is_final`: no retry of it applies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (unbound || (may_have_applied && !retry_is_final)),
+))]
+pub(crate) fn ends_session(unbound: bool, may_have_applied: bool, retry_is_final: bool) -> bool {
+    unbound || (may_have_applied && !retry_is_final)
+}
+
 /// The cursor pin that an open of Changes asks its writer for. The verb reads, but an open that enrols a pin changes state.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

@@ -2651,6 +2651,10 @@ class WriterShellTests(ShellCase):
             ("the Submit wire effect for an ended basis does not depend on handoff",
              "let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));",
              "let ended_submit = false;"),
+            ("a submit session is spent by a refusal that leaves its request open",
+             "next: (!ends).then_some(self),", "next: Some(self),"),
+            ("the submit driver takes a request only with the session that the last reply gave back",
+             "next = submitted.next;", "next = Some(verbs::SubmitSession::new(binding));"),
         ):
             self.check_rejected_replacements("speculative-submit-settlement", law, original, (replacement,))
 

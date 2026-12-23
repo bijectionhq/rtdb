@@ -47,9 +47,10 @@ where
     F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
 {
     let requests = requests.into_iter().collect::<Vec<_>>();
-    let session = verbs::SubmitSession::new(writer);
+    let mut next = Some(verbs::SubmitSession::new(writer));
     try_stream! {
         for request in requests {
+            let Some(session) = next.take() else { break };
             let wire_bytes = request.encoded_len();
             let decoded = DecodedSubmit::decode(&request, wire_bytes)?;
             let submitted = session.submit(decoded, |writer, _| {
@@ -57,9 +58,7 @@ where
                 async move { SubmitAnswer { outcome: dispatched.await, work: None } }
             }).await?;
             yield submitted.reply;
-            if submitted.end_session {
-                break;
-            }
+            next = submitted.next;
         }
     }
     .boxed()
@@ -592,6 +591,42 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 }
 
 #[tokio::test]
+async fn no_request_of_a_submit_session_follows_one_that_a_retry_can_still_apply() {
+    use proto::refusal::Reason;
+
+    let answered = |reason: Reason| async move {
+        let mut backend = TestBackend::new();
+        backend.first_refusal = Some(reason);
+        backend.release_first.add_permits(1);
+        let mut output = backend.clone().submit_session([submit(51), submit(52)]);
+        let first = output.next().await.unwrap().unwrap();
+        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = first.outcome else { panic!("a refusal") };
+        while output.next().await.is_some() {}
+        (refusal.effect(), backend.started_times())
+    };
+    let open = [
+        Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut(51)) }),
+        Reason::RetryHistoryLost(proto::Empty {}),
+        Reason::RetryAnotherPlace(proto::Empty {}),
+        Reason::KeyMissing(proto::Empty {}),
+        Reason::Cancelled(proto::Empty {}),
+        Reason::Internal(proto::Empty {}),
+    ];
+    for reason in open {
+        assert_eq!(answered(reason).await, (proto::refusal::Effect::MayHaveApplied, vec![51]));
+    }
+    let closed = [
+        Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: 7 }),
+        Reason::KeyExpired(proto::Empty {}),
+    ];
+    for reason in closed {
+        assert_eq!(answered(reason).await, (proto::refusal::Effect::MayHaveApplied, vec![51, 52]));
+    }
+    let settled = Reason::AssertFailed(Default::default());
+    assert_eq!(answered(settled).await, (proto::refusal::Effect::NotApplied, vec![51, 52]));
+}
+
+#[tokio::test]
 async fn adapter_writer_binding_does_not_follow_a_handoff() {
     let mut backend = TestBackend::new();
     backend.handed_off.cut = Some(cut(54));
@@ -1075,7 +1110,6 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
     let writer = WriterBinding {
         database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
     };
-    let session = SubmitSession::new(writer);
     for (site, wire) in [
         (SubmitSite::Condition, proto::SubmitSite::Condition),
         (SubmitSite::Primary, proto::SubmitSite::Primary),
@@ -1089,7 +1123,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
         };
         let request = submit(52);
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
-        let submitted = session.submit(decoded, |_, _|
+        let submitted = SubmitSession::new(writer).submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
                 outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
             })).await.unwrap();
@@ -4302,7 +4336,6 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
     let database = DatabaseId([4; 16]);
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let session = SubmitSession::new(writer);
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
@@ -4329,7 +4362,8 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     ];
     for (outcome, reason, effect) in answers {
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
-        let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+        let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+        assert_eq!(answer.next.is_none(), effect == Effect::MayHaveApplied, "a later request never overtakes an open one");
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
         assert_eq!(refusal.effect(), effect);
         assert_eq!(refusal.recorded_cut.as_ref().map(|cut| (cut.database_id.clone(), cut.position, cut.time_micros)),

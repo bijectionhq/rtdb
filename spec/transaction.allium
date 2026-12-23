@@ -1429,7 +1429,10 @@ entity TypedSubmit {
 -- Hosted part admission refuses a part that itself carries an erase.
 
 -- A refusal that speaks against the writer binding of a submit session ends the session: the writer is unavailable, its epoch is fenced or stale, its log regressed or its history was truncated, or the database is gone, moved or served elsewhere.
--- Every other refusal leaves the session open, also one that leaves the outcome of its own request unknown.
+-- A refusal that answers MAY_HAVE_APPLIED also ends the session, because the client settles that request with a retry, and a later request must not apply before it.
+-- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
+-- Every other refusal leaves the session open.
+-- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.
 -- The writer confirms the binding at each ordered append, so a session that stays open too long applies nothing.
 
 entity TypedSubmitSession {
@@ -1443,6 +1446,13 @@ entity TypedSubmitSession {
 
     invariant ASubmitSessionServesOneDatabaseAndEpoch {
         reaches_writer implies (request_database == bound_database and request_writer_epoch == bound_writer_epoch)
+    }
+
+    -- An earlier request of the session was refused with MAY_HAVE_APPLIED, and a retry of it can still apply.
+    earlier_request_open: Boolean
+
+    invariant NoRequestOvertakesAnOpenOne {
+        earlier_request_open implies not reaches_writer
     }
 }
 
@@ -1513,7 +1523,7 @@ rule RefuseSubmitOverItsEnvelope {
     -- So one submit carries at most about 2 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
     -- The writer judges at most 2048 guard predicates at the ordered predecessor, each with at most 1024 filter terms.
     -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut in a 4 MiB request, each predicate at most 1024 filter terms, and each answer page at most 4096 rows.
-    -- A submission over any bound is refused AppendEnvelopeExceeded, NOT_APPLIED, before it is judged; it records nothing and its submit session stays open.
+    -- A submission over any bound is refused AppendEnvelopeExceeded before it is judged; it records nothing and its submit session stays open. The effect is MAY_HAVE_APPLIED, because a Publish may already have ordered the key.
     when: TypedSubmitJudged(submit)
     requires: submit.exceeds_envelope
     ensures:
