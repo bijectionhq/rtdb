@@ -85,8 +85,24 @@ The rule gets a name and an id of its own, is advertised, enabled and admitted l
 A suspended writer may append the admission itself, because `SchemaAdmitted` does not count as more than erasure.
 Every later change of what an existing record means needs such a name.
 
+## What a reader says about a newer record
+
+This is the second line, for a record that schema admission did not keep away from an old build.
+
+- Today the decoders answer differently.
+  The cold manifest, the census snapshot and the compact fragments say that the record is corrupt or malformed, and a sealed record only that it is invalid.
+  The keyring and the top catalog page say that the format is unsupported, and a framed value says `BehindSchema`.
+- An operator who reads "corrupt" may restore or repair data that is healthy.
+- Every decoder should answer `BehindSchema` with the family of the record and the number that it found.
+  The answer is on the wire already and cells redirect on it, so no new kind is needed.
+- An unknown number proves a newer writer only after the digest or the seal of the bytes has been checked. Before that check it can be damage.
+- A number that was retired gets an answer of its own, because a newer build does not read it either.
+- On `BehindSchema` a build never deletes, quarantines, repairs or collects the record. Another node may still serve it.
+- Each crate that stores records then changes its own decoder.
+
 ## To decide
 
+- Whether the numbers of record formats are names in the store admission record, as schemas are. The proposal is yes, so that the answer above stays rare.
 - Whether the names that a commit reads come from the release manifest (recommended, since a commit for a rollback may not be running) or from live members.
 - Whether a pool may be enabled alone. The record is per cell, and a database can move between pools, so the proposal is no.
 - What a region recovery and an attach from another cell must ask. Both can bring in a database that admits a name that is not enabled here.
