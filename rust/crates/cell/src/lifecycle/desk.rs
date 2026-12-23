@@ -51,7 +51,8 @@ pub use rtdb_reclaim_ledger::collection::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 pub use super::receipt_step::{
-    ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, nothing_recorded, outsider_step,
+    ExistingReceipt, FinishReceiptStep, ForkReceipt, OutsiderStep, ReceiptAdmissionStep, UnseenOrder, admit_receipt_step, finish_receipt_step,
+    no_fork_step, nothing_recorded, outsider_step, unseen_order_step,
 };
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
@@ -804,8 +805,11 @@ pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
     RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
-    /// `None` until the child's head carries a signed birth.
+    /// The signed birth of the child. For a read that names the parent, `None` says that nothing tells of such a fork. For
+    /// any other it says only that no head of this pool carries the birth.
     ForkBirth(Option<Vec<u8>>),
+    /// Something tells of the fork, and this pool has no signed birth of it: it is under way, or another pool holds it.
+    ForkUnsettled,
     /// The child was born and ended. `birth` is its signed birth while that can still be read, and `unread` says that the
     /// attempt to read it failed, so its absence proves nothing.
     ForkEnded { end: rtdb_cell_records::records::DatabaseEnd, birth: Option<Vec<u8>>, unread: bool },

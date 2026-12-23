@@ -593,6 +593,7 @@ impl HeadAuthority for Trace {
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
+    async fn names_fork(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }

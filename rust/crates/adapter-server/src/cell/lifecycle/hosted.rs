@@ -483,12 +483,8 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut).await?;
-                    let log_cut = Some((parent_db, req.cut, req.evidence));
-                    let read_req = LifecycleReadRequest {
-                        pool: self.pool.clone(),
-                        read: LifecycleRead::ForkBirth { child, log_cut },
-                    };
-                    return match self.desk.read(caller, read_req).await {
+                    let log_cut = (parent_db, req.cut, req.evidence);
+                    return match self.desk.replay_fork(caller, &key, now, &self.pool, child, log_cut).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| refusal(&e))?;
                             let forked = birth.forked(self.frame_facts).map_err(|e| refusal(&e))?;
@@ -519,12 +515,13 @@ impl LifecycleApi {
                         Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
                             let ours = capability.is_none() || recorded.is_some()
                                 || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await?;
-                            Err(Refused::replayed(match end {
-                                end if ours => told_end(child, &end),
+                            Err(match end {
+                                end if ours => Refused::replayed(told_end(child, &end)),
                                 // The birth that could not be read may name this parent, and a spent id is told for good.
-                                DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Reason::ForkIdSpent(Empty {}),
-                                _ => Reason::NoDecision(Empty {}),
-                            }))
+                                DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Refused::replayed(Reason::ForkIdSpent(Empty {})),
+                                // A child was born, so there is a decision, and nothing says whether it was the caller's.
+                                _ => unavailable().into(),
+                            })
                         }
                         Ok(_) => Err(unavailable().into()),
                         Err(error) => Err(replay_refusal(&error)),

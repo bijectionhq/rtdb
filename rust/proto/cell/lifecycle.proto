@@ -276,9 +276,12 @@ message DropReply {
 enum LifecycleMode {
   // Decide the request, or answer the decision its retry key already holds.
   LIFECYCLE_MODE_ORDER = 0;
-  // Replay an existing decision. A fork may complete an earlier attempt under
-  // this key. NoDecision means the key holds no decision or attempt.
-  // KeyConflict means it belongs to another request.
+  // Answer an existing decision and order nothing. NoDecision is said only
+  // where RTDB knows that there is none. The order can still arrive while its
+  // key lives, so only a repeat in LIFECYCLE_MODE_ORDER decides it. Whatever
+  // RTDB cannot tell is Unavailable, or KeyExpired once the receipt may be
+  // gone. Each request says what its NoDecision rules out.
+  // KeyConflict means that the key belongs to another request.
   LIFECYCLE_MODE_REPLAY_ONLY = 1;
 }
 
@@ -286,6 +289,11 @@ enum LifecycleMode {
 // Replay returns the original receipt until the Store expires the retry key.
 // Replay requires the original request, including feed_key, and can recover a receipt from an already sealed birth.
 // An admitted request still awaiting a birth seal returns Unavailable on replay. Replay never orders or wakes the child.
+// A replay answers NoDecision only if no fork of the parent under this child id stands or ever stood, in any pool, and no
+// unfinished order holds the key in the pool that was asked. A child that another pool holds, a birth that could not be
+// read and an end that nothing ties to the caller are Unavailable.
+// Once the key has expired, a NoDecision is final for the caller: an attempt that was admitted before the expiry can still
+// bear the child, but RTDB refuses its Attach and ends it with its reservation. Before that the order can still arrive.
 // An expired key returns KeyExpired with MAY_HAVE_APPLIED, including in ORDER mode: an earlier attempt under it may have
 // forked the child. Settle it by asking for the child. A new key does not settle it.
 // ForkIdSpent is final for the child id itself: the child was fenced before birth or ended, so no fork exists under
@@ -506,8 +514,9 @@ message RestoreRequest {
   rtdb.data.v1.Cut fence_cut = 10;
   // Required. RTDB cannot check it, and refuses an order without one.
   RestoreHolds holds = 11;
-  // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that no receipt
-  // and no head knows it. The order can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it.
+  // LIFECYCLE_MODE_REPLAY_ONLY answers what became of this order and starts no restore. NoDecision means that the order did
+  // nothing under this key. It can still arrive, so only a repeat in LIFECYCLE_MODE_ORDER decides it. An order that began
+  // and has no outcome, or that another pool can have taken, is Unavailable. An expired key is KeyExpired.
   LifecycleMode mode = 12;
 }
 
@@ -588,7 +597,9 @@ message RestoreReply {
 // History remains readable within its window, and erasure obligations reach the descendants.
 // A matching ordered retry returns the identical receipt while the database remains bound.
 // REPLAY_ONLY reads the decision by database_id under its original authorization scope and returns the identical receipt after a later drop.
-// REPLAY_ONLY returns NoDecision for an unsettled decision, or Gone for a dropped database once its terminal register is absent.
+// REPLAY_ONLY returns NoDecision while the head shows that the database lives, so no order has ended it. An order that is
+// under way can still end it, and only a repeat in LIFECYCLE_MODE_ORDER decides.
+// REPLAY_ONLY returns Gone for a dropped database once its terminal register is absent.
 // Before checking an awake writer's head, RTDB parks it at a confirmed cut.
 // Refusing a mismatched cut or successor leaves the log open, possibly parked.
 // An order on a plain-dropped database without a terminal register returns Gone and leaves the register absent.

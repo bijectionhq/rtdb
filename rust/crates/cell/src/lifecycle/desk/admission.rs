@@ -171,9 +171,30 @@ impl LifecycleDesk {
         Ok(())
     }
 
+    /// What became of the fork that `request` ordered under `receipt_key`, as the child's head, the records and the lineage
+    /// registers tell it. `ForkBirth(None)` says that no such fork stands ([`no_fork_step`]): none was made in any pool, and
+    /// none is under way under a key that still admits its Attach. The receipt is read after them, because an attempt writes
+    /// it first and it stays until the order is finished. Writes nothing.
+    pub async fn replay_fork(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: &Pool,
+        child: Db, log_cut: (Db, rtdb_value::coord::TerminalCut, Vec<u8>),
+    ) -> Result<LifecycleReadAnswer> {
+        let read = LifecycleReadRequest { pool: pool.clone(), read: LifecycleRead::ForkBirth { child, log_cut: Some(log_cut) } };
+        let answer = self.read(caller, read).await?;
+        if answer != LifecycleReadAnswer::ForkBirth(None) { return Ok(answer); }
+        let receipt = match self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value) {
+            Some(ReceiptRecord { outcome: Some(outcome), .. }) if outcome.admits_fork(child) => ForkReceipt::Forked,
+            Some(ReceiptRecord { outcome: None, fork_expires_at, .. }) => ForkReceipt::Unfinished { expires_at: fork_expires_at },
+            Some(ReceiptRecord { outcome: Some(_), .. }) | None => ForkReceipt::Absent,
+        };
+        let free = no_fork_step(receipt, receipt_key.issued_at_millis, self.expired_through(pool).await?, now_millis);
+        Ok(if free { answer } else { LifecycleReadAnswer::ForkUnsettled })
+    }
+
     /// What became of the restore that `request` ordered under `receipt_key`: its receipt, else what the head shows. `None`
-    /// when neither knows it. The order can then still be on its way, and only a repeat of it decides. Writes no receipt and
-    /// starts no restore.
+    /// when the order did nothing under this key. It can then still be on its way, and only a repeat of it decides. An order
+    /// that began, or whose receipt can lie in another pool, is refused as unavailable, and one whose receipt may be gone as
+    /// expired ([`unseen_order_step`]). Writes no receipt and starts no restore.
     pub async fn replay_restore(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest,
     ) -> Result<Option<LifecycleOutcome>> {
@@ -182,6 +203,7 @@ impl LifecycleDesk {
         let db = request.base_rebuilds().ok_or_else(rtdb_cell_records::extension::unsupported)?;
         let pool = request.pool();
         let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
+        let begun = receipt.is_some();
         let planned = match receipt {
             Some(receipt) if receipt.request_fingerprint != request.fingerprint()? => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
@@ -191,12 +213,20 @@ impl LifecycleDesk {
             None => None,
         };
         let budget = DispatchBudget::standard(&self.monotonic);
-        match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, &budget).await? {
-            LifecycleReadAnswer::Restore(done) => Ok(done.map(|mut done| {
-                if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut *done { *kept = planned; }
-                *done
-            })),
-            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the restore")),
+        let seen = match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, &budget).await? {
+            LifecycleReadAnswer::Restore(seen) => seen,
+            _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the restore")),
+        };
+        if let Some(mut done) = seen {
+            if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut *done { *kept = planned; }
+            return Ok(Some(*done));
+        }
+        let only_here = self.keeps_every_receipt(request.receipt_home()).await;
+        match unseen_order_step(begun, only_here, receipt_key.issued_at_millis, self.expired_through(pool).await?) {
+            UnseenOrder::NeverAdmitted => Ok(None),
+            UnseenOrder::Expired => Err(rtdb_cell_records::errors::receipt_expired()),
+            UnseenOrder::Unsettled => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME,
+                "Whether this restore was done is not known; repeat the order")),
         }
     }
 

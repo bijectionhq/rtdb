@@ -479,6 +479,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
 
     // The owner's restore reaches the pool, which knows no decision for this order.
+    records.claim_route(&Cell::new("cell-1"), "own", &Pool::new("pool-1"), own, true).await.unwrap();
     assert_eq!(reason_of(owner.restore(restore(own, proto::LifecycleMode::ReplayOnly)).await), Err(Reason::NoDecision(Empty {})));
     let dropped = owner.drop_database(drop(own, 1)).await.unwrap();
     records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
@@ -917,13 +918,15 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     // Nothing says whose fork this was, so the caller learns only that the id bears none.
     for (end, told) in [
         (DatabaseEnd::Dropped, Reason::ForkIdSpent(Empty {})), (DatabaseEnd::Ended, Reason::ForkIdSpent(Empty {})),
-        (lost(), Reason::NoDecision(Empty {})),
+        (lost(), unavailable()),
     ] {
         *dispatcher.fork.lock() = ended(end);
         assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(told));
     }
     *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread: true });
-    assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(Reason::NoDecision(Empty {})), "the birth that was not read may be the caller's");
+    assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(unavailable()), "the birth that was not read may be the caller's");
+    *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkUnsettled);
+    assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(unavailable()), "a fork under way is no missing one");
 }
 
 /// The expiry or a drop won over the discard. The caller learns which end it was only where the evidence names its fork.

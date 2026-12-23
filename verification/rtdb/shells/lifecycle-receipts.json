@@ -313,7 +313,9 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the watermark is read after the receipt that it may have deleted": "let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(pool, receipt_key\\)\\?\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\);[\\s\\S]*?Ok\\(outsider_step\\(held, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?\\)\\)"
+        "the watermark is read after the receipt that it may have deleted": "let receipt = self\\.records\\.receipts\\(\\)\\.read\\(&self\\.records\\.receipt_key\\(pool, receipt_key\\)\\?\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\);[\\s\\S]*?Ok\\(outsider_step\\(held, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?\\)\\)",
+        "a fork is told as none only after the evidence and then the receipt were read": "if answer != LifecycleReadAnswer::ForkBirth\\(None\\) \\{ return Ok\\(answer\\); \\}\\s*let receipt = match self\\.records\\.receipts\\(\\)\\.read\\([\\s\\S]*?let free = no_fork_step\\(receipt, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?, now_millis\\);\\s*Ok\\(if free \\{ answer \\} else \\{ LifecycleReadAnswer::ForkUnsettled \\}\\)",
+        "a restore that its head does not show is told as never admitted only by the receipts": "let only_here = self\\.keeps_every_receipt\\(request\\.receipt_home\\(\\)\\)\\.await;\\s*match unseen_order_step\\(begun, only_here, receipt_key\\.issued_at_millis, self\\.expired_through\\(pool\\)\\.await\\?\\) \\{\\s*UnseenOrder::NeverAdmitted => Ok\\(None\\),"
       }
     },
     {

@@ -72,6 +72,29 @@ pub open spec fn left_nothing(first: bool, for_certain: bool, unfinished: bool, 
     first && for_certain && unfinished && only_here
 }
 
+/// Whether no fork stands under a key, where nothing else tells of one. An order that began and has no outcome counts as under
+/// way until its key has expired and its reservation is over.
+pub open spec fn no_fork_stands(receipt: ForkReceipt, issued_at: i64, watermark: i64, now: i64) -> bool {
+    match receipt {
+        ForkReceipt::Absent => true,
+        ForkReceipt::Forked => false,
+        ForkReceipt::Unfinished { expires_at } => receipt_expired(issued_at as int, watermark as int)
+            && match expires_at { None => true, Some(at) => at < now },
+    }
+}
+
+/// What is known of an order of which its object shows nothing. That alone is no proof that it did nothing, so only the receipts
+/// can rule it out.
+pub open spec fn unseen(begun: bool, only_here: bool, issued_at: i64, watermark: i64, step: UnseenOrder) -> bool {
+    if receipt_expired(issued_at as int, watermark as int) {
+        step is Expired
+    } else if begun || !only_here {
+        step is Unsettled
+    } else {
+        step is NeverAdmitted
+    }
+}
+
 /// `finishStep`: an applied finish records its own outcome; a lost one answers from the receipt it reads back.
 pub open spec fn finishes<O: Clone>(
     dispatched: O,
@@ -190,6 +213,65 @@ pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, only_h
     first && for_certain && unfinished && only_here
 }
 
+/// What the receipt of a fork key says of the fork.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ForkReceipt {
+    /// No receipt, or one of another order that is finished.
+    Absent,
+    /// The key forked this child.
+    Forked,
+    /// An order began and recorded no outcome. `expires_at` is the end of its reservation, once that was chosen.
+    Unfinished { expires_at: Option<i64> },
+}
+
+/// Whether no fork stands under the key, given that neither the records nor the lineage registers tell of one. The answer is not
+/// that none can come: an attempt that was admitted before the expiry can still bear the child. No Attach takes such a child,
+/// and the timer of its reservation, which is armed before its first write, ends it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == no_fork_stands(receipt, issued_at_millis, watermark_millis, now_millis),
+))]
+pub fn no_fork_step(receipt: ForkReceipt, issued_at_millis: i64, watermark_millis: i64, now_millis: i64) -> bool {
+    match receipt {
+        ForkReceipt::Absent => true,
+        ForkReceipt::Forked => false,
+        ForkReceipt::Unfinished { expires_at } => {
+            let reserved = match expires_at {
+                Some(at) => now_millis <= at,
+                None => false,
+            };
+            issued_at_millis <= watermark_millis && !reserved
+        }
+    }
+}
+
+/// What a replay tells of an order of which its object shows nothing.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum UnseenOrder {
+    /// The receipt may have been deleted, so nothing tells any more what became of the order.
+    Expired,
+    /// The order began, or another pool can hold its receipt.
+    Unsettled,
+    /// The order did nothing under this key. It can still arrive.
+    NeverAdmitted,
+}
+
+/// `begun`: the key's receipt holds this order without an outcome. `only_here`: no other pool can hold a receipt of the key.
+/// `watermark_millis` was read after the receipt, because a receipt is deleted only once the watermark has passed its key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures unseen(begun, only_here, issued_at_millis, watermark_millis, out),
+))]
+pub fn unseen_order_step(begun: bool, only_here: bool, issued_at_millis: i64, watermark_millis: i64) -> UnseenOrder {
+    if issued_at_millis <= watermark_millis {
+        return UnseenOrder::Expired;
+    }
+    if begun || !only_here {
+        return UnseenOrder::Unsettled;
+    }
+    UnseenOrder::NeverAdmitted
+}
+
 /// Pure decision after attempting `finish_receipt` CAS (Pass C3).
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub enum FinishReceiptStep<O> {
@@ -247,6 +329,28 @@ mod tests {
         assert_eq!(finish_receipt_step(7, false, Some(&other)), FinishReceiptStep::Conflict);
         assert_eq!(finish_receipt_step(7, false, Some(&pending)), FinishReceiptStep::Unavailable);
         assert_eq!(finish_receipt_step(7, false, None), FinishReceiptStep::Unavailable);
+    }
+
+    #[test]
+    fn a_fork_key_is_free_only_without_a_fork_or_once_its_unfinished_order_is_over() {
+        let open = |expires_at| ForkReceipt::Unfinished { expires_at };
+        for (receipt, issued_at, now, free) in [
+            (ForkReceipt::Absent, 100, 200, true), (ForkReceipt::Forked, 100, 200, false), (ForkReceipt::Forked, 50, 200, false),
+            (open(None), 100, 200, false), (open(Some(150)), 100, 200, false),
+            (open(None), 50, 200, true), (open(Some(150)), 50, 200, true), (open(Some(200)), 50, 200, false), (open(Some(300)), 50, 200, false),
+        ] {
+            assert_eq!(no_fork_step(receipt, issued_at, 50, now), free, "{receipt:?} issued at {issued_at}");
+        }
+    }
+
+    #[test]
+    fn an_unseen_order_is_ruled_out_only_by_every_receipt_that_could_hold_it() {
+        for (begun, only_here, issued_at, told) in [
+            (false, true, 51, UnseenOrder::NeverAdmitted), (true, true, 51, UnseenOrder::Unsettled),
+            (false, false, 51, UnseenOrder::Unsettled), (false, true, 50, UnseenOrder::Expired), (true, false, 50, UnseenOrder::Expired),
+        ] {
+            assert_eq!(unseen_order_step(begun, only_here, issued_at, 50), told);
+        }
     }
 
     #[test]

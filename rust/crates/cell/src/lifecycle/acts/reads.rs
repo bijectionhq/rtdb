@@ -46,8 +46,10 @@ impl LifecycleActs {
                     return Err(super::birth::fork_id_spent(child));
                 }
                 let birth = birth?;
-                if birth.is_some() && let Some((parent, cut, seal)) = log_cut {
-                    self.heads.verify_fork_log_cut(parent, cut, &seal).await?;
+                match (&birth, log_cut) {
+                    (Some(_), Some((parent, cut, seal))) => self.heads.verify_fork_log_cut(parent, cut, &seal).await?,
+                    (None, Some((parent, ..))) if self.fork_told(child, parent).await? => return Ok(LifecycleReadAnswer::ForkUnsettled),
+                    (_, _) => {}
                 }
                 LifecycleReadAnswer::ForkBirth(birth)
             }
@@ -79,6 +81,14 @@ impl LifecycleActs {
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
             LifecycleRead::LossHolds { db } => LifecycleReadAnswer::LossHolds(self.heads.loss_holds(db).await?),
         })
+    }
+
+    /// Whether anything tells of a fork of `parent` as `child`: its birth record in the cell, its disposition in this pool, or a
+    /// lineage register. The register is read last, because it keeps what the other two lose with a disposal.
+    async fn fork_told(&self, child: Db, parent: Db) -> Result<bool> {
+        Ok(self.records.named(&self.cell, child).await?.is_some()
+            || self.records.fork_disposition(&self.pool, child).await?.is_some()
+            || self.heads.names_fork(parent, child).await?)
     }
 
     /// How the fork `child` ended. A loss says what its successor shares, also before anybody recorded that.

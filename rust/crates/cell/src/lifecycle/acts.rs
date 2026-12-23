@@ -414,6 +414,9 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no later attempt can fork `parent` as `child`: the parent opens no fork edge any more, and no birth image of
     /// `child` stands that a retry could still adopt. An attempt whose edge is open can still finish.
     async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool>;
+    /// Whether the lineage registers tell of a fork of `parent` as `child`, whichever pool holds it: one under way, one that was
+    /// linked, or one that was refused for good. They outlast every receipt.
+    async fn names_fork(&self, parent: Db, child: Db) -> Result<bool>;
     /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
     async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.

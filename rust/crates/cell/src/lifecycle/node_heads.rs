@@ -314,6 +314,8 @@ impl HeadAuthority for NodeHeads {
         self.seats.forks_no_more(parent, child).await
     }
 
+    async fn names_fork(&self, parent: Db, child: Db) -> Result<bool> { self.seats.names_fork(parent, child).await }
+
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         self.seats.require_unused_media(db).await
     }

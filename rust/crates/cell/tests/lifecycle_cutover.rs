@@ -295,6 +295,10 @@ impl HeadAuthority for FakeHeads {
         Ok(self.closed_parents.lock().contains(&parent) && !self.births.lock().contains_key(&child))
     }
 
+    async fn names_fork(&self, _: Db, child: Db) -> Result<bool> {
+        Ok(self.births.lock().contains_key(&child) || self.occupied_children.lock().contains(&child) || self.retired_unborn.lock().contains(&child))
+    }
+
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "used"));
@@ -927,6 +931,45 @@ async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_s
     }
 }
 
+/// A caller may forget the child of a fork that no replay knows, so an absent head and an absent receipt are not enough.
+#[tokio::test]
+async fn a_replayed_fork_is_told_as_none_only_where_nothing_tells_of_it() {
+    use rtdb_cell_records::records::ForkSource;
+
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let stated = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    let (parent, child) = (Db(Uuid::from_u128(240)), Db(Uuid::from_u128(241)));
+    let cut = TerminalCut { position: 9, time_micros: None };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "range".into() };
+    let (none, unsettled) = (LifecycleReadAnswer::ForkBirth(None), LifecycleReadAnswer::ForkUnsettled);
+    let ask = async |desk: &LifecycleDesk, now| desk.replay_fork(&caller, &key, now, &pool, child, (parent, cut, b"seal".to_vec())).await.unwrap();
+
+    let (records, heads, _, _, desk) = harness();
+    assert_eq!(ask(&desk, 1_000).await, none);
+    // The lineage register keeps an attempt of any pool, also one that has no head here.
+    heads.occupied_children.lock().insert(child);
+    assert_eq!(ask(&desk, 1_000).await, unsettled);
+    heads.occupied_children.lock().clear();
+    // The child lives in another pool, and its receipt is there.
+    records.create_named(&cell, child, &NamedRecord {
+        fork_source: Some(ForkSource { parent, cut }), ..NamedRecord::at_birth(None, Some(stated()))
+    }).await.unwrap();
+    assert_eq!(ask(&desk, 1_000).await, unsettled);
+
+    // The order began and was refused because the parent has no birth record yet, so a repeat can still fork it.
+    let (records, _, _, _, desk) = harness();
+    desk.admit(&caller, &key, 1_000, LifecycleRequest::PrepareFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
+    }).await.unwrap_err();
+    assert_eq!(ask(&desk, i64::MAX).await, unsettled, "the key still admits the order");
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&pool).unwrap(), &1_000).await.unwrap();
+    assert_eq!(ask(&desk, 1_000).await, unsettled, "the reservation of the attempt still runs");
+    assert_eq!(ask(&desk, i64::MAX).await, none);
+}
+
 /// The timer of an attempt that stopped ends the reservation. The move that asked for it then learns to take another id.
 #[tokio::test]
 async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spent() {
@@ -1248,6 +1291,9 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         writer_epoch: 1, retry_key: b"s".to_vec(), fence: TerminalCut { position: 5, time_micros: None },
     });
     let named_key = ReceiptKey { issued_at_millis: 4_030, principal: "alice".into(), key: "rest-named".into() };
+    let unavailable = rtdb_cell_records::errors::ACT_OUTCOME;
+    assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap_err().code, unavailable, "no route says which pool took the order");
+    records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), suspended_db, true).await.unwrap();
     assert_eq!(desk.replay_restore(&caller, &named_key, &named).await.unwrap(), None, "a replay starts no restore");
     assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
     let done = desk.admit(&caller, &named_key, 4_030, named.clone()).await.unwrap();
@@ -1303,6 +1349,9 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     // Another suspension stands than the order names. That refusal is not recorded, and a repeat stays open.
     let before = heads.given_up_restores.lock().len();
     desk.admit(&caller, &key("other"), 4_000, order(2, b"later")).await.unwrap_err();
+    records.claim_route(&Cell::new("c1"), "orders", &Pool::new("p1"), db, true).await.unwrap();
+    let begun = desk.replay_restore(&caller, &key("other"), &order(2, b"later")).await.unwrap_err();
+    assert_eq!(begun.code, rtdb_cell_records::errors::ACT_OUTCOME, "the order began, and its receipt has no outcome");
     let other = desk.admit(&caller, &key("other"), 4_001, order(2, b"later")).await.unwrap_err();
     assert!(!other.is_without_effect());
     assert_eq!(heads.given_up_restores.lock().len(), before);
@@ -1310,6 +1359,10 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     assert!(heads.heads.lock()[&db].3.is_suspended());
     desk.admit(&caller, &key("good"), 4_002, order(2, b"s")).await.unwrap();
     assert!(!heads.heads.lock()[&db].3.is_suspended());
+
+    records.receipt_watermarks().create(&records.receipt_watermark_key(&Pool::new("p1")).unwrap(), &4_000).await.unwrap();
+    let expired = desk.replay_restore(&caller, &key("never"), &order(2, b"never")).await.unwrap_err();
+    assert_eq!(expired.code, rtdb_cell_records::errors::receipt_expired().code, "the receipt of an expired key may be gone");
 }
 
 #[tokio::test]

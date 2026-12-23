@@ -1212,6 +1212,15 @@ pub async fn recorded_forks(store: &UnitStore, database: Uuid) -> Result<Recorde
     Ok(RecordedForks { forks, closed: observed.opens_no_edge() })
 }
 
+/// Whether anything tells of a fork of `parent` as `child`: an attempt under way, a child that was linked, or a birth that was
+/// refused for good. The parent's edges are read first, because an edge goes only after its child is linked or refused.
+pub async fn names_fork(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
+    let observed = lineage(store, parent).await?;
+    if observed.edges.contains_key(&edge_key(child)) || observed.child_edit.is_some_and(|edit| edit.child == child) { return Ok(true); }
+    let own = lineage(store, child).await?;
+    Ok(own.parent().is_some() || own.birth_refused())
+}
+
 /// Spends the id of a birth attempt that recorded its parent and stopped before its link, once the parent is closed and no
 /// edge of the attempt is open: nothing can link it any more. Answers false, and changes nothing, for any other child.
 pub async fn forget_unborn(store: &UnitStore, child: Uuid) -> Result<bool> {
@@ -2144,10 +2153,13 @@ mod tests {
         assert_eq!(recorded.forks.keys().copied().collect::<Vec<_>>(), [born, attempted]);
         assert_eq!(recorded.forks[&born].map(|parent| parent.birth), Some(FORK));
         assert_eq!(recorded.forks[&attempted], None);
+        for child in [born, disposed, attempted] { assert!(names_fork(&store, parent, child).await.unwrap(), "{child}"); }
+        assert!(!names_fork(&store, parent, Uuid::from_u128(6)).await.unwrap());
 
         // The deadline of the edge refuses the birth for good.
         settle_expired_edges(&store, parent, Timestamp(2_000)).await.unwrap();
         assert_eq!(recorded_forks(&store, parent).await.unwrap().forks.into_keys().collect::<Vec<_>>(), [born]);
+        assert!(names_fork(&store, parent, attempted).await.unwrap(), "a birth that was refused for good is not one that never was");
     }
 
     #[tokio::test]

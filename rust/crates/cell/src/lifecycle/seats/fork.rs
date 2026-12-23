@@ -106,6 +106,12 @@ impl Seats {
         rtdb_lineage::lineage::recorded_forks(buffers.object_store().as_ref(), db.0).await
     }
 
+    /// Whether the lineage registers tell of a fork of `parent` as `child`, whichever pool holds it.
+    pub async fn names_fork(&self, parent: Db, child: Db) -> Result<bool> {
+        let buffers = self.databases.opener().buffers();
+        rtdb_lineage::lineage::names_fork(buffers.object_store().as_ref(), parent.0, child.0).await
+    }
+
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
     /// parent cut), arms the fork expiry and edge markers, stages the birth root under a fork-staging

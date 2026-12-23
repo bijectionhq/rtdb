@@ -751,7 +751,7 @@ message Refusal {
     // holds another time. Nothing was applied; the request is invalid as sent.
     Empty pin_conflict = 37;
     NameTaken name_taken = 38;
-    // A replay found no decision under the retry key: nothing was decided.
+    // Nothing was decided, and RTDB knows it. What it cannot tell is unavailable instead. The request says what this rules out.
     Empty no_decision = 39;
     HeadMoved head_moved = 40;
     NotForkedAt not_forked_at = 41;
