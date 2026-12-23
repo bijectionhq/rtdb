@@ -44,18 +44,19 @@ fn kept(reason: impl std::fmt::Display) -> Anomaly {
 ///
 /// An entry that is damaged for good is named by its position and by what of it still opens, and raises an incident of its
 /// own. It must not keep the database: the files of the family would then outlive every deadline for one that nobody can read.
+/// A refusal that can pass ends the reading instead, because the record is stored once and would lack what a later pass finds.
 async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published: u64) -> Result<Vec<NamedErase>> {
     let (store, domain) = (storage.store().as_ref(), storage.domain_name());
     let mut named = Vec::new();
     for position in erase_ledger::listed(store, domain, database).await?.into_iter().filter(|&position| position > published) {
         let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
             Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
-            Err(error) if matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_)) => {
+            Err(error) if lost_for_good(&error) => {
                 ErasureIncident::LedgerShort {
                     issuer: database, code: error.code.name.to_owned(),
                     refusal: format!("The entry at {position} cannot be read. {}", error.message.clone().unwrap_or_default()),
                 }.raise(storage.incidents());
-                let entry = erase_ledger::written_entry(store, domain, database, position).await.ok().flatten();
+                let entry = still_opens(erase_ledger::written_entry(store, domain, database, position).await)?;
                 (entry, None, Some(error.code.name.to_owned()))
             }
             Err(error) => return Err(error),
@@ -76,6 +77,19 @@ async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published
         });
     }
     Ok(named)
+}
+
+/// Whether no later read of a ledger entry can end otherwise.
+fn lost_for_good(error: &Anomaly) -> bool {
+    matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_))
+}
+
+/// What of a damaged entry still opens: nothing, once it is lost for good.
+fn still_opens<T>(read: Result<Option<T>>) -> Result<Option<T>> {
+    match read {
+        Err(error) if lost_for_good(&error) => Ok(None),
+        read => read,
+    }
 }
 
 /// Whether the stored incident of `database` flags every relative.
@@ -215,4 +229,13 @@ impl Collector {
             })),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() {
+    let refused = |code| Err::<Option<u8>, _>(Anomaly::from_code(code, "refused"));
+    assert_eq!(still_opens(refused(crate::errors::ERASE_JOB)).unwrap(), None);
+    assert_eq!(still_opens(refused(crate::errors::SEAL_UNAVAILABLE)).unwrap_err().code, crate::errors::SEAL_UNAVAILABLE);
+    assert_eq!(still_opens(Ok(Some(5))).unwrap(), Some(5));
 }
