@@ -317,19 +317,12 @@ impl Authority {
         }
         if let Some(seat) = self.db_log.seat() {
             let segment = seat.segment();
-            if matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })
-                && self.next == segment.genesis.base
-                && self.next != Lsn(1)
-            {
+            if self.next == segment.genesis.base {
                 let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
                 // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
-                let opens_with_boundary = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }))
-                    || matches!(
-                        first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?,
-                        Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, .. })
-                            if end.0 == segment.genesis.predecessor_end().0
-                    );
-                if !opens_with_boundary {
+                let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }));
+                let cut = first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?;
+                if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_value::coord::Lsn(self.next.0), fork, cut) {
                     return Err(AttemptError::BeforeAppend(order_error(
                         "A segment that continues a sealed one must open with its boundary cut",
                     )));

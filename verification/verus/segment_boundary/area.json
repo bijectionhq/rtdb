@@ -81,6 +81,8 @@
     "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
     "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::SegmentStart::admits": "rust/crates/tx/src/replay/cut.rs",
+    "proof::laws::admitted_opening": "verification/verus/segment_boundary/laws.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_limit": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -1399,6 +1401,40 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_refuses_a_fork_that_opens": {
+      "defect": "A fork whose earlier opening sealed a segment and wrote nothing can never write its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "            None => true,\n        }\n    }\n\n    /// Position",
+          "replace": "            None => !self.continues,\n        }\n    }\n\n    /// Position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_opens_with_any_cut": {
+      "defect": "A segment opens with a cut at another end, which every replay refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "Some(end) => opens(end, cut),",
+          "replace": "Some(_) => cut.is_some(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]

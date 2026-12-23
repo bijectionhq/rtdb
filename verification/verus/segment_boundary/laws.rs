@@ -199,6 +199,22 @@ pub fn opening_at_prefix(
     assert(empty ==> 0 < base.0 && applied.0 < u64::MAX);
 }
 
+/// A writer refuses the first record of a segment exactly if replay would. A record anywhere else, and a fork's genesis,
+/// passes, so this rule closes no database that still can write.
+pub fn admitted_opening(base: Lsn, continues: bool, at: Lsn, fork: bool, cut: Option<FlushCut>) {
+    let start = crate::cut::segment_start(base, continues);
+    let admitted = start.admits(at, fork, cut);
+    match start.locate(at).required(at, fork) {
+        Some(end) => {
+            let read = opens(end, cut);
+            assert(admitted == read);
+        },
+        None => { assert(admitted); },
+    }
+    assert(fork || at.0 != base.0 || !continues ==> admitted);
+    assert(!fork && at.0 == base.0 && continues && at.0 > 1 && cut is None ==> !admitted);
+}
+
 // The writer may emit a boundary precisely when its observed prefix,
 // current segment and promised end agree. The seated reader must then
 // parse this actual section and recover its local frozen key if compatible.

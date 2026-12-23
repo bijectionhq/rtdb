@@ -126,6 +126,20 @@ impl SegmentStart {
         Ok(OwnTip { base: self.base, at: Lsn(next), through_tx })
     }
 
+    /// Whether a record with `cut` can stand at `at`: the first record of a segment that continues a sealed one is the
+    /// boundary cut at its end, or it installs a birth (`fork`). A writer asks this before it sends, by the rules that every
+    /// replay of the record asks.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (fork || at.0 <= 1 || at.0 != self.genesis().0 || !self.genesis().1
+            || (cut matches Some(FlushCut::Boundary { end, .. }) && end.0 + 1 == at.0)),
+    ))]
+    pub fn admits(self, at: Lsn, fork: bool, cut: Option<FlushCut>) -> bool {
+        match self.locate(at).required(at, fork) {
+            Some(end) => opens(end, cut),
+            None => true,
+        }
+    }
+
     /// Position a record using the same physical base as the writer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if at.0 < self.genesis().0 { FrameSegment::Unknown }

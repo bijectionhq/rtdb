@@ -210,7 +210,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the first record of a continuing segment is its boundary cut or a fork's genesis": "let opens_with_boundary = matches!\\(first\\.genesis, Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ \\.\\. \\}\\)\\)\\s*\\|\\| matches!\\(\\s*first\\.entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::FlushCut>\\(\\)"
+        "the first record of a continuing segment is its boundary cut or a fork's genesis": "let fork = matches!\\(first\\.genesis, Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ \\.\\. \\}\\)\\);\\s*let cut = first\\.entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::FlushCut>\\(\\)\\.map_err\\(AttemptError::Local\\)\\?;\\s*if !rtdb_tx::replay::SegmentStart::of\\(&segment\\.genesis\\)\\.admits\\(rtdb_value::coord::Lsn\\(self\\.next\\.0\\), fork, cut\\) \\{\\s*return Err"
       }
     },
     {

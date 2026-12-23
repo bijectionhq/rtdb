@@ -2502,6 +2502,23 @@ mod schema_admission_tests {
     use rtdb_history::admission::SchemaAdmitted;
 
     #[test]
+    fn a_continuing_segment_opens_with_its_boundary_cut_or_a_birth() {
+        use super::cut;
+        use rtdb_fold_persisted::sections::FlushCut;
+        use rtdb_value::coord::Lsn;
+
+        let boundary = |end| Some(FlushCut::Boundary { end: Lsn(end), through_tx: None });
+        let continues = cut::segment_start(Lsn(10), true);
+        assert!(continues.admits(Lsn(10), false, boundary(9)));
+        assert!(!continues.admits(Lsn(10), false, boundary(8)));
+        assert!(!continues.admits(Lsn(10), false, None));
+        assert!(continues.admits(Lsn(10), true, None));
+        assert!(continues.admits(Lsn(11), false, None));
+        assert!(cut::segment_start(Lsn(10), false).admits(Lsn(10), false, None));
+        assert!(cut::segment_start(Lsn(1), true).admits(Lsn(1), false, None));
+    }
+
+    #[test]
     fn own_cut_binds_a_nonempty_committed_batch_to_the_frozen_head() {
         use super::{BoundaryError, FrameSegment, OwnError, cut};
         use logkeeper_contract::{BatchSeal, Lsn as Physical, MAX_APPEND_RECORDS, Signature};
