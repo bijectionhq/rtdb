@@ -5756,6 +5756,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-proto",
  "logkeeper-testkit",
+ "lz4_flex",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
@@ -5795,6 +5796,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]

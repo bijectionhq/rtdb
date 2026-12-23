@@ -1,0 +1,132 @@
+//! A search for markers in stored bytes. It knows no format of RTDB: it only decompresses what looks compressed.
+//!
+//! A marker is found by any [`WINDOW`] of its bytes, so a stored form that cuts it into pieces of that length or longer
+//! does not hide it. It is searched as it is, in hex, in base64 and by its SHA-256 digest.
+
+use std::{collections::{BTreeSet, HashMap}, io::Read};
+
+use sha2::{Digest, Sha256};
+
+const WINDOW: usize = 8;
+/// How many compressed layers are opened inside each other.
+const LAYERS: usize = 4;
+/// The most bytes that one compressed frame is opened to.
+const OPENED: u64 = 64 << 20;
+const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+const LZ4: [u8; 4] = [0x04, 0x22, 0x4d, 0x18];
+const BASE64: [&[u8; 64]; 2] = [
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+];
+
+pub struct Needles {
+    windows: HashMap<[u8; WINDOW], BTreeSet<String>>,
+    /// Whether a window begins with these two bytes, so that long runs of other bytes are passed fast.
+    starts: Vec<bool>,
+}
+
+impl Default for Needles {
+    fn default() -> Self { Self { windows: HashMap::new(), starts: vec![false; 1 << 16] } }
+}
+
+impl Needles {
+    /// Searches for `marker` under `name`, and for its digest under `name` and "digest".
+    pub fn text(&mut self, name: &str, marker: &[u8]) {
+        self.raw(name, marker);
+        self.digest(&format!("{name} digest"), Sha256::digest(marker).as_slice());
+    }
+
+    /// Searches for the bytes of a digest, whole or shortened.
+    pub fn digest(&mut self, name: &str, digest: &[u8]) { self.raw(name, digest); }
+
+    /// Searches for an eight-byte number in both byte orders, and as an ordered key writes it.
+    pub fn number(&mut self, name: &str, bits: u64) {
+        let sign = 1 << 63;
+        for form in [bits.to_le_bytes(), bits.to_be_bytes(), (bits ^ sign).to_be_bytes()] { self.exact(name, &form); }
+    }
+
+    /// Searches for a list of four-byte numbers in both byte orders. Two that follow each other are found.
+    pub fn numbers(&mut self, name: &str, values: &[f32]) {
+        self.exact(name, &values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>());
+        self.exact(name, &values.iter().flat_map(|value| value.to_be_bytes()).collect::<Vec<_>>());
+    }
+
+    fn raw(&mut self, name: &str, bytes: &[u8]) {
+        self.exact(name, bytes);
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.exact(name, hex.as_bytes());
+        self.exact(name, hex.to_uppercase().as_bytes());
+        for alphabet in BASE64 {
+            // The digits depend on where the marker begins in a group of three bytes.
+            for start in 0..3 {
+                let whole = &bytes[start..];
+                let digits: Vec<u8> = whole.chunks_exact(3).flat_map(|group| {
+                    let bits = u32::from_be_bytes([0, group[0], group[1], group[2]]);
+                    [18, 12, 6, 0].map(|shift| alphabet[(bits >> shift) as usize & 63])
+                }).collect();
+                self.exact(name, &digits);
+            }
+        }
+    }
+
+    fn exact(&mut self, name: &str, bytes: &[u8]) {
+        assert!(bytes.len() >= WINDOW, "{name} is too short to be told from chance");
+        for window in bytes.windows(WINDOW) {
+            self.starts[start_of(window)] = true;
+            self.windows.entry(window.try_into().unwrap()).or_default().insert(name.to_owned());
+        }
+    }
+
+    /// The names of the markers that `bytes` hold, in a compressed part of them too.
+    pub fn found_in(&self, bytes: &[u8]) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        self.search(bytes, LAYERS, &mut found);
+        found
+    }
+
+    fn search(&self, bytes: &[u8], layers: usize, found: &mut BTreeSet<String>) {
+        for window in bytes.windows(WINDOW) {
+            if self.starts[start_of(window)] && let Some(names) = self.windows.get(window) { found.extend(names.iter().cloned()); }
+        }
+        if layers == 0 { return; }
+        for (at, magic) in bytes.windows(4).enumerate() {
+            let mut opened = Vec::new();
+            // A frame that ends early or in error still gave what came before.
+            if magic == ZSTD {
+                let Ok(decoder) = zstd::stream::read::Decoder::with_buffer(&bytes[at..]) else { continue };
+                let _ = decoder.single_frame().take(OPENED).read_to_end(&mut opened);
+            } else if magic == LZ4 {
+                let _ = lz4_flex::frame::FrameDecoder::new(&bytes[at..]).take(OPENED).read_to_end(&mut opened);
+            }
+            if !opened.is_empty() { self.search(&opened, layers - 1, found); }
+        }
+    }
+}
+
+fn start_of(window: &[u8]) -> usize { usize::from(u16::from_be_bytes([window[0], window[1]])) }
+
+#[test]
+fn a_marker_is_found_in_every_form_that_the_search_names() {
+    let marker = b"q7w8e9r0t1y2u3i4o5p6a7s8d9f0g1h2";
+    let mut needles = Needles::default();
+    needles.text("marker", marker);
+    needles.number("number", 0x3ff1_2345_6789_abcd);
+    let holds = |bytes: &[u8], name: &str| needles.found_in(bytes).contains(name);
+    let around = |bytes: &[u8]| [b"before".as_slice(), bytes, b"after"].concat();
+
+    assert!(needles.found_in(b"a page that holds nothing of the marker").is_empty());
+    assert!(holds(&around(&marker[5..13]), "marker"), "a piece");
+    assert!(!holds(&around(&marker[5..12]), "marker"), "a shorter piece is not told from chance");
+    let hex: String = marker.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert!(holds(&around(hex.as_bytes()), "marker"));
+    // The base64 form of the first twelve bytes of the marker.
+    assert!(holds(b"cTd3OGU5cjB0MXky", "marker"));
+    assert!(holds(&around(&Sha256::digest(marker)[..16]), "marker digest"), "a shortened digest");
+    assert!(holds(&around(&0x3ff1_2345_6789_abcd_u64.to_le_bytes()), "number"));
+
+    let packed = zstd::bulk::compress(&around(marker), 1).unwrap();
+    assert!(holds(&around(&packed), "marker"));
+    let mut twice = lz4_flex::frame::FrameEncoder::new(Vec::new());
+    std::io::Write::write_all(&mut twice, &around(&packed)).unwrap();
+    assert!(holds(&around(&twice.finish().unwrap()), "marker"), "a frame inside a frame");
+}

@@ -14,6 +14,8 @@ use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
 use super::*;
 use crate::pipeline::writer::TransactionOrder;
 
+mod erased_everywhere;
+
 crate::pipeline::test_support::cases::typed_submission_fixture!();
 
 /// The erasure unit the versions an erase reaches carry.

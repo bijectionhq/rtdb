@@ -12,6 +12,7 @@ use rtdb_value::unit_digest::GenerationUnit;
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
+mod erased_everywhere;
 
 fn complete<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);

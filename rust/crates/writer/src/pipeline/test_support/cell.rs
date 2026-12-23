@@ -135,6 +135,38 @@ pub struct Cell {
     pub keys: Arc<LocalKeyService>,
 }
 
+/// The recovery region's copies of the domain's objects, each at the key where the leaf of the domain stores it.
+#[derive(Clone)]
+pub struct RegionCopies(pub Arc<MemoryBlobStore>);
+
+#[async_trait::async_trait]
+impl rtdb_unit_store::unit_store::RecoveryCopies for RegionCopies {
+    fn bucket_name(&self) -> &str { "recovery" }
+
+    async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
+        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        if let rtdb_blob::CreateOutcome::Occupied = self.0.create(&stored, sealed.clone()).await?
+            && self.read(key).await?.is_some_and(|copy| copy != sealed)
+        {
+            return Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()));
+        }
+        Ok(())
+    }
+
+    async fn read(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<bytes::Bytes>> {
+        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        Ok(self.0.get_tagged(&stored, &rtdb_blob::ReadContext::foreground()).await?.map(|(copy, _)| copy))
+    }
+
+    async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
+        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        if let Some((_, tag)) = self.0.get_tagged(&stored, &rtdb_blob::ReadContext::foreground()).await? {
+            self.0.delete_tagged(&stored, &tag).await?;
+        }
+        Ok(())
+    }
+}
+
 /// The units a provider `leaf` holds, opened under `keyrings` and `tier` as another node would open them.
 pub fn open_leaf(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>, tier: PlaintextTier) -> UnitStore {
     let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
@@ -218,21 +250,27 @@ impl Cell {
 
     pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease)
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, None)
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease)
+            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease, None)
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), None)
+    }
+
+    /// A cell whose units are sealed under `keyrings`, leased on `lease`, and which ships its history to `copies`.
+    pub fn with_recovery_region(keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>, copies: RegionCopies) -> Self {
+        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, lease, Some(copies))
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -243,7 +281,12 @@ impl Cell {
     fn with_secrets(
         limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
+        copies: Option<RegionCopies>,
     ) -> Self {
+        let shipping = |units: UnitStore| match &copies {
+            Some(copies) => units.with_recovery_history(copies.clone()),
+            None => units,
+        };
         let leaf = MemoryBlobStore::new("test");
         let (reads, faults) = (Probe::new(), Probe::new());
         let (opened, retirement) = leaf.open_decorated(&StorageRoot::root(), |blob| reads.decorate(blob))
@@ -258,6 +301,7 @@ impl Cell {
         ));
         let (faulty_units, faulted_spaces) = UnitStore::open_provider(faulted, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over the leaf");
+        let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);

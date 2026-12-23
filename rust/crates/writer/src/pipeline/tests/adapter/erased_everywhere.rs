@@ -1,0 +1,541 @@
+//! One question about the whole system: once an erase has its receipt, does any stored byte still give back what was erased?
+//!
+//! A database with every kind of table and index holds a marker of its own in each key and value of one unit. Each schedule
+//! shapes its history in another way, erases the unit and waits for the receipt. Then everything that is stored is read, in
+//! both regions and under the keys of either one: the objects as they lie and as far as a key opens them, the registers,
+//! the heads, the records of each log, and the files of the keepers. [`scan`] searches it and knows no format.
+//!
+//! Two things show that the search is not blind. Before the erase it finds every marker, and after the receipt it still finds
+//! the one of the row that is kept. One schedule leaves out a pass that a receipt needs, and the search finds what is left.
+//!
+//! What it cannot see:
+//! - A value that is stored only in a computed form: a quantised vector, a sum, a sketch, a filter, a bit-packed or delta
+//!   coded column, a piece of a key that is shorter than the window of the search.
+//! - A keyed digest, and a plain digest over more than the marker, except the address of a unit, which it knows.
+//! - A record in the files of a keeper, which is sealed. The log is read as far as its feed serves it.
+//! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
+//! - The memory of a process, its caches, spilled files, metrics and messages.
+//! - An answer that the server holds for a client: no session runs here.
+//! - A row that the unit filter of its file leaves out, which stays until a merge reads the file.
+//! - What a client, a backup or a provider that keeps old versions has.
+
+mod scan;
+
+use std::collections::BTreeMap;
+
+use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
+use rtdb_fold_persisted::persisted::history::ForkFrom;
+use rtdb_keys::memory::ManualLeaseClock;
+use rtdb_typed::{
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+    instant::{self, Op, Sample},
+    model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
+};
+use rtdb_unit_store::unit_store::PlaintextTier;
+use rtdb_value::{labels::{ReaderScope, Visibility, WriteLabels}, unit_digest::UnitDigest};
+
+use super::*;
+use crate::test_support::cell::RegionCopies;
+use scan::Needles;
+
+const DAY: i64 = 86_400_000_000;
+
+/// The markers that are text. Each is the whole key or value that its name says, or lies in the middle of it.
+const TEXTS: [&str; 17] = [
+    "row.key", "row.value", "row.blob", "row.text", "row.next", "pair.key", "gone.key", "gone.value", "slice.place", "slice.key",
+    "slice.value", "series.place", "series.id", "series.value", "series.label", "claim.subject", "claim.carrier",
+];
+const FORK_TEXTS: [&str; 2] = ["fork.key", "fork.value"];
+const NUMBERS: [&str; 3] = ["row.lon", "row.lat", "row.amount"];
+/// What an erase leaves by design. The ledger and the closed-unit set know an erased unit by its address digest. The key of
+/// a row is an address and no content (guarantee `LogicalErasure` of `spec/rtdb.allium`). The place, id and label of a
+/// sample are not here: an erase takes them.
+const STAYS: [&str; 9] = [
+    "unit address", "claim.unit address", "row.key", "pair.key", "gone.key", "slice.place", "slice.key", "fork.key", "claim.subject",
+];
+const KEPT: &str = "kept.value";
+
+#[derive(Clone, Copy, Debug)]
+enum ForkAt { Head, BeforeTheRewrite, ValidTime }
+
+#[derive(Clone, Copy, Debug)]
+struct Schedule {
+    seed: u64,
+    fork: Option<ForkAt>,
+    archive: bool,
+    restore: bool,
+}
+
+struct Markers { seed: u64 }
+
+impl Markers {
+    fn digest(&self, name: &str) -> [u8; 32] { Sha256::digest([&self.seed.to_be_bytes()[..], name.as_bytes()].concat()).into() }
+
+    /// 32 letters and digits that only `name` has under this seed.
+    fn text(&self, name: &str) -> String {
+        self.digest(name).iter().map(|byte| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[usize::from(byte % 36)])).collect()
+    }
+
+    fn bytes(&self, name: &str) -> Vec<u8> { self.text(name).into_bytes() }
+
+    fn number(&self, name: &str) -> u64 { u64::from_be_bytes(*self.digest(name).first_chunk().unwrap()) }
+
+    /// A number in `(0, limit)` that needs every bit of its fraction.
+    fn degrees(&self, name: &str, limit: f64) -> f64 { (self.number(name) >> 11 | 1) as f64 / (1_u64 << 53) as f64 * limit }
+
+    fn amount(&self) -> i64 { (self.number("row.amount") >> 5 | 1 << 58) as i64 }
+
+    fn embedding(&self) -> Vec<f32> {
+        self.digest("row.embedding")[..16].chunks_exact(4)
+            .map(|part| (u32::from_be_bytes(part.try_into().unwrap()) >> 8 | 1) as f32 / (1 << 24) as f32).collect()
+    }
+
+    fn unit(&self) -> Vec<u8> { [b"unit/".as_slice(), &self.bytes("unit")].concat() }
+
+    fn claimed_unit(&self) -> [u8; 10] { *self.digest("claim.unit").first_chunk().unwrap() }
+
+    /// A value of several pages with its marker in the middle.
+    fn blob(&self) -> Vec<u8> {
+        let mut blob: Vec<u8> = (0..200_000_u32).map(|at| (at.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        blob.splice(100_000..100_000, self.bytes("row.blob"));
+        blob
+    }
+
+    fn needles(&self, claimed: &BoundUnit) -> Needles {
+        let mut needles = Needles::default();
+        for name in TEXTS.into_iter().chain(FORK_TEXTS).chain([KEPT, "unit"]) { needles.text(name, &self.bytes(name)); }
+        needles.digest("row.key digest", &Sha256::digest(adapter_key(&self.bytes("row.key"))));
+        needles.digest("unit digest", &Sha256::digest(self.unit()));
+        needles.text("claim.unit", &self.claimed_unit());
+        needles.digest("claim.unit digest", &Sha256::digest(claimed.bytes()));
+        needles.digest(STAYS[0], &UnitDigest::of(&self.unit()).0);
+        needles.digest(STAYS[1], &UnitDigest::of(&claimed.bytes()).0);
+        needles.number("row.lon", self.degrees("row.lon", 170.0).to_bits());
+        needles.number("row.lat", self.degrees("row.lat", 80.0).to_bits());
+        needles.number("row.amount", self.amount() as u64);
+        needles.numbers("row.embedding", &self.embedding());
+        needles
+    }
+}
+
+async fn keyrings(
+    first: &Arc<keyhome::MemoryKeyBucket>, second: &Arc<keyhome::MemoryKeyBucket>, kms: &Arc<keyhome::MemoryKms>, lease: &Arc<ManualLeaseClock>,
+) -> Arc<UnitKeyrings> {
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", first.clone(), second.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms.clone(), lease.clone()));
+    Arc::new(UnitKeyrings::with_clock(lineages, lease.clone()))
+}
+
+/// A cell with a recovery region: its own bucket of keys and its own copies of the history.
+struct World {
+    cell: Cell,
+    lease: Arc<ManualLeaseClock>,
+    kms: Arc<keyhome::MemoryKms>,
+    serving: Arc<keyhome::MemoryKeyBucket>,
+    recovery: Arc<keyhome::MemoryKeyBucket>,
+    copies: Arc<MemoryBlobStore>,
+    /// The root and its forks.
+    members: Vec<Uuid>,
+}
+
+impl World {
+    async fn open() -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));
+        let (serving, recovery) = (Arc::new(keyhome::MemoryKeyBucket::new("serving")), Arc::new(keyhome::MemoryKeyBucket::new("recovery")));
+        let copies = MemoryBlobStore::new("copies");
+        let keys = keyrings(&serving, &recovery, &kms, &lease).await;
+        let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));
+        cell.create(DATABASE).await;
+        Self { cell, lease, kms, serving, recovery, copies, members: vec![DATABASE] }
+    }
+
+    /// Everything that is stored, with the name of where it lies. A name of an object is a stored byte too.
+    async fn stored(&self) -> Vec<(String, Vec<u8>)> {
+        let ctx = rtdb_blob::ReadContext::foreground();
+        let homes = [
+            ("serving", keyrings(&self.serving, &self.recovery, &self.kms, &self.lease).await),
+            ("recovery", keyrings(&self.recovery, &self.serving, &self.kms, &self.lease).await),
+        ];
+        let mut stored = Vec::new();
+        for (region, leaf) in [("serving", &self.cell.leaf), ("recovery", &self.copies)] {
+            for meta in rtdb_blob::list_all(leaf.as_ref(), None, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ctx).await.unwrap() {
+                let place = format!("{region} object {}", meta.key);
+                stored.push((format!("name of {place}"), meta.key.to_string().into_bytes()));
+                stored.push((place, leaf.read(&meta.key, None, &ctx).await.unwrap().to_vec()));
+            }
+            for (home, keys) in &homes {
+                let units = open_leaf(leaf, Arc::clone(keys), PlaintextTier::Off);
+                for unit in units.list(None).await.unwrap() {
+                    if !rtdb_unit_store::unit_name::is_unit(&unit.key) { continue; }
+                    let place = format!("{region} unit {} under the {home} keys", unit.key);
+                    stored.extend(opened(&units, &unit.key).await.into_iter().map(|part| (place.clone(), part)));
+                }
+            }
+        }
+        let marks = self.cell.marks_space();
+        for meta in marks.list_all(None, &ctx).await.unwrap() {
+            let Some((bytes, _)) = marks.get_tagged(&meta.key, &ctx).await.unwrap() else { continue };
+            stored.push((format!("name of register {}", meta.key), meta.key.to_string().into_bytes()));
+            stored.push((format!("register {}", meta.key), bytes.to_vec()));
+        }
+        for &member in &self.members {
+            let head = self.cell.logs.keepers().head_bytes(&self.cell.logs.parent_ref(member)).await.expect("a member has a head");
+            stored.push((format!("head of {member}"), head.to_vec()));
+            for (home, keys) in &homes { self.log_of(member, home, keys, &mut stored).await; }
+        }
+        files_under(self.cell.logs.keepers().media().expect("the keepers write files"), &mut stored);
+        stored
+    }
+
+    /// The records that the log of `member` still serves, each as it is stored and as `keys` open it.
+    async fn log_of(&self, member: Uuid, home: &str, keys: &Arc<UnitKeyrings>, stored: &mut Vec<(String, Vec<u8>)>) {
+        let keys = rtdb_unit_store::record_payload::RecordKeys::new(
+            Arc::clone(keys), rtdb_keys::names::LineageId(DATABASE.into_bytes()), member,
+        );
+        for position in 1..=self.cell.committed(member).await.0 {
+            let record = match self.cell.logs.record(member, Lsn(position)).await {
+                Ok(Some(record)) => record,
+                Ok(None) => continue,
+                Err(error) if error.code.name == "rtdb.cell-logs/below-root" => continue,
+                Err(error) => panic!("record {position} of {member}: {error}"),
+            };
+            let place = format!("record {position} of {member} under the {home} keys");
+            let frame = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap();
+            let header = &frame.opening.header;
+            let address = header.coordinates().unwrap().address(Lsn(position)).unwrap();
+            if let Some(payload) = keys.open(address, header, &record.plain_commit, frame.ciphertext).await.unwrap() {
+                stored.push((place.clone(), payload.plaintext().to_vec()));
+            }
+            stored.push((place, record.bytes.to_vec()));
+        }
+    }
+
+    /// Where each marker is found, by its name.
+    async fn found(&self, needles: &Needles) -> BTreeMap<String, BTreeSet<String>> {
+        let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (place, bytes) in self.stored().await {
+            for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
+        }
+        found
+    }
+
+    async fn park(&self, mut writer: WriterCore) {
+        let mut lifecycle = writer.seat_lifecycle();
+        let parked = lifecycle.park_cold().await.unwrap();
+        lifecycle.seal_parked(parked).await.unwrap();
+    }
+
+    /// Runs what a cell runs after the erase at `position` of the root, until its receipt says that the unit is purged. The
+    /// databases that `without_passes` names run no erase pass of their own. Answers whether the receipt came.
+    async fn settle(&self, position: u64, without_passes: &[Uuid]) -> bool {
+        let cell = &self.cell;
+        let marks = cell.storage.masking_marks().unwrap();
+        for _ in 0..10 {
+            for &db in self.members.iter().filter(|db| !without_passes.contains(db)) {
+                Collector::over(&cell.passes, cell.keeper_time(db)).run_erasures(db).await.unwrap();
+            }
+            for &db in &self.members {
+                let mut writer = cell.writer(db, 1).await;
+                writer.erasure_work().hold_family_closure().await.unwrap();
+                writer.forks().retained_root(None).await.unwrap();
+                cell.logs.compact_all(db, &mut writer).await.unwrap();
+                self.park(writer).await;
+            }
+            // Longer than every lease. All rounds together stay inside the history window, so that no row leaves by its age.
+            cell.at(cell.time.load(Ordering::SeqCst) + 100_000_000_000);
+            cell.past_lease();
+            for &db in &self.members {
+                Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement)
+                    .collect_db(&cell.logs.observer(db)).await.unwrap();
+            }
+            for &issuer in &self.members {
+                // An erase of the root reaches every member. The entry with which a fork resolves it names the fork alone.
+                let reached = if issuer == DATABASE { self.members.clone() } else { vec![issuer] };
+                for at in rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap() {
+                    for &member in &reached {
+                        let collector = Collector::over(&cell.passes, cell.keeper_time(issuer));
+                        let log = cell.logs.observer(member);
+                        collector.review_frames(&log, issuer, at).await.unwrap();
+                        collector.review_images(&log, issuer, at).await.unwrap();
+                    }
+                }
+            }
+            let records = rtdb_erasure::settlement::ErasureRecords::new(cell.store.as_ref(), "test", DATABASE, Some(marks));
+            if records.purge_landed(position).await.unwrap() { return true; }
+        }
+        false
+    }
+
+    /// What still holds the erase at `position`, for the message of a test that waits for its receipt.
+    async fn held(&self, position: u64) -> String {
+        let mut held = String::new();
+        for &member in &self.members {
+            let collector = Collector::over(&self.cell.passes, self.cell.keeper_time(DATABASE));
+            let log = self.cell.logs.observer(member);
+            held += &format!("{member}: frames {:?}, images {:?}; ",
+                collector.review_frames(&log, DATABASE, position).await, collector.review_images(&log, DATABASE, position).await);
+        }
+        held
+    }
+}
+
+/// The parts of `unit` that its keys still open. A value can cross a page, so pages that follow each other are one part.
+async fn opened(units: &UnitStore, unit: &rtdb_blob::key::ObjectKey) -> Vec<Vec<u8>> {
+    use rtdb_blob::error::Error;
+
+    // Any other error would make the search blind without a word.
+    let gone = |error: &Error| matches!(error, Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } | Error::ErasedUnderView);
+    let header = match units.header_of(unit).await {
+        Ok(header) => header,
+        Err(error) if gone(&error) => return Vec::new(),
+        Err(error) => panic!("{unit}: {error}"),
+    };
+    let reader = units.unit_reader(unit).await.unwrap();
+    let mut parts = vec![Vec::new()];
+    for page in 0..header.page_count() {
+        match reader.read(reader.page_range(page).unwrap()).await {
+            Ok(bytes) => parts.last_mut().unwrap().extend_from_slice(&bytes),
+            Err(error) if gone(&error) => parts.push(Vec::new()),
+            Err(error) => panic!("page {page} of {unit}: {error}"),
+        }
+    }
+    parts
+}
+
+fn files_under(directory: &std::path::Path, stored: &mut Vec<(String, Vec<u8>)>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files_under(&path, stored);
+        } else if let Ok(bytes) = std::fs::read(&path) {
+            // A keeper can drop a segment while it is listed.
+            stored.push((format!("keeper file {}", path.display()), bytes));
+        }
+    }
+}
+
+fn slices() -> TableName { TableName::new("app", "slices").unwrap() }
+
+fn samples() -> TableName { TableName::new("app", "samples").unwrap() }
+
+/// The adapter table with a column and an index of each kind, and a total that keeps what an erase takes.
+fn every_index() -> TableDef {
+    let mut definition = indexed_by_value();
+    let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
+    definition.columns.extend([
+        column("blob", ColumnType::Binary), column("text", ColumnType::Utf8), column("embedding", ColumnType::Vector { dims: 4 }),
+        column("spot", ColumnType::Point),
+    ]);
+    let index = |name: &str, kind| IndexDef { name: name.into(), kind };
+    definition.indexes.extend([
+        index("by_text", IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() }),
+        index("by_embedding", IndexKind::Vector {
+            column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: Default::default(),
+        }),
+        index("by_spot", IndexKind::Spatial { column: "spot".into(), partition_fields: Vec::new() }),
+        index("kept", IndexKind::Total {
+            group_by: Vec::new(), sums: vec![COUNTER_FIELD.into()], keeps_erased: true, overflow: Default::default(),
+            on_expire: OnExpire::Drop, bound: None,
+        }),
+    ]);
+    definition
+}
+
+/// The row with a marker in every column.
+fn full_row(markers: &Markers, value: &str) -> adapter::Mutation {
+    let unit = markers.unit();
+    let adapter::Mutation::Put { table, mut row } = put_unit(&markers.bytes("row.key"), &markers.bytes(value), &unit) else { unreachable!() };
+    let spot = CellValue::Point { lon: F64(markers.degrees("row.lon", 170.0)), lat: F64(markers.degrees("row.lat", 80.0)) };
+    row.columns.extend([
+        (COUNTER_FIELD, CellValue::Int64(markers.amount())), ("blob", CellValue::Binary(markers.blob())),
+        ("text", CellValue::Utf8(format!("the {} fox", markers.text("row.text")))),
+        ("embedding", CellValue::Vector(markers.embedding().into_iter().map(F32).collect())), ("spot", spot),
+    ].map(|(name, value)| (name.to_owned(), adapter::Term::Value(value))));
+    adapter::Mutation::Put { table, row }
+}
+
+fn slice(markers: &Markers) -> adapter::Mutation {
+    let adapter::Mutation::Put { mut row, .. } = put_unit(&markers.bytes("slice.key"), &markers.bytes("slice.value"), &markers.unit())
+        else { unreachable!() };
+    row.place = markers.bytes("slice.place");
+    row.valid_from = Some(adapter::Instant::At(300));
+    row.valid_to = Some(adapter::Instant::At(500));
+    adapter::Mutation::Put { table: slices(), row }
+}
+
+fn sample(markers: &Markers) -> adapter::Mutation {
+    let label = markers.bytes("series.label");
+    adapter::Mutation::InstantSeries(instant::Edit {
+        table: samples(), place: markers.bytes("series.place"), series_id: markers.bytes("series.id"), label: label.clone(), key_payload: vec![],
+        op: Op::Put(Sample {
+            at_micros: 300, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: markers.bytes("series.value"),
+            label, units: [markers.unit()].into(),
+        }),
+    })
+}
+
+/// A history of one schedule, up to the erase.
+struct Written {
+    world: World,
+    needles: Needles,
+    root: WriterCore,
+    fork: Option<WriterCore>,
+    epoch: u64,
+    erased: BTreeSet<Vec<u8>>,
+}
+
+async fn applied(world: &World, writer: &mut WriterCore, epoch: u64, retry: u8, ops: Vec<adapter::Mutation>) -> Receipt {
+    let request = submission(&world.cell, writer, retry, vec![], ops);
+    let receipt = submit(writer, epoch, request).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    receipt
+}
+
+async fn write(schedule: Schedule) -> Written {
+    let markers = Markers { seed: schedule.seed };
+    let mut world = World::open().await;
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let (unit, place) = (markers.unit(), Visibility { column: "_place".into() });
+
+    world.cell.at(10 * DAY);
+    let mut valid = indexed_by_value();
+    (valid.table, valid.valid_mode) = (slices(), ValidMode::Period);
+    let series = TableDef {
+        table: samples(), valid_mode: ValidMode::Instant, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None }).into(),
+        indexes: vec![], place_by: None, domain: None,
+    };
+    applied(&world, &mut root, epoch, 1, vec![
+        adapter::Mutation::Define(every_index()), adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
+        adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: place },
+    ]).await;
+    // The kept total has the sum of two rows, so that it does not repeat the number of one.
+    let mut pair = put_unit(&markers.bytes("pair.key"), b"pair", &unit);
+    let adapter::Mutation::Put { row, .. } = &mut pair else { unreachable!() };
+    row.columns.insert(COUNTER_FIELD.into(), adapter::Term::Value(CellValue::Int64(1_234_567)));
+    let first = applied(&world, &mut root, epoch, 2, vec![
+        full_row(&markers, "row.value"), pair, put_unit(&markers.bytes("gone.key"), &markers.bytes("gone.value"), &unit),
+        slice(&markers), sample(&markers), put_value(b"kept", &markers.bytes(KEPT)),
+    ]).await;
+
+    let (claim, subject) = (b"singleton".to_vec(), *markers.bytes("claim.subject").first_chunk::<32>().unwrap());
+    let key = rtdb_value::place::row_key(&claim, &subject);
+    let rtdb_value::cell::Cell::At(at) = rtdb_tx::typed::placer::place_row(&root.head(), &binding::table(), &key).unwrap()
+        else { panic!("a binding has a numeric cell") };
+    let claimed = BoundUnit::new_dated(at, (10 * DAY / 1_000) as u64, markers.claimed_unit()).unwrap();
+    let adapter::Mutation::Put { table, row } = put_value(b"carrier", &markers.bytes("claim.carrier")) else { unreachable!() };
+    let bindings = vec![BindingRef { place: claim, subject, intent: BindingIntent::Propose(claimed) }];
+    let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
+    let request = submission(&world.cell, &root, 3, vec![], vec![adapter::Mutation::PutBound { table, row, bindings }]);
+    let bound = root.writes().adapter_submit(epoch, PRINCIPAL, request, blind).await.unwrap();
+    assert!(matches!(bound.adapter, Some(Evidence::Applied { .. })), "{bound:?}");
+
+    world.cell.at(11 * DAY);
+    applied(&world, &mut root, epoch, 4, vec![full_row(&markers, "row.next"), delete(&markers.bytes("gone.key"))]).await;
+    root.flush_writer().flush().await.unwrap().unwrap();
+    world.cell.at(40 * DAY);
+    applied(&world, &mut root, epoch, 5, vec![put_value(b"fresh", b"fresh")]).await;
+    world.cell.at(40 * DAY + 120_000_000);
+    root.flush_writer().flush().await.unwrap().unwrap();
+    if schedule.archive {
+        let table = adapter_table().table_ref();
+        crate::pipeline::flush::publication_tests::archive_aged_runs_of(&world.cell, &mut root, &table).await;
+        assert!(root.head().cold_archive(&table).is_some());
+    }
+    if schedule.restore {
+        world.cell.reach(40 * DAY + 121_000_000);
+        root.forks().restore_to(first.system_time).await.unwrap();
+    }
+    root.forks().retained_root(None).await.unwrap();
+
+    let mut fork = None;
+    if let Some(at) = schedule.fork {
+        let from = match at {
+            ForkAt::Head => ForkFrom::Head,
+            ForkAt::BeforeTheRewrite => ForkFrom::Position(first.basis.position()),
+            ForkAt::ValidTime => ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200) },
+        };
+        let (mut writer, epoch) = forked_writer(&world.cell, &mut root, CHILD, from).await;
+        world.members.push(CHILD);
+        applied(&world, &mut writer, epoch, 1, vec![put_unit(&markers.bytes("fork.key"), &markers.bytes("fork.value"), &unit)]).await;
+        // In a file of the fork, which only a pass or a merge rewrites.
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        writer.forks().retained_root(None).await.unwrap();
+        fork = Some(writer);
+    }
+    Written { needles: markers.needles(&claimed), world, root, fork, epoch, erased: [unit, claimed.bytes().to_vec()].into() }
+}
+
+impl Written {
+    /// Erases the unit and parks every database. Answers the position of the erase.
+    async fn erase(&mut self) -> u64 {
+        if let Some(fork) = &self.fork { end_idle_hold(fork).await; }
+        let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: self.erased.clone(), permit: [7; 32], hold: None, requested_at: None });
+        applied(&self.world, &mut self.root, self.epoch, 9, vec![erase]).await;
+        newest_erase(&self.root, DATABASE).await
+    }
+}
+
+async fn park_all(written: Written) -> (World, Needles) {
+    let Written { world, needles, root, fork, .. } = written;
+    world.park(root).await;
+    if let Some(fork) = fork { world.park(fork).await; }
+    (world, needles)
+}
+
+async fn nothing_is_left(schedule: Schedule) {
+    let mut written = Box::pin(write(schedule)).await;
+    let before = Box::pin(written.world.found(&written.needles)).await;
+    let expected = TEXTS.into_iter().chain(NUMBERS).chain(["row.embedding", "unit", "claim.unit", KEPT])
+        .chain(FORK_TEXTS.into_iter().filter(|_| schedule.fork.is_some()));
+    let unseen: Vec<_> = expected.filter(|name| !before.contains_key(*name)).collect();
+    assert!(unseen.is_empty(), "{schedule:?}: the search is blind for {unseen:?}");
+
+    let position = Box::pin(written.erase()).await;
+    let (world, needles) = park_all(written).await;
+    let purged = Box::pin(world.settle(position, &[])).await;
+    assert!(purged, "{schedule:?}: no receipt: {}", world.held(position).await);
+
+    let mut after = Box::pin(world.found(&needles)).await;
+    assert!(after.remove(KEPT).is_some(), "{schedule:?}: the row that is kept is gone, or the search is blind");
+    after.retain(|name, _| !STAYS.contains(&name.strip_suffix(" digest").unwrap_or(name)));
+    assert!(after.is_empty(), "{schedule:?}: left after the receipt: {after:#?}");
+}
+
+macro_rules! schedules {
+    ($($name:ident: $seed:literal, $fork:expr, archive $archive:literal, restore $restore:literal;)*) => {
+        $(
+            #[tokio::test(start_paused = true)]
+            async fn $name() {
+                nothing_is_left(Schedule { seed: $seed, fork: $fork, archive: $archive, restore: $restore }).await;
+            }
+        )*
+    };
+}
+
+schedules! {
+    nothing_is_left_of_a_database: 1, None, archive false, restore false;
+    nothing_is_left_beside_an_archive: 2, None, archive true, restore false;
+    nothing_is_left_of_what_a_restore_undid: 3, None, archive false, restore true;
+    nothing_is_left_in_a_fork_at_the_head: 4, Some(ForkAt::Head), archive false, restore false;
+    nothing_is_left_in_a_fork_before_the_rewrite: 5, Some(ForkAt::BeforeTheRewrite), archive false, restore false;
+    nothing_is_left_in_a_fork_at_a_valid_time: 6, Some(ForkAt::ValidTime), archive false, restore false;
+    nothing_is_left_in_a_fork_beside_an_archive: 7, Some(ForkAt::Head), archive true, restore false;
+    nothing_is_left_in_a_fork_after_a_restore: 8, Some(ForkAt::Head), archive false, restore true;
+}
+
+/// The control. A receipt of the root waits for the passes of the entry with which a fork resolved the erase, because only they
+/// rewrite what the fork wrote itself. Here they do not run. The search finds the row of the fork, and no receipt says
+/// that it is gone.
+#[tokio::test(start_paused = true)]
+async fn without_the_passes_of_a_fork_its_own_row_is_found_and_no_receipt_comes() {
+    let mut written = Box::pin(write(Schedule { seed: 9, fork: Some(ForkAt::Head), archive: false, restore: false })).await;
+    let position = Box::pin(written.erase()).await;
+    let (world, needles) = park_all(written).await;
+    assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
+    let found = Box::pin(world.found(&needles)).await;
+    assert!(found.contains_key("fork.value"), "the search is blind: {found:#?}");
+}

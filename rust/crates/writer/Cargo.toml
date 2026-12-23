@@ -69,8 +69,10 @@ keyhome.workspace = true
 logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
+lz4_flex.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 tokio = { workspace = true, features = ["test-util"] }
+zstd.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

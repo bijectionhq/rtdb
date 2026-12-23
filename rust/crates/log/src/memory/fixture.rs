@@ -296,6 +296,15 @@ impl KeeperCell {
         self.shared.keepers.verifier()
     }
 
+    /// The stored bytes of the head register of `db`, as a copy of the registers holds them.
+    pub async fn head_bytes(&self, db: &logkeeper_contract::DbRef) -> Option<bytes::Bytes> {
+        let key = logkeeper::locator::head_key(db);
+        logkeeper::Objects::get(self.shared.registers.as_ref(), &key).await.expect("registers in memory answer").map(|(bytes, _)| bytes)
+    }
+
+    /// The directory that holds the files of every keeper, where the keepers write files.
+    pub fn media(&self) -> Option<&std::path::Path> { self.shared.keepers.disk_shared().map(|shared| shared.root.as_path()) }
+
     pub fn segment_keys(&self) -> Arc<dyn SegmentKeys> {
         Arc::clone(&self.shared.segment_keys)
     }
