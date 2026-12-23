@@ -1444,7 +1444,12 @@ entity TypedSubmit {
 -- Hosted part admission refuses a part that itself carries an erase.
 
 -- A refusal that speaks against the writer binding of a submit session ends the session: the writer is unavailable, its epoch is fenced or stale, its log regressed or its history was truncated, or the database is gone, moved or served elsewhere.
--- A refusal that answers MAY_HAVE_APPLIED also ends the session, because the client settles that request with a retry, and a later request must not apply before it.
+-- A refusal that answers MAY_HAVE_APPLIED also ends the session, because the client settles that request with a retry, and a later request of the same session must not apply before it.
+-- This orders one session alone. A request of another session that the writer took after the open one has one of three fates. If its frame is dispatched, it applies only if everything before it did. If it is staged, it is withdrawn and never applies. If it is queued, the writer decides it afresh after recovery.
+-- So a request of another session can apply before the retry, and a caller that needs an order between sessions waits for the answer of the first one.
+-- A deadline drops only the wait for the answer, never the write.
+-- A limit of concurrent calls, of an actor's share, of memory or of open databases refuses before the writer compares the receipt, so an exact retry meets the same limit as a new request. The writer's own queue refuses nobody: a submission waits for its place.
+-- An overload refusal names no time to wait, because no node knows when a place comes free.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.
@@ -1463,7 +1468,7 @@ entity TypedSubmitSession {
         reaches_writer implies (request_database == bound_database and request_writer_epoch == bound_writer_epoch)
     }
 
-    -- An earlier request of the session was refused with MAY_HAVE_APPLIED, and a retry of it can still apply.
+    -- An earlier request of this session was refused with MAY_HAVE_APPLIED, and a retry of it can still apply.
     earlier_request_open: Boolean
 
     invariant NoRequestOvertakesAnOpenOne {

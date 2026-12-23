@@ -85,8 +85,11 @@ import public "data/types.proto";
 // A Submit call is one session. It can pipeline batches without waiting for
 // replies. Replies follow request order. RTDB takes the next request only
 // after it has answered the one before. The stream ends after a refusal with
-// MAY_HAVE_APPLIED, so no later request applies before a retry of the refused
-// one. The refusals key_expired, retry_unverifiable and append_envelope_exceeded
+// MAY_HAVE_APPLIED, so no later request of the same session applies before a
+// retry of the refused one. Requests of other sessions have no order with it:
+// one that the writer took after it can apply first or can depend on it. A
+// deadline or a cancelled call ends only the wait for an answer, and the
+// request can still apply. The refusals key_expired, retry_unverifiable and append_envelope_exceeded
 // are the exception: no retry of that request applies, and the session goes on.
 // The stream also ends after a refusal that says the writer or the database is
 // elsewhere. A request without a reply after the last one was not submitted.

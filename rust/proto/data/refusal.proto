@@ -274,6 +274,10 @@ message Refusal {
   }
   // Refused before any effect, with no charge: the caller may retry the same
   // request. A Submit session continues after it when the effect is NOT_APPLIED.
+  // No node knows when a call, a share or memory comes free, so the refusal
+  // names no time. The caller waits a random time that grows with each attempt.
+  // An exact retry passes the same limits as a new request, because its receipt
+  // is compared at the writer.
   message Overloaded { OverloadDimension dimension = 1; }
 
   // Where the name or database is served now (Gone), when RTDB knows.
