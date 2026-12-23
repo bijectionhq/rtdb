@@ -313,12 +313,14 @@ impl MemoryDatabase {
         let head = self.head_at(prepared.position().0, Some(prepared.time()));
         let identity = identity.into_inner().ok_or(Refusal::EvidenceUnavailable)?;
         let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
-        let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(|table| {
+        let incompatible = |table: TableName| {
             let ops = decided.branch().and_then(|branch| request.selected_ops(branch)).expect("a judged branch was submitted");
             let mutation = ops.iter().position(|op| op.definition().is_some_and(|defined| defined.table == table))
-                .expect("a new domain declaration was submitted");
+                .expect("a refused definition was submitted");
             Refusal::IncompatibleDefinition { mutation, table }
-        })?;
+        };
+        self.state.admit_visibility(decided.applied_writes(), &erased).map_err(&incompatible)?;
+        let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)?;
         let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;
         let check = self.reservations.check(turn);
         let mut occupied = BTreeSet::new();

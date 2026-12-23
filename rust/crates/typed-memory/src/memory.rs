@@ -297,6 +297,8 @@ struct State {
     time: Option<Timestamp>,
     incarnation: u64,
     tables: imbl::OrdMap<TableName, Arc<Table>>,
+    /// The visibility that each dropped table had. A later definition of its name has it again, as in the hosted catalog.
+    dropped_visibility: imbl::OrdMap<TableName, Visibility>,
     definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
@@ -677,6 +679,10 @@ impl Table {
             version_keys: imbl::OrdMap::new(),
             stats: stats::TableStats::default(),
         }
+    }
+
+    fn holds_rows(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+        self.rows.values().any(|events| events.iter().any(|event| event.row().is_some() && !event.erased(erased)))
     }
 
     fn places(&self) -> impl Iterator<Item = &[u8]> {

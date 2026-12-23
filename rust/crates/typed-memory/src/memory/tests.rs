@@ -1501,10 +1501,10 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     let mut wider = first.clone();
     wider.columns.push(ColumnDef { name: "more".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
     apply(&mut db, 1, vec![Mutation::Define(first.clone())]);
-    apply(&mut db, 2, vec![put(1, "old", b"unit/one")]);
-    apply(&mut db, 3, vec![Mutation::Define(first.clone())]);
-    apply(&mut db, 4, vec![put(2, "wide", b"unit/one"), Mutation::Define(wider.clone())]);
-    apply(&mut db, 5, vec![Mutation::DefineGoverned { def: wider, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 2, vec![Mutation::DefineGoverned { def: first.clone(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 3, vec![put(1, "old", b"unit/one")]);
+    apply(&mut db, 4, vec![Mutation::Define(wider.clone()), put(2, "wide", b"unit/one")]);
+    apply(&mut db, 5, vec![Mutation::Define(wider)]);
     apply(&mut db, 6, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
     apply(&mut db, 7, vec![Mutation::Define(first)]);
     apply(&mut db, 8, vec![put(1, "new", b"unit/one")]);
@@ -1523,7 +1523,7 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     let schema = |at| (at, true, Vec::new(), 0);
     let row = |at, id: u8| (at, false, vec![id], 0);
     let (events, cursor) = shown(db.changes(start, None, limits, &full, &ReaderScope::Unrestricted).unwrap());
-    assert_eq!(events, [schema(1), row(2, 1), schema(4), row(4, 2), schema(5)], "the same definition again tells nothing");
+    assert_eq!(events, [schema(1), schema(2), row(3, 1), schema(4), row(4, 2)], "the same definition again tells nothing");
     assert_eq!(cursor, ChangeCursor::Commit(Version(5)), "the page ends before the drop");
     let (events, cursor) = shown(db.changes(cursor, None, limits, &full, &ReaderScope::Unrestricted).unwrap());
     assert_eq!(events, [schema(6), schema(7), row(8, 1)], "a row of the dropped table is not replaced");
@@ -1537,8 +1537,8 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     assert!(db.changes(cursor, None, limits, &narrow, &ReaderScope::Unrestricted).is_err(), "the new table does not");
 
     let stranger = ReaderScope::scoped(LabelScope { read: [b"other".to_vec()].into(), ..Default::default() });
-    let (events, _) = shown(db.changes(ChangeCursor::Commit(Version(4)), None, limits, &full, &stranger).unwrap());
-    assert_eq!(events, [schema(5)], "the declaration tells the reader that it excludes");
+    let (events, _) = shown(db.changes(ChangeCursor::Commit(Version(1)), Some(5), limits, &full, &stranger).unwrap());
+    assert_eq!(events, [schema(2), schema(4)], "the declaration tells the reader that it excludes");
 
     let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), KeyHashRange::new(0, 1 << 32).unwrap(), false).unwrap();
     let one = ChangeLimits { events: 1, ..limits };
@@ -1549,11 +1549,54 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
         delivered.extend(events);
         cursor = next;
     }
-    assert_eq!(delivered, [schema(1), row(2, 1), schema(4), row(4, 2), schema(5), schema(6), schema(7), row(8, 1)]);
+    assert_eq!(delivered, [schema(1), schema(2), row(3, 1), schema(4), row(4, 2), schema(6), schema(7), row(8, 1)]);
 
     let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
     let (events, _) = shown(reopened.changes(ChangeCursor::Commit(Version(5)), None, limits, &full, &ReaderScope::Unrestricted).unwrap());
     assert_eq!(events, [schema(6), schema(7), row(8, 1)]);
+}
+
+#[test]
+fn a_visibility_is_declared_before_the_first_row_and_outlives_a_drop() {
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let define = || Mutation::Define(def.clone());
+    let governed = |column: &str| Mutation::DefineGoverned { def: def.clone(), visibility: Visibility { column: column.into() } };
+    let place = rtdb_typed::model::PLACE;
+    let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
+    let submit = |db: &mut MemoryDatabase, time: u8, ops| {
+        let request = Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let refused = |mutation| Err(Refusal::IncompatibleDefinition { mutation, table: table() });
+    let column = |db: &MemoryDatabase| db.state.tables[&table()].visibility.as_ref().map(|visibility| visibility.column.clone());
+
+    let mut open = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut open, 1, vec![define(), put(1, "fox", b"unit/one")]);
+    assert_eq!(submit(&mut open, 2, vec![governed(place)]), refused(0), "a first declaration over rows");
+    assert_eq!((open.cut().basis.position(), column(&open)), (1, None));
+    apply(&mut open, 3, vec![dropped(), governed(place)]);
+    assert_eq!(column(&open).as_deref(), Some(place), "a dropped table that had none takes one");
+
+    let mut db = MemoryDatabase::create([2; 16], [9; 32]);
+    apply(&mut db, 1, vec![define()]);
+    assert_eq!(submit(&mut db, 2, vec![put(1, "fox", b"unit/one"), governed(place)]), refused(1), "a row of the same batch");
+    apply(&mut db, 3, vec![governed(place)]);
+    apply(&mut db, 4, vec![put(1, "fox", b"unit/one"), governed(place)]);
+    assert_eq!(submit(&mut db, 5, vec![governed("label")]), refused(0), "another column");
+    assert_eq!(submit(&mut db, 6, vec![dropped(), governed("label")]), refused(1), "another column after a drop");
+    apply(&mut db, 7, vec![dropped()]);
+
+    let mut reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    for db in [&mut db, &mut reopened] {
+        assert_eq!(submit(db, 8, vec![governed("label")]), refused(0), "the name keeps its declaration");
+        apply(db, 9, vec![define()]);
+        assert_eq!(column(db).as_deref(), Some(place));
+        assert!(db.state.dropped_visibility.is_empty());
+    }
 }
 
 /// A row is put at 2, erased at 3, and a restore to 2 undoes the batch of the erase and not the erase. The reader at 2

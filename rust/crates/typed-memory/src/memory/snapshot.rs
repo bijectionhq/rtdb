@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 6;
+const FORMAT: u16 = 7;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 6;
+const FULL_FORMAT: u16 = 7;
 
 struct SnapshotDigest;
 
@@ -412,7 +412,8 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
         progress: state.reaction_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
     };
     snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, state.ancestry.0, state.time, state.incarnation, state.custody_edep,
-        state.generation_floors.entries(), &state.named_globals, state.reaction_lane_origin, &*state.deadlines, &state.expiries));
+        state.generation_floors.entries(), &state.named_globals, state.reaction_lane_origin, &*state.deadlines, &state.expiries,
+        &state.dropped_visibility));
     let domains: Vec<_> = state.epochs.domains().map(|(name, epoch)| (name, match epoch {
         DomainEpoch::Whole(value) => std::slice::from_ref(value),
         DomainEpoch::Partitioned(values) => values.as_slice(),
@@ -514,13 +515,13 @@ fn decode_entry(input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch
 fn decode_entry_with_mode(
     input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize, mode: SnapshotMode,
 ) -> Result<Entry> {
-    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries):
-        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _) =
+    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries, dropped_visibility):
+        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, _) =
         snapshot_read!(input);
     if time.is_none() != (at == 0) { return Err(invalid()); }
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let mut state = State {
-        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, reaction_lane_origin, expiries,
+        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, reaction_lane_origin, expiries, dropped_visibility,
         reactions: Arc::new(ReactionRegistry::from_enrollments(catalog.enrollments)?),
         reaction_progress: catalog.progress.into_iter().collect(), ..State::default()
     };
@@ -561,7 +562,7 @@ fn decode_entry_with_mode(
     for def in catalog.definitions {
         let name = def.def.table.clone();
         def.def.validate().map_err(|_| invalid())?;
-        if state.tables.contains_key(&name) { return Err(invalid()); }
+        if state.tables.contains_key(&name) || state.dropped_visibility.contains_key(&name) { return Err(invalid()); }
         if let Some(domain) = &def.def.domain
             && state.epochs.domain(&domain.name).is_none_or(|epoch| epoch.shape() != domain.shape()) {
             return Err(invalid());
