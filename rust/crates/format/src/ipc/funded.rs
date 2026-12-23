@@ -426,7 +426,7 @@ impl Encoder {
     pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
         let mut columns = self.schema.fields().iter().zip(batch.batch().columns());
-        if let Some((field, _)) = columns.find(|(field, column)| breaks_declaration(field, column.array().as_ref())) {
+        if let Some((field, _)) = columns.find(|(field, column)| breaks_declaration(field, column.as_ref())) {
             return Err(Anomaly::from_code(crate::errors::NULL_IN_REQUIRED_COLUMN,
                 format!("The answer has a null in column {}, which its schema declares without nulls", field.name())));
         }

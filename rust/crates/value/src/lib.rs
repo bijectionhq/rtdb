@@ -3,8 +3,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-// The derived codecs of the tests name this crate by its public path.
-#[cfg(test)]
+// Derived codecs inside this crate name it by its public path.
 extern crate self as rtdb_value;
 
 pub mod algebra;
