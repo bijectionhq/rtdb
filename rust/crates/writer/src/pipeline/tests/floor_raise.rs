@@ -629,20 +629,21 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
-/// The archive holds the version of row 1 that the raised floor retired, and no pruning rewrite replaces an archived
-/// run. So the same passes that certify the floor without the archive certify nothing beside it.
+/// The archive holds the version of row 1 that the later floor retired, and no pruning rewrite replaces an archived
+/// run. So the same passes that certify that floor without the archive certify nothing beside it. A floor that retired
+/// nothing of the archive is certified beside it.
 #[tokio::test]
-async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected() {
+async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts_below_it() {
     use rtdb_log::restorable_floor::RetainedHistory;
 
     const DAY: i64 = 86_400_000_000;
-    for archived in [false, true] {
+    for (archived, retires) in [(false, true), (true, true), (true, false)] {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
         cell.at(10 * DAY);
-        writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
+        let first = writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
         cell.at(11 * DAY);
         writer.apply_transaction(&put(2, 1, "v2")).await.unwrap();
         writer.flush_writer().flush().await.unwrap().unwrap();
@@ -655,8 +656,9 @@ async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected()
         }
         assert_eq!(writer.head().cold_archive(&table()).is_some(), archived);
 
-        let raised = writer.raise_floor(fresh.basis.position()).await.unwrap();
-        assert_eq!(raised.floor.position, fresh.basis.position());
+        let floor = if retires { &fresh } else { &first };
+        let raised = writer.raise_floor(floor.basis.position()).await.unwrap();
+        assert_eq!(raised.floor.position, floor.basis.position());
         drop(writer);
         let log = cell.logs.observer(DATABASE);
         let mut successor = cell.writer(DATABASE, 2).await;
@@ -675,7 +677,7 @@ async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected()
         }
         let history = RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap();
         assert_eq!(history.in_force, raised.floor);
-        if archived {
+        if archived && retires {
             assert_eq!(history.collected_before, 0, "the archive still holds the retired version");
             assert_ne!(pending, 0, "the raise stays owed");
         } else {
@@ -683,6 +685,42 @@ async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected()
             assert_eq!(pending, 0);
         }
     }
+}
+
+/// Unrun. The offload is built at a root of the wider history, and the raise is recorded before the writer decides on it.
+/// The archive would keep the version that the raise retired, so the writer refuses the offload and keeps its hot runs.
+#[tokio::test]
+async fn an_offload_that_a_raise_of_the_floor_overtook_is_refused() {
+    use rtdb_maintenance::jobs::JobKind;
+
+    const DAY: i64 = 86_400_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+    for (key, day, text) in [(1, 10, "v1"), (2, 11, "v2")] {
+        cell.at(day * DAY);
+        writer.apply_transaction(&put(key, 1, text)).await.unwrap();
+    }
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    cell.at(40 * DAY);
+    let fresh = writer.apply_transaction(&put(3, 2, "fresh")).await.unwrap();
+    cell.at(40 * DAY + 120_000_000);
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    for _ in 0..4 { cell.logs.compact_all(DATABASE, &mut writer).await.unwrap(); }
+    let request = cell.jobs.cold_offload_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table())).unwrap();
+    let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
+
+    let section = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+        position: fresh.basis.version(), time: fresh.system_time.0,
+    }).unwrap();
+    let authority = writer.authority().unwrap();
+    writer.writes().append_sections(authority, section).await.unwrap();
+    let refused = writer.flush_writer().accept_job(&request, reply).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::ROOT_OVERTAKEN);
+    assert!(refused.to_string().contains("history floor was raised"), "the root itself did not move: {refused}");
+    assert!(writer.head().cold_archive(&table()).is_none());
 }
 
 fn two_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {

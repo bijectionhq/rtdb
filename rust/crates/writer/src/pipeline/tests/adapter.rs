@@ -8075,7 +8075,8 @@ async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&r
         let tries = writer.head().catalog().tries(&adapter_table().table_ref()).await.unwrap();
         let spared: BTreeSet<_> = tries.files().iter().filter(|file| spared(file)).map(|file| file.meta.object.name).collect();
         let mut landed = false;
-        for request in cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap() {
+        let root = writer.flush_read().job_root().unwrap();
+        for request in cell.jobs.compaction_requests(Uuid::from_bytes(writer.database_id()), root).await.unwrap() {
             let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
             if built.publication().inputs.iter().any(|input| spared.contains(input)) { continue; }
             writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
@@ -8139,6 +8140,68 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_lef
     collect_all(&cell).await;
     purges_the_key_of_a_row_that_is_gone(&cell, &mut root, epoch, 4, undone).await;
     assert!(versions_named_by_sections(&cell, &root).await.contains(&kept.basis.position()), "the entry of a row that stands is kept");
+}
+
+/// Unrun. A fork at a valid time inherits a row that starts after it, and in another file the retraction of that row. A merge
+/// of the fork can leave the row out before the erase and keep the retraction. The erase at the root takes both from the fork.
+#[tokio::test(start_paused = true)]
+async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_leaves_out() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for merged in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut root = cell.writer(DATABASE, 1).await;
+        let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+        let mut definition = indexed_by_value();
+        definition.valid_mode = (true).into();
+        let slice = |id: &[u8], from, units: &[&[u8]]| {
+            let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"secret", units) else { unreachable!() };
+            row.valid_from = Some(adapter::Instant::At(from));
+            row.valid_to = Some(adapter::Instant::At(500));
+            adapter::Mutation::Put { table, row }
+        };
+        let written = submission(&cell, &root, 1, vec![], vec![
+            adapter::Mutation::Define(definition), slice(b"early", 100, &[]), slice(b"late", 300, &[UNIT]),
+        ]);
+        let written = submit(&mut root, epoch, written).await;
+        assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
+        root.flush_writer().flush().await.unwrap().unwrap();
+        compact_except(&cell, &mut root, |_| false).await;
+        let ended = submission(&cell, &root, 2, vec![], vec![delete(b"late")]);
+        let ended = submit(&mut root, epoch, ended).await;
+        assert!(matches!(ended.adapter, Some(Evidence::Applied { .. })), "{ended:?}");
+        root.forks().retained_root(None).await.unwrap();
+
+        let from = ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200) };
+        let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, from).await;
+        fork.forks().retained_root(None).await.unwrap();
+        if merged {
+            let retraction = ended.basis.position();
+            compact_except(&cell, &mut fork, |file| file.first.0 >= retraction).await;
+            assert_eq!(stored_with_unit(&cell, &fork, UNIT).await, 0, "the merge left the row out");
+        }
+        assert!(entries_starting_at(&cell, &fork, 300).await > 0, "the fork inherits an entry past its valid time");
+
+        end_idle_hold(&fork).await;
+        let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        root.forks().retained_root(None).await.unwrap();
+        fork.erasure_work().hold_family_closure().await.unwrap();
+        fork.forks().retained_root(None).await.unwrap();
+        purge_newest(&cell, &root).await;
+        for (writer, database) in [(&root, "root"), (&fork, "fork")] {
+            assert_eq!(stored_with_unit(&cell, writer, UNIT).await, 0, "{database}, merged: {merged}");
+            assert_eq!(entries_starting_at(&cell, writer, 300).await, 0, "{database}, merged: {merged}: a key holds the erased value");
+        }
+        assert!(entries_starting_at(&cell, &root, 100).await > 0, "the entry of the other row of the commit is kept");
+    }
+}
+
+/// How many entries of the sections of the adapter table have a valid slice that begins at `from`.
+async fn entries_starting_at(cell: &Cell, writer: &WriterCore, from: i64) -> usize {
+    section_entries(cell, writer).await.iter()
+        .filter(|entry| entry.temporal_bounds().is_some_and(|(slice, _)| slice.from == from)).count()
 }
 
 /// Unrun. The row lies in a hot file and the event that ended it in an archived run when the table is dropped. The hot file
@@ -8615,13 +8678,18 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
 
 /// The versions that the index sections of the adapter table name, over each file that the head reads.
 async fn versions_named_by_sections(cell: &Cell, writer: &WriterCore) -> BTreeSet<u64> {
-    let mut named = BTreeSet::new();
+    section_entries(cell, writer).await.iter().map(|entry| entry.version.version).collect()
+}
+
+/// The entries of the index sections of the adapter table, over each file that the head reads.
+async fn section_entries(cell: &Cell, writer: &WriterCore) -> Vec<rtdb_index::section::SignedEntry> {
+    let mut named = Vec::new();
     for file in writer.head().catalog().erasure_tries(&adapter_table().table_ref()).await.unwrap().files() {
         for held in &file.descriptor.sections {
             let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
             let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
             let bytes = cell.units().read_object(&key, rtdb_store::ObjectRead::Whole).await.unwrap();
-            named.extend(rtdb_index::section::Section::decode(&bytes).unwrap().entries().iter().map(|entry| entry.version.version));
+            named.extend(rtdb_index::section::Section::decode(&bytes).unwrap().entries().iter().cloned());
         }
     }
     named
