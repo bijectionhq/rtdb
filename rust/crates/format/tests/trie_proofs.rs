@@ -17,7 +17,4 @@ fn bucket_reads_the_designated_iid_bits_at_every_supported_width() {
     let shift = 128 - (depth + 1) * usize::from(width);
     let expected = ((packed >> shift) & ((1u128 << width) - 1)) as u8;
     assert_eq!(bucketer.bucket(iid, depth).unwrap(), expected);
-    if width == 2 {
-        assert_eq!(iid.bucket(depth).unwrap(), expected);
-    }
 }

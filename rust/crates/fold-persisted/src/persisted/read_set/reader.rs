@@ -2603,7 +2603,7 @@ mod batch_tests {
             let id = format!("bench/u1/{i:04}").into_bytes();
             let key = row_key(place, &id);
             let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
-            let bucket = iid.bucket(0).unwrap() as usize;
+            let bucket = usize::from(rtdb_format::trie::Bucketer::DEFAULT.bucket(iid, 0).unwrap());
             all_keys.push((key.clone(), i as i64));
             buckets[bucket].push(StoredEvent {
                 admission: None,
@@ -2625,7 +2625,7 @@ mod batch_tests {
             let id = format!("bench/u2/{i:04}").into_bytes();
             let key = row_key(place, &id);
             let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
-            let bucket = iid.bucket(0).unwrap() as usize;
+            let bucket = usize::from(rtdb_format::trie::Bucketer::DEFAULT.bucket(iid, 0).unwrap());
             let seq = (1000 + i) as i64;
             all_keys.push((key.clone(), seq));
             u2_keys.push(key.clone());
