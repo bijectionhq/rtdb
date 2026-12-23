@@ -141,7 +141,7 @@ impl ValidTimeRange {
     }
 }
 
-/// Closed erasure-unit criteria passed to [`PageZoneMap::evaluate`] and [`may_match_zone_map`].
+/// Closed erasure-unit criteria passed to [`PageZoneMap::evaluate`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClosedUnitsFilter<'a> {
     /// Current erasure epoch of the read; pages with `all_erased_before_epoch <= Some(epoch)` are skipped.

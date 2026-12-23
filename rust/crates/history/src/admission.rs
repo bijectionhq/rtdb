@@ -27,7 +27,7 @@ impl SchemaInventory {
     }
 
     /// Registers a family this build reads and writes, but whose admission an open does not append: the path that
-    /// first writes it appends it ([`AdmittedSchemas::lazy_admissions`]), so a database that never writes it never
+    /// first writes it appends it ([`AdmittedSchemas::lazy_admissions_for`]), so a database that never writes it never
     /// admits it and its bytes stay unchanged.
     pub fn add_lazy<S: Schema>(&mut self) -> Result<()> {
         self.insert::<S>(true)

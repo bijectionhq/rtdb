@@ -831,6 +831,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor: before `keys`, helpers that only tests called are gone or compiled for tests alone (about 216 functions leave the production build). In `fold-persisted` the catalog cut that nothing published and the prepared write are gone, in `format` the event file split, the projected page plan, the ordered leaf spans and the forward history witnesses.
+  By reading only. Nothing was compiled, tested or proved.
+  Compile without tests first, then with the feature `test-support` and no tests, then with tests: `adapter-api`, `adapter-server`, `auth`, `blob`, `budget`, `catalog`, `cell`, `columnar`, `crypto`, `database`, `erasure`, `eval`, `fold-core`, `fold-persisted`, `format`, `geometry`, `history`, `host`, `identity`. Expect unused imports.
+  Run the tests of these crates (in `format` above all `ipc_sinks`, `entity_history`, `trie_contracts` and `persistence`; in `host` `config` and `tracing`) and of `tx`, `query` and `writer`.
+  Prove the Verus areas `byte_fields`, `page_reach`, `history_tiling`, `arrow_tail`, `file_block`, `iid_bounds`, `codec` and `varint` again, and run the shell checks.
+  Render `census.tsv` again. `CENSUS-REACH.md` still names `split_event_file`.
 - refactor: from `keys` on, helpers that only tests called are gone (about 40 functions, with `tx/src/values/arguments.rs`) or compiled for tests alone (51).
   By reading only. Nothing was compiled, tested or proved.
   Compile without tests first, then with them: `ffi`, `keys`, `log`, `maintenance`, `outbound`, `pg-codec`, `plan`, `query`, `query-operators`, `query-scan`, `reclaim-ledger`, `scratch`, `session`, `store-fs`, `tx`, `typed`, `unit-store`, `value`, `wire`, `writer`, `xtdb-wire`. Least sure: the imports of `tx/values.rs`, `query/index_source.rs`, `typed/read/primary.rs` and `xtdb-wire/wire.rs`.
