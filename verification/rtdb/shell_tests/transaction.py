@@ -1234,6 +1234,8 @@ class TransactionShellTests(ShellCase):
              "if epochs.counts_nothing() && !place.is_empty() {", ("if epochs.is_emptied() && !place.is_empty() {",)),
             ("a named place that has counted nothing for the readable window leaves by the clock of the commit",
              "Timestamp(self.head().system_time.0.saturating_sub(window))", ("Timestamp(i64::MIN)",)),
+            ("a restore brings back no named place that counted nothing at the restored cut",
+             ".filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())", ("",)),
             ("each commit drops the resting places last, in its writer and in every replay",
              "meta.retire_resting_text();", ("",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",

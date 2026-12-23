@@ -20,7 +20,8 @@ use vstd::prelude::*;
 /// Encoder 3 wrote a fork edge and a fork's birth root without the version of the inherited root.
 /// Encoder 4 kept the text statistics of a named place after its last row had left, in some of its builds even after an erase.
 /// Encoder 5 wrote the labels of a batch in the clear into its record and its row of `rtdb$batches`.
-pub const FOLD_ENCODER: u64 = 6;
+/// Encoder 6 kept the text statistics of a named place that a restore took back to a cut where it counted nothing.
+pub const FOLD_ENCODER: u64 = 7;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

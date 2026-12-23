@@ -481,6 +481,10 @@ impl PlaceEpochs {
             && self.expiry.values().all(|timeline| timeline.live.as_ref().is_some_and(|live| live.is_empty()))
     }
 
+    /// [`Self::counts_nothing`] as the recorded row versions say it. A restore rewinds them exactly, and it leaves no live
+    /// counts and no time from which the place could rest.
+    pub fn sources_count_nothing(&self) -> bool { self.sources.as_ref().is_some_and(Sources::count_nothing) }
+
     /// The time from which this place has counted nothing ([`Self::counts_nothing`]).
     pub fn resting_since(&self) -> Option<Timestamp> { self.images.clock.filter(|_| self.counts_nothing()) }
 

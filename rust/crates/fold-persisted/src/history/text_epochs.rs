@@ -233,6 +233,8 @@ impl TextEpochs {
         }
     }
 
+    /// Takes the statistics back to `cap`. A named place that counted nothing there leaves, because the time rule
+    /// ([`Self::retire_resting`]) has no time for it, and an erase may never name it.
     pub(crate) fn rewind(&mut self, cap: Version) -> Result<()> {
         let partials = self.partials.iter()
             .map(|(key, partial)| Ok((key.clone(), Arc::new(partial.at_restore_cap(cap)?)))).collect::<Result<_>>()?;
@@ -240,7 +242,8 @@ impl TextEpochs {
         let owed = self.owed.iter().filter(|((_, _, decision, _), _)| *decision <= cap.0).map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect();
         let settled = self.settled.iter().filter(|(_, sample)| **sample <= cap).map(|(key, sample)| (key.clone(), *sample)).collect();
         *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
-            epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
+            epochs.at_restore_cap(cap).filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())
+                .map(|epochs| (key.clone(), Arc::new(epochs)))
         }));
         self.partials = partials;
         self.owed = owed;
@@ -1366,6 +1369,28 @@ mod tests {
         let mut late = updated.advance(cut(13, 111 + window))?;
         late.retire_resting_text();
         assert!(late.text_epochs(&key, &place).is_some());
+        Ok(())
+    }
+
+    /// The place was emptied at 11 and filled again at 13. A restore to a cut between them undoes the second row.
+    #[test]
+    fn a_restore_brings_back_no_place_that_counted_nothing() -> Result<()> {
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let version = |at| VersionId { iid: [1; 16], system_from: at, version: 0, ordinal: 1 };
+        let counted = |sign| (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 2 * sign, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let refilled = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([(version(100), counted(1))]))?
+            .apply_sources(cut(11, 110), BTreeMap::from([(version(100), counted(-1))]), Version(0))?
+            .apply_sources(cut(13, 130), BTreeMap::from([(version(130), counted(1))]), Version(0))?;
+        for (place, cap, held) in [(&b"person"[..], 10, true), (b"person", 12, false), (b"person", 13, true), (b"", 12, true)] {
+            let mut head = DbHead::genesis([1; 16]).advance(cut(13, 130))?;
+            head.install_text_epochs(key.clone(), place.to_vec(), refilled.clone());
+            head.index_mut().text_epochs.rewind(Version(cap))?;
+            assert_eq!(head.text_epochs(&key, place).is_some(), held, "{place:?} at {cap}");
+            assert_eq!(head.text_locations_of(&key.table, Iid([1; 16])).next().is_some(), held);
+        }
         Ok(())
     }
 

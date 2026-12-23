@@ -47,10 +47,12 @@ use scan::Needles;
 const DAY: i64 = 86_400_000_000;
 
 /// The markers that are text. Each is the whole key or value that its name says, or lies in the middle of it.
-const TEXTS: [&str; 17] = [
+const TEXTS: [&str; 18] = [
     "row.key", "row.value", "row.blob", "row.text", "row.next", "pair.key", "gone.key", "gone.value", "slice.place", "slice.key",
-    "slice.value", "series.place", "series.id", "series.value", "series.label", "claim.subject", "claim.carrier",
+    "slice.value", "series.place", "series.id", "series.value", "series.label", "claim.subject", "claim.carrier", "text.place",
 ];
+/// The markers of versions that were replaced or deleted. Compaction drops them once the window has passed.
+const DROPPED: [&str; 3] = ["row.value", "gone.key", "gone.value"];
 const FORK_TEXTS: [&str; 2] = ["fork.key", "fork.value"];
 const NUMBERS: [&str; 3] = ["row.lon", "row.lat", "row.amount"];
 /// What an erase leaves by design, and only under a key: the ledger and the closed-unit set know an erased unit by its address
@@ -77,6 +79,8 @@ struct Schedule {
     fork: Option<ForkAt>,
     archive: bool,
     restore: bool,
+    /// The window passes and compaction drops the replaced versions before the erase, so the erase cannot name them.
+    compacted: bool,
 }
 
 struct Markers { seed: u64 }
@@ -375,6 +379,14 @@ fn full_row(markers: &Markers, value: &str) -> adapter::Mutation {
     adapter::Mutation::Put { table, row }
 }
 
+/// A row alone in its place, whose name only the text statistics of the place can hold after the row's versions are gone.
+fn text_row(markers: &Markers, text: &str) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, mut row } = put_unit(b"text", b"text", &markers.unit()) else { unreachable!() };
+    row.place = markers.bytes("text.place");
+    row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
+    adapter::Mutation::Put { table, row }
+}
+
 fn slice(markers: &Markers) -> adapter::Mutation {
     let adapter::Mutation::Put { mut row, .. } = put_unit(&markers.bytes("slice.key"), &markers.bytes("slice.value"), &markers.unit())
         else { unreachable!() };
@@ -438,7 +450,7 @@ async fn write(schedule: Schedule) -> Written {
     row.columns.insert(COUNTER_FIELD.into(), adapter::Term::Value(CellValue::Int64(1_234_567)));
     let first = applied(&world, &mut root, epoch, 2, vec![
         full_row(&markers, "row.value"), pair, put_unit(&markers.bytes("gone.key"), &markers.bytes("gone.value"), &unit),
-        slice(&markers), sample(&markers), put_value(b"kept", &markers.bytes(KEPT)),
+        slice(&markers), sample(&markers), text_row(&markers, "one"), put_value(b"kept", &markers.bytes(KEPT)),
     ]).await;
 
     let (claim, subject) = (b"singleton".to_vec(), *markers.bytes("claim.subject").first_chunk::<32>().unwrap());
@@ -454,7 +466,9 @@ async fn write(schedule: Schedule) -> Written {
     assert!(matches!(bound.adapter, Some(Evidence::Applied { .. })), "{bound:?}");
 
     world.cell.at(11 * DAY);
-    applied(&world, &mut root, epoch, 4, vec![full_row(&markers, "row.next"), delete(&markers.bytes("gone.key"))]).await;
+    applied(&world, &mut root, epoch, 4, vec![
+        full_row(&markers, "row.next"), text_row(&markers, "two"), delete(&markers.bytes("gone.key")),
+    ]).await;
     root.flush_writer().flush().await.unwrap().unwrap();
     world.cell.at(40 * DAY);
     applied(&world, &mut root, epoch, 5, vec![put_value(b"fresh", b"fresh")]).await;
@@ -468,6 +482,16 @@ async fn write(schedule: Schedule) -> Written {
     if schedule.restore {
         world.cell.reach(40 * DAY + 121_000_000);
         root.forks().restore_to(first.system_time).await.unwrap();
+    }
+    if schedule.compacted {
+        let before = stored_with_unit(&world.cell, &root, &unit).await;
+        for (key, day) in [(31, 110), (32, 111), (33, 112), (34, 113)] {
+            world.cell.at(day * DAY);
+            publish_root(&mut root, key).await;
+            compact_except(&world.cell, &mut root, |_| false).await;
+        }
+        let after = stored_with_unit(&world.cell, &root, &unit).await;
+        assert!((1..before).contains(&after), "compaction dropped the replaced versions alone: {before} before, {after} after");
     }
     root.forks().retained_root(None).await.unwrap();
 
@@ -510,7 +534,8 @@ async fn nothing_is_left(schedule: Schedule) {
     let mut written = Box::pin(write(schedule)).await;
     let before = Box::pin(written.world.found(&written.needles)).await;
     let expected = TEXTS.into_iter().chain(NUMBERS).chain(["row.embedding", "unit", "claim.unit", KEPT])
-        .chain(FORK_TEXTS.into_iter().filter(|_| schedule.fork.is_some()));
+        .chain(FORK_TEXTS.into_iter().filter(|_| schedule.fork.is_some()))
+        .filter(|name| !(schedule.compacted && DROPPED.contains(name)));
     let unseen: Vec<_> = expected.filter(|name| !before.contains_key(*name)).collect();
     assert!(unseen.is_empty(), "{schedule:?}: the search is blind for {unseen:?}");
 
@@ -530,25 +555,26 @@ async fn nothing_is_left(schedule: Schedule) {
 }
 
 macro_rules! schedules {
-    ($($name:ident: $seed:literal, $fork:expr, archive $archive:literal, restore $restore:literal;)*) => {
+    ($($name:ident: $seed:literal, $fork:expr, archive $archive:literal, restore $restore:literal, compacted $compacted:literal;)*) => {
         $(
             #[tokio::test(start_paused = true)]
             async fn $name() {
-                nothing_is_left(Schedule { seed: $seed, fork: $fork, archive: $archive, restore: $restore }).await;
+                nothing_is_left(Schedule { seed: $seed, fork: $fork, archive: $archive, restore: $restore, compacted: $compacted }).await;
             }
         )*
     };
 }
 
 schedules! {
-    nothing_is_left_of_a_database: 1, None, archive false, restore false;
-    nothing_is_left_beside_an_archive: 2, None, archive true, restore false;
-    nothing_is_left_of_what_a_restore_undid: 3, None, archive false, restore true;
-    nothing_is_left_in_a_fork_at_the_head: 4, Some(ForkAt::Head), archive false, restore false;
-    nothing_is_left_in_a_fork_before_the_rewrite: 5, Some(ForkAt::BeforeTheRewrite), archive false, restore false;
-    nothing_is_left_in_a_fork_at_a_valid_time: 6, Some(ForkAt::ValidTime), archive false, restore false;
-    nothing_is_left_in_a_fork_beside_an_archive: 7, Some(ForkAt::Head), archive true, restore false;
-    nothing_is_left_in_a_fork_after_a_restore: 8, Some(ForkAt::Head), archive false, restore true;
+    nothing_is_left_of_a_database: 1, None, archive false, restore false, compacted false;
+    nothing_is_left_beside_an_archive: 2, None, archive true, restore false, compacted false;
+    nothing_is_left_of_what_a_restore_undid: 3, None, archive false, restore true, compacted false;
+    nothing_is_left_in_a_fork_at_the_head: 4, Some(ForkAt::Head), archive false, restore false, compacted false;
+    nothing_is_left_in_a_fork_before_the_rewrite: 5, Some(ForkAt::BeforeTheRewrite), archive false, restore false, compacted false;
+    nothing_is_left_in_a_fork_at_a_valid_time: 6, Some(ForkAt::ValidTime), archive false, restore false, compacted false;
+    nothing_is_left_in_a_fork_beside_an_archive: 7, Some(ForkAt::Head), archive true, restore false, compacted false;
+    nothing_is_left_in_a_fork_after_a_restore: 8, Some(ForkAt::Head), archive false, restore true, compacted false;
+    nothing_is_left_after_compaction_dropped_the_replaced_versions: 11, None, archive false, restore false, compacted true;
 }
 
 /// The control. A receipt of the root waits for the passes of the entry with which a fork resolved the erase, because only they
@@ -556,7 +582,7 @@ schedules! {
 /// that it is gone.
 #[tokio::test(start_paused = true)]
 async fn without_the_passes_of_a_fork_its_own_row_is_found_and_no_receipt_comes() {
-    let mut written = Box::pin(write(Schedule { seed: 9, fork: Some(ForkAt::Head), archive: false, restore: false })).await;
+    let mut written = Box::pin(write(Schedule { seed: 9, fork: Some(ForkAt::Head), archive: false, restore: false, compacted: false })).await;
     let position = Box::pin(written.erase()).await;
     let (world, needles) = park_all(written).await;
     assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
@@ -571,7 +597,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     use rtdb_index::section::{Section, Sign};
     use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
 
-    let mut written = Box::pin(write(Schedule { seed: 10, fork: None, archive: false, restore: false })).await;
+    let mut written = Box::pin(write(Schedule { seed: 10, fork: None, archive: false, restore: false, compacted: false })).await;
     let mut entries = section_entries(&written.world.cell, &written.root).await;
     entries.retain(|entry| entry.sign == Sign::Minus);
     let section = Section::new(entries).encode();
