@@ -7,8 +7,9 @@ use rtdb_typed::instant::Sample;
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
 mod settled_run;
-use settled_run::{Load, Place};
+use settled_run::{Load, Place, Run};
 
 /// One block of decode scratch per read, even for interleaved valid-time ranges.
 pub(super) struct Cursor<'a> {
@@ -1139,48 +1140,37 @@ impl super::PersistedTimeSeriesStore {
             return Ok(store);
         }
         let mut output = Self { retained_floor: floor.0, ..Default::default() };
-        let mut run = BTreeMap::new();
-        let mut held = Load::none();
+        let mut run = Run::new();
         let mut upper = floor;
         for (index, block) in self.blocks.iter().enumerate() {
             if block.created_at > floor {
-                output.append_run(upper, &mut run)?;
+                output.append_run(upper, run.take())?;
                 output.append_entry(block.clone())?;
                 continue;
             }
             let bytes = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
             let load = Load { rows: block.row_count, bytes };
-            let place = held.place(load);
-            if !matches!(place, Place::Joins) {
-                output.append_run(upper, &mut run)?;
-                held = Load::none();
-            }
+            let place = run.load().place(load);
+            if !matches!(place, Place::Joins) { output.append_run(upper, run.take())?; }
             if matches!(place, Place::Alone) {
                 let mut retained = block.clone();
                 retained.compact_through(floor);
                 output.append_entry(retained)?;
                 continue;
             }
-            let slots = block.transaction_slots()?;
-            if slots.iter().any(|(_, row, _)| run.contains_key(&row.at_micros)) {
-                output.append_run(upper, &mut run)?;
-                held = Load::none();
+            let slots = block.transaction_slots()?.into_iter().map(|slot| (slot.1.at_micros, slot)).collect();
+            if let Err(slots) = run.join(load, slots) {
+                output.append_run(upper, run.take())?;
+                run.join(load, slots).map_err(|_| invalid("Repeated start in settled transaction run"))?;
             }
             upper = block.created_at;
-            held = held.with(load);
-            for slot in slots {
-                if run.insert(slot.1.at_micros, slot).is_some() {
-                    return Err(invalid("Repeated start in settled transaction run"));
-                }
-            }
         }
-        output.append_run(upper, &mut run)?;
+        output.append_run(upper, run.take())?;
         Ok(output)
     }
 
-    fn append_run(&mut self, upper: Version, run: &mut BTreeMap<i64, (Version, Sample, SlotEnd)>) -> Result<()> {
+    fn append_run(&mut self, upper: Version, run: BTreeMap<i64, (Version, Sample, SlotEnd)>) -> Result<()> {
         if run.is_empty() { return Ok(()); }
-        let slots = std::mem::take(run).into_values();
-        self.append_entry(PersistedTimeSeriesBlock::from_slots(upper, Version(self.retained_floor), slots)?)
+        self.append_entry(PersistedTimeSeriesBlock::from_slots(upper, Version(self.retained_floor), run.into_values())?)
     }
 }

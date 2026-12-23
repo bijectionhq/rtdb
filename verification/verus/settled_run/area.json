@@ -1,5 +1,5 @@
 {
-  "summary": "Which settled blocks of an instant series are packed into one. A packed block is within the limits of rows and bytes, or it is one block that is larger by itself, and a run ends only before a block that it could not hold.",
+  "summary": "Which settled blocks of an instant series are packed into one. A packed block is within the limits of rows and bytes, or it is one block that is larger by itself, and a run ends only before a block that it could not hold. For each start the packed blocks hold every version that the blocks wrote, once and in their order.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
   ],
@@ -11,7 +11,15 @@
     "proof::settled_run::Load::place": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
     "proof::settled_run::Load::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
     "proof::laws::a_packed_block_is_within_the_limits_or_one_block": "verification/verus/settled_run/laws.rs",
-    "proof::laws::a_run_ends_only_at_a_limit": "verification/verus/settled_run/laws.rs"
+    "proof::laws::a_run_ends_only_at_a_limit": "verification/verus/settled_run/laws.rs",
+    "proof::settled_run::Run::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::load": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::take": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::admits": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::join": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::an_absent_start_is_not_written": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::laws::end_run": "verification/verus/settled_run/laws.rs",
+    "proof::laws::no_version_of_a_sample_is_lost_or_doubled": "verification/verus/settled_run/laws.rs"
   },
   "controls": {
     "the_bytes_of_the_run_are_not_counted": {
@@ -62,6 +70,40 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
           "function": "Load::with",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_start_replaces_the_older_version": {
+      "defect": "A block that writes a held start again joins the run, and the older version of the sample is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "            if self.held.contains_key(&start) {",
+          "replace": "            if false && self.held.contains_key(&start) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "Run::admits",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_block_names_one_start_twice": {
+      "defect": "Of two samples of one block with the same start one is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "block[next - 1].0 >= start",
+          "replace": "block[next - 1].0 > start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "Run::admits",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
