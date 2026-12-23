@@ -30,6 +30,8 @@ message Hold {
 // history and in every database forked from this one. A reached row whose
 // versions do not all carry an erased unit keeps its visible versions that
 // carry none, put back at the batch.
+// A version from before the row carried the unit is not reached: it stays in
+// the history, readable at its own time.
 message EraseUnits {
   // The names of the units. A name must not be guessable: no e-mail address and
   // no phone number, nor a plain digest of one (see _units of a typed row).

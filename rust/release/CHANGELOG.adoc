@@ -228,6 +228,12 @@ An Attach needs a chain that covers the pool where the fork was prepared.
 `PoolClosed` for a Create or an Attach now carries `EFFECT_MAY_HAVE_APPLIED`, because an earlier attempt can have borne the database before the pool closed.
 A client of an earlier build reads the two new kinds as an internal fault, and the two new refusals as a refusal without a reason.
 
+=== A guard on `sys.held` for a unit that is no hold's is refused
+
+In `sys.held` a filter over `_units` sees only the unit of the hold.
+An `Absent` guard for another unit therefore always held, whatever the copies carried. It is now refused as `InvalidPredicate`.
+To look for the copies of a subject, read the table and compare their images.
+
 === Units to erase again
 
 A purge receipt that an earlier build issued for an erase by unit proves nothing about these rows with the unit, which could still be stored:
@@ -1051,7 +1057,9 @@ Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is decl
 Control wrote a failed balance step only to its debug log, so a draining pool could keep its databases without a word.
 After an hour, and again after each hour, it now logs the class under `rtdb.incident`.
 
-=== Expired rows go although the writer died and nobody asks for the database
+=== Expired rows are deleted although the writer died and nobody asks for the database
+
+Expiry is a delete and not an erase: the versions of the row stay in the history until the history floor passes them, and there is no purge receipt.
 
 A row with an expiry was removed by the writer of its database, or by a wake of the parked database.
 Where a node died while it held the database and no request came for it, its expired rows stayed stored without limit.

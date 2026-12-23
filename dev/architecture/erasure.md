@@ -497,7 +497,7 @@ Three limits stay:
 
 ## Two ways to misuse a hold
 
-Both are easy to write and give no error.
+The first gives no error. The second is refused in its usual form.
 
 - **One batch closes a unit and erases under a hold, and the unit is on the versions to be copied.**
   The usual case is a key generation. The erase under the hold leaves only that unit out of the copy and still writes the copy, with its content wrapped under the old key.
@@ -505,7 +505,9 @@ Both are easy to write and give no error.
   Close the generation in a later batch, after the copies are wrapped again. While a hold stands anywhere in the family, close no old generation at all: an erase that comes later no longer sees the versions that the closed unit hides, so it makes no copy of them and counts no loss.
 - **A guard asks whether a unit is absent from `sys.held`.**
   In that table a filter on `_units` sees only the unit of the hold (`row_units`), not the units that the copy brought with it.
-  So `Absent` with a filter for any other unit always holds, although copies carry that unit.
+  So `Absent` with a filter for any other unit would always hold, although copies carry that unit.
+  Such a guard is refused as `InvalidPredicate` where the test is the whole filter or a term of its top conjunction (`Unmet::HeldUnit`).
+  Inside an `Or` it is not refused, and there it still tests nothing. A read with such a filter answers no rows.
   To look for copies, read the table and compare their images.
 
 **A possible design, not planned: a floor for copies.**
@@ -752,6 +754,77 @@ A drop, a new definition and a restore in place hide rows and delete none of the
 - **A row with a unit in a table outside `app` and `sys`.** Only an earlier build let a native write attach one: `Appendable::after` refuses a new record that has a unit where `posts_units` says that no index holds it, and a record of the log still replays. The unit index has no entry for it, so the erase hides the row at once and names it nowhere: no ledger entry, no feed. The erase pass searches the files of such tables by unit (`Erased::unposted_tables`), and the audit reads the same files, so the receipt covers the row. The column sketches of the table go too (`TableCatalog::unnamed_sketches`): the writer drops them before its next root, once for each erase, and the pass punctures the pages that older roots name. The sketches that hold a version a restore undid go in the same way, once for each restore, and those of a table whose name an earlier table had once for each erase. No merge sketches the row again: the writer publishes only a merge that applied every erase its ledgers count at the publish (`ledger_overtaken`), and such a merge redacts each row that carries a closed unit before it sketches its output (`mask_page_for_compaction`). The unit filter excludes the files without the unit, and a file without a filter is read.
 
 A database that was never restored, with no table that was dropped, pays one look at its lineage and its definitions for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.
+
+## Expiry is not an erase
+
+Neither kind of expiry removes data for good, and neither gives a receipt.
+
+- When `_expires` of a typed row passes, no present read shows the row, and a sweep then writes an ordinary delete (`sweep_expired`).
+- A table TTL only ends the valid time of a row.
+
+The versions stay in the history, with their values and their index entries, sealed only under the keys that a reader of the history has.
+After a delete they go when the history floor has passed it and a merge has run. A database that keeps its history for 100 years keeps them for 100 years.
+After a table TTL alone no merge takes them.
+Whoever needs a value gone by a date has to send an erase of its unit, and wait for `purged`.
+
+## A unit covers the versions that carry it
+
+An erase by unit takes each version that carries the unit, and no other version of the row.
+If a row was written first without the unit and later with it, the first version stays readable in the history, and its index entries stay too.
+A later write cannot add a unit to a version that is stored.
+So give a row its units with its first write. A typed table takes no erase by row id, so nothing else reaches such a version alone.
+
+### Reaching the versions from before the unit (a proposal, not built)
+
+For a person the row is one record, whichever version named the unit first.
+RTDB cannot tell that from a row that passed from one person to another.
+
+| Way | What it takes | What speaks against it |
+|---|---|---|
+| (a) An erase by unit, and an erase by row id of the rows that carry it | An erase by row id takes every version up to its commit, with or without a unit, and their index entries | It exists for SQL tables, whose rows carry no unit. A typed table refuses it, so no client can do this today. It would need a new typed operation, and the client would have to find the ids through the unit index before the erase |
+| (b1) An option on the order: the whole row | Every version of each row that carries the unit | A row that passed from one person to another loses the versions of the other person |
+| (b2) An option on the order: the versions without any unit | Each version of such a row that carries no unit and lies before the first that carries the erased one. It stops at a version that carries another unit | Versions of an earlier person who had no unit are still lost |
+| (c) One of these as the default | The same, for every erase | A caller who relies on today's rule loses data and gets no error. Nothing brings it back |
+
+The dangers are the same for (b) and (c), and (c) gives nobody the choice.
+
+- A version of another person is destroyed without an order of that person or of the one who answers for it.
+- A hold may cover the earlier versions. An erase under a hold would have to copy them as well, and one without a hold would have to say how many versions without the unit it took.
+- Forks and restored cuts find the rows of an erase through the unit. They would have to know the option, so the record of the erase needs a new stored field. That is the owner's decision.
+
+Recommendation: (b2) as an option that is off by default, with the number of the additional versions in the answer.
+Better than any of them is that the state does not arise: a table could declare that each of its rows carries a unit, and a put without one would be refused. That is a new field of the definition, and so the owner's decision too.
+Where databases are created anew, units with the first write are enough.
+
+## The value of an ordered index
+
+The key of an index entry holds the place, the indexed values and the id of a row.
+An erase takes the entry wherever it takes the row. This is known by reading the code, not from a test for each line.
+
+| Where the value lies | What an erase does | Does `purged` wait for it? |
+|---|---|---|
+| Head | Its entries are masked with the row and left out of the flush (`masking_erased`) | Yes, through the files |
+| Log | An entry is never logged. The value lies in the frame that wrote the row, and the key of that frame is destroyed | Yes (`frames_destroyed`) |
+| Index files, hot and archived | Written again without the entries and retractions of the erased versions. The key of the old object is destroyed (`Patcher::patch_file`) | Yes (`ContentAudit::index_sections`) |
+| Index files that a later build made | Dropped, and their keys destroyed (`Erased::held`, `ArtefactLocator`) | Yes |
+| The retraction of A after A became B | The same, also beside another file than that of the row | Yes, if version A is erased |
+| Least and greatest values | An index file has none, and the catalog names none. The zone map of a page holds salted bits and times. The metadata of a rewritten page is built again | Yes, with the file |
+| Files that a fork and its parent share | The pass visits every retained root of the issuer and its descendants. A database outside them keeps the original | Yes, for those databases |
+| A recorded answer | Retired if it read the unit or the row | Yes |
+| The bounds of a requested range | A guard is kept as a digest. A dedicated turn stores its key ranges until it lapses | Yes, for the turn |
+| Decoded index files in the memory of a node | Dropped when the lease of their key ends, at most 36 seconds after it was given (`leaseCache` in `RTDB.Erase.PlaintextPlaces`) | No |
+| The disk cache of a node | It holds sealed bytes only. Once the key is destroyed nobody opens them, and they leave as the cache needs room | No |
+| A copy under a hold | It keeps the whole row until the hold is lifted | No. The receipt counts the copies |
+| An exported image | It keeps the sealed objects as they were. Its import owes the erases | No |
+| The position of a client in an ordered read | The client forms it from the last row (`Keyset`), so it holds the values and the id in clear. The token of a section scan is sealed | No |
+
+`purged` speaks of what is stored: the log, files, derived files, recorded answers and their keys.
+It does not speak of the memory of running processes. `RTDB.Erase.PlaintextPlaces` gives the bound there: 15 minutes past the in-flight deadline of the erase, except for freed memory, which the host has to bound.
+It does not speak of anything that a client or an export holds.
+
+A total that keeps erased rows keeps its place and its group in clear, by declaration.
+
+A settled purge is not opened again. Builds before 7928d78fa4 and a345e34b4e could settle an erase by unit while an index entry stayed, after a restore in place, the drop or new definition of a table, or a fork at a valid time.
 
 ## Values in a computed form
 

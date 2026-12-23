@@ -32,6 +32,11 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
     [b"hold:".as_slice(), digest.as_slice()].concat()
 }
 
+/// Whether `unit` has the form of a [`hold_unit`], the only unit that a filter sees on a copy under a hold.
+pub(crate) fn is_hold_unit(unit: &[u8]) -> bool {
+    unit.strip_prefix(b"hold:").is_some_and(|digest| digest.len() == 32)
+}
+
 /// The public unit membership of a row. A held copy belongs to its hold. What closes a copy, and what an answer about it
 /// depends on, is every unit it stores.
 pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
