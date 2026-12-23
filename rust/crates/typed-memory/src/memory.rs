@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
-    ops::Bound::{Excluded, Included},
+    ops::Bound::{self, Excluded, Included},
     sync::{Arc, Mutex},
 };
 
@@ -1373,6 +1373,36 @@ impl MemoryDatabase {
         self.read_change_page(cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
 
+    /// The last version of a page after `cursor` that holds rows of one table alone: the one before the next commit
+    /// through `through` that ends the table, unless the page starts at that commit.
+    fn before_drop(&self, table: &TableName, cursor: ChangeCursor, through: u64) -> u64 {
+        let first = cursor.version().0.saturating_add(u64::from(cursor.ordinal().is_none()));
+        if first >= through { return through; }
+        let generation = |entry: &Entry| entry.state.tables.get(table).map(|table| table.generation);
+        self.history.range((Excluded(first), Included(through)))
+            .filter(|(_, entry)| entry.changes.get(table).is_some_and(|changes| changes.wholesale.is_some()))
+            .find_map(|(&at, entry)| {
+                let (&before, previous) = self.history.range(..at).next_back()?;
+                let held = generation(previous)?;
+                (generation(entry) != Some(held)).then_some(before)
+            })
+            .unwrap_or(through)
+    }
+
+    /// The schema events of `table` in the commits of the range, in order.
+    fn schema_events<'a>(
+        &'a self, table: &'a TableName, start: Bound<u64>, skip: usize, through: u64,
+    ) -> impl Iterator<Item = FeedPosition> + 'a {
+        self.history.range((start, Included(through)))
+            .filter(|(_, entry)| entry.changes.get(table).is_some_and(|changes| changes.wholesale.is_some()))
+            .filter_map(move |(&at, entry)| {
+                let index = entry.feed.partition_point(|event| event.change.table < *table);
+                let event = entry.feed.get(index).filter(|event| event.change.table == *table)?;
+                let read = matches!(start, Included(first) if first == at) && index < skip;
+                (matches!(event.change.action, ChangeAction::Schema) && !read).then_some((at, index as u64 + 1))
+            })
+    }
+
     fn read_change_page(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
@@ -1412,6 +1442,8 @@ impl MemoryDatabase {
             return Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state),
                 cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() });
         };
+        // The page after a drop reads the name again, under its next definition.
+        let through = self.before_drop(&selection.rows().table, cursor, through);
         type Candidates<'a> = Box<dyn Iterator<Item = (FeedPosition, Timestamp, &'a StoredChange)> + 'a>;
         let (rows, candidates): (&Selection, Candidates<'_>) = match selection {
             FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => (rows, Box::new(self.history.range((start, Included(through))).flat_map(|(&at, entry)| {
@@ -1420,18 +1452,28 @@ impl MemoryDatabase {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
                 })
             }))),
-            FeedSelection::Keyed(keyed, after) => (keyed.rows(), Box::new(self.keyed_history.read(keyed, after, through)
-                .map(|(at, ordinal)| {
+            FeedSelection::Keyed(keyed, after) => {
+                let skip = cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize);
+                // A definition has no key, so every key range of the table is told of it.
+                let mut defined = self.schema_events(&keyed.rows().table, start, skip, through).peekable();
+                let mut keys = self.keyed_history.read(keyed, after, through).peekable();
+                let positions = std::iter::from_fn(move || {
+                    let schema = defined.peek().is_some_and(|schema| keys.peek().is_none_or(|key| schema < key));
+                    if schema { defined.next() } else { keys.next() }
+                });
+                (keyed.rows(), Box::new(positions.map(|(at, ordinal)| {
                     let entry = &self.history[&at];
                     ((at, ordinal), entry.state.time.expect("a logged change has a system time"), &entry.feed[(ordinal - 1) as usize])
-                }))),
+                })))
+            }
         };
-        let def = self.state.tables.get(&rows.table).map(|table| &table.def.def);
+        let def = self.history[&through].state.tables.get(&rows.table).map(|table| &table.def.def);
         if def.is_some_and(|def| def.instant_series()) && (valid != ValidSelect::All || matches!(selection, FeedSelection::Keyed(..))) {
             return Err(invalid());
         }
-        if def.is_some_and(|def| def.instant_series()) || matches!(rows.projection, ChangeProjection::Columns(_)) {
-            rows.check_projection(def.ok_or_else(|| read::unknown_table(&rows.table))?)?;
+        // No row of a dropped table is left to project.
+        if let Some(def) = def && (def.instant_series() || matches!(rows.projection, ChangeProjection::Columns(_))) {
+            rows.check_projection(def)?;
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let starts_empty = after == 0 && cursor.ordinal().is_none();
@@ -1998,7 +2040,9 @@ impl StoredChange {
             ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
                 || change.before.iter().any(|row| admitted(row)),
-            ChangeAction::Touched | ChangeAction::ErasedAddress | ChangeAction::Schema => access == RowAccess::All,
+            ChangeAction::Touched | ChangeAction::ErasedAddress => access == RowAccess::All,
+            // It names the table alone, and a reader whom the new declaration excludes must learn of it.
+            ChangeAction::Schema => true,
         };
         change.before.retain(|row| admitted(row));
         let masked_before = access == RowAccess::All && matches!(change.action, ChangeAction::Put(_))

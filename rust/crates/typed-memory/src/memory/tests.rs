@@ -1481,11 +1481,79 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
             let ended = follow(&db, b"one", &scoped(b"one")).unwrap_err();
             assert_eq!(ended, rtdb_history::basis::cut_retired(Version(2), Version(3)));
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), [], "a reader of another label learns nothing");
-            assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [], "a reader from genesis holds nothing");
+            assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Schema], "a reader from genesis holds nothing");
             let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
             assert_eq!(follow(&reopened, b"one", &scoped(b"one")).unwrap_err(), ended);
         }
     }
+}
+
+/// A definition that changes what a reader is shown is told to every reader, before the rows of its commit and on every
+/// kind of page. A page ends before a drop, so a feed reads each table that took the name under its own definition.
+#[test]
+fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
+    use rtdb_domain::cell::KeyHashRange;
+    use rtdb_typed::interest::ChangeProjection;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(first) = definition() else { panic!("a table definition") };
+    let mut wider = first.clone();
+    wider.columns.push(ColumnDef { name: "more".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    apply(&mut db, 1, vec![Mutation::Define(first.clone())]);
+    apply(&mut db, 2, vec![put(1, "old", b"unit/one")]);
+    apply(&mut db, 3, vec![Mutation::Define(first.clone())]);
+    apply(&mut db, 4, vec![put(2, "wide", b"unit/one"), Mutation::Define(wider.clone())]);
+    apply(&mut db, 5, vec![Mutation::DefineGoverned { def: wider, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 6, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    apply(&mut db, 7, vec![Mutation::Define(first)]);
+    apply(&mut db, 8, vec![put(1, "new", b"unit/one")]);
+
+    let selection = |projection| Selection { table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None, projection };
+    let shown = |page: Changes| {
+        let Changes::Page { groups, cursor, .. } = page else { panic!("no restore") };
+        let events = groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
+            (group.at.0, matches!(event.change.action, ChangeAction::Schema), event.change.id, event.change.before.len())
+        })).collect::<Vec<_>>();
+        (events, cursor)
+    };
+    let limits = ChangeLimits::default();
+    let start = ChangeCursor::Commit(Version(0));
+    let full = selection(ChangeProjection::Full);
+    let schema = |at| (at, true, Vec::new(), 0);
+    let row = |at, id: u8| (at, false, vec![id], 0);
+    let (events, cursor) = shown(db.changes(start, None, limits, &full, &ReaderScope::Unrestricted).unwrap());
+    assert_eq!(events, [schema(1), row(2, 1), schema(4), row(4, 2), schema(5)], "the same definition again tells nothing");
+    assert_eq!(cursor, ChangeCursor::Commit(Version(5)), "the page ends before the drop");
+    let (events, cursor) = shown(db.changes(cursor, None, limits, &full, &ReaderScope::Unrestricted).unwrap());
+    assert_eq!(events, [schema(6), schema(7), row(8, 1)], "a row of the dropped table is not replaced");
+    assert_eq!(cursor, ChangeCursor::Commit(Version(8)));
+
+    let narrow = selection(ChangeProjection::Columns(["more".into()].into()));
+    let (events, cursor) = shown(db.changes(start, None, limits, &narrow, &ReaderScope::Unrestricted).unwrap());
+    assert_eq!(events.len(), 5, "the dropped table had the column");
+    let (events, _) = shown(db.changes(cursor, Some(6), limits, &narrow, &ReaderScope::Unrestricted).unwrap());
+    assert_eq!(events, [schema(6)]);
+    assert!(db.changes(cursor, None, limits, &narrow, &ReaderScope::Unrestricted).is_err(), "the new table does not");
+
+    let stranger = ReaderScope::scoped(LabelScope { read: [b"other".to_vec()].into(), ..Default::default() });
+    let (events, _) = shown(db.changes(ChangeCursor::Commit(Version(4)), None, limits, &full, &stranger).unwrap());
+    assert_eq!(events, [schema(5)], "the declaration tells the reader that it excludes");
+
+    let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), KeyHashRange::new(0, 1 << 32).unwrap(), false).unwrap();
+    let one = ChangeLimits { events: 1, ..limits };
+    let (mut delivered, mut cursor) = (Vec::new(), start);
+    while cursor != ChangeCursor::Commit(Version(8)) {
+        let (events, next) = shown(db.keyed_changes(cursor, None, one, &keyed, &ReaderScope::Unrestricted).unwrap());
+        assert!(next > cursor);
+        delivered.extend(events);
+        cursor = next;
+    }
+    assert_eq!(delivered, [schema(1), row(2, 1), schema(4), row(4, 2), schema(5), schema(6), schema(7), row(8, 1)]);
+
+    let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    let (events, _) = shown(reopened.changes(ChangeCursor::Commit(Version(5)), None, limits, &full, &ReaderScope::Unrestricted).unwrap());
+    assert_eq!(events, [schema(6), schema(7), row(8, 1)]);
 }
 
 /// A row is put at 2, erased at 3, and a restore to 2 undoes the batch of the erase and not the erase. The reader at 2

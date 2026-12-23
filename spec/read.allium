@@ -1198,7 +1198,7 @@ entity SealedSnapshotRead {
 -- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
 -- So a declaration binds the feed from its commit on: no later event shows an image that the declaration in force at that event hides.
 -- An image that was written before the newest drop of its table replaces nothing, and an erase puts it again in no feed.
--- A commit that defines, redefines or drops a table has one schema event for it in each hosted typed feed that reads the table, before the commit's row events of that table.
+-- A commit that defines, redefines or drops a table has one schema event for it in each typed feed that reads the table, hosted or embedded, before the commit's row events of that table.
 -- The event is owed for a change of the columns, a backfill, the row expiry, the valid mode, the key or the visibility, and for a drop, a first definition and a definition after a drop.
 -- It is not owed for a change of storage alone: an index, an index stage, a placement, a dependency domain or a column bound.
 -- Where the history no longer holds the definition before the commit, or an owner archive holds no table registry, the event is given.
@@ -1212,7 +1212,8 @@ entity SealedSnapshotRead {
 -- So a page holds rows of one definition of each name, read under the newest definition that it reaches, and a feed goes on over a drop and a new definition of the name.
 -- While a name is dropped, a page of it gives the schema event and the erase notices alone.
 -- An interest whose projection the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns, so only a new definition after a drop can do that.
--- A name that no definition ever took is refused as an unknown table.
+-- The hosted feed refuses a name that no definition ever took as an unknown table; the embedded feed gives an empty page for it.
+-- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
 -- A latest-row interest selects one place family of a table without valid time.
 -- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.

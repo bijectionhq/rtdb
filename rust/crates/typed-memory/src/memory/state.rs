@@ -108,6 +108,14 @@ impl State {
             let live = self.instant_series.entry(key).or_default();
             Arc::make_mut(live).apply(position, &reduction);
         }
+        // What each table that this commit defines or drops showed before it.
+        let shown = writes.iter().filter_map(|write| match write {
+            Write::Define { def, .. } => Some(&def.table),
+            Write::Drop(table) => Some(table),
+            _ => None,
+        }).map(|name| (name.clone(), self.tables.get(name).map(|table| {
+            (table.def.def.clone(), table.visibility.clone(), table.generation)
+        }))).collect::<BTreeMap<_, _>>();
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
@@ -246,6 +254,18 @@ impl State {
                     }
                 }
             }
+        }
+        for (name, before) in shown {
+            let after = self.tables.get(&name);
+            let same_rows = matches!((&before, after), (Some((def, visibility, generation)), Some(table))
+                if def.shows_rows_as(&table.def.def) && *visibility == table.visibility && *generation == table.generation);
+            if same_rows { continue; }
+            // It has no address, so the sort puts it before the table's rows.
+            feed.push(StoredChange {
+                series_ordinal: 0, removal: Default::default(), visibility: after.and_then(|table| table.visibility.clone()),
+                column_coordinates: Default::default(),
+                change: RowChange { table: name, place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema },
+            });
         }
         let mut series_ordinal = 0;
         for write in writes {
