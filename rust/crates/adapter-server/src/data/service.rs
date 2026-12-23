@@ -87,7 +87,7 @@ use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
-use crate::protocol::read_step::{ReadSeat, read_seat};
+use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
 
@@ -217,6 +217,24 @@ impl AdmittedRoutes for DataService {
             None => status_from_external(status, RefusalEffect::NotApplied),
         }
     }
+}
+
+/// A typed read or a join plan, as far as it decides where it runs.
+struct ReadRoute<'a> {
+    name: &'a str,
+    database: Option<DatabaseId>,
+    writer_epoch: Option<u64>,
+    at: ReadCut,
+    seat: ReadSeat,
+    want_signed_cut: bool,
+    /// The certificate of the writer that a peer relayed with the read.
+    index: Option<CertifiedCut>,
+}
+
+/// Where a read runs: here, or at a peer, which gets the certificate of the writer if there is one.
+enum ReadPlaced {
+    Here(ReadCall, Held),
+    Peer(CellChannel, Option<CertifiedCut>),
 }
 
 /// Retains the pool writer or local replica admission for the call.
@@ -1041,38 +1059,49 @@ impl DataService {
         Ok((CertifiedCut { basis: cut, signed_cut: certificate.signed_cut }, FollowerFanout { width, ticket: certificate.ticket }))
     }
 
-    async fn certified_reader(&self, admitted: &Admitted, request: &DecodedRead, index: CertifiedCut) -> Result<(ReadCall, Held), Status> {
+    /// Opens a read where [`read_path`] sends it.
+    async fn place_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
+        let ReadRoute { name, database, writer_epoch, at, seat, want_signed_cut, index } = route;
+        let placed = match read_path(seat, index, admitted.origin().relayed) {
+            ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, matches!(at, ReadCut::Speculative)).await?,
+            ReadPath::Certified(index) => {
+                let (call, held) = self.certified_reader(admitted, name, writer_epoch, index).await?;
+                return Ok(ReadPlaced::Here(call, held));
+            }
+            ReadPath::Follower => match self.read_indexes().filter(|routing| routing.has_read_followers()) {
+                Some(routing) => {
+                    let ask = DecodedReadIndex { name: name.to_owned(), database, writer_epoch, want_signed_cut };
+                    let (index, fanout) = self.obtain_read_index(admitted, ask, metadata, routing).await?;
+                    if matches!(at, ReadCut::Exact(position) if position > index.basis.position()) {
+                        return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
+                    }
+                    let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
+                    return Ok(ReadPlaced::Peer(follower, Some(index)));
+                }
+                None => self.reader(admitted, name, writer_epoch, at).await?,
+            },
+            ReadPath::Open => self.reader(admitted, name, writer_epoch, at).await?,
+        };
+        Ok(match placed {
+            Placed::Here(call, held) => ReadPlaced::Here(call, held),
+            Placed::Peer(peer) => ReadPlaced::Peer(peer, None),
+        })
+    }
+
+    async fn certified_reader(
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, index: CertifiedCut,
+    ) -> Result<(ReadCall, Held), Status> {
         let CertifiedCut { basis, signed_cut } = index;
-        self.admit(admitted, &request.name, Right::Read)?;
+        self.admit(admitted, name, Right::Read)?;
         let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
         let read = rtdb_database::ReplicaRead::from_read_index(basis);
-        let target = ingress.reader(&request.name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
+        let target = ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
         let ReaderTarget::Replica { attachment, hold } = target else {
             return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
         };
         crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
-        let binding = Reading::Replica { attachment, read, name: request.name.clone(), signed_cut };
-        let call = self.unbound(admitted, request.writer_epoch).bind_read(binding).map_err(pre)?;
-        Ok((call, Held { _ingress: hold }))
-    }
-
-    async fn certified_plan_reader(
-        &self,
-        admitted: &Admitted,
-        request: &DecodedPlanJoinOrder,
-        index: CertifiedCut,
-    ) -> Result<(ReadCall, Held), Status> {
-        let CertifiedCut { basis, signed_cut } = index;
-        self.admit(admitted, &request.name, Right::Read)?;
-        let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
-        let read = rtdb_database::ReplicaRead::from_read_index(basis);
-        let target = ingress.reader(&request.name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
-        let ReaderTarget::Replica { attachment, hold } = target else {
-            return Err(unavailable_status("The certified follower did not admit the join plan", RefusalEffect::NotApplied));
-        };
-        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
-        let binding = Reading::Replica { attachment, read, name: request.name.clone(), signed_cut };
-        let call = self.unbound(admitted, request.writer_epoch).bind_read(binding).map_err(pre)?;
+        let binding = Reading::Replica { attachment, read, name: name.to_owned(), signed_cut };
+        let call = self.unbound(admitted, writer_epoch).bind_read(binding).map_err(pre)?;
         Ok((call, Held { _ingress: hold }))
     }
 
@@ -1147,17 +1176,22 @@ impl DataService {
 
     /// Routes a caller-bounded read or a read using the writer's catalog path.
     /// Through pool ingress, a caller-bounded read may use a followed handle here or be relayed to a follower.
-    async fn reader(&self, admitted: &Admitted, request: &DecodedRead) -> Result<Placed<ReadCall>, Status> {
-        let name = &request.name;
-        let at = request.at;
-        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {
-            return self.at_writer(admitted, name, request.writer_epoch).await;
+    async fn reader(
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, at: ReadCut,
+    ) -> Result<Placed<ReadCall>, Status> {
+        let (exact, at_least) = match at {
+            ReadCut::Exact(position) => (Some(position), None),
+            ReadCut::AtLeast(position) => (None, Some(position)),
+            ReadCut::Head | ReadCut::Speculative => (None, None),
+        };
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(writer_epoch, exact, at_least) else {
+            return self.at_writer(admitted, name, writer_epoch).await;
         };
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
                 ReaderTarget::Replica { attachment, hold } => (
-                    Reading::Replica { attachment, read, name: name.clone(), signed_cut: None }, Held { _ingress: hold },
+                    Reading::Replica { attachment, read, name: name.to_owned(), signed_cut: None }, Held { _ingress: hold },
                 ),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
@@ -1166,29 +1200,7 @@ impl DataService {
                 (Reading::Catalog(database), held)
             }
         };
-        let call = self.unbound(admitted, request.writer_epoch).bind_read(database).map_err(pre)?;
-        Ok(Placed::Here(call, held))
-    }
-
-    async fn plan_reader(&self, admitted: &Admitted, request: &DecodedPlanJoinOrder) -> Result<Placed<ReadCall>, Status> {
-        let name = &request.name;
-        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, request.at.exact(), request.at.at_least()) else {
-            return self.at_writer(admitted, name, request.writer_epoch).await;
-        };
-        self.admit(admitted, name, Right::Read)?;
-        let (database, held) = match self.ingress() {
-            Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
-                ReaderTarget::Replica { attachment, hold } => (
-                    Reading::Replica { attachment, read, name: name.clone(), signed_cut: None }, Held { _ingress: hold },
-                ),
-                ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
-            },
-            None => {
-                let (database, held) = self.attachment(admitted, name, None)?;
-                (Reading::Catalog(database), held)
-            }
-        };
-        let call = self.unbound(admitted, request.writer_epoch).bind_read(database).map_err(pre)?;
+        let call = self.unbound(admitted, writer_epoch).bind_read(database).map_err(pre)?;
         Ok(Placed::Here(call, held))
     }
 
@@ -1319,32 +1331,14 @@ impl DataService {
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let seat = read_seat(request.at.into(), request.writer_epoch.is_some(), request.describes || request.records_all_place_series());
         let eligible = seat == ReadSeat::Certified;
-        let (reading, held) = if seat == ReadSeat::Writer {
-            match self.at_writer_for(&admitted, &request.name, request.writer_epoch, request.at == ReadAt::Speculative).await? {
-                Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
-            }
-        } else if let Some(index) = read_index {
-            self.certified_reader(&admitted, &request, index).await?
-        } else if eligible && !admitted.origin().relayed
-            && let Some(routing) = self.read_indexes()
-            && routing.has_read_followers()
-        {
-            let ask = DecodedReadIndex {
-                name: request.name.clone(), database: request.database, writer_epoch: request.writer_epoch,
-                want_signed_cut: request.signed_cut.is_some(),
-            };
-            let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;
-            if request.at.exact().is_some_and(|position| position > index.basis.position()) {
-                return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
-            }
-            let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
-            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone(), deadline).await;
-        } else {
-            match self.reader(&admitted, &request).await? {
-                Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
-            }
+        let route = ReadRoute {
+            name: &request.name, database: request.database, writer_epoch: request.writer_epoch, at: request.at.into(), seat,
+            want_signed_cut: request.signed_cut.is_some(), index: read_index,
+        };
+        let (reading, held) = match self.place_read(&admitted, &request_metadata, route).await? {
+            ReadPlaced::Here(reading, held) => (reading, held),
+            ReadPlaced::Peer(peer, index) =>
+                return self.relay_read(admitted, &egress, peer, request_metadata, body, index, report.clone(), deadline).await,
         };
         let database = reading.database().clone();
         let bound = reading.database_id();
@@ -1534,43 +1528,16 @@ impl DataService {
         let _charged = charge(admitted.memory(), wire_bytes, 32)?;
         let decoded = DecodedPlanJoinOrder::try_from(&body)?;
         let read_index = peer_plan_read_index(admitted.origin().relayed, &request_metadata, &decoded)?;
-        let eligible = read_seat(decoded.at.into(), decoded.writer_epoch.is_some(), false) == ReadSeat::Certified;
-        let (call, _held) = if let Some(index) = read_index {
-            self.certified_plan_reader(&admitted, &decoded, index).await?
-        } else if eligible
-            && !admitted.origin().relayed
-            && let Some(routing) = self.read_indexes()
-            && routing.has_read_followers()
-        {
-            let ask = DecodedReadIndex {
-                name: decoded.name.clone(),
-                database: Some(decoded.database),
-                writer_epoch: decoded.writer_epoch,
-                want_signed_cut: false,
-            };
-            let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;
-            if decoded.at.exact().is_some_and(|position| position > index.basis.position()) {
-                return Err(unavailable_status(
-                    "The writer has not certified the requested position",
-                    RefusalEffect::NotApplied,
-                ));
-            }
-            let follower = routing
-                .certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin())
-                .await
-                .map_err(pre)?;
-            return self
-                .relay_plan_join_order(admitted, &egress, follower, request_metadata, body, Some(index), report, deadline)
-                .await;
-        } else {
-            match self.plan_reader(&admitted, &decoded).await? {
-                Placed::Here(call, held) => (call, held),
-                Placed::Peer(peer) => {
-                    return self
-                        .relay_plan_join_order(admitted, &egress, peer, request_metadata, body, None, report, deadline)
-                        .await;
-                }
-            }
+        let seat = read_seat(decoded.at.into(), decoded.writer_epoch.is_some(), false);
+        let eligible = seat == ReadSeat::Certified;
+        let route = ReadRoute {
+            name: &decoded.name, database: Some(decoded.database), writer_epoch: decoded.writer_epoch, at: decoded.at.into(), seat,
+            want_signed_cut: false, index: read_index,
+        };
+        let (call, _held) = match self.place_read(&admitted, &request_metadata, route).await? {
+            ReadPlaced::Here(call, held) => (call, held),
+            ReadPlaced::Peer(peer, index) =>
+                return self.relay_plan_join_order(admitted, &egress, peer, request_metadata, body, index, report, deadline).await,
         };
 
         let bound = call.database_id();
@@ -1612,8 +1579,7 @@ impl DataService {
         };
 
         if planned.cut.basis.database_id() != bound.0
-            || decoded.at.exact().is_some_and(|position| position != planned.cut.basis.position())
-            || decoded.at.at_least().is_some_and(|min| planned.cut.basis.position() < min)
+            || !may_leave(decoded.at.into(), PageCut { position: planned.cut.basis.position(), speculative: None, proven: false })
         {
             return Err(internal_status(
                 "adapter join-order planner answered at an incompatible cut",

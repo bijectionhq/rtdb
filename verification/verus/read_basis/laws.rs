@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::read_step::{audit_admits, judge, may_leave, read_seat, PageCut, ReadAsks, ReadCut};
+use crate::read_step::{audit_admits, judge, may_leave, read_path, read_seat, PageCut, ReadAsks, ReadCut, ReadPath, ReadSeat};
 
 verus! {
 
@@ -57,6 +57,25 @@ pub fn only_the_writer_answers_a_speculative_read(at_epoch: bool, writer_view: b
 pub fn a_head_read_is_never_bounded(at_epoch: bool, writer_view: bool) {
     let out = read_seat(ReadCut::Head, at_epoch, writer_view);
     assert(!(out is Bounded));
+}
+
+/// No certificate that comes with a speculative read moves it away from the writer.
+pub fn a_certificate_never_moves_a_speculative_read(at_epoch: bool, writer_view: bool, index: Option<u64>, relayed: bool) {
+    let seat = read_seat(ReadCut::Speculative, at_epoch, writer_view);
+    let out = read_path(seat, index, relayed);
+    assert(out is Writer);
+}
+
+/// A read that a peer relayed asks for no follower, so two nodes never send one read to and fro.
+pub fn a_relayed_read_asks_for_no_follower(seat: ReadSeat, index: Option<u64>) {
+    let out = read_path(seat, index, true);
+    assert(!(out is Follower));
+}
+
+/// A read runs under a certificate only if one came with it.
+pub fn no_certificate_is_made_up(seat: ReadSeat, relayed: bool) {
+    let out = read_path(seat, None::<u64>, relayed);
+    assert(!(out is Certified));
 }
 
 }

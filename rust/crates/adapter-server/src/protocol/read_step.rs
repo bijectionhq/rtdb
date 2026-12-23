@@ -139,3 +139,33 @@ pub(crate) fn may_leave(cut: ReadCut, page: PageCut) -> bool {
         (ReadCut::AtLeast(position), None) => page.position >= position,
     }
 }
+
+/// Where a read is sent.
+pub(crate) enum ReadPath<I> {
+    /// To the writer of the database.
+    Writer,
+    /// To the replica here, under the certificate of the writer that came with the read.
+    Certified(I),
+    /// To a follower under a certificate that is still to be asked for, or as `Open` if the pool has none.
+    Follower,
+    /// To whatever holds the cut: the writer or a replica, here or at a peer.
+    Open,
+}
+
+/// `index` is the certificate that came with the read. `relayed`: a peer of the pool sent the read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Writer == (seat is Writer),
+        out matches ReadPath::Certified(taken) ==> index == Some(taken),
+        out is Certified == (!(seat is Writer) && index is Some),
+        out is Follower == (seat is Certified && index is None && !relayed),
+))]
+pub(crate) fn read_path<I>(seat: ReadSeat, index: Option<I>, relayed: bool) -> ReadPath<I> {
+    if matches!(seat, ReadSeat::Writer) {
+        return ReadPath::Writer;
+    }
+    match index {
+        Some(index) => ReadPath::Certified(index),
+        None => if matches!(seat, ReadSeat::Certified) && !relayed { ReadPath::Follower } else { ReadPath::Open },
+    }
+}

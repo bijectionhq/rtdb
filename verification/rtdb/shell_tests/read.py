@@ -1219,10 +1219,10 @@ class ReadShellTests(ShellCase):
              "        let at = self.replica_cut(read, until)?;\n        self.plan_join_order_cut(",
              ("        let at = TypedCut::Head;\n        self.plan_join_order_cut(",)),
             ("the certified read is bound to the peer basis before it is opened",
-             ("\"The certified follower did not admit the join plan\", RefusalEffect::NotApplied));\n"
+             ("\"The certified follower did not admit the read\", RefusalEffect::NotApplied));\n"
               "        };\n"
               "        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;"),
-             (("\"The certified follower did not admit the join plan\", RefusalEffect::NotApplied));\n"
+             (("\"The certified follower did not admit the read\", RefusalEffect::NotApplied));\n"
                "        };\n"
                "        "),)),
         ):

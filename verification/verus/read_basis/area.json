@@ -1,5 +1,5 @@
 {
-  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`.",
+  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`.",
   "caller_sources": [
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
@@ -20,7 +20,11 @@
     "proof::laws::a_speculative_read_promises_no_evidence": "verification/verus/read_basis/laws.rs",
     "proof::laws::an_audit_never_covers_staged_rows": "verification/verus/read_basis/laws.rs",
     "proof::laws::only_the_writer_answers_a_speculative_read": "verification/verus/read_basis/laws.rs",
-    "proof::laws::a_head_read_is_never_bounded": "verification/verus/read_basis/laws.rs"
+    "proof::laws::a_head_read_is_never_bounded": "verification/verus/read_basis/laws.rs",
+    "proof::read_step::read_path": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::laws::a_certificate_never_moves_a_speculative_read": "verification/verus/read_basis/laws.rs",
+    "proof::laws::a_relayed_read_asks_for_no_follower": "verification/verus/read_basis/laws.rs",
+    "proof::laws::no_certificate_is_made_up": "verification/verus/read_basis/laws.rs"
   },
   "controls": {
     "a_head_read_gets_speculation": {
@@ -104,6 +108,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
           "function": "read_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_relayed_read_is_sent_on": {
+      "defect": "A read that a peer relayed is sent to a follower again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "matches!(seat, ReadSeat::Certified) && !relayed {",
+          "replace": "matches!(seat, ReadSeat::Certified) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "read_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_certificate_moves_a_writer_read": {
+      "defect": "A read that only the writer answers runs at a replica when a certificate comes with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "    if matches!(seat, ReadSeat::Writer) {\n        return ReadPath::Writer;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "read_path",
           "category": "postcondition not satisfied"
         }
       ]
