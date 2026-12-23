@@ -28,6 +28,20 @@ impl LifecycleActs {
         self.park_locked(db, &tenancy).await.map(Some)
     }
 
+    /// Parks `db` if its writer here has no serving region, and gives the writer up if the park fails.
+    pub(crate) async fn park_unserved(&self, db: Db) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.park_unserved_locked(db, &tenancy).await
+    }
+
+    pub(super) async fn park_unserved_locked(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+        if !self.residency.has_unserved_seat(db) { return Ok(()); }
+        let parked = self.park_locked(db, tenancy).await;
+        if parked.is_err() && self.residency.has_unserved_seat(db) { self.release_locked(db, tenancy).await; }
+        parked.map(drop)
+    }
+
     /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
     pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
         if self.settle_incident(db, tenancy).await? {

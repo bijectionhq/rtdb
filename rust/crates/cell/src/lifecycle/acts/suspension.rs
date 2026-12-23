@@ -153,15 +153,15 @@ impl LifecycleActs {
         self.conclude_resume(db, tenancy, &completed).await
     }
 
-    /// [`Self::finish_left_resume`] for a due, which serves nobody: a writer seated here is parked again.
-    pub(crate) async fn settle_left_resume(&self, db: Db) -> Result<()> {
-        let tenancy = self.residency.tenancy(db);
-        let _turn = tenancy.lock_turn().await;
-        self.finish_left_resume(db, &tenancy).await?;
-        if !self.residency.has_unserved_seat(db) { return Ok(()); }
-        let parked = self.park_locked(db, &tenancy).await;
-        if parked.is_err() { self.release_locked(db, &tenancy).await; }
-        parked.map(drop)
+    /// [`Self::finish_left_resume`] for a due, which serves nobody: a writer seated here is parked again. It runs to its end.
+    pub(crate) async fn settle_left_resume(self: &Arc<Self>, db: Db) -> Result<()> {
+        let acts = Arc::clone(self);
+        self.started.to_its_end(async move {
+            let tenancy = acts.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            acts.finish_left_resume(db, &tenancy).await?;
+            acts.park_unserved_locked(db, &tenancy).await
+        }).await
     }
 
     /// Seats the successor that the pending `resuming` selected, unless it is seated, and completes the Resume.

@@ -41,7 +41,7 @@
       ],
       "require": {
         "a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)": "if !self\\.work\\.after_erase_owed\\(issuer, after\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::Done\\);\\s*\\}",
-        "a follow-up's own due wakes a cold or suspended owner, under a transient erase-only seat (SHARD-v2 R52, R53)": "let _ = self\\.acts\\.wake\\(issuer, WakeBasis::Ordinary, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.after_erase\\(issuer, after\\)\\.await;",
+        "a follow-up's own due wakes a cold or suspended owner, under a transient erase-only seat (SHARD-v2 R52, R53)": "self\\.at_issuer\\(issuer, async move \\{ work\\.after_erase\\(issuer, &after\\)\\.await \\}\\)\\.await\\?;[\\s\\S]*?async fn at_issuer[\\s\\S]*?acts\\.wake\\(issuer, WakeBasis::Ordinary, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = visit\\.await;",
         "the due settles on the addressed issuer witness": "evidence\\.retired_routers\\(\\*after\\.database\\.as_bytes\\(\\),\\ rtdb_value::coord::Version\\(after\\.position\\),\\ models\\.iter\\(\\)\\.copied\\(\\)\\)\\.is_none\\(\\)"
       },
       "forbid": {

@@ -358,6 +358,13 @@ Until now nobody went on with it when its caller was gone after the first write,
 The next request that wakes the database finishes it now, and so does the next due item of the database.
 Such a database opens again without a step of the operator.
 
+=== A drain moves the databases that a due item woke
+
+A database that the timer of a row expiry or of a failover woke had a writer that nothing served until a client came.
+It did not park when idle, and a node that stopped left it to the failover, which waits for the silence of the old writer.
+Such a writer is served at once now, parks when idle and moves with the others.
+A node that stops first ends the wakes, handoffs and Resumes that it started, for at most 15 seconds, and starts no others.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.

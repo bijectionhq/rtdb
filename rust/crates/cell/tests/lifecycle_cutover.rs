@@ -76,6 +76,8 @@ struct FakeHeads {
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
+    /// Holds the next seat at its write of the head: the first signal says that it is there, the second lets it go on.
+    seat_gate: Mutex<Option<Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>,
     /// Databases that open no fork edge any more.
     closed_parents: Mutex<BTreeSet<Db>>,
 }
@@ -157,6 +159,11 @@ impl HeadAuthority for FakeHeads {
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn admit_loss(&self, _: Db, _: u64, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<()> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+        let gate = if matches!(op, SealOp::Seat { .. }) { self.seat_gate.lock().take() } else { None };
+        if let Some(gate) = gate {
+            gate.0.notify_one();
+            gate.1.notified().await;
+        }
         let mut heads = self.heads.lock();
         let entry = heads.entry(db).or_insert((0, 0, 1, Standing::default()));
         match op {
@@ -1392,6 +1399,8 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
+    async fn serve_woken(&self, db: Db) { self.ops.lock().push(format!("serve:{db}")); }
+
     async fn convert_reaction_due(&self, _: Db, _: &rtdb_row_deadlines::EventTimer) -> Result<bool> {
         panic!("this fixture does not install keyed reaction custody")
     }
@@ -1476,6 +1485,39 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     }
     async fn hold_close_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
+    }
+}
+
+/// The due that asked is dropped while the seat is written, as after a lost claim. The act goes on to the step after its seat,
+/// so no writer stays seated that nothing serves or parks.
+#[tokio::test]
+async fn a_wake_of_a_dropped_due_runs_to_its_end() {
+    use rtdb_cell_due::due::{AfterErase, DuePurpose};
+
+    let db = Db(Uuid::from_u128(708));
+    for (purpose, last) in [
+        (DuePurpose::RowExpiry { at_micros: 0 }, format!("serve:{db}")),
+        (DuePurpose::AfterErase(AfterErase::router_retirement(db.0, 4)), format!("after_erase:{db}:4")),
+    ] {
+        let (_records, heads, _acts, work, _executor, runner) = due_harness();
+        heads.insert_live(db, 2, 10, 1);
+        let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        *heads.seat_gate.lock() = Some(Arc::clone(&gate));
+        {
+            let fired = runner.fire_purpose(db, &purpose);
+            tokio::pin!(fired);
+            tokio::select! {
+                biased;
+                outcome = &mut fired => panic!("the seat is held: {outcome:?}"),
+                () = gate.0.notified() => {}
+            }
+        }
+        assert!(heads.wakes.lock().is_empty());
+        gate.1.notify_one();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !work.ops.lock().contains(&last) { tokio::task::yield_now().await; }
+        }).await.expect("the act ends without the due");
+        assert_eq!(*heads.wakes.lock(), [db]);
     }
 }
 

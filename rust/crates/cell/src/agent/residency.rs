@@ -905,6 +905,15 @@ impl NodeServing {
         }
     }
 
+    /// Gives a writer that a due seated its serving region, whose tick does the work it came for and parks it when idle.
+    /// A node that may serve nothing parks it at once.
+    pub(super) async fn serve_woken(&self, db: Db) {
+        if !self.presence.is_draining() && self.standing.borrow().may_hold() { return self.serve_unparked(db).await; }
+        if let Err(error) = self.acts.park_unserved(db).await {
+            tracing::warn!(%db, code = %error.code.name, "A writer that a due seated on a node that stops could not be parked");
+        }
+    }
+
     /// Serves the writer a refused park or refresh left seated without a serving region, so its idle tick parks it
     /// again: the act seats one itself, or a fenced roll inside the park replaced the one that served.
     async fn serve_unparked(&self, db: Db) {

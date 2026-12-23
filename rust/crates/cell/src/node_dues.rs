@@ -113,6 +113,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<HoldCloseOutcome>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome>;
+    /// Gives the writer of `db` that a due seated here its serving region, or parks it where none can serve.
+    async fn serve_woken(&self, db: Db);
 }
 
 /// What the awake timer does with a `Hot` head another node's writer holds.
@@ -374,6 +376,13 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
+    async fn serve_woken(&self, db: Db) {
+        match &self.family_peers {
+            Some(mover) => mover.serve_woken(db).await,
+            None => self.acts.release_unserved(db).await,
+        }
+    }
+
     async fn convert_reaction_due(&self, db: Db, due: &EventTimer) -> Result<bool> {
         row_deadlines::convert_reaction_due(
             &self.registers, &self.log.database(db.0), &self.pool, db,
@@ -913,29 +922,51 @@ impl NodeDueExecutor {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
-        if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
-            self.acts.release_stale(issuer, &DispatchBudget::standard(self.log.monotonic())).await?;
-        }
-        if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
-        }
-        let ran = self.work.after_erase(issuer, after).await;
-        let transient = self.acts.residency().has_unserved_seat(issuer)
-            || self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
-        if transient {
-            let parking = self.acts.park(issuer).await;
-            if parking.is_err() {
-                self.acts.release_unserved(issuer).await;
-            }
-            ran?;
-            parking?;
-        } else {
-            ran?;
-        }
+        let (work, after) = (Arc::clone(&self.work), after.clone());
+        self.at_issuer(issuer, async move { work.after_erase(issuer, &after).await }).await?;
         Ok(FireOutcome::Done)
     }
 
+    /// Runs `visit` where the writer of `issuer` is, which is woken here under a transient erase-only seat if nobody holds
+    /// it, and parks such a seat again. All of it runs to its end though the due that asked lost its claim, because
+    /// nobody else would park that seat.
+    async fn at_issuer<T: Send + 'static>(
+        &self, issuer: Db, visit: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        let (acts, monotonic) = (Arc::clone(&self.acts), Arc::clone(self.log.monotonic()));
+        self.acts.started().to_its_end(async move {
+            if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
+                acts.release_stale(issuer, &DispatchBudget::standard(&monotonic)).await?;
+            }
+            if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
+                acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
+            }
+            let ran = visit.await;
+            let transient = acts.residency().has_unserved_seat(issuer)
+                || acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+            if !transient { return ran; }
+            let parking = acts.park(issuer).await;
+            if parking.is_err() {
+                acts.release_unserved(issuer).await;
+            }
+            let ran = ran?;
+            parking?;
+            Ok(ran)
+        }).await
+    }
 
+    /// Seats a writer of `db` by `seat` and gives it to the serving regions of this node, to its end though the due that
+    /// asked lost its claim. A writer that nothing serves is never parked, and a drain does not move it.
+    async fn seat_to_serve(
+        &self, db: Db, seat: impl Future<Output = Result<Outcome>> + Send + 'static,
+    ) -> Result<Outcome> {
+        let work = Arc::clone(&self.work);
+        self.acts.started().to_its_end(async move {
+            let outcome = seat.await?;
+            work.serve_woken(db).await;
+            Ok(outcome)
+        }).await
+    }
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
     /// parked. An unreachable Home is visited again after a delay. The disposal of an ended issuer
@@ -948,27 +979,8 @@ impl NodeDueExecutor {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
-        let acts = &self.acts;
-        if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
-            acts.release_stale(issuer, &DispatchBudget::standard(self.log.monotonic())).await?;
-        }
-        if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
-        }
-        let ran = self.work.hold_fence_close(due).await;
-        let transient = self.acts.residency().has_unserved_seat(issuer)
-            || self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
-        let left = if transient {
-            let parking = self.acts.park(issuer).await;
-            if parking.is_err() {
-                self.acts.release_unserved(issuer).await;
-            }
-            let left = ran?;
-            parking?;
-            left
-        } else {
-            ran?
-        };
+        let work = Arc::clone(&self.work);
+        let left = self.at_issuer(issuer, async move { work.hold_fence_close(due).await }).await?;
         match left {
             HoldCloseOutcome::Nothing => Ok(FireOutcome::Done),
             HoldCloseOutcome::Elsewhere => {
@@ -1204,10 +1216,14 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot => match self.awake_basis(db).await? {
                     None => Ok(FireOutcome::NotYet),
-                    Some(AwakeAct::Wake(basis)) => Ok(woken(self.acts.wake(db, basis, SeatKind::Serving).await?)),
+                    Some(AwakeAct::Wake(basis)) => {
+                        let acts = Arc::clone(&self.acts);
+                        Ok(woken(self.seat_to_serve(db, async move { acts.wake(db, basis, SeatKind::Serving).await }).await?))
+                    }
                     Some(AwakeAct::Recover(certified)) => {
                         let (database, predecessor) = certified.into_handoff();
-                        match self.acts.handoff(database, predecessor).await {
+                        let acts = Arc::clone(&self.acts);
+                        match self.seat_to_serve(database, async move { acts.handoff(database, predecessor).await }).await {
                             Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
                             Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
                             Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
@@ -1223,10 +1239,14 @@ impl DueExecutor for NodeDueExecutor {
                 | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
             },
             DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
-                HeadFireState::Cold => match self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await? {
-                    Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
-                    Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                },
+                HeadFireState::Cold => {
+                    let acts = Arc::clone(&self.acts);
+                    let seat = async move { acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await };
+                    match self.seat_to_serve(db, seat).await? {
+                        Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
+                        Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
+                    }
+                }
                 HeadFireState::Hot => Ok(FireOutcome::NotYet),
                 HeadFireState::Suspended => Ok(FireOutcome::Deferred),
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),

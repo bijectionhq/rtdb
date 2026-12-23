@@ -308,6 +308,8 @@ impl Mover {
         self.residency.maintain_held(hold, work, self).await
     }
 
+    pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
+
     /// A planned move to the selected member: this node settles and fences its segment, stops serving, then asks the
     /// peer to seal the head to itself. If the peer does not, the database waits for the `awake` timer's failover. A move
     /// that fails before its fence leaves the database served here.
