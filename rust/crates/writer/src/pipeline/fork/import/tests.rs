@@ -1103,8 +1103,8 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let before_resolution = replacement.head().cut().basis.version();
     replacement.erasure_work().hold_family_closure().await.unwrap();
     let held = replacement.erasure_reader.current();
-    assert!(!held.resolved_by(DATABASE.into_bytes(), position.0, before_resolution));
-    assert!(held.resolved_by(DATABASE.into_bytes(), position.0, replacement.head().cut().basis.version()));
+    let resolved = held.first_resolution(DATABASE.into_bytes(), position.0).unwrap();
+    assert!(before_resolution < resolved && resolved <= replacement.head().cut().basis.version());
     assert!(held.unresolved().is_empty(), "the writer resolves every erase it was born owing before it serves");
     assert!(held.closes(&unit));
     replacement.erasure_work().require_family_resolved().unwrap();
@@ -1429,8 +1429,8 @@ async fn restore_unwoken_fork(
     assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
     let through = woken.head().cut().basis.version();
     for debt in owed {
-        assert!(!held.resolved_by(debt.issuer.into_bytes(), debt.position, inherited));
-        assert!(held.resolved_by(debt.issuer.into_bytes(), debt.position, through));
+        let resolved = held.first_resolution(debt.issuer.into_bytes(), debt.position).unwrap();
+        assert!(inherited < resolved && resolved <= through);
     }
 }
 

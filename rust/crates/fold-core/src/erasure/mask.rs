@@ -695,9 +695,10 @@ impl LineageErasures {
         self.resolved.entry((issuer, position)).and_modify(|first| *first = (*first).min(local)).or_insert(local);
     }
 
-    /// A later resolution cannot discharge a debt in a root recovered at an earlier cut.
-    pub fn resolved_by(&self, issuer: [u8; 16], position: u64, through: Version) -> bool {
-        self.resolved.get(&(issuer, position)).is_some_and(|first| *first <= through)
+    /// The version of the first resolution of the family erase `issuer` issued at `position`. A root recovered at an earlier
+    /// cut still owes the erase.
+    pub fn first_resolution(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
+        self.resolved.get(&(issuer, position)).copied()
     }
 
     /// Admission needs only the first unpaid key. Keep the unit sets borrowed until a writer takes the work.
@@ -1409,8 +1410,7 @@ mod tests {
         ]);
         child.resolve(a, 7, Version(49));
         child.resolve(a, 7, Version(45));
-        assert!(!child.resolved_by(a, 7, Version(44)));
-        assert!(child.resolved_by(a, 7, Version(45)));
+        assert_eq!(child.first_resolution(a, 7), Some(Version(45)));
         assert!(child.has_unresolved());
         assert_eq!(child.unresolved(), vec![other]);
         child.resolve(b, 7, Version(50));
@@ -1426,13 +1426,12 @@ mod tests {
         let mut entry = LineageErasures::default();
         entry.resolve(issuer, 7, Version(45));
         own.extend_inherited(&entry);
-        assert!(!own.resolved_by(issuer, 7, Version(45)));
+        assert_eq!(own.first_resolution(issuer, 7), None);
         own.extend(&entry);
         own.resolve(issuer, 7, Version(49));
-        assert!(!own.resolved_by(issuer, 7, Version(44)));
-        assert!(!own.resolved_by([2; 16], 7, Version(45)));
-        assert!(!own.resolved_by(issuer, 8, Version(45)));
-        assert!(own.resolved_by(issuer, 7, Version(45)));
+        assert_eq!(own.first_resolution(issuer, 7), Some(Version(45)));
+        assert_eq!(own.first_resolution([2; 16], 7), None);
+        assert_eq!(own.first_resolution(issuer, 8), None);
     }
 
     #[test]

@@ -526,7 +526,7 @@ An invalid closure leaves the previous capture intact and fails opening.
 The root codec requires strict issuer and position order, so no additional queue ordinal is needed.
 `WriterCore::unresolved_birth_erases` still filters the opening root's debt in its original order, preserving individual deadlines even where the mask records only a minimum.
 The first mask closes the units even if the writer stops there.
-After a local resolution the mask still closes them, and `resolved_by` leaves the obligation outstanding at earlier cuts.
+After a local resolution the mask still closes them, and the obligation stays outstanding at every cut below `first_resolution` (`owed_step::outstanding`).
 A writer can cut a root below its own resolution: the boundary cut is the first record of a segment, and the resolution comes after it.
 That boundary root carries the debt too, by the same function.
 A root cut above the resolution owes nothing.

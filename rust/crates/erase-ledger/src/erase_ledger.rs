@@ -3225,12 +3225,11 @@ mod tests {
         write(store.as_ref(), "test", member, 7, Timestamp(70), Timestamp(99), &[], &[(docs.clone(), Iid([5; 16]), version)], &[gone],
             &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
         let prepared = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap();
-        assert!(!prepared.resolved_by(root.into_bytes(), 3, Version(7)));
+        assert_eq!(prepared.first_resolution(root.into_bytes(), 3), None);
         marks.advance(&store, member, 7).await.unwrap();
         let resolved = reader.refresh(&[member, root], AncestorMarks::Fresh).await.unwrap();
         assert!(resolved.unresolved().is_empty(), "the member's own entry resolves the erase");
-        assert!(!resolved.resolved_by(root.into_bytes(), 3, Version(6)));
-        assert!(resolved.resolved_by(root.into_bytes(), 3, Version(7)));
+        assert_eq!(resolved.first_resolution(root.into_bytes(), 3), Some(Version(7)));
         assert_eq!(resolved.slot(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), Some(rtdb_fold_core::erasure::Slot::Tombstone),
             "the member's own version carrying the unit reads as a tombstone");
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap().last, Some(7));

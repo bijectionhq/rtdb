@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_resolution_at_the_cut_still_stands",
+    "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+    "find": "Some(first) => through < first, None => true }",
+    "replace": "Some(first) => through <= first, None => true }",
+    "theorem": "link_stands"
+  }
+]

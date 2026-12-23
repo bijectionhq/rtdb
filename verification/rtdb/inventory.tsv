@@ -4013,6 +4013,14 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/fork/owed_step.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+rust/crates/writer/src/pipeline/fork/boundary.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/area.json	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/area.json	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/laws.rs	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/laws.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/proof.rs	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+verification/verus/birth_debt/proof.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 rust/crates/query-scan/src/bound_tie.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 rust/crates/query-scan/src/bound_merge.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 verification/verus/bound_tie/area.json	-	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active

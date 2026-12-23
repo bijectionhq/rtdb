@@ -176,9 +176,10 @@ impl WriterCore {
     /// The family erases this database was born owing and had not resolved at `through`. Each root cut there carries them.
     pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Vec<AppliedClosure> {
         let masks = self.erasure_reader.current();
-        self.seat.opening_debt.iter().filter(|owed| {
-            !masks.resolved_by(owed.issuer.into_bytes(), owed.position, through)
-        }).cloned().collect()
+        let debt = &self.seat.opening_debt;
+        let resolved: Vec<_> = debt.iter()
+            .map(|owed| masks.first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
+        super::owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect()
     }
 
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase

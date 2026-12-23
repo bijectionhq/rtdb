@@ -36,6 +36,8 @@ use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, Register
 mod boundary;
 mod census;
 mod import;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod owed_step;
 mod projection;
 
 use projection::{Projection, Selection};

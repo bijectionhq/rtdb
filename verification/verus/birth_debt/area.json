@@ -1,0 +1,68 @@
+{
+  "summary": "Which of the erases that a database was born owing a root owes at its cut: exactly those whose first resolution lies above the cut or is missing, in their order. A root is never silent while one stands, and owes nothing above the last resolution.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/fork/boundary.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::owed_step::outstanding": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+    "proof::laws::one_that_stands_is_told": "verification/verus/birth_debt/laws.rs",
+    "proof::laws::nothing_is_owed_above_the_last_resolution": "verification/verus/birth_debt/laws.rs",
+    "proof::laws::a_later_root_owes_no_more": "verification/verus/birth_debt/laws.rs"
+  },
+  "controls": {
+    "a_resolution_above_the_cut_pays": {
+      "defect": "A boundary root, which lies below the resolution, says that nothing is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "find": "            Some(first) => through < first,\n",
+          "replace": "            Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "function": "outstanding",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_resolution_at_the_cut_is_missed": {
+      "defect": "A root that holds the resolution still names the erase, and its next writer resolves it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "find": "            Some(first) => through < first,\n",
+          "replace": "            Some(first) => through <= first,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "function": "outstanding",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unresolved_erase_is_dropped": {
+      "defect": "An erase that nobody resolved is left out of the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "find": "            None => true,\n",
+          "replace": "            None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/owed_step.rs",
+          "function": "outstanding",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
