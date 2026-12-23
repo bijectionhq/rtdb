@@ -2,6 +2,8 @@ use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use crate::ordered::{StructFields, OrderedSet};
 
+mod decimal_join;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TimeUnit { Second, Millisecond, Microsecond, Nanosecond }
 
@@ -498,6 +500,7 @@ impl ScalarType {
         match self { Self::F16 => Some(16), Self::F32 => Some(32), Self::F64 => Some(64), _ => None }
     }
     fn is_integer(&self) -> bool { matches!(self, Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::U8 | Self::U16 | Self::U32 | Self::U64) }
+    /// The type both operands compute in, or none. Two decimals whose common precision is no `i32` have none.
     pub fn promote(&self, other: &Self) -> Option<Self> {
         match (self, other) {
             (left, right) if left.signed_width().is_some() && right.signed_width().is_some() => {
@@ -513,9 +516,7 @@ impl ScalarType {
             (Self::Decimal { .. }, right) if right.float_width().is_some() => Some(right.clone()),
             (left, Self::Decimal { .. }) if left.float_width().is_some() => Some(left.clone()),
             (Self::Decimal { precision: lp, scale: ls, .. }, Self::Decimal { precision: rp, scale: rs, .. }) => {
-                let scale = (*ls).max(*rs);
-                let integer_digits = lp.wrapping_sub(*ls).max(rp.wrapping_sub(*rs));
-                let precision = integer_digits.wrapping_add(scale);
+                let (precision, scale) = decimal_join::joined((*lp, *ls), (*rp, *rs))?;
                 let bit_width = if precision <= 9 { 32 } else if precision <= 18 { 64 } else if precision <= 38 { 128 } else { 256 };
                 Some(Self::Decimal { precision, scale, bit_width })
             }

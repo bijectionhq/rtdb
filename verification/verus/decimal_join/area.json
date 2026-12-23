@@ -1,0 +1,49 @@
+{
+  "summary": "The decimal type two decimal types compute in. It keeps the integer digits and the fraction digits of both (the_joined_type_holds_both), and there is none where its precision is no i32 (joined). That the chosen bit width can hold that precision is not claimed: a precision above 76 fits no Arrow decimal and is checked where a value is written.",
+  "caller_sources": [
+    "rust/crates/value/src/logical.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::decimal_join::joined": "rust/crates/value/src/logical/decimal_join.rs",
+    "proof::laws::the_joined_type_holds_both": "verification/verus/decimal_join/laws.rs"
+  },
+  "controls": {
+    "integer_digits_of_one_side": {
+      "defect": "The joined type drops integer digits of the longer type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/decimal_join.rs",
+          "find": "(if one >= other { one } else { other })",
+          "replace": "(if one >= other { other } else { one })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/decimal_join.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_precision_past_the_range_wraps": {
+      "defect": "A precision past the range becomes a small or negative one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/decimal_join.rs",
+          "find": "precision < i32::MIN as i64 || precision > i32::MAX as i64",
+          "replace": "precision < i32::MIN as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/decimal_join.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

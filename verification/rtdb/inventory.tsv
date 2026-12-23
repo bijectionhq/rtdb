@@ -3997,6 +3997,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/value/src/logical/decimal_join.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/area.json	-	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/area.json	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/laws.rs	-	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/laws.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/proof.rs	-	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
+verification/verus/decimal_join/proof.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 rust/crates/format/src/bloom/run_step.rs	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 verification/verus/run_container/area.json	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 verification/verus/run_container/area.json	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active

@@ -15,15 +15,16 @@ fn decimal_metadata_accepts_signed_precision_and_scale_independently_of_width() 
 }
 
 #[test]
-fn decimal_least_upper_bound_preserves_kotlin_int_wrapping_and_width_selection() {
+fn decimal_least_upper_bound_selects_its_width_and_refuses_a_precision_past_the_range() {
     let decimal = |precision, scale, bit_width| scalar(S::Decimal { precision, scale, bit_width });
     for (left, right, expected) in [
-        (decimal(32, -100, 128), decimal(32, 100, 128), decimal(232, 100, 256)),
-        (decimal(32, 0, 128), decimal(32, i32::MAX, 128), decimal(-2_147_483_617, i32::MAX, 32)),
-        (decimal(32, i32::MIN, 128), decimal(32, 0, 128), decimal(32, 0, 128)),
-        (decimal(i32::MAX, 0, 256), decimal(1, 1, 32), decimal(i32::MIN, 1, 32)),
+        (decimal(32, -100, 128), decimal(32, 100, 128), Some(decimal(232, 100, 256))),
+        (decimal(32, 0, 128), decimal(32, i32::MAX, 128), None),
+        (decimal(32, i32::MIN, 128), decimal(32, 0, 128), None),
+        (decimal(i32::MAX, 0, 256), decimal(1, 1, 32), None),
+        (decimal(i32::MAX, 1, 256), decimal(1, 1, 32), Some(decimal(i32::MAX, 1, 256))),
     ] {
-        assert_eq!(T::least_upper_bound(&[left.clone(), right.clone()]), Some(expected));
+        assert_eq!(T::least_upper_bound(&[left.clone(), right.clone()]), expected);
         assert_eq!(left.join(&right), T::from_legs([left, right]));
     }
 }

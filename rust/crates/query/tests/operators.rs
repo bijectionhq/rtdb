@@ -833,12 +833,12 @@ async fn decimal_sum_unions_use_output_scale_and_distinguish_null_and_integer_le
 }
 
 #[tokio::test]
-async fn decimal_sum_accepts_wide_and_wrapped_precision_and_rejects_physical_overflow() {
+async fn decimal_sum_accepts_wide_precision_and_rejects_physical_overflow() {
     let decimal = |precision, scale, bit_width| scalar(ScalarType::Decimal { precision, scale, bit_width });
     let ty = LogicalType::from_legs([decimal(32, -100, 128), decimal(32, 100, 128)]);
     assert_eq!(decimal_total(ty, vec![decimal_cell(0, 32, -100, 128), decimal_cell(1, 32, 100, 128)]).await.unwrap(), vec![vec![decimal_cell(1, 232, 100, 256)]]);
     let ty = LogicalType::from_legs([decimal(32, 0, 128), decimal(32, i32::MAX, 128)]);
-    assert_eq!(decimal_total(ty, vec![decimal_cell(0, 32, 0, 128), decimal_cell(0, 32, i32::MAX, 128)]).await.unwrap(), vec![vec![decimal_cell(0, -2_147_483_617, i32::MAX, 32)]]);
+    assert_eq!(LogicalType::least_upper_bound(std::slice::from_ref(&ty)), None, "no precision holds both types");
     let ty = decimal(i32::MAX, 0, 128);
     assert!(decimal_total(ty, vec![decimal_cell(i128::MAX, i32::MAX, 0, 128), decimal_cell(1, i32::MAX, 0, 128)]).await.is_err());
 }
