@@ -24,7 +24,8 @@ impl DispatchBudget {
         Self { clock: Arc::clone(clock), deadline }
     }
 
-    pub(crate) fn capped(&self, duration: Duration) -> Self {
+    /// This budget, or `duration` from now where that is less.
+    pub fn capped(&self, duration: Duration) -> Self {
         Self::until(&self.clock, self.deadline.min(self.clock.now() + duration))
     }
 

@@ -806,7 +806,8 @@ rule PlannedHandoffTurnUsesCallerDeadline {
 rule DrainAsksTheNextNodeAfterARefusal {
     -- A drain fences a database before it asks anybody to take it, so from then on nobody serves it.
     -- A node that is full, that drains itself or that has died does not end the move: the drain asks the next node of the rank, within the time of the one move.
-    -- Each question names the same handed head version, so two nodes never both take the database.
+    -- A node that does not answer is waited for 10 of the 30 seconds while another node can still be asked; the last one gets the rest.
+    -- Each question names the same handed head version, so two nodes never both take the database, not even when one that was given up seals late.
     -- An operator's move, and a move for want of a key, name one node and ask no other.
     -- When no node takes it, the first request or due after the draining node's member record is gone wakes it.
     when: DrainMoveRefused(database, candidates, refused, next)

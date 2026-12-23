@@ -16,6 +16,8 @@ use crate::seat::SeatKind;
 use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+/// How long a move waits for one target while another can still be asked.
+const TARGET_WITHIN: Duration = Duration::from_secs(10);
 /// How many databases a drain moves to one node at once. That node admits each by its own memory and open slots.
 const MOVES_PER_NODE: usize = 4;
 /// How long a drain waits for the acts that this node started and for the dues that it claimed.
@@ -349,8 +351,9 @@ impl Mover {
     }
 
     /// As [`Self::hand_over_for`], to the first of `candidates` that takes the database. The fence comes before the first
-    /// question, so a refusal by a node that is full, that drains itself or that has died must not end the move. Two of them
-    /// never both take it: each seals over the one handed head version.
+    /// question, so a refusal by a node that is full, that drains itself or that has died must not end the move, and one that
+    /// does not answer gets a part of the time only. Two of them never both take it, not even when the first one seals late:
+    /// each seals over the one handed head version.
     async fn hand_over_to(
         &self,
         db_id: DatabaseId,
@@ -371,9 +374,11 @@ impl Mover {
         let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(()) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         let mut refused = None;
-        for candidate in candidates {
+        for (at, candidate) in candidates.iter().enumerate() {
             if budget.expired() { break; }
-            let error = match self.dialer.request_writer_peer(candidate, &request, budget).await {
+            let last = at + 1 == candidates.len();
+            let turn = if last { budget.clone() } else { budget.capped(TARGET_WITHIN) };
+            let error = match self.dialer.request_writer_peer(candidate, &request, &turn).await {
                 Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(()),
                 Ok(Answer::Refused(refusal)) => refusal,
                 Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),

@@ -662,6 +662,7 @@ Now up to four at once go to each node, and a node that hangs holds up only its 
 A node that stops gives up a database before it asks another node to take it.
 When that node was full, was stopping itself or had died, nobody served the database until the first node had stopped, which can take 90 seconds.
 It now asks the next node.
+It does so after 10 seconds as well when the first node does not answer.
 
 === A process that stops names what holds it
 

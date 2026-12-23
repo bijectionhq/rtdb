@@ -634,7 +634,7 @@ A component that has not stopped by then is aborted, and the process ends withou
 The log names it under `rtdb.incident` by the line that added it to the process, and the process ends as failed.
 A node's drain starts 20 moves a second (`drain_per_second`), up to four at once to each node (`MOVES_PER_NODE`), and one move has 30 s.
 The node that takes them admits each by its own memory and open slots.
-One that hangs therefore holds up only the databases that go to it, until its member record runs out and they go to another node.
+One that hangs therefore holds up only the databases that go to it, each for 10 s, and then the next node is asked.
 Two nodes that drain at once may choose the same target. It admits up to four from each, and the rest wait in its queue or are refused.
 The drain makes two passes over what is held, and beside the first it waits up to 20 s for the acts that run on the node.
 The parts of a drain have no shares of the 80 s.
@@ -645,6 +645,7 @@ A move first fences the database at this node and then asks a target to take it.
 | --- | --- | --- |
 | Before the fence | still served here | the drain tries no second time; at the end of the process it is as after the death of a node |
 | After the fence, and the target refuses, drains itself or has died | served by nobody, every acknowledged write is in the log | the drain asks the next node of the rank in the rest of the 30 s (`hand_over_to`) |
+| After the fence, and the target does not answer | served by nobody, or by the target if it seals late | the drain asks the next node after 10 s (`TARGET_WITHIN`); both would seal over the one handed version, so one takes it |
 | After the fence, and the target died after it sealed the head | the head names the dead target | the first request once the target's member record is gone, at most 30 s |
 | No node took it | the head still names this node, its segment is fenced | the first request once this node's member record is gone, which the end of the drain removes |
 | The 80 s end with databases that were never moved | the head names this node, its segment is open | the first request once the member record is gone and the keepers have not heard this node for `q` |

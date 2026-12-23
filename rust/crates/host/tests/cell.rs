@@ -1743,6 +1743,39 @@ async fn a_drain_gives_what_a_full_or_a_dead_node_does_not_take_to_the_next_one(
     }
 }
 
+/// The first target of some databases lets them wait in its queue for longer than a whole move has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drain_leaves_time_for_the_next_node_when_the_first_one_does_not_answer() {
+    use rtdb_cell::agent::admission::AdmissionOptions;
+
+    let cell = Cell::new();
+    let source = cell.start_node().await.unwrap();
+    let mut databases = Vec::new();
+    for n in 0..6 {
+        let db = cell.create(&format!("orders{n}"), &source).await.unwrap();
+        source.put(db, &[(1, "before the drain")]).await.unwrap();
+        databases.push(db);
+    }
+    // It admits one database and then no other.
+    let queues = AdmissionOptions { geneses_per_second: 0.0, queue_within: Duration::from_secs(120), ..AdmissionOptions::default() };
+    let silent = cell.start_node_with(NodeOptions { admission: queues, ..NodeOptions::default() }).await.unwrap();
+    let roomy = cell.start_node().await.unwrap();
+    tokio::time::sleep(MEMBER_TTL).await;
+
+    source.agent().mover().drain().await;
+
+    let mut elsewhere = 0;
+    for db in databases {
+        let Head::Hot { writer, .. } = head(&roomy, db).await else { panic!("the drain hands the database over") };
+        assert_ne!(writer, source.writer_key(), "some node took it");
+        elsewhere += usize::from(writer == silent.writer_key());
+    }
+    assert!(elsewhere <= 1);
+    source.kill().await;
+    silent.kill().await;
+    roomy.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame() {
     let cell = Cell::new();
