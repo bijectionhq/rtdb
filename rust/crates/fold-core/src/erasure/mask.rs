@@ -141,6 +141,12 @@ impl RowBoundaries {
             self.0 = boundaries.into();
         }
     }
+
+    /// The boundaries that `leave` does not name, or none where it names all of them.
+    fn without(&self, leave: impl Fn(&LedgerBoundary) -> bool) -> Option<Self> {
+        let kept: Vec<_> = self.0.iter().filter(|boundary| !leave(boundary)).cloned().collect();
+        (!kept.is_empty()).then(|| Self(kept.into()))
+    }
 }
 
 impl From<LedgerBoundary> for RowBoundaries {
@@ -462,6 +468,30 @@ impl LineageErasures {
 
     pub fn custody_edep(&self, issuer: [u8; 16], version: u64) -> Option<u64> {
         self.custody_edeps.get(&(issuer, version)).copied()
+    }
+
+    /// These masks without what the erases of `issuer` above `through` name row by row, and those rows; none where they name
+    /// none. What another erase names stays masked, and a closed unit stays closed. The caller binds the masks to its
+    /// history again ([`Self::on_history`]).
+    pub fn without_rows_erased_above(&self, issuer: [u8; 16], through: u64) -> Option<(Self, BTreeMap<TableRef, BTreeSet<Iid>>)> {
+        let later = |boundary: &LedgerBoundary| boundary.issuer == issuer && boundary.version.0 > through;
+        let mut named = BTreeMap::<TableRef, BTreeSet<Iid>>::new();
+        for (table, rows) in &self.boundaries {
+            let iids: BTreeSet<Iid> = rows.iter().filter(|(_, boundaries)| boundaries.iter().any(later)).map(|(iid, _)| *iid).collect();
+            if !iids.is_empty() { named.insert(table.clone(), iids); }
+        }
+        if named.is_empty() { return None; }
+        let mut others = self.clone();
+        others.projected = None;
+        others.projected_entries = None;
+        for table in named.keys() {
+            let Some(rows) = others.boundaries.get_mut(table) else { continue };
+            rows.retain(|_, boundaries| match boundaries.without(later) {
+                Some(kept) => { *boundaries = kept; true }
+                None => false,
+            });
+        }
+        Some((others, named))
     }
 
     /// Projects the issuer's source marks into one receiving history, including its whole-row tie boundary.
@@ -1111,6 +1141,28 @@ mod tests {
         let beyond = beyond.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         assert!(!beyond.closes_dependency(&dependency::aggregate_digest(&table), 9),
             "a source past the fork is no row of this history, and the member's own resolution names its own");
+    }
+
+    #[test]
+    fn the_rows_a_parent_erased_after_a_cut_are_named_without_the_masks_of_any_other_erase() {
+        let table = TableRef::new("app", "rows");
+        let iid = |id| Iid([id; 16]);
+        let whole = |version, ids: &[u8]| ErasedSubjects {
+            t_e: Timestamp(version as i64 * 10), version,
+            tables: BTreeMap::from([(table.clone(), ids.iter().map(|&id| (iid(id), 0)).collect())]), versions: BTreeMap::new(),
+        };
+        let mut masks = LineageErasures::default();
+        masks.record_boundaries([1; 16], &whole(4, &[1]));
+        masks.record_boundaries([1; 16], &whole(8, &[2, 3]));
+        masks.record_boundaries([2; 16], &whole(9, &[3, 4]));
+        let bound = |masks: &LineageErasures| masks.on_history([3; 16], |_| Some(5), |_, _| None).into_owned();
+        let hidden = |masks: &LineageErasures| [1, 2, 3, 4].map(|id| bound(masks).erases(&table, iid(id), Timestamp(10), 1, 0));
+        assert_eq!(hidden(&masks), [true; 4]);
+
+        let (others, named) = masks.without_rows_erased_above([1; 16], 5).unwrap();
+        assert_eq!(named, BTreeMap::from([(table.clone(), BTreeSet::from([iid(2), iid(3)]))]));
+        assert_eq!(hidden(&others), [true, false, true, true], "a row that another issuer erased too stays hidden");
+        assert!(masks.without_rows_erased_above([1; 16], 8).is_none());
     }
 
     /// The issuer erased the posting of the unit and the row whole at version 8. The member forked at 5 and posted the same key

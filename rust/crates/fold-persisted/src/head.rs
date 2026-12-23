@@ -35,6 +35,14 @@ pub use row_lookup::{ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKe
 use sketches::PublishedSketches;
 use tail_sketches::{TailSketches, tail_sketches};
 
+/// The census that a capped birth begins with.
+#[derive(Clone, Debug)]
+pub struct BirthCensus {
+    pub census: crate::census::CensusFold,
+    /// The rows that the parent erased after the cut and whose image is gone, in tables with a total that keeps their count.
+    pub gone: u64,
+}
+
 /// Everything a writer decides against at its head: the installed rows, which are the live index over the current
 /// catalog and the catalog itself, beside the bounded non-row metadata at the same cut.
 ///
@@ -549,15 +557,23 @@ impl HeadState {
     }
 
     /// The census of the cut a capped birth inherits, `None` where the fold already is this database's own.
-    /// The parent's fold counts rows the cap hides and misses rows the parent changed after the cut.
+    /// The parent's fold counts rows the cap hides and misses rows the parent changed after the cut. A row that the parent
+    /// erased after the cut is counted until the record of that mask.
     pub async fn birth_census(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Option<crate::census::CensusFold>> {
+    ) -> Result<Option<BirthCensus>> {
         let owed = self.meta.census_fold();
         let Some(cut) = owed.deferred_boundary() else { return Ok(None) };
         let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        let mut gone = 0;
+        if let Some(parent) = self.meta.ancestors().first() {
+            let emptied = crate::persisted::count_rows_erased_after(self, buffers, memory, cut, parent.database_id, &mut census).await?;
+            for (table, rows) in emptied {
+                if self.counts_ended_rows(buffers, &table).await? { gone += rows; }
+            }
+        }
         census.start_moments(owed.moment_time());
-        Ok(Some(census))
+        Ok(Some(BirthCensus { census, gone }))
     }
 
     /// The persisted census a capped fork's genesis names. Replay loads it, since a later rebuild could find rows purged.

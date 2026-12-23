@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{ error::Result, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
+use rtdb_value::{ error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
 use rtdb_value::cell::{Cell};
 
@@ -77,7 +77,7 @@ impl HeadState {
     pub async fn row_lookup(
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, erased_at: Timestamp, groups: &dyn StoredKeptGroups,
     ) -> Result<RowEvidence> {
-        use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::{Kind, Ordered, VersionId}};
+        use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::VersionId};
         use rtdb_typed::{index_projection::{keeps_on_erase, maintained_keys}, model::{EXPIRES, TableName}};
 
         use crate::typed_definition::{decode_definition, definition_id, definitions};
@@ -96,7 +96,12 @@ impl HeadState {
             ReadKey::Point { table: registry.clone(), iid: definition_iid },
             ReadKey::Point { table: table.clone(), iid },
         ].into();
-        let rows = read_with_limit(&open, storage, &keys, open.cut(), 64 << 20).await?;
+        let rows = match read_with_limit(&open, storage, &keys, open.cut(), 64 << 20).await {
+            // The erase destroyed the key of the page before this history followed its successor. The mask does not wait for it.
+            Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) =>
+                return Ok(if self.counts_ended_rows(storage, table).await? { RowEvidence::Gone } else { RowEvidence::Uncounted }),
+            read => read?,
+        };
 
         let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, "A typed row or its definition does not decode");
         let Some(StoredOperation::Put(definition)) = rows.point(&registry, definition_iid)?.iter()
@@ -104,18 +109,13 @@ impl HeadState {
             else { return Ok(RowEvidence::Uncounted) };
         let defined = decode_definition(definition)?;
         if defined.def.table != name { return Err(invalid()); }
-        let folds_expired = |projection: &rtdb_index::projection::Projection|
-            matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
-
         let (from, version, ordinal) = version;
         let Some((cells, valid)) = rows.point(table, iid)?.iter()
             .filter(|event| event.system_from == from && event.header().version().transaction_version().0 == version
                 && event.header().ordinal() == ordinal)
             .find_map(|event| match &event.operation { StoredOperation::Put(cells) => Some((cells, event.valid_time)), _ => None })
         else {
-            let counted = maintained_keys(&defined, 0, self.cut().system_time.0)
-                .any(|(_, projection, ..)| keeps_on_erase(&projection) || folds_expired(&projection));
-            return Ok(if counted { RowEvidence::Gone } else { RowEvidence::Uncounted });
+            return Ok(if self.keeps_ended_counts(&defined) { RowEvidence::Gone } else { RowEvidence::Uncounted });
         };
         let Some(Value::Binary(key) | Value::FixedSizeBinary(key)) = cells.get("_id") else { return Ok(RowEvidence::Gone) };
         let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(RowEvidence::Gone) };
@@ -146,6 +146,29 @@ impl HeadState {
         Ok(RowEvidence::Held(RowLookup {
             version: (from.0, version, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped,
         }))
+    }
+
+    /// Whether a total of `table` keeps the count of a row that an erase or its expiry ended.
+    pub async fn counts_ended_rows(&self, storage: &Arc<BufferPool>, table: &TableRef) -> Result<bool> {
+        use crate::typed_definition::{decode_definition, definition_id, definitions};
+
+        let registry = definitions();
+        let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table) else { return Ok(false) };
+        if !self.snapshot().contains_table(&registry) { return Ok(false); }
+        let iid = self.snapshot().row_iid(&registry, &EntityId::Binary(definition_id(&name)), None)?;
+        let keys: BTreeSet<ReadKey> = [ReadKey::Point { table: registry.clone(), iid }].into();
+        let rows = read_with_limit(self, storage, &keys, self.cut(), 64 << 20).await?;
+        let Some(StoredOperation::Put(definition)) = rows.point(&registry, iid)?.iter()
+            .max_by_key(|event| event.header().precedence()).map(|event| &event.operation)
+            else { return Ok(false) };
+        Ok(self.keeps_ended_counts(&decode_definition(definition)?))
+    }
+
+    fn keeps_ended_counts(&self, defined: &rtdb_typed::model::Defined) -> bool {
+        use rtdb_typed::index_projection::{keeps_on_erase, maintained_keys};
+
+        maintained_keys(defined, 0, self.cut().system_time.0)
+            .any(|(_, projection, ..)| keeps_on_erase(&projection) || folds_expired(&projection))
     }
 
     /// The evidence of the rows the inherited `masks` end on this head, captured before they apply: for each row a mask erases
@@ -212,6 +235,12 @@ impl HeadState {
         }
         Ok(rows)
     }
+}
+
+fn folds_expired(projection: &rtdb_index::projection::Projection) -> bool {
+    use rtdb_index::projection::{Kind, Ordered};
+
+    matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }))
 }
 
 /// About how many bytes the record of a mask takes for the evidence of one row.

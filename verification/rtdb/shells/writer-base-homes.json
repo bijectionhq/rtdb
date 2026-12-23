@@ -21,7 +21,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "The census folds the local head under the current erase mask": "let home = state\\.transactions\\.head\\(\\);[\\s\\S]*?let mut fold = match self\\.erasure\\(\\)\\.masked\\(home\\)\\.birth_census\\(&self\\.buffers, &self\\.options\\.memory\\)\\.await\\? \\{\\s*Some\\(birth\\) => birth,\\s*None => home\\.meta\\.census_fold\\(\\)\\.clone\\(\\),\\s*\\};\\s*fold\\.advance_at\\(time, moment_time\\)\\?;[\\s\\S]*?let placed_masks = home\\.meta\\.source_erasures\\(&masks\\);"
+        "The census folds the local head under the current erase mask": "let home = state\\.transactions\\.head\\(\\);[\\s\\S]*?let mut fold = match self\\.erasure\\(\\)\\.masked\\(home\\)\\.birth_census\\(&self\\.buffers, &self\\.options\\.memory\\)\\.await\\? \\{\\s*Some\\(birth\\) => birth\\.census,\\s*None => home\\.meta\\.census_fold\\(\\)\\.clone\\(\\),\\s*\\};\\s*fold\\.advance_at\\(time, moment_time\\)\\?;[\\s\\S]*?let placed_masks = home\\.meta\\.source_erasures\\(&masks\\);"
       }
     },
     {

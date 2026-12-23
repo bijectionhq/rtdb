@@ -431,6 +431,15 @@ pub(in crate::pipeline) struct StoredCensus {
     at: Lsn,
 }
 
+/// The stored census of a capped fork's genesis.
+pub(in crate::pipeline) struct StoredBirthCensus {
+    /// The section of the genesis that names it.
+    pub(in crate::pipeline) section: rtdb_history::Section,
+    stored: StoredCensus,
+    /// The rows that the parent erased after the cut and whose image is gone.
+    gone: u64,
+}
+
 impl WriterCore {
     pub fn options(&self) -> &WriterOptions { &self.options }
 
@@ -604,19 +613,20 @@ impl WriterCore {
     /// Every later record folds over it, so the child counts its own rows from its first one.
     pub(in crate::pipeline) async fn persist_birth_census(
         &mut self, epoch: AppendAuthority, at: Lsn,
-    ) -> Result<Option<(rtdb_history::Section, StoredCensus)>> {
+    ) -> Result<Option<StoredBirthCensus>> {
         if self.require_prefix()?.transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(census) = self.counted_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
-        let stored = self.persist_census_snapshot(epoch, at, &census).await?;
+        let Some(birth) = self.counted_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
+        let stored = self.persist_census_snapshot(epoch, at, &birth.census).await?;
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
-        Ok(Some((section, stored)))
+        Ok(Some(StoredBirthCensus { section, stored, gone: birth.gone }))
     }
 
-    /// Promotes the claim of a birth census whose genesis committed at `at`.
-    pub(in crate::pipeline) async fn claim_birth_census(&self, at: Lsn, stored: &StoredCensus) -> Result<()> {
+    /// Promotes the claim of a birth census whose genesis committed at `at`, and reports the counts that it lost.
+    pub(in crate::pipeline) async fn claim_birth_census(&self, at: Lsn, birth: &StoredBirthCensus) -> Result<()> {
+        self.report_lost_counts(birth.gone, 0);
         let version = self.require_prefix()?.stream.version(at)?;
-        if let Err(error) = self.claim_committed_census(version, stored).await {
+        if let Err(error) = self.claim_committed_census(version, &birth.stored).await {
             tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a birth census at its version");
         }
         Ok(())
@@ -884,7 +894,7 @@ impl WriterCore {
         let masks = self.erasure_reader.current();
 
         let mut fold = match self.erasure().masked(home).birth_census(&self.buffers, &self.options.memory).await? {
-            Some(birth) => birth,
+            Some(birth) => birth.census,
             None => home.meta.census_fold().clone(),
         };
         fold.advance_at(time, moment_time)?;

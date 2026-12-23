@@ -95,10 +95,7 @@ impl WriterCore {
             let census_moment = self.census_moment().await?;
             let head = self.applied_head()?;
             let (erases, evidence) = self.masked_evidence(&head, erases).await?;
-            if evidence.gone + evidence.unread > 0 {
-                tracing::warn!(database = %self.options.database, gone = evidence.gone, unread = evidence.unread,
-                    "Totals that keep erased rows lose rows that an ancestor erased, because their evidence is gone or too large");
-            }
+            let (gone, unread) = (evidence.gone, evidence.unread);
             let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
             let removals = self.masked_deadline_rows(&masks).await?;
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
@@ -128,6 +125,7 @@ impl WriterCore {
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals, masked).await?;
+            self.report_lost_counts(gone, unread);
             // The mask has committed. Promote its log-tail claim to its committed projection version.
             if let Err(error) = self.claim_committed_census(version, &census).await {
                 tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a masked census at its version");
@@ -135,6 +133,19 @@ impl WriterCore {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// Tells an operator, once for the record that settles them, of rows that the totals of this fork leave out for ever.
+    pub(super) fn report_lost_counts(&self, gone: u64, unread: u64) {
+        if gone == 0 && unread == 0 { return; }
+        let database = self.options.database;
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::KEPT_COUNT_LOST_TOTAL,
+            crate::errors::KEPT_COUNT_LOST.name,
+            format!("Totals of this fork that keep erased rows leave out rows that an ancestor erased, and stay too low: up to {gone} whose images are gone, {unread} with too much evidence for one record"),
+        ).with_database(database.to_string()));
+        tracing::warn!(metric = crate::incidents::KEPT_COUNT_LOST_TOTAL, %database, gone, unread,
+            "Totals that keep erased rows leave out rows that an ancestor erased, and stay too low");
     }
 
     /// The erases that the next mask record names, with the evidence of the rows they end whose counts a total keeps. It is

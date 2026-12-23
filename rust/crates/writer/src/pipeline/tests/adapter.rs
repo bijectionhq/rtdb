@@ -725,6 +725,151 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
     assert_eq!(kept(&cell.reader(CHILD).await.head()), [1, 1, 2], "a replay settles the same rows once");
 }
 
+/// The rows `b"live"` and `b"expired"` of the unit that the erase names, the second one over at 1 800, with one total that keeps
+/// erased rows, one that folds expired rows and one that does both.
+async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rtdb_typed::model::TableDef {
+    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    definition.indexes.extend([("kept", true, OnExpire::Drop), ("folded", false, OnExpire::Fold), ("both", true, OnExpire::Fold)]
+        .map(|(name, keeps_erased, on_expire)| IndexDef { name: name.into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased, overflow: Default::default(), on_expire, bound: None,
+        } }));
+    let mut ops = vec![adapter::Mutation::Define(definition.clone())];
+    for (id, expires) in [(&b"live"[..], 90_000), (b"expired", 1_800)] {
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", UNIT) else { unreachable!() };
+        row.expires = Some(adapter::Instant::At(expires));
+        ops.push(adapter::Mutation::Put { table, row });
+    }
+    let write = submission(cell, parent, 1, vec![], ops);
+    assert!(matches!(submit(parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    definition
+}
+
+/// What the totals of [`kept_total_rows`] keep of ended rows.
+fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_typed::model::TableDef) -> [i64; 3] {
+    let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
+    let through = (head.cut().system_time, head.cut().basis.position());
+    ["kept", "folded", "both"].map(|name| {
+        let key = rtdb_typed::index_projection::section_key(definition, name, generation).unwrap();
+        head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, rtdb_value::timestamp::Timestamp::MAX).unwrap().count as i64
+    })
+}
+
+/// index.allium `KeptTotalsOfAFork`. Each cut of the fork stands below or above its parent's erase, and a parked fork has no
+/// writer before the erase. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_fork_counts_the_rows_its_parent_erased_once_wherever_its_cut_stands() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for (case, cut_above_the_erase, born_after_it) in [
+        ("parked at the erase", false, false), ("born after an erase above its cut", false, true), ("cut above the erase", true, true),
+    ] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(1_000);
+        let definition = kept_total_rows(&cell, &mut parent, epoch).await;
+        let below = parent.head().cut().basis.position();
+        cell.at(1_500);
+        let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
+        submit(&mut parent, epoch, later).await;
+        if !born_after_it { fork_database(&cell, &mut parent, CHILD, ForkFrom::Position(below)).await; }
+
+        cell.at(2_000);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })), "{case}");
+        let erased = parent.head().cut().basis.position();
+        assert_eq!(kept_totals(&parent.head(), &definition), [1, 1, 2], "{case}");
+        cell.at(2_500);
+        let last = submission(&cell, &parent, 3, vec![], vec![expiring_put(b"another", b"last", 90_000)]);
+        submit(&mut parent, epoch, last).await;
+        if born_after_it {
+            let cut = if cut_above_the_erase { erased } else { below };
+            fork_database(&cell, &mut parent, CHILD, ForkFrom::Position(cut)).await;
+        }
+
+        let mut child = cell.writer(CHILD, 1).await;
+        child.writes().adapter_writer().await.unwrap();
+        while child.apply_lineage_masks().await.unwrap() {}
+        assert_eq!(kept_totals(&child.head(), &definition), [1, 1, 2], "{case}");
+        assert_eq!(kept_totals(&cell.reader(CHILD).await.head(), &definition), [1, 1, 2], "{case}: a replay counts the same");
+        assert_eq!(cell.incidents.count(crate::incidents::KEPT_COUNT_LOST_TOTAL), 0, "{case}");
+    }
+}
+
+/// The middle database settles the root's erase in a record behind its row cut. A fork cut there inherits those counts and
+/// not the reflection, so it records the mask again. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_row_that_the_parent_settled_for_its_own_parent_is_never_settled_again_in_the_fork() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let root_epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let definition = kept_total_rows(&cell, &mut root, root_epoch).await;
+    let (mut middle, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    cell.at(1_500);
+    let own = submission(&cell, &middle, 2, vec![], vec![expiring_put(b"another", b"own", 90_000)]);
+    submit(&mut middle, epoch, own).await;
+    end_idle_hold(&middle).await;
+    cell.at(2_000);
+    let erase = submission(&cell, &root, 42, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    middle.erasure_work().hold_family_closure().await.unwrap();
+    let settled_at = middle.head().cut().basis.position();
+    assert!(middle.apply_lineage_masks().await.unwrap());
+    assert_eq!(kept_totals(&middle.head(), &definition), [1, 1, 2]);
+    cell.at(2_500);
+    let later = submission(&cell, &middle, 3, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
+    submit(&mut middle, epoch, later).await;
+
+    fork_database(&cell, &mut middle, OTHER, ForkFrom::Position(settled_at)).await;
+    let mut fork = cell.writer(OTHER, 1).await;
+    fork.writes().adapter_writer().await.unwrap();
+    while fork.apply_lineage_masks().await.unwrap() {}
+    assert_eq!(kept_totals(&fork.head(), &definition), [1, 1, 2]);
+}
+
+/// The erase job empties the parent's images while the fork is parked. The fork's totals stay too low, its writer goes on, and an
+/// operator is told once. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_fork_whose_evidence_is_gone_records_the_mask_and_tells_an_operator_once() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for capped in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(1_000);
+        let definition = kept_total_rows(&cell, &mut parent, epoch).await;
+        let cut = parent.head().cut().basis.position();
+        parent.forks().retained_root(None).await.unwrap();
+        cell.at(1_500);
+        let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
+        submit(&mut parent, epoch, later).await;
+        fork_database(&cell, &mut parent, CHILD, if capped { ForkFrom::Position(cut) } else { ForkFrom::Head }).await;
+        cell.at(2_000);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        parent.forks().retained_root(None).await.unwrap();
+        rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+
+        let mut child = cell.writer(CHILD, 1).await;
+        child.writes().adapter_writer().await.unwrap();
+        while child.apply_lineage_masks().await.unwrap() {}
+        assert_eq!(kept_totals(&child.head(), &definition), [0; 3], "capped: {capped}");
+        assert_eq!(cell.incidents.count(crate::incidents::KEPT_COUNT_LOST_TOTAL), 1, "capped: {capped}");
+        assert!(!child.apply_lineage_masks().await.unwrap());
+        assert_eq!(cell.incidents.count(crate::incidents::KEPT_COUNT_LOST_TOTAL), 1, "capped: {capped}");
+    }
+}
+
 #[tokio::test]
 async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     use rtdb_row_deadlines::RowDeadlineIndex;

@@ -3770,16 +3770,16 @@ impl Writes<'_> {
         if let Some(admission) = inherited {
             sections.push(rtdb_value::schema::Framed::encode(&admission)?);
         }
-        if let Some((section, _)) = &census {
-            sections.push(section.clone());
+        if let Some(birth) = &census {
+            sections.push(birth.section.clone());
         }
         let sections = RecordSections::plain(rtdb_history::Entry::new(sections)?)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.carry(sections);
         write.genesis = Some(genesis);
         self.commit_one(writer_epoch, write).await?;
-        if let Some((_, stored)) = &census {
-            self.database.claim_birth_census(at, stored).await?;
+        if let Some(birth) = &census {
+            self.database.claim_birth_census(at, birth).await?;
         }
         Ok(())
     }

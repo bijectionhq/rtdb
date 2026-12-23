@@ -1520,16 +1520,16 @@ impl Forks<'_> {
                     if let Some(admission) = self.database.applied_head()?.meta.inherited_birth_admission()? {
                         qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
                     }
-                    if let Some((section, stored)) = self.database.persist_birth_census(epoch, at).await? {
-                        qualified.push(section);
-                        stored_census = Some(stored);
+                    if let Some(birth) = self.database.persist_birth_census(epoch, at).await? {
+                        qualified.push(birth.section.clone());
+                        stored_census = Some(birth);
                     }
                     sections = rtdb_history::Entry::new(qualified)?;
                 }
                 let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
                 let frame = frame_log.encode_genesis(at, stream, &mut entry, &first).await?;
-                if let Some(stored) = &stored_census {
-                    self.database.claim_birth_census(at, stored).await?;
+                if let Some(birth) = &stored_census {
+                    self.database.claim_birth_census(at, birth).await?;
                 }
                 frame
             } else {

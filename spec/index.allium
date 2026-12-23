@@ -404,9 +404,15 @@ rule ReadTotal {
 -- A row counts there as it did at the issuer's erase: alive then in the totals that keep erased rows, expired then in the totals that fold expired rows, and in either case once.
 -- A row that the fork wrote again or deleted before the mask is not the ancestor's to count. A second mask over a row settles nothing, because the first one took it out of the census.
 -- The mask leaves the row cut in place, so its counts are admitted at that cut, and a total at the head reads the same before and after the record.
+-- KeptTotalsOfAFork: a fork counts each inherited row that an erase of its parent ended at most once, in its own record or in the counts that it inherits, and never in both.
+-- An erase at or below the fork's cut is settled by the parent, the fork inherits the count, and no mask names the erase there.
+-- An erase of the parent above the cut is settled by the fork, wherever its birth stands to the erase. The census that a capped fork begins with counts such a row until the fork's record of the mask.
+-- A row that a farther ancestor erased stays out of that census, because the parent can have settled it already in a count that the fork inherits. If the parent had not, the fork's totals stay too low by that row.
+-- What keeps_erased promises a fork is a lower bound: no total counts a row twice, and one can be too low in the cases below. No answer to a client says so.
 -- Between the ancestor's erase and that record, a total of the fork hides the erased rows without their counts, so it reads too low.
 -- Counted rows that take more than about 1 MiB of evidence are divided over several records, each for a prefix of the ancestors' ledgers. One ledger entry is never divided.
--- The erase job of the issuer does not wait for a fork. Where it emptied a row's page before the fork recorded its mask, or a compaction of the fork left the row out, the count of that row is lost to the fork's totals. The writer then warns and guesses no count.
+-- The erase job of the issuer does not wait for a fork. Where it emptied a row's page before the fork recorded its mask, or a compaction of the fork left the row out, the count of that row is lost to the fork's totals. The writer then guesses no count, and records the mask also where the key of the page is destroyed.
+-- The writer tells an operator once for each record that leaves such rows out, through rtdb_kept_count_lost_total and a log line with their number. A row that a compaction left no trace of is not in that number where the fork had no census yet.
 -- A mask record that carries no rows settles none. The totals of a fork that recorded such masks stay too low by the rows they ended: no later pass repairs them, because the images are gone.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
 -- An exact unit erase moves the current unexpired contribution to the signed erasure summary of the projection and logical place at the erase cut.

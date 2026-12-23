@@ -2,7 +2,102 @@
 
 use super::*;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
-use rtdb_value::coord::Version;
+use rtdb_fold_core::erasure::Slot;
+use rtdb_value::{coord::Version, error::FaultKind};
+
+/// A table whose rows a census counts.
+struct CountedTable<'a> {
+    definition: Option<&'a crate::meta::BranchTable>,
+    generation: u64,
+    /// The last cut whose rows count.
+    last: Cut,
+}
+
+impl<'a> CountedTable<'a> {
+    /// How the census of `head` at `cut` counts `table`, or none where it counts no row of it.
+    fn at(head: &'a crate::HeadState, table: &TableRef, cut: Cut) -> Option<Self> {
+        if !crate::census::includes(table) || head.catalog().retirement(table).is_some() { return None; }
+        let definition = head.meta.definition_at_version(table, cut.basis.version());
+        if definition.is_some_and(|definition| definition.dropped) { return None; }
+        let generation = definition.map_or(0, |definition| definition.generation);
+        // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
+        let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
+        Some(Self { definition, generation, last })
+    }
+}
+
+fn weighed(event: &StoredEvent, last: Cut) -> crate::census::CensusEvent {
+    crate::census::CensusEvent {
+        erase: matches!(event.operation, StoredOperation::Erase),
+        put: matches!(event.operation, StoredOperation::Put(_)),
+        after_cut: event.system_from > last.system_time
+            || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > last.basis.position())),
+        written: rtdb_format::event::written_basis(event).map(|basis| basis.position()),
+    }
+}
+
+/// Counts in `census`, which [`rebuild_census`] made of a fork at `cut`, the rows that `parent` erased after it, and gives
+/// for each table how many of them have no image left.
+///
+/// The erase masks hid those rows from the rebuild. The fork showed them until the erase, so its census holds them until its
+/// record of the mask settles their counts. A row that another erase hides stays out: the parent can have settled such a row
+/// already in a count that the fork inherited.
+pub async fn count_rows_erased_after(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, parent: [u8; 16],
+    census: &mut crate::census::CensusFold,
+) -> Result<BTreeMap<TableRef, u64>> {
+    let mut gone = BTreeMap::new();
+    let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
+    let others = head.meta.source_erasures(&others).into_owned();
+    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    for (table, iids) in erased {
+        let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, &table, cut) else { continue };
+        let resident = open.make_resident(std::slice::from_ref(&table)).await?;
+        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+        let table_id = crate::census::table_id(head.snapshot().lineage_keys(), &table);
+        for iid in iids {
+            let hidden = |event: &StoredEvent| {
+                let version = event.header().version();
+                others.slot(&table, iid, event.system_from, version.transaction_version().0, version.ordinal())
+            };
+            let mut events = Vec::new();
+            let mut held = 4096_usize;
+            let mut scratch = memory.reserve(held)?;
+            let read = reader.visit(&table, (iid, iid), &mut |mut event| {
+                let weighed = weighed(&event, last);
+                // An erase after the cut is one that this census does not show yet.
+                if weighed.erase && weighed.after_cut { return Ok(()); }
+                if !crate::census::census_counts(weighed, generation) { return Ok(()); }
+                if matches!(event.operation, StoredOperation::Put(_)) {
+                    match hidden(&event) {
+                        Some(Slot::Erased) => return Ok(()),
+                        Some(Slot::Tombstone) => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
+                        None => {}
+                    }
+                }
+                held = held.saturating_add(event_bytes(&event)?);
+                grow(&mut scratch, held)?;
+                events.push(event);
+                Ok(())
+            }).await;
+            if read.as_ref().is_err_and(|error| error.is(&Kind::Fault(FaultKind::KeyLost))) {
+                *gone.entry(table.clone()).or_default() += 1;
+                continue;
+            }
+            read?;
+            events.sort_unstable_by_key(|event| event.header().precedence());
+            let Some(newest) = events.last() else { continue };
+            if matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted) {
+                // The erase job emptied the image, unless another erase had ended the row.
+                if hidden(newest).is_none() { *gone.entry(table.clone()).or_default() += 1; }
+                continue;
+            }
+            census.erase((table_id, iid))?;
+            for event in events { census.apply_event(&table, definition, table_id, cut.system_time, event)?; }
+        }
+    }
+    Ok(gone)
+}
 
 pub async fn rebuild_census(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
@@ -16,12 +111,7 @@ pub async fn rebuild_census(
     census.advance(cut.system_time)?;
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
-        if !census::includes(table) || head.catalog().retirement(table).is_some() { continue; }
-        let definition = head.meta.definition_at_version(table, cut.basis.version());
-        if definition.is_some_and(|definition| definition.dropped) { continue; }
-        let generation = definition.map_or(0, |definition| definition.generation);
-        // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
-        let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
+        let Some(CountedTable { definition, generation, last }) = CountedTable::at(&head, table, cut) else { continue };
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let table_id = census::table_id(head.snapshot().lineage_keys(), table);
@@ -32,14 +122,7 @@ pub async fn rebuild_census(
             let mut scratch = memory.reserve(held)?;
             let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
             let visited = reader.visit(table, range, &mut |event| {
-                let counted = census::CensusEvent {
-                    erase: matches!(event.operation, StoredOperation::Erase),
-                    put: matches!(event.operation, StoredOperation::Put(_)),
-                    after_cut: event.system_from > last.system_time
-                        || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > last.basis.position())),
-                    written: rtdb_format::event::written_basis(&event).map(|basis| basis.position()),
-                };
-                if !census::census_counts(counted, generation) { return Ok(()); }
+                if !census::census_counts(weighed(&event, last), generation) { return Ok(()); }
                 held = held.saturating_add(event_bytes(&event)?);
                 grow(&mut scratch, held)?;
                 events.push(event);

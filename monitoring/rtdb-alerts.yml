@@ -139,6 +139,10 @@ groups:
         expr: increase(rtdb_erase_ledger_silent_total{job="rtdb"}[1h]) > 0 or increase(rtdb_erasure_ledger_silent_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: The erase ledger of a database lost its entries and its mark, so each living descendant can show rows that were erased, and nothing refuses. First end the reads of every descendant that the log line names; a suspension does not end them. The line also names the database and the position of the erase, and says so if the descendants could not be listed. The alert repeats until the entry is back or a person settles the loss. See "A ledger that reads as empty" in dev/architecture/erasure.md
+      - alert: RtdbKeptCountLost
+        expr: increase(rtdb_kept_count_lost_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A fork recorded an erase of an ancestor after the evidence of some rows was gone, so its totals that keep erased rows stay too low by those rows. Nothing repairs them. The log line names the database and how many rows
       - alert: RtdbOwedEraseRefused
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
         annotations:

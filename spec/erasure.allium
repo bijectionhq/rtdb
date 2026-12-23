@@ -1252,7 +1252,7 @@ rule SettleColdErasure {
 -- The writer authors text-erase corrections at the deciding predecessor.
 -- An admitted grouped summary uses the same event ledger and contains only its ordered group, count and wide measure coefficients.
 -- Inherited erasure can settle after the event's original ending time, which remains the time used to judge expiry.
--- An inherited mask never waits for the evidence of a kept count. A fork whose evidence is gone keeps too low a total, and the erase goes on.
+-- An inherited mask never waits for the evidence of a kept count. A fork whose evidence is gone keeps too low a total, tells an operator once, and the erase goes on.
 -- Settlement records compact only below the history floor, where those cuts can no longer be replayed.
 
 -- A hosted change feed derives each exact erase's payload-free boundary from the local ledger position, including a member's own resolution of an inherited erase.

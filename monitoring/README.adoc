@@ -371,6 +371,11 @@ The kind `recovery copy of` says that the copy is the damaged one. RTDB never re
 |`rtdb_recovery_ship_stalled_total`
 |A sealed log segment keeps failing to ship to recovery history. Counted from the ninth failure in a row on, about nine minutes after the first, then once every five minutes. The writer goes on trying, and it serves reads and writes meanwhile. The log line names the database, the segment and the error: check the recovery bucket, its key and the keepers.
 |`RtdbRecoveryShipStalled`
+
+|`rtdb_kept_count_lost_total`
+|A fork recorded an erase of an ancestor, and the evidence of some erased rows was gone or too large. Counted once for each such record. Its totals declared with `keeps_erased`, and those that fold expired rows, stay too low by up to the number of rows in the log line, and no answer to a client says so.
+What to do: tell the owner of the database that those totals are lower bounds. The parent's own totals are not affected. A fork that is opened soon after its parent's erase keeps the counts.
+|`RtdbKeptCountLost`
 |===
 
 An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.
