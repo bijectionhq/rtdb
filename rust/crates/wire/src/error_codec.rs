@@ -349,23 +349,29 @@ fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<Reservat
 }
 
 fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
-    let (cause, earliest, greatest, least) = match remedy {
-        NativeRemedy::PinEndTooEarly { earliest } => (remedy::Cause::PinEndTooEarly, Some(earliest.0), None, None),
-        NativeRemedy::PinSettled => (remedy::Cause::PinSettled, None, None, None),
-        NativeRemedy::PageTokenExpired => (remedy::Cause::PageTokenExpired, None, None, None),
-        NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
-        NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
-        NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
-        NativeRemedy::HoldDecisionOutdated => (remedy::Cause::HoldDecisionOutdated, None, None, None),
+    let told = |cause: remedy::Cause| WireRemedy { cause: cause.into(), ..Default::default() };
+    let remedied = match remedy {
+        NativeRemedy::PinEndTooEarly { earliest } =>
+            WireRemedy { earliest_until_micros: Some(earliest.0), ..told(remedy::Cause::PinEndTooEarly) },
+        NativeRemedy::PinSettled => told(remedy::Cause::PinSettled),
+        NativeRemedy::PageTokenExpired => told(remedy::Cause::PageTokenExpired),
+        NativeRemedy::CutPastHead { greatest } => WireRemedy { greatest_position: greatest, ..told(remedy::Cause::CutPastHead) },
+        NativeRemedy::RestorePastHead { greatest } =>
+            WireRemedy { greatest_position: Some(greatest), ..told(remedy::Cause::RestorePastHead) },
+        NativeRemedy::CutBeforeFloor { floor } => WireRemedy { least_position: Some(floor), ..told(remedy::Cause::CutBeforeFloor) },
+        NativeRemedy::HoldDecisionOutdated => told(remedy::Cause::HoldDecisionOutdated),
+        NativeRemedy::KeyFromFuture => told(remedy::Cause::KeyFromFuture),
+        NativeRemedy::CursorUnusable => told(remedy::Cause::CursorUnusable),
+        NativeRemedy::RetentionTooLong { greatest_seconds } =>
+            WireRemedy { greatest_retain_seconds: Some(greatest_seconds), ..told(remedy::Cause::RetentionTooLong) },
+        NativeRemedy::PredecessorMoved => told(remedy::Cause::PredecessorMoved),
+        NativeRemedy::BoundLowered => told(remedy::Cause::BoundLowered),
     };
     let repeat = match remedy.repeat() {
         NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
         NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
     };
-    WireRemedy {
-        repeat: repeat.into(), cause: cause.into(),
-        earliest_until_micros: earliest, greatest_position: greatest, least_position: least,
-    }
+    WireRemedy { repeat: repeat.into(), ..remedied }
 }
 
 /// A cause that this node does not know, or one without its value, is no remedy here.
@@ -380,6 +386,11 @@ fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
         Cause::RestorePastHead => NativeRemedy::RestorePastHead { greatest: wire.greatest_position? },
         Cause::CutBeforeFloor => NativeRemedy::CutBeforeFloor { floor: wire.least_position? },
         Cause::HoldDecisionOutdated => NativeRemedy::HoldDecisionOutdated,
+        Cause::KeyFromFuture => NativeRemedy::KeyFromFuture,
+        Cause::CursorUnusable => NativeRemedy::CursorUnusable,
+        Cause::RetentionTooLong => NativeRemedy::RetentionTooLong { greatest_seconds: wire.greatest_retain_seconds? },
+        Cause::PredecessorMoved => NativeRemedy::PredecessorMoved,
+        Cause::BoundLowered => NativeRemedy::BoundLowered,
     })
 }
 
@@ -774,6 +785,8 @@ mod tests {
             NativeRemedy::PinEndTooEarly { earliest: Timestamp(51) }, NativeRemedy::PinSettled, NativeRemedy::PageTokenExpired,
             NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
             NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
+            NativeRemedy::KeyFromFuture, NativeRemedy::CursorUnusable, NativeRemedy::RetentionTooLong { greatest_seconds: 60 },
+            NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered,
         ] {
             let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
             assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));

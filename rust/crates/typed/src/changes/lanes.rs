@@ -216,8 +216,12 @@ impl<C: LaneCursor> LaneProgress<C> {
     }
 
     fn require_consumed_prefix(lane: &Lane<C>, through: C, at: Version) -> Result<()> {
-        if through.version() >= at || lane.guard().revised_at >= at {
-            return Err(invalid("A lane edit must consume history before its committing version"));
+        if through.version() >= at {
+            return Err(invalid("A lane edit must consume history before its committing version")
+                .with_remedy(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
+        }
+        if lane.guard().revised_at >= at {
+            return Err(invalid("A lane edit must follow the last revision of its lane"));
         }
         if through <= lane.retained_after() {
             return Err(invalid("A lane edit must consume new history"));

@@ -433,7 +433,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, format!(
                             "This history policy allows a terminal retention hold of at most {} seconds",
                             self.policy.max_window().as_secs()
-                        )).into());
+                        )).with_remedy(rtdb_value::error::Remedy::RetentionTooLong { greatest_seconds: self.policy.max_window().as_secs() }).into());
                 }
                 LifecycleAct::SealTerminal { db: *db, evidence: evidence.clone() }
             }
@@ -699,7 +699,7 @@ impl LifecycleDesk {
                 if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew").into());
+                return Err(rtdb_cell_records::errors::receipt_skew().into());
             }
             ReceiptAdmissionStep::Conflict => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request").into());

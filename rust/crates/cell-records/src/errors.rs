@@ -150,6 +150,11 @@ pub fn receipt_expired() -> Anomaly {
 }
 
 pub const RECEIPT_SKEW: Code = Code::new("rtdb.multi/receipt-skew", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub fn receipt_skew() -> Anomaly {
+    Anomaly::from_code(RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew").with_remedy(rtdb_value::error::Remedy::KeyFromFuture)
+}
+
 pub const REGISTER_DISPOSAL: Code = Code::new("rtdb.directory/register-disposal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const REGISTER_DISPOSAL_NOT_OWNER: Code = Code::new("rtdb.directory/register-disposal-not-owner", Kind::Forbidden(ForbiddenKind::NotOwner));
 pub const REGISTER_DISPOSAL_PENDING: Code = Code::new("rtdb.directory/register-disposal-pending", Kind::Busy(BusyKind::Busy));

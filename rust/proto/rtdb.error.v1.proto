@@ -375,6 +375,20 @@ message Remedy {
     // The database committed after its legal holds were looked at. Look at them
     // again, and restore with that decision under a new retry key.
     CAUSE_HOLD_DECISION_OUTDATED = 7;
+    // The time in the retry key is ahead of the clock of the cell. Correct the
+    // clock, then wait until that time, or use a new key.
+    CAUSE_KEY_FROM_FUTURE = 8;
+    // The cursor does not fit the feed or the cut of the request. Subscribe
+    // without the cursor, or take a new snapshot of the routes and go on from its
+    // position.
+    CAUSE_CURSOR_UNUSABLE = 9;
+    // Ask for a hold of at most greatest_retain_seconds, under a new retry key.
+    CAUSE_RETENTION_TOO_LONG = 10;
+    // The writer committed another order while it checked this one.
+    CAUSE_PREDECESSOR_MOVED = 11;
+    // The stale-work bound of a founder is only raised. Read it, and name one that
+    // is not below it under a new retry key.
+    CAUSE_BOUND_LOWERED = 12;
   }
   // Set in every remedy, so a client that does not know the cause can act too.
   Repeat repeat = 1;
@@ -385,6 +399,7 @@ message Remedy {
   // Absent where the caller may not learn the head.
   optional uint64 greatest_position = 4;
   optional uint64 least_position = 5;
+  optional uint64 greatest_retain_seconds = 6;
 }
 
 // Serialized in gRPC `rtdb-error-bin` metadata and native ABI error bytes. No SQLSTATE.

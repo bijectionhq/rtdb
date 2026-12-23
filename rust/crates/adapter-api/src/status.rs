@@ -24,7 +24,24 @@
 //! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
 //! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
 //! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |
+//! | `rtdb.multi/receipt-skew` | `InvalidRequest`, `KEY_FROM_FUTURE` | as it is | Correct the clock that dates the retry keys. Then wait until the time of the key, or use a new key. |
+//! | `rtdb.adapter/subscription-cursor`, and a route feed cursor ahead of the journal | `InvalidRequest`, `CURSOR_UNUSABLE` | with other values | Subscribe without the cursor, or take a new route snapshot and go on from its position. A request without a starting cut or with a malformed id has no remedy. |
+//! | `rtdb.multi/terminal-retention` | `InvalidRequest`, `RETENTION_TOO_LONG` | with other values | Ask for at most `greatest_retain_seconds`, under a new retry key. |
+//! | `rtdb.adapter/row-deadline-edit` from a firing whose writer committed meanwhile | `InvalidRequest`, `PREDECESSOR_MOVED` | as it is | Send it again. |
+//! | a reaction cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches it. No position is told. |
+//! | `rtdb/stale-work-bound-lowered` | native service only, `BOUND_LOWERED` | with other values | Read the bound, and name one that is not below it under a new retry key. |
 //! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |
+//!
+//! # Refusals that are never repeated, on purpose
+//!
+//! | Code | Why no remedy is told |
+//! |---|---|
+//! | `rtdb.multi/loss-refuted` | Nothing was lost, and the database stands. Go on with it. |
+//! | `rtdb.adapter/clock-refused` | The refusal can be recorded under the retry key, and a repeat then answers it again. The code also stands for recorded refusals that have none of their own, so it does not say what to change. |
+//! | `rtdb/fence-rebuild-conflict` | The rebuild or the member is bound to other coordinates for good. Another value could take over the work of someone else, so look at the census first. |
+//! | `rtdb/fenced` | Another holder has the fence. Only a new claim can go on, and the holder decides that. |
+//! | `rtdb.multi/standing-state` | The database has ended, or is not in the state that the order needs. A resume whose epoch has retired is refused the same way until the head moves. |
+//! | an invalid page, continuation or witness token | A token names the generation of its key in the clear, so a forger can name any. A token whose key is gone is therefore refused like a forged one. |
 
 mod anomaly;
 

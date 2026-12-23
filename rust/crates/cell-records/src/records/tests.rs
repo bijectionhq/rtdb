@@ -257,7 +257,8 @@ fn receipt_key_enforces_watermark_and_skew() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
     assert!(check_receipt_admission(&key, 1_000, 30_000, 999).is_ok());
     assert_eq!(check_receipt_admission(&key, 1_000, 30_000, 1_000).unwrap_err().code.name, "rtdb.multi/receipt-expired");
-    assert_eq!(check_receipt_admission(&key, 0, 500, 0).unwrap_err().code.name, "rtdb.multi/receipt-skew");
+    let ahead = check_receipt_admission(&key, 0, 500, 0).unwrap_err();
+    assert_eq!((ahead.code.name, ahead.remedy()), ("rtdb.multi/receipt-skew", Some(rtdb_value::error::Remedy::KeyFromFuture)));
 }
 
 #[test]

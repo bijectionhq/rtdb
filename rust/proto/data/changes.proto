@@ -287,6 +287,9 @@ message AuthorityEnded {
 }
 
 // An interest registration was refused. The feed and its interests go on.
+// An interest whose held answer or witness has ended is refused
+// InvalidReadWitness this way: that is final for the handle, so read again and
+// register with the new one.
 message InterestRefused {
   uint64 id = 1;
   Refusal refusal = 2;

@@ -44,7 +44,8 @@ impl BoundHeads {
             RouteChanges::Expired { floor } => Outcome::CursorExpired(proto::RouteCursorExpired {
                 floor: floor.0, pool: pool.to_string(),
             }),
-            RouteChanges::Ahead { .. } => return Err(Reason::InvalidRequest(Default::default())),
+            RouteChanges::Ahead { .. } =>
+                return Err(refusal(&crate::protocol::errors::unusable_cursor("The cursor is ahead of the route journal of the pool"))),
         };
         Ok((outcome, self.journal_release().await?))
     }

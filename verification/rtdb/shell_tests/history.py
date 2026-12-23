@@ -3656,7 +3656,9 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
             "if guard.layout_generation != layout.generation", ("if false",))
         self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "through.version() >= at || lane.guard().revised_at >= at", ("through.version() > at",))
+            "if through.version() >= at {", ("if through.version() > at {",))
+        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
+            "if lane.guard().revised_at >= at {", ("if false {",))
         publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
         self.check_rejected_replacements(shell, publication,
             "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))

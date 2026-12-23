@@ -172,6 +172,7 @@
 -- Retention is promised from the key's stamped `issued_at_millis`, not from a host's notion of its creation: a receipt is kept until a keeper-witnessed lower bound passes the stamp by `retry_for` and the reserve, which rests on rtdb.allium Premise ledger X-7 alone.
 -- The stamp is part of the key a retry presents (a keyless receipt is stamped by the hosting desk and no retry can name it), and the reserve is grace for stamp skew, not a safety margin.
 -- Admission re-reads the watermark after claiming the key's row and refuses `ReceiptExpired`, deleting its own fresh row, once the watermark reaches the stamp, so no stamp and no desk clock lets a key apply twice.
+-- A stamp too far ahead refuses InvalidRequest whose remedy KEY_FROM_FUTURE says that the same request can succeed once that time is near.
 -- The desk wall clock bounds only how far ahead a stamp may be (`max_future_skew_millis`), and so how long a stamp can pin its row: a fast or slow desk clock changes that cap and admission availability (X-19), never the retention a stamp is promised.
 -- Control drains expired, settled `ControlFamily::Receipt` rows via durable per-pool sweep leases and the CAS-bound cell-wide `PoolBacklogCursor` in `ControlFamily::ReceiptSweep` (whose conditional update binds strictly to the selection-time observed cursor version and never rereads a concurrent leader's newer state) while preserving unfinished, move-referenced (`RouteState::Moving`), unexpired, and active-fork (`ForkDisposition::{Attaching, Discarding}` or `fork_expires_at > watermark`) receipts.
 -- Each bounded step selects at most eight targets by paging the draining, closed and registered pool prefixes, and reads at most five data-pool names in circular order after PoolBacklogCursor.probe_after_pool.
@@ -3669,6 +3670,7 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- A change that the subscription cannot place on that line ends it as unavailable, so it is never passed over.
     -- An event names a seal only where the two numbers are equal, because a seal signs log positions.
     -- Only the last event of that read carries a resume cursor, so a client cannot resume past an unreported commit.
+    -- A cursor that does not fit the starting cut, or a route cursor ahead of the journal, refuses InvalidRequest whose remedy CURSOR_UNUSABLE says to start again without it.
     -- A streaming pool feed without a starting position samples one before its first page, so each part of a split page names the position to resume from.
     -- Every page of either form names the feed position it starts after, so a client accepts a page only where it stands and refuses a skipped one.
     -- The pool signer states the registered intervals, the start, the position, the horizons and every change of the page together.

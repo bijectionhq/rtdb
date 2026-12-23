@@ -123,7 +123,7 @@ impl WriterCore {
             .with_lineage(head.snapshot().lineage_keys());
         if super::row_deadlines::last_record(&head) != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                "The firing gate's predecessor moved during its structural check"));
+                "The firing gate's predecessor moved during its structural check").with_remedy(rtdb_value::error::Remedy::PredecessorMoved));
         }
         let keys = head.snapshot().lineage_keys();
         let receipts = std::sync::Arc::clone(head.meta.index());
@@ -183,7 +183,8 @@ impl WriterCore {
                     let (after, through) = progress.sealed(*through).map_err(|_| unbound())?;
                     if through > at {
                         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                            "A reaction cursor must consume history committed before its edit"));
+                            "A reaction cursor must consume history committed before its edit")
+                            .with_remedy(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
                     }
                     head.meta.check_not_undone(through.0)?;
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;

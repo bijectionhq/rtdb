@@ -10721,6 +10721,10 @@ async fn a_firing_passes_after_more_quiet_versions_than_the_gate_takes_changes()
     assert_eq!(after, Some(quiet));
     let stale = followed.consume(event, quiet).await.unwrap_err();
     assert_eq!(stale.code, crate::errors::ROW_DEADLINE_EDIT, "a cursor that consumes no version stays refused");
+    assert_eq!(stale.remedy(), None);
+    let ahead = followed.consume(event, Version(quiet.0 + 1_000)).await.unwrap_err();
+    assert_eq!(ahead.code, crate::errors::ROW_DEADLINE_EDIT);
+    assert_eq!(ahead.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
     followed.consume(event, second).await.unwrap();
 }
 

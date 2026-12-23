@@ -195,7 +195,7 @@ impl FounderDecision {
             FounderOutcome::RevisionConflict if !expected => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
                 "The founder entry no longer has the expected revision")),
             FounderOutcome::BoundLowered if expected => Err(Anomaly::from_code(crate::errors::STALE_WORK_BOUND_LOWERED,
-                "A founder's declared stale-work bound cannot be lowered")),
+                "A founder's declared stale-work bound cannot be lowered").with_remedy(rtdb_value::error::Remedy::BoundLowered)),
             _ => Err(integrity("The founder decision disagrees with its observed revision")),
         }
     }
@@ -1010,7 +1010,9 @@ mod tests {
             };
             let initial = raise("declare", NonZeroU64::MIN, 20).await.unwrap();
             let refuse = || raise("lower", initial.entry_revision(), 10);
-            assert_eq!(refuse().await.unwrap_err().code, crate::errors::STALE_WORK_BOUND_LOWERED);
+            let lowered = refuse().await.unwrap_err();
+            assert_eq!((lowered.code.clone(), lowered.remedy()),
+                (crate::errors::STALE_WORK_BOUND_LOWERED, Some(rtdb_value::error::Remedy::BoundLowered)));
             assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), initial);
 
             let latest = raise("higher", initial.entry_revision(), 30).await.unwrap();

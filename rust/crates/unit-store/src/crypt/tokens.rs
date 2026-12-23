@@ -342,6 +342,8 @@ async fn open_token<P: TokenPayload>(
 ) -> Result<(Zeroizing<Vec<u8>>, TokenKeyMaterial)> {
     let sealer = TokenSealer::new(*database_id.as_bytes());
     let number = sealer.generation::<P>(token)?;
+    // The token names its generation in the clear, so a forger can name any. A token of a generation that is gone therefore
+    // gets the answer of a forged one: nothing can open it to show that it was genuine.
     let material = keys.get(number).await?.ok_or_else(P::invalid)?;
     if material.generation != number {
         return Err(invalid_metadata());

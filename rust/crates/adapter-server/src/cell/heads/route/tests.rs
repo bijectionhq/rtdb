@@ -738,6 +738,15 @@ async fn database_reader_as(
     ).unwrap()
 }
 
+/// What a cursor that fits nothing here answers.
+fn start_again() -> Reason {
+    use proto::refusal::{InvalidRequest, Remedy, remedy::{Cause, Repeat}};
+
+    Reason::InvalidRequest(InvalidRequest { remedy: Some(Remedy {
+        repeat: Repeat::WithOtherValues.into(), cause: Cause::CursorUnusable.into(), ..Default::default()
+    }) })
+}
+
 fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::SubscribeRequest {
     let database_id = Bytes::copy_from_slice(db.0.as_bytes());
     proto::SubscribeRequest {
@@ -763,6 +772,12 @@ async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_f
     assert_eq!(changed.through.unwrap().position, 1);
     assert!(!event.resume_cursor.is_empty());
 
+    for (cut, cursor) in [(0, event.resume_cursor.clone()), (1, Bytes::from_static(&[0xff]))] {
+        let Err(refused) = backend.subscribe(subscribe_after(db, cut, cursor), MemoryBudget::new(32 << 20)).await else {
+            panic!("the cursor does not fit the cut")
+        };
+        assert_eq!(crate::protocol::watch_subscription_refusal(&refused), start_again());
+    }
     let mut resumed = backend.subscribe(subscribe_after(db, 1, event.resume_cursor), MemoryBudget::new(32 << 20)).await.unwrap();
     let mut caught_up = backend.subscribe(subscribe_after(db, 1, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     for quiet in [&mut subscription, &mut resumed, &mut caught_up] {
@@ -1835,7 +1850,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Default::default())));
+    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(start_again()));
     let partial = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: None,
     })).await.unwrap().0;

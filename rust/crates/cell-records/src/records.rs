@@ -916,7 +916,7 @@ pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_ske
         return Err(crate::errors::receipt_expired());
     }
     if key.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-        return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
+        return Err(crate::errors::receipt_skew());
     }
     Ok(())
 }

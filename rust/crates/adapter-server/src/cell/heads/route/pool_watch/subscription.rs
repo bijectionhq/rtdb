@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
-use crate::protocol::renewed::RENEWAL_PATIENCE;
+use crate::protocol::{errors::unusable_cursor, renewed::RENEWAL_PATIENCE};
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition, HEAD_READ_PERIOD, HeadReads};
 use rtdb_log::feed_key::MAX_FEED_KEY;
@@ -162,13 +162,13 @@ impl PoolWatch {
         let (_, interval) = self.confirm_interval(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
+        let resume = Resume::decode(request.resume_cursor).map_err(|_| unusable_cursor("Invalid subscription cursor"))?;
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
-            .transpose().map_err(|_| invalid("Invalid subscription pool position"))?;
+            .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
         {
-            return Err(invalid("The subscription cursor does not match the starting cut"));
+            return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
@@ -303,7 +303,7 @@ impl Subscriber {
         if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
             && self.version(committed.position)? > self.reported.position()
         {
-            return Err(watch_subscription_refusal(&invalid("The subscription cursor does not match the starting cut")));
+            return Err(watch_subscription_refusal(&unusable_cursor("The subscription cursor does not match the starting cut")));
         }
         Ok(())
     }

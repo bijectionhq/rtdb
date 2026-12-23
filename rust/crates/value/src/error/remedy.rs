@@ -23,6 +23,16 @@ pub enum Remedy {
     CutBeforeFloor { floor: u64 },
     /// The database committed after the owner of its legal holds looked at them.
     HoldDecisionOutdated,
+    /// The time in the retry key is ahead of the clock of the cell by more than the skew that it allows.
+    KeyFromFuture,
+    /// The cursor of a feed fits neither the feed nor the cut that the request names.
+    CursorUnusable,
+    /// The hold of a terminal seal is longer than the history policy of the cell allows.
+    RetentionTooLong { greatest_seconds: u64 },
+    /// The writer committed another order while it checked this one.
+    PredecessorMoved,
+    /// The declared stale-work bound of a founder is only raised.
+    BoundLowered,
 }
 
 /// What of a refused request the caller changes before it asks again.
@@ -35,9 +45,9 @@ pub enum Repeat {
 impl Remedy {
     pub fn repeat(self) -> Repeat {
         match self {
-            Self::PinSettled | Self::CutPastHead { .. } => Repeat::AsItIs,
+            Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture | Self::PredecessorMoved => Repeat::AsItIs,
             Self::PinEndTooEarly { .. } | Self::PageTokenExpired | Self::RestorePastHead { .. } | Self::CutBeforeFloor { .. }
-            | Self::HoldDecisionOutdated => {
+            | Self::HoldDecisionOutdated | Self::CursorUnusable | Self::RetentionTooLong { .. } | Self::BoundLowered => {
                 Repeat::WithOtherValues
             }
         }
@@ -70,6 +80,8 @@ mod tests {
             Remedy::PinEndTooEarly { earliest: Timestamp(-7) }, Remedy::PinSettled, Remedy::PageTokenExpired,
             Remedy::CutPastHead { greatest: None }, Remedy::CutPastHead { greatest: Some(u64::MAX) },
             Remedy::RestorePastHead { greatest: 0 }, Remedy::CutBeforeFloor { floor: 9 }, Remedy::HoldDecisionOutdated,
+            Remedy::KeyFromFuture, Remedy::CursorUnusable, Remedy::RetentionTooLong { greatest_seconds: 9 }, Remedy::PredecessorMoved,
+            Remedy::BoundLowered,
         ] {
             assert_eq!(refusal().with_remedy(remedy).remedy(), Some(remedy));
         }

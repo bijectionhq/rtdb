@@ -375,23 +375,29 @@ fn wire_pool_need(need: PoolNeed) -> proto::refusal::PoolNotEmpty {
 
 fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
     use proto::refusal::remedy;
-    let (cause, earliest, greatest, least) = match remedy {
-        NativeRemedy::PinEndTooEarly { earliest } => (remedy::Cause::PinEndTooEarly, Some(earliest.0), None, None),
-        NativeRemedy::PinSettled => (remedy::Cause::PinSettled, None, None, None),
-        NativeRemedy::PageTokenExpired => (remedy::Cause::PageTokenExpired, None, None, None),
-        NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
-        NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
-        NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
-        NativeRemedy::HoldDecisionOutdated => (remedy::Cause::HoldDecisionOutdated, None, None, None),
+    let told = |cause: remedy::Cause| proto::refusal::Remedy { cause: cause.into(), ..Default::default() };
+    let remedied = match remedy {
+        NativeRemedy::PinEndTooEarly { earliest } =>
+            proto::refusal::Remedy { earliest_until_micros: Some(earliest.0), ..told(remedy::Cause::PinEndTooEarly) },
+        NativeRemedy::PinSettled => told(remedy::Cause::PinSettled),
+        NativeRemedy::PageTokenExpired => told(remedy::Cause::PageTokenExpired),
+        NativeRemedy::CutPastHead { greatest } => proto::refusal::Remedy { greatest_position: greatest, ..told(remedy::Cause::CutPastHead) },
+        NativeRemedy::RestorePastHead { greatest } =>
+            proto::refusal::Remedy { greatest_position: Some(greatest), ..told(remedy::Cause::RestorePastHead) },
+        NativeRemedy::CutBeforeFloor { floor } => proto::refusal::Remedy { least_position: Some(floor), ..told(remedy::Cause::CutBeforeFloor) },
+        NativeRemedy::HoldDecisionOutdated => told(remedy::Cause::HoldDecisionOutdated),
+        NativeRemedy::KeyFromFuture => told(remedy::Cause::KeyFromFuture),
+        NativeRemedy::CursorUnusable => told(remedy::Cause::CursorUnusable),
+        NativeRemedy::RetentionTooLong { greatest_seconds } =>
+            proto::refusal::Remedy { greatest_retain_seconds: Some(greatest_seconds), ..told(remedy::Cause::RetentionTooLong) },
+        NativeRemedy::PredecessorMoved => told(remedy::Cause::PredecessorMoved),
+        NativeRemedy::BoundLowered => told(remedy::Cause::BoundLowered),
     };
     let repeat = match remedy.repeat() {
         NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
         NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
     };
-    proto::refusal::Remedy {
-        repeat: repeat.into(), cause: cause.into(),
-        earliest_until_micros: earliest, greatest_position: greatest, least_position: least,
-    }
+    proto::refusal::Remedy { repeat: repeat.into(), ..remedied }
 }
 
 fn serving_scope(held: &HeldScope) -> ServingScope {
@@ -785,12 +791,20 @@ mod tests {
             (NativeRemedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
             (NativeRemedy::HoldDecisionOutdated, Repeat::WithOtherValues, Cause::HoldDecisionOutdated, None, None),
             (NativeRemedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
+            (NativeRemedy::KeyFromFuture, Repeat::AsItIs, Cause::KeyFromFuture, None, None),
+            (NativeRemedy::CursorUnusable, Repeat::WithOtherValues, Cause::CursorUnusable, None, None),
+            (NativeRemedy::PredecessorMoved, Repeat::AsItIs, Cause::PredecessorMoved, None, None),
+            (NativeRemedy::BoundLowered, Repeat::WithOtherValues, Cause::BoundLowered, None, None),
         ] {
             assert_eq!(told(&refusal.clone().with_remedy(remedy)), Some(proto::refusal::Remedy {
                 repeat: repeat.into(), cause: cause.into(),
-                earliest_until_micros: None, greatest_position: greatest, least_position: least,
+                greatest_position: greatest, least_position: least, ..Default::default()
             }));
         }
+        assert_eq!(told(&refusal.with_remedy(NativeRemedy::RetentionTooLong { greatest_seconds: 60 })), Some(proto::refusal::Remedy {
+            repeat: Repeat::WithOtherValues.into(), cause: Cause::RetentionTooLong.into(), greatest_retain_seconds: Some(60),
+            ..Default::default()
+        }));
     }
 
     #[test]

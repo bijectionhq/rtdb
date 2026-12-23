@@ -1059,6 +1059,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         .await
         .unwrap_err();
     assert_eq!(err.code, rtdb_cell_records::errors::TERMINAL_RETENTION);
+    assert!(matches!(err.remedy(), Some(rtdb_value::error::Remedy::RetentionTooLong { greatest_seconds }) if greatest_seconds < 999_999));
     let receipt_key = records.receipt_key(&pool, &ret_key).unwrap();
     assert!(records.receipts().read(&receipt_key).await.unwrap().is_none());
     assert_eq!(dispatcher.dispatches.lock().len(), dispatches_before_refusal);
