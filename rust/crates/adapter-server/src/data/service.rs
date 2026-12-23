@@ -222,6 +222,7 @@ impl AdmittedRoutes for DataService {
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
     fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    /// No SQL statement runs here, so only the time that the caller gives limits a call.
     fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }
 

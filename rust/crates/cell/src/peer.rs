@@ -36,6 +36,7 @@ pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
 pub mod pool_dues;
+mod relay_admission;
 pub mod served_claims;
 
 use crate::lifecycle::key_holder::KeyCaller;

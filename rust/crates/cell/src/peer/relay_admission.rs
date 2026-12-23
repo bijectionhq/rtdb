@@ -1,0 +1,81 @@
+//! Whether a read follower takes one more relayed read, and when its drain is over. Verus area `relay_admission`.
+//!
+//! A follower that is scaled in closes admission first and leaves only once each read that it took has ended.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where a follower's relayed reads stand: while it admits, each relayed read in flight holds a permit; once it
+/// drains, it refuses new relays and the ones in flight finish.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RelayAdmission {
+    Admitting { in_flight: usize },
+    Draining { in_flight: usize },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The permits that are out.
+pub open spec fn permits(admission: RelayAdmission) -> int {
+    match admission {
+        RelayAdmission::Admitting { in_flight } => in_flight as int,
+        RelayAdmission::Draining { in_flight } => in_flight as int,
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RelayAdmission {
+    /// With one more permit out, or `None` for a follower that drains.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            self is Draining ==> out is None,
+            self is Admitting && permits(self) < usize::MAX ==> out is Some,
+            out matches Some(next) ==> next is Admitting && permits(next) == permits(self) + 1,
+    ))]
+    pub(super) fn admitted(self) -> Option<Self> {
+        match self {
+            Self::Admitting { in_flight } => if in_flight < usize::MAX {
+                Some(Self::Admitting { in_flight: in_flight + 1 })
+            } else {
+                None
+            },
+            Self::Draining { .. } => None,
+        }
+    }
+
+    /// Admits no more. The permits that are out stay out.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Draining, permits(out) == permits(self)))]
+    pub(super) fn closed(self) -> Self {
+        match self {
+            Self::Admitting { in_flight } => Self::Draining { in_flight },
+            Self::Draining { in_flight } => Self::Draining { in_flight },
+        }
+    }
+
+    /// With one permit back.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires permits(self) > 0,
+        ensures out is Draining <==> self is Draining, permits(out) == permits(self) - 1,
+    ))]
+    pub(super) fn released(self) -> Self {
+        match self {
+            Self::Admitting { in_flight } => Self::Admitting { in_flight: in_flight - 1 },
+            Self::Draining { in_flight } => Self::Draining { in_flight: in_flight - 1 },
+        }
+    }
+
+    /// Whether the follower can leave: it admits nothing more, and every permit is back.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> self is Draining && permits(self) == 0))]
+    pub(super) fn is_drained(self) -> bool {
+        match self {
+            Self::Draining { in_flight } => in_flight == 0,
+            Self::Admitting { .. } => false,
+        }
+    }
+}

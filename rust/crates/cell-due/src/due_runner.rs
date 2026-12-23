@@ -82,9 +82,6 @@ pub fn drop_expiry_at(record: &rtdb_cell_records::records::DropRecord) -> rtdb_s
 /// The shortest wait the writer tick schedules, so failing chores never spin.
 pub const MIN_TICK: Duration = Duration::from_millis(100);
 
-/// How long a due of most kinds fails, from its first failure since its last success, before an operator is told.
-pub const FAILING_AFTER: Millis = 3_600_000;
-
 /// The phases of a failing due. Each failure counts in one of them: `overdue` when an operator has to be told
 /// (`DueKind::told`), else `capped` from the tenth failure in a row on, else `backoff`.
 const FAILURE_BUCKETS: [&str; 3] = ["backoff", "capped", "overdue"];

@@ -1,0 +1,71 @@
+{
+  "summary": "A read follower that closed takes no further relayed read, and its drain is over exactly when the last read that it had taken ends. A read that ended leaves the count as it was.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/node.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::relay_admission::RelayAdmission::admitted": "rust/crates/cell/src/peer/relay_admission.rs",
+    "proof::relay_admission::RelayAdmission::closed": "rust/crates/cell/src/peer/relay_admission.rs",
+    "proof::relay_admission::RelayAdmission::released": "rust/crates/cell/src/peer/relay_admission.rs",
+    "proof::relay_admission::RelayAdmission::is_drained": "rust/crates/cell/src/peer/relay_admission.rs",
+    "proof::laws::a_closed_follower_takes_no_read": "verification/verus/relay_admission/laws.rs",
+    "proof::laws::the_last_permit_back_ends_the_drain": "verification/verus/relay_admission/laws.rs",
+    "proof::laws::an_ended_read_leaves_nothing_behind": "verification/verus/relay_admission/laws.rs"
+  },
+  "controls": {
+    "a_draining_follower_admits": {
+      "defect": "A follower that drains takes one more read, which its exit cuts off.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "            Self::Draining { .. } => None,",
+          "replace": "            Self::Draining { in_flight } => Some(Self::Admitting { in_flight }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_close_forgets_the_reads": {
+      "defect": "The close counts no read in flight, so the follower leaves at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "            Self::Admitting { in_flight } => Self::Draining { in_flight },",
+          "replace": "            Self::Admitting { .. } => Self::Draining { in_flight: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_follower_is_drained": {
+      "defect": "An idle follower that still admits counts as drained.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "            Self::Admitting { .. } => false,",
+          "replace": "            Self::Admitting { in_flight } => in_flight == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "function": "is_drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
