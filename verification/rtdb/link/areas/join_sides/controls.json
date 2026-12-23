@@ -33,5 +33,12 @@
     "find": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 2,",
     "replace": "        KeyFamily::Signed => 2,\n        KeyFamily::Float => 3,",
     "theorem": "link_shares_buckets"
+  },
+  {
+    "name": "a_null_build_key_is_no_match",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "            Some(found) => if found { Some(true) } else if null { None } else { Some(false) },",
+    "replace": "            Some(found) => if found { Some(true) } else { Some(false) },",
+    "theorem": "link_marked"
   }
 ]

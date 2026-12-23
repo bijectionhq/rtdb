@@ -16,7 +16,7 @@ use rtdb_value::{
 };
 
 use crate::hash_split::Nesting;
-use crate::join_sides::membership;
+use crate::join_sides::BuildKeys;
 use crate::{
     batch_join::{JoinWork, ProbeInput},
     expression_execution::ExpressionExecution,
@@ -98,12 +98,10 @@ pub fn bounded_membership_input(input: &Relation) -> bool {
 }
 
 // The build retains only comparison keys. The probe keeps its payload and adds a Boolean vector.
-struct CandidateFacts { empty: bool, null: bool }
-
 pub struct BatchMembership {
     state: MembershipState,
     keys: (usize, usize),
-    facts: CandidateFacts,
+    facts: BuildKeys,
     spill: bool,
     spill_replay: Option<ReplayStats>,
     work: Arc<dyn JoinWork>,
@@ -151,7 +149,7 @@ impl BatchMembership {
             keys,
             spill,
             spill_replay,
-            facts: CandidateFacts { empty: true, null: false },
+            facts: BuildKeys::none(),
             work,
             observation,
         }
@@ -182,11 +180,10 @@ impl BatchMembership {
         while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
-            self.facts.empty = false;
             let column = crate::column_at(&batch, build_key)?;
             for row in 0..batch.len {
                 context.check_cancelled_at(row)?;
-                self.facts.null |= Self::is_null(column, row, context)?;
+                self.facts = self.facts.with(Self::is_null(column, row, context)?);
             }
             let key = membership_build_key(&batch, build_key, memory)?;
             drop(batch);
@@ -239,7 +236,7 @@ impl BatchMembership {
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
             let equal = index.mark_column(&batch, probe_key, row, shape, context)?;
-            marks.append_option(membership(equal, self.facts.empty, self.facts.null));
+            marks.append_option(self.facts.membership(equal));
         }
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &logical)?);

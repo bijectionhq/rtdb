@@ -164,6 +164,37 @@ theorem mem_semiJoin {Left Right : Type} (on : Left → Right → Truth) (left :
   unfold semiJoin
   simp [List.mem_filter, keepsMember, matched, List.any_eq_true]
 
+/-! ### Marked joins
+
+A marked join gives each probe row the truth of `x IN (build keys)`. It does not compare the row with every key: an index
+answers whether a key equals it (`none` for a NULL probe key), and two facts of the build side say whether there is no key
+and whether one is NULL. `marked` decides from these alone, and `marked_is_within` shows that it is the three-valued
+disjunction of the comparisons, `Relational.within`. Rust: `join_sides::BuildKeys` (Verus area and link area
+`join_sides`). -/
+
+/-- The mark of a probe row. -/
+def marked (equal : Option Bool) (empty null : Bool) : Truth :=
+  if empty then some false
+  else match equal with
+    | none => none
+    | some found => if found then some true else if null then none else some false
+
+/-- The mark is `x IN (values)`. -/
+theorem marked_is_within {α : Type} (order : α → α → Ordering) (x : Option α) (values : List (Option α)) :
+    marked (x.map fun _ => values.any fun v => RTDB.Query.Relational.compared order .eq x v == some true)
+      values.isEmpty (values.any Option.isNone) = RTDB.Query.Relational.within order x values := by
+  cases x with
+  | none =>
+    rw [RTDB.Query.Relational.within_absent]
+    cases values <;> rfl
+  | some a =>
+    rw [RTDB.Query.Relational.within_present]
+    cases values <;> rfl
+
+/-- A marked join that forgets the NULL build keys answers false where `NOT IN` must admit no row. -/
+theorem a_forgotten_null_admits_a_row :
+    marked (some false) false false = some false ∧ marked (some false) false true = none := ⟨rfl, rfl⟩
+
 /-! ### Shared hash buckets of an anti join
 
 An anti join with only `=` keys probes the build table's hash buckets directly when, for every key, the build

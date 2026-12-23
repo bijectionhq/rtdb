@@ -33,6 +33,13 @@ theorem link_shares_buckets (build probe : RTDB.Query.OuterJoin.KeyFamily) :
   cases build <;> cases probe <;>
     simp [RTDB.Link.join_sides.shares_buckets, RTDB.Link.join_sides.family_rank, RTDB.Query.OuterJoin.sharesBuckets]
 
+/-- `join_sides::marked`, the contract of `BuildKeys::membership`, is `OuterJoin.marked`. -/
+theorem link_marked (equal : Option Bool) (empty null : Bool) :
+    RTDB.Link.join_sides.marked equal empty null = RTDB.Query.OuterJoin.marked equal empty null := by
+  rcases equal with _ | _ | _ <;> cases empty <;> cases null <;>
+    simp [RTDB.Link.join_sides.marked, RTDB.Query.OuterJoin.marked]
+
+#print axioms link_marked
 #print axioms link_shares_buckets
 #print axioms link_keeps_probe
 #print axioms link_keeps_member

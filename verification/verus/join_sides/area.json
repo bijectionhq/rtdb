@@ -17,7 +17,9 @@
     "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::shares_buckets": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::reader_family": "rust/crates/query-operators/src/join_sides.rs",
-    "proof::production::membership": "rust/crates/query-operators/src/join_sides.rs"
+    "proof::production::BuildKeys::none": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::BuildKeys::with": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::BuildKeys::membership": "rust/crates/query-operators/src/join_sides.rs"
   },
   "controls": {
     "left_kept_on_the_build_side": {
@@ -144,8 +146,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/join_sides.rs",
-          "find": "Some(false) => if null { None } else { Some(false) },",
-          "replace": "Some(false) => Some(false),"
+          "find": "            Some(false) => if self.null { None } else { Some(false) },",
+          "replace": "            Some(false) => Some(false),"
         }
       ],
       "expect": [
@@ -161,7 +163,7 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/join_sides.rs",
-          "find": "        _ if empty => Some(false),\n",
+          "find": "        if self.empty { return Some(false); }\n",
           "replace": ""
         }
       ],
@@ -169,6 +171,23 @@
         {
           "file": "rust/crates/query-operators/src/join_sides.rs",
           "function": "membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_key_hides_a_null": {
+      "defect": "A build key after a NULL one makes the join forget the NULL, so NOT IN keeps rows it must not.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "null: self.null || null }",
+          "replace": "null: null }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "with",
           "category": "postcondition not satisfied"
         }
       ]

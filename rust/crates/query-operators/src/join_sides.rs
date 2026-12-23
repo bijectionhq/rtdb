@@ -6,11 +6,12 @@
 //! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
 //! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
 //! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`). A marked join gives
-//! each probe row the truth of `IN` over the build rows (`membership`).
+//! each probe row the truth of `IN` over the build rows (`BuildKeys::membership`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
-//! (`left_probe_is_left_join`). Verus area `join_sides` checks the code against the specs, and link area `join_sides`
+//! (`left_probe_is_left_join`). It states the mark (`marked`) and proves that it is `x IN (values)` of the three-valued
+//! semantics (`marked_is_within`). Verus area `join_sides` checks the code against the specs, and link area `join_sides`
 //! proves the code equal to the Lean definitions.
 
 #![allow(unexpected_cfgs)]
@@ -55,6 +56,13 @@ pub enum KeyReader {
     F64,
     Text,
     Bytes,
+}
+
+/// What an `IN` join knows of its build keys: whether there is none and whether one is NULL.
+#[derive(Clone, Copy)]
+pub struct BuildKeys {
+    empty: bool,
+    null: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -119,6 +127,31 @@ pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
     }
 }
 
+/// The truth of `IN` from whether a build key equals the probe's (`None` for a NULL probe key), whether there is no build
+/// key and whether one is NULL.
+// lean-link: join_sides = RTDB.Query.OuterJoin.marked
+pub open spec fn marked(equal: Option<bool>, empty: bool, null: bool) -> Option<bool> {
+    if empty {
+        Some(false)
+    } else {
+        match equal {
+            Some(found) => if found { Some(true) } else if null { None } else { Some(false) },
+            None => None,
+        }
+    }
+}
+
+impl BuildKeys {
+    pub closed spec fn has_none(self) -> bool { self.empty }
+
+    pub closed spec fn has_null(self) -> bool { self.null }
+
+    /// These are the facts of the build keys whose NULLs are `nulls`.
+    pub open spec fn of(self, nulls: Seq<bool>) -> bool {
+        self.has_none() == (nulls.len() == 0) && self.has_null() == nulls.contains(true)
+    }
+}
+
 /// The disjunction of the comparisons of a probe key with every build key.
 pub open spec fn any_equal(truths: Seq<Option<bool>>) -> Option<bool> {
     if truths.contains(Some(true)) { Some(true) } else if truths.contains(None) { None } else { Some(false) }
@@ -177,26 +210,69 @@ pub fn keeps_member(semi: bool, matched: bool) -> bool {
     matched == semi
 }
 
-/// The truth of `probe IN (build rows)` from what an index of the build keys knows: whether a key equals the probe's, or
-/// `None` for a NULL probe key, whether there is no build row, and whether a build key is NULL.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(truths): Ghost<Seq<Option<bool>>>
-    requires
-        empty == (truths.len() == 0),
-        equal matches Some(found) ==> found == truths.contains(Some(true)) && null == truths.contains(None),
-        equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None,
-    ensures out == any_equal(truths),
-))]
-pub fn membership(equal: Option<bool>, empty: bool, null: bool) -> Option<bool> {
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if truths.len() > 0 && equal is None { assert(truths[0] is None && truths.contains(truths[0])); }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl BuildKeys {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.of(seq![])))]
+    pub fn none() -> Self { Self { empty: true, null: false } }
+
+    /// These keys and one more.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(nulls): Ghost<Seq<bool>>
+        requires self.of(nulls),
+        ensures out.of(nulls.push(null)),
+    ))]
+    pub fn with(self, null: bool) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let more = nulls.push(null);
+            if null { assert(more[nulls.len() as int]); }
+            if nulls.contains(true) {
+                let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
+                assert(more[at]);
+            }
+            if more.contains(true) && !null {
+                let at = choose|at: int| 0 <= at < more.len() && more[at];
+                assert(nulls[at]);
+            }
+        }
+        Self { empty: false, null: self.null || null }
     }
-    match equal {
-        Some(true) => Some(true),
-        _ if empty => Some(false),
-        None => None,
-        Some(false) => if null { None } else { Some(false) },
+
+    /// The truth of `probe IN (build rows)`, given whether a build key equals the probe's, or `None` for a NULL probe key.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(nulls): Ghost<Seq<bool>>, Ghost(truths): Ghost<Seq<Option<bool>>>
+        requires
+            self.of(nulls),
+            truths.len() == nulls.len(),
+            equal matches Some(found) ==> found == truths.contains(Some(true))
+                && forall|i: int| 0 <= i < truths.len() ==> (#[trigger] truths[i] is None) == nulls[i],
+            equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None,
+        ensures
+            out == marked(equal, self.has_none(), self.has_null()),
+            out == any_equal(truths),
+    ))]
+    pub fn membership(self, equal: Option<bool>) -> Option<bool> {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if truths.len() > 0 && equal is None { assert(truths[0] is None && truths.contains(truths[0])); }
+            if equal is Some {
+                if nulls.contains(true) {
+                    let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
+                    assert(truths[at] is None);
+                    assert(truths.contains(truths[at]));
+                }
+                if truths.contains(None) {
+                    let at = choose|at: int| 0 <= at < truths.len() && truths[at] == None::<bool>;
+                    assert(truths[at] is None && nulls[at]);
+                }
+            }
+        }
+        if self.empty { return Some(false); }
+        match equal {
+            Some(true) => Some(true),
+            Some(false) => if self.null { None } else { Some(false) },
+            None => None,
+        }
     }
 }
 
@@ -269,11 +345,12 @@ mod tests {
         assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
         assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
         assert!(keeps_member(true, true) && !keeps_member(true, false) && keeps_member(false, false) && !keeps_member(false, true));
-        for (equal, empty, null, truth) in [
-            (Some(true), false, true, Some(true)), (Some(false), false, true, None), (Some(false), false, false, Some(false)),
-            (None, false, false, None), (None, true, false, Some(false)), (Some(false), true, false, Some(false)),
+        for (nulls, equal, truth) in [
+            (&[false, true][..], Some(true), Some(true)), (&[true, false], Some(false), None), (&[false], Some(false), Some(false)),
+            (&[false], None, None), (&[], None, Some(false)), (&[], Some(false), Some(false)),
         ] {
-            assert_eq!(membership(equal, empty, null), truth);
+            let keys = nulls.iter().fold(BuildKeys::none(), |keys, &null| keys.with(null));
+            assert_eq!(keys.membership(equal), truth);
         }
         use KeyFamily::{Bool, Bytes, Float, Null, Signed};
         assert!(shares_buckets(Signed, Float) && shares_buckets(Float, Signed) && shares_buckets(Null, Bytes));
