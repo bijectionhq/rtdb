@@ -2,36 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)": "if\\s*self\\.refuses_attach\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*refuse\\(\"An\\s*anchor\\s*under\\s*a\\s*freeze\\s*or\\s*a\\s*closure\\s*registers\\s*no\\s*place\"\\);\\s*\\}\\s*next\\.places\\.insert\\(\\*place\\);",
-        "an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)": "if\\s+erasing\\.plan\\s+!=\\s+\\*plan\\s+\\|\\|\\s+!attempt\\.zip\\(erasing\\.attempt\\)\\.is_some_and\\(\\|\\(new,\\s+old\\)\\|\\s+new\\.supersedes\\(old\\)\\)\\s+\\{\\s+return\\s+refuse\\(\"A\\s+freeze\\s+rewrite\\s+requires\\s+a\\s+later\\s+attempt\\s+by\\s+the\\s+same\\s+coordinator\\s+for\\s+the\\s+same\\s+plan\"\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs",
-        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
-      ],
-      "require": {
-        "an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)": "set\\.anchors\\.insert\\(\\*unit,\\s*head\\.unit_anchor\\(unit\\)\\.cloned\\(\\)\\);[\\s\\S]*?let marked = head\\.unit_marked\\(unit, \\*cell\\);\\s*set\\.markers\\.insert\\(\\(\\*unit, \\*cell\\), marked\\);[\\s\\S]*?let premise = head\\.binding_premise\\(point, \\*carrier\\);\\s*set\\.binding_premises\\.insert\\(\\(\\*point, \\*carrier\\), premise\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
         "The units a decision lands are listed by its puts": "let\\s*receipts\\s*=\\s*rtdb_fold_core::temporal::time_map::receipts_table\\(\\);\\s*effects\\.iter\\(\\)\\.flat_map\\(move\\s*\\|effect\\|\\s*match\\s*effect\\s*\\{\\s*Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*!=\\s*receipts\\s*=>\\s*crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Delete\\s*\\{\\s*units,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::DeletePlaced\\s*\\{\\s*units,\\s*\\.\\.\\s*\\}\\s*=>\\s*units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*_\\s*=>\\s*Vec::new\\(\\),\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "Self\\s*\\{\\s*closed:\\s*Some\\(closed\\),\\s*plans:\\s*self\\.plans\\.clone\\(\\),\\s*compacted:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}"
       }
     },
     {

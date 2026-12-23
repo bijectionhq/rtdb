@@ -66,7 +66,6 @@ mod stepped_line;
 pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;
-mod unit_scope;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod value_line;
 
@@ -95,11 +94,6 @@ pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCo
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
-pub use unit_scope::{
-    AnchorAttempt,
-    AnchorChange, AnchorRefusal, BindingPremises, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
-    reparent_cycle,
-};
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub(crate) use expiry_carries::GroupedExpiryCarries;

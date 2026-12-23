@@ -278,26 +278,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_scoped_erase_registration_anchors_and_carries(self):
-        """SHARD-v2 §5.1 (R56) X12, K2, K3: registration, the anchor path and routing."""
-        shell = "scoped-erase"
-        for law, original, mutants in (
-            ('an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)',
-             'if self.refuses_attach().is_some() {\n                        return refuse("An anchor under a freeze or a closure registers no place");\n                    }\n                    next.places.insert(*place);',
-             ('next.places.insert(*place);',)),
-            ('an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)',
-             'if erasing.plan != *plan || !attempt.zip(erasing.attempt).is_some_and(|(new, old)| new.supersedes(old)) {\n                        return refuse("A freeze rewrite requires a later attempt by the same coordinator for the same plan");',
-             ('if !attempt.zip(erasing.attempt).is_some_and(|(new, old)| new.supersedes(old)) {\n                        return refuse("A freeze rewrite requires a later attempt by the same coordinator for the same plan");',)),
-            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
-             'set.anchors.insert(*unit, head.unit_anchor(unit).cloned());',
-             ('set.anchors.insert(*unit, None);',)),
-            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
-             'let marked = head.unit_marked(unit, *cell);', ('let marked = false;',)),
-            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
-             'let premise = head.binding_premise(point, *carrier);', ('let premise = None;',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_withdrawing_an_observed_suffix_ends_its_generation(self):
         shell = "scoped-erase"
         for law, original, mutants in (
@@ -308,16 +288,6 @@ class TransactionShellTests(ShellCase):
              'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
              ('self.generation.generation = self.generation.generation.checked_add(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
               'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_scoped_erase_jobs_freeze_clear_and_compaction(self):
-        """SHARD-v2 §5.1 (R56) K4, §2: the stale-freeze clear and the post-purge compaction."""
-        shell = "scoped-erase"
-        for law, original, mutants in (
-            ('a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)',
-             'Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() }',
-             ('Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..self.clone() }',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

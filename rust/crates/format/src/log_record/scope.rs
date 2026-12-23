@@ -17,12 +17,6 @@ pub struct FreezeAttempt {
     pub h: u64,
 }
 
-impl FreezeAttempt {
-    pub fn supersedes(self, old: Self) -> bool {
-        self.coordinator == old.coordinator && self > old
-    }
-}
-
 /// A unit of ownership: the 4-byte iid prefixes of the placed tables in `[start, end)`, `end` `None` reaching the top
 /// of the prefix space, a range of 64-bit cells (SHARD-v2 R57), or `Home`, which owns every row of an undeclared table.
 ///

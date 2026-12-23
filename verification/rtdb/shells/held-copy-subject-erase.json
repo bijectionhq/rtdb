@@ -62,14 +62,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
-      ],
-      "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a restore installs a hold's registrations as they stood at the cut": "fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut\\(\\)[\\s\\S]*?assert_eq!\\(installed, at_cut,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {

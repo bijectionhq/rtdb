@@ -246,8 +246,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
-            "set.anchors.insert(*unit, head.unit_anchor(unit).cloned());",
-            ("let _ = Cell::At(unit.cell_number()); set.anchors.insert(*unit, head.unit_anchor(unit).cloned());",))
+            ".filter(|unit| unit.anchor().cell_number() == point.cell)",
+            (".filter(|unit| Cell::At(unit.anchor().cell_number()) == Cell::At(point.cell))",))
         self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
             "Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))",
             ('unreachable!("R97 cells are numeric")',))

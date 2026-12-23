@@ -400,8 +400,6 @@ class WriterShellTests(ShellCase):
             ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", ("self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {\n"
                                                                                                                      "            !self.resolved.contains_key(key) && units.contains(unit)\n"
                                                                                                                      "        })"), ("self.closed.contains_key(unit)", "self.closes(unit)",),),
-            ('same-plan-other-coordinator-refused', 'E.9 only the same coordinator may replace its old attempt', 'self.coordinator == old.coordinator && self > old', ('self > old',)),
-            ('attemptless-freeze-never-matches', 'E.9.2 a standing freeze requires a present matching attempt', 'erasing.plan == *plan && erasing.attempt == Some(attempt)', ('erasing.plan == *plan && erasing.attempt.unwrap_or(attempt) == attempt',)),
             ('cross-fold', 'the decoder of a carried payload refuses an invalid one with share-invalid', 'Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction")', ('Anomaly::from_code(crate::errors::ENTRY_METADATA, "A carried payload must be one resolved transaction")',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

@@ -4058,21 +4058,6 @@ class ControlPlaneShellTests(ShellCase):
             "Disposal::Absent => self.disposal_progress(db_id).await,",
             ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
 
-    def test_the_first_place_never_appends_before_home_s_registration_scan(self):
-        """SHARD-v2 §5.1 K1, K3, X12 (R56): a database is scoped from its first Place, with no switch. Its first split's Prepare turns
-        registration on for good, home's scan registers every pair its files and staged parts attach, and only then the Place
-        appends."""
-        shell = "first-split"
-        for law, original, mutants in (
-            ("registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)",
-             "Self { registration: self.registration.max(registration), ..self.clone() }",
-             ("Self { registration, ..self.clone() }",)),
-            ("a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)",
-             "pub fn scoped(&self) -> bool { self.registration >= Registration::Placed }",
-             ("pub fn scoped(&self) -> bool { self.registration >= Registration::Scanning }",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
     def test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table(self):
         shell = "change-scan"
         for law, original, mutants in (

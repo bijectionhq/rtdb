@@ -23,24 +23,15 @@ pub enum ReadKey {
     /// rows of that generation carries the index's section. The answer is the sections' own
     /// ([`crate::index::SectionCoverage`]); a row count, or an empty row result, is never evidence of coverage.
     Coverage { table: TableRef, identity: [u8; 32], generation: u64 },
-    /// The anchor table row of the unit whose digest is `unit` (SHARD-v2 §5.1 K2), as the owner of its anchor cell holds it.
-    /// It reads no file: the anchor table is the owner's fold state.
-    Anchor { unit: rtdb_value::unit_digest::UnitAnchorKey },
-    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3): `unit` is registered
-    /// there by a write of that owner. It reads no file.
-    Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
-    /// A positive ordered binding premise authenticated by the carrier's own marker.
-    BindingPremise { point: BindingPoint, carrier: Cell },
 }
 
 impl ReadKey {
-    /// The table whose files the key reads; `None` for an anchor or a marker, which read the owner's fold state alone.
-    pub fn table(&self) -> Option<TableRef> {
+    /// The table whose files the key reads.
+    pub fn table(&self) -> TableRef {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
-            Self::Receipt { .. } => Some(receipts_table()),
-            Self::BatchTime { .. } => Some(batches_table()),
-            Self::Anchor { .. } | Self::Marker { .. } | Self::BindingPremise { .. } => None,
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
+            Self::Receipt { .. } => receipts_table(),
+            Self::BatchTime { .. } => batches_table(),
         }
     }
 }

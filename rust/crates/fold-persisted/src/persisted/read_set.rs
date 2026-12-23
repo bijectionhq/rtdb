@@ -25,8 +25,7 @@ use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::section::SectionKey;
 use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
-use rtdb_typed::{erase::binding::{BindingPoint, BoundUnit}, submit::reaction::DeclaredReactionKeys};
-use rtdb_value::cell::Cell;
+use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
 mod account;
@@ -66,11 +65,6 @@ pub struct ReadSet {
     receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
-    /// The anchor table rows read (SHARD-v2 §5.1 K2), each as the owner of its cell held it; `None` where it holds none.
-    anchors: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>>,
-    /// Whether each owner read holds the marker of a unit at a cell's place (SHARD-v2 §5.1 K3).
-    markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
-    binding_premises: BTreeMap<(BindingPoint, Cell), Option<BoundUnit>>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     reaction_layouts: BTreeMap<uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)>,
     reaction_keys: Option<DeclaredReactionKeys>,
@@ -84,8 +78,7 @@ impl From<Cut> for ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY,
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
@@ -160,24 +153,7 @@ impl ReadSet {
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
-            ReadKey::Anchor { unit } => self.anchors.contains_key(unit),
-            ReadKey::Marker { unit, cell } => self.markers.contains_key(&(*unit, *cell)),
-            ReadKey::BindingPremise { point, carrier } => self.binding_premises.contains_key(&(*point, *carrier)),
         }
-    }
-
-    /// The anchor table row of `unit` as its owner held it at this set's cut (SHARD-v2 §5.1 K2): `None` where it holds none.
-    pub fn anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey) -> Result<Option<&crate::history::UnitAnchor>> {
-        self.anchors.get(unit).map(Option::as_ref).ok_or_else(miss)
-    }
-
-    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3).
-    pub fn marked(&self, unit: &[u8; 32], cell: rtdb_value::cell::Cell) -> Result<bool> {
-        self.markers.get(&(*unit, cell)).copied().ok_or_else(miss)
-    }
-
-    pub fn binding_premise(&self, point: BindingPoint, carrier: Cell) -> Result<Option<BoundUnit>> {
-        self.binding_premises.get(&(point, carrier)).copied().ok_or_else(miss)
     }
 
     /// Adds a later round's reads, fetched at the same cut.
@@ -195,9 +171,6 @@ impl ReadSet {
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
         self.coverages.extend(other.coverages);
-        self.anchors.extend(other.anchors);
-        self.markers.extend(other.markers);
-        self.binding_premises.extend(other.binding_premises);
         self.account.absorb(other.account);
         Ok(())
     }

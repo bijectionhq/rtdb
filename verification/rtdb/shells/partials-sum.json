@@ -32,7 +32,6 @@
         "rust/crates/fold-persisted/src/history/schema.rs",
         "rust/crates/fold-persisted/src/history/scoped_hold.rs",
         "rust/crates/fold-persisted/src/history/text_sample.rs",
-        "rust/crates/fold-persisted/src/history/unit_scope.rs",
         "rust/crates/fold-persisted/src/history/staging.rs",
         "rust/crates/fold-persisted/src/history/erasure.rs",
         "rust/crates/fold-persisted/src/history/snapshots.rs",
@@ -72,7 +71,6 @@
         "rust/crates/fold-persisted/src/history/schema.rs",
         "rust/crates/fold-persisted/src/history/scoped_hold.rs",
         "rust/crates/fold-persisted/src/history/text_sample.rs",
-        "rust/crates/fold-persisted/src/history/unit_scope.rs",
         "rust/crates/fold-persisted/src/history/staging.rs",
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],

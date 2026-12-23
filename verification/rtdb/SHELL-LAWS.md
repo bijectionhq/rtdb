@@ -6759,3 +6759,17 @@ No owner hands a place to another one, and the functions that carried its state 
 | --- | --- |
 | `what is lost ends where the writer can name every change` | The contract of `named_step::Line::lost` (Verus area `named_step`): the line names every version after the stated loss and none in it. The law that is left names the facts and the range that it is asked over. |
 | `the reason of a loss is read from the head and is the first that holds` | The same contract gives the reason of the last version lost. The law that is left names the facts of the head and the class of each reason. |
+
+## The anchor table of units
+
+No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refuses a stored anchor change or marker as an unsupported extension.
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `scoped-erase`: an anchor registers no place under a freeze or a closure, and holds at most one plan. | Retired. `UnitAnchor` is deleted. |
+| `scoped-erase`: an anchor and a marker are read from the owner's unit scopes at the read's head. | Retired. The head answered none to each of these reads, and no decision asked for one. |
+| `scoped-erase`: a tombstone keeps no place, parent, child or freeze. | Retired. Nothing compacts an anchor. |
+| `attemptless-freeze-never-matches`: a standing freeze requires a present matching attempt. | Retired with `UnitAnchor::frozen_under`. |
+| `same-plan-other-coordinator-refused`: only the same coordinator may replace its old attempt. | Retired with `FreezeAttempt::supersedes`, which only the anchor called. |
+| `first-split`: registration is one-way, and a database scopes its erases from its first Place. | Retired. `Registration` is deleted, and a database has one shard. |
+| `held-copy-subject-erase`: a restore installs a hold's registrations as they stood at the cut. | Retired. It named only a test of the deleted type. |

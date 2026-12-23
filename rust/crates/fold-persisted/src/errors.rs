@@ -148,9 +148,6 @@ pub const UNIT_ERASING: Code = Code::new("rtdb.shard/unit-erasing", Kind::Busy(B
 /// A write decided before a fold that closes a unit it lands, refused at its append (SHARD-v2 §5.1 K9, K10): retryable, and
 /// its retry is decided under the closure, so it is refused `Erased` there.
 pub const UNIT_ERASED_SINCE_DECISION: Code = Code::new("rtdb.shard/unit-erased-since-decision", Kind::Conflict(ConflictKind::UnitErasedSinceDecision));
-/// An anchor change the anchor's state forbids, or a re-parent that makes a cycle (SHARD-v2 §5.1 K2, K4): a record carrying one
-/// is not a decision this engine made.
-pub const ANCHOR_INVALID: Code = Code::new("rtdb.shard/anchor-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOP_PAGE_KEY: Code = Code::new("rtdb.catalog/top-page-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOTALS_OUT_OF_RANGE: Code = Code::new("rtdb.census/totals-out-of-range", Kind::Fault(FaultKind::Internal));
 pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));

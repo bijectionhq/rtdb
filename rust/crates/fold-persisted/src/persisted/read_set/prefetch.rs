@@ -41,7 +41,7 @@ pub async fn prefetch_from(
     let named: BTreeSet<TableRef> = keys.iter().filter_map(|key| match key {
         ReadKey::Count { range: CountRange::TotalClearance { .. }, .. } => None,
         ReadKey::Coverage { table, identity, generation } if materialized(table, *identity, *generation) => None,
-        _ => key.table(),
+        _ => Some(key.table()),
     }).collect();
     let missing = head.unresident(&named);
     let resident;
@@ -150,22 +150,6 @@ pub async fn prefetch_from(
                     crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())
                 };
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
-            }
-            // The captured owner supplies scope reads at the decision's predecessor (SHARD-v2 §5.1).
-            // A participant held at `v` folds nothing above `v − 1` before it answers.
-            ReadKey::Anchor { unit } => {
-                charge.hold(std::mem::size_of::<(rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>)>() * 2)?;
-                set.anchors.insert(*unit, head.unit_anchor(unit).cloned());
-            }
-            ReadKey::Marker { unit, cell } => {
-                charge.hold(std::mem::size_of::<(([u8; 32], rtdb_value::cell::Cell), bool)>() * 2)?;
-                let marked = head.unit_marked(unit, *cell);
-                set.markers.insert((*unit, *cell), marked);
-            }
-            ReadKey::BindingPremise { point, carrier } => {
-                charge.hold(std::mem::size_of::<((BindingPoint, Cell), Option<BoundUnit>)>() * 2)?;
-                let premise = head.binding_premise(point, *carrier);
-                set.binding_premises.insert((*point, *carrier), premise);
             }
         }
     }

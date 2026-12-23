@@ -2486,7 +2486,7 @@ verification/rtdb/shells/append-witness.json	-	shell	keep	r-w6-tenure	the placed
 verification/rtdb/shells/appended-nothing.json	-	shell	keep	r-w10-system	an exchange that claims to have appended nothing has no append candidate [rtdb-tx, rtdb-writer, rtdb-adapter-server]	design	active
 verification/rtdb/shells/archive-floor-coordinates.json	-	shell	keep	r-w1-log-link	archive floor matching authenticates line then requires a Home anchor [rtdb-log, rtdb-unit-store, rtdb-erasure, rtdb-cell]	design	active
 verification/rtdb/shells/arm-observations.json	-	shell	keep	r-shard-xact	only the final arm contributes observation dependencies and metadata obligations [rtdb-tx, rtdb-typed, rtdb-typed-memory]	design	active
-verification/rtdb/shells/attemptless-freeze-never-matches.json	-	shell	keep	r-w2-fold	E.9.2 a standing freeze requires a present matching attempt [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/attemptless-freeze-never-matches.json	-	shell	retire	r-w2-fold	the anchor table of units is gone with the placed runtime	design	retired
 verification/rtdb/shells/automatic-expiry.json	-	shell	keep	r-w2-fold	the expiry page seeks only the owner time index through the witnessed deadline (R69) [rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/aws-credential-composition.json	-	shell	keep	r-w0-infra	Every AWS use composes one bound credential source, with no ambient configuration loader [rtdb-identity-aws]	design	active
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
@@ -2608,7 +2608,7 @@ verification/rtdb/shells/first-placement-junction.json	-	shell	retire	s3e	GONE-W
 verification/rtdb/shells/first-split-cell-coverage.json	-	shell	retire	r-shard-xact	first-split scan and its root hold gone with the placed runtime	design	retired
 verification/rtdb/shells/first-split-live-scan.json	-	shell	retire	r-shard-xact	first-split scan and its root hold gone with the placed runtime	design	retired
 verification/rtdb/shells/first-split-scan-skips-only-proven-retired.json	-	shell	retire	s3e-d11	first-split staged scan gone with placed runtime	design	retired
-verification/rtdb/shells/first-split.json	-	shell	keep	eg-multi-route	the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56) [rtdb-cell, rtdb-fold-persisted, rtdb-writer]	design	active
+verification/rtdb/shells/first-split.json	-	shell	retire	eg-multi-route	the anchor table of units is gone with the placed runtime	design	retired
 verification/rtdb/shells/floor-evidence.json	-	shell	keep	r-shard-xact	history boundary undo, interrupted segment follow, residual lease recovery and Ready before lease seal [rtdb-reclaim-ledger, rtdb-cell, rtdb-fold-persisted, rtdb-writer, rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/floor-raise-normalised-over-batch-times.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/floor-raise.json	-	shell	keep	r-shard-xact	the selected fork version comes from the exact publication [rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-tx]	design	active
@@ -2876,7 +2876,7 @@ verification/rtdb/shells/row-expiry.json	-	shell	keep	r-shard-xact	an arm with n
 verification/rtdb/shells/row-lifetime.json	-	shell	keep	r-shard-xact	a deadline is armed only on a row live at the commit in the batch's own overlay [rtdb-typed, rtdb-adapter-api]	design	active
 verification/rtdb/shells/row-settle.json	-	shell	keep	r-shard-xact	a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12) [rtdb-tx, rtdb-writer]	design	active
 verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals before runtime use, log replay, rotating due repair, claims and public wire decode	S3-R9	active
-verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	keep	r-w2-fold	E.9 only the same coordinator may replace its old attempt [rtdb-format, rtdb-tx]	design	active
+verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	retire	r-w2-fold	the anchor table of units is gone with the placed runtime	design	retired
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	selected field and counter puts, reached mutation checks, a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
 verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active
 verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	point and range folds consume the captured basis and its admitted erasures [rtdb-fold-core, rtdb-fold-persisted, rtdb-query-scan]	design	active

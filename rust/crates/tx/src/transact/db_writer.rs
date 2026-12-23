@@ -438,28 +438,6 @@ impl<'a> Reads<'a> {
         self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
         self.set.coverage(table, &identity, generation)
     }
-
-
-    /// The anchor table row of `unit` as the owner of its anchor cell holds it at the decision's predecessor (SHARD-v2 §5.1
-    /// K2, [`ReadKey::Anchor`]).
-    pub(crate) fn anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
-        self.held(ReadKey::Anchor { unit: *unit })?;
-        self.set.anchor(unit).map(|anchor| anchor.cloned())
-    }
-
-    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place at the decision's predecessor (SHARD-v2 §5.1
-    /// K3, [`ReadKey::Marker`]).
-    pub(crate) fn marked(&self, unit: &[u8; 32], cell: rtdb_value::cell::Cell) -> Result<bool> {
-        self.held(ReadKey::Marker { unit: *unit, cell })?;
-        self.set.marked(unit, cell)
-    }
-
-    pub(crate) fn binding_premise(
-        &self, point: rtdb_typed::erase::binding::BindingPoint, carrier: rtdb_value::cell::Cell,
-    ) -> Result<Option<rtdb_typed::erase::binding::BoundUnit>> {
-        self.held(ReadKey::BindingPremise { point, carrier })?;
-        self.set.binding_premise(point, carrier)
-    }
 }
 
 /// The row an erase ends, as its `EraseVersions` names it: what a kept event it carries must name.

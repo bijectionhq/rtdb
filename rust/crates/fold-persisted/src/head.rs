@@ -2,9 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
-use rtdb_typed::{bound, erase::binding::{BindingPoint, BoundUnit}};
-use rtdb_value::{unit_digest::UnitAnchorKey};
-use rtdb_value::cell::{Cell};
+use rtdb_typed::bound;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
@@ -22,7 +20,7 @@ use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
-use crate::history::{RestoreRecord, UnitAnchor};
+use crate::history::RestoreRecord;
 
 mod frontier;
 mod rewritten;
@@ -922,18 +920,6 @@ impl crate::snapshot::ReadBasis for HeadState {
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)
-    }
-
-    fn unit_anchor(&self, _: &UnitAnchorKey) -> Option<&UnitAnchor> {
-        None
-    }
-
-    fn unit_marked(&self, _: &[u8; 32], _: Cell) -> bool {
-        false
-    }
-
-    fn binding_premise(&self, _: &BindingPoint, _: Cell) -> Option<BoundUnit> {
-        None
     }
 
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {

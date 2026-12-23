@@ -238,12 +238,8 @@ impl FootprintIndex {
     }
 
     /// Whether a write above `snapshot` may have changed a read of `reads` that is no range, seek or receipt.
-    /// No footprint names an anchor, a marker or a binding premise, so any write may have changed them.
     fn touches_beside_ranges(&self, reads: &ReadSet, snapshot: u64) -> bool {
         self.everything.after(snapshot)
-            || !reads.anchors.is_empty()
-            || !reads.markers.is_empty()
-            || !reads.binding_premises.is_empty()
             || reads.batch_times.keys().any(|pos| *pos > snapshot)
             || reads.folds().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
@@ -300,8 +296,7 @@ impl ReadSet {
                     let Some(receipt) = self.receipts.get(&(*anchor, *namespace, key.clone())) else { continue };
                     (receipts_table(), receipt.iid)
                 }
-                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. }
-                | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => continue,
+                ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
             };
             if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
                 ids.insert(iid);
@@ -398,16 +393,6 @@ impl ReadSet {
         }
         for (anchor, namespace, key) in self.receipts.keys() {
             touched.insert(ReadKey::Receipt { anchor: *anchor, namespace: *namespace, key: key.clone() });
-        }
-        // An attach a staged write folded changes an anchor or a marker its footprint does not name: any write changes them.
-        for unit in self.anchors.keys() {
-            touched.insert(ReadKey::Anchor { unit: *unit });
-        }
-        for (unit, cell) in self.markers.keys() {
-            touched.insert(ReadKey::Marker { unit: *unit, cell: *cell });
-        }
-        for (point, carrier) in self.binding_premises.keys() {
-            touched.insert(ReadKey::BindingPremise { point: *point, carrier: *carrier });
         }
         for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {
             touched.insert(ReadKey::BatchTime { pos: *pos });
@@ -535,10 +520,6 @@ impl ReadSet {
                     residual.insert(key);
                 }
                 ReadKey::Coverage { .. } => {
-                    residual.insert(key);
-                }
-                // The owner's fold state at the new head: read again (SHARD-v2 §5.1).
-                ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => {
                     residual.insert(key);
                 }
             }
