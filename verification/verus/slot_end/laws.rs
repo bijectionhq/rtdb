@@ -1,4 +1,4 @@
-use crate::slot_end::SlotEnd;
+use crate::slot_end::{SlotEnd, masked};
 use vstd::prelude::*;
 
 verus! {
@@ -28,6 +28,23 @@ pub proof fn the_first_mask_ends_the_sample(masks: Seq<crate::coord::Version>)
         assert(masks.drop_last().len() == 0);
         assert(masks.last() == masks[0]);
     }
+}
+
+/// A sample that an edit displaced stays hidden in a block written again, at every retained cut from that edit on.
+pub proof fn a_rewrite_brings_no_displaced_sample_back(
+    ends: Seq<SlotEnd>, floor: crate::coord::Version, sealed: Seq<u32>, later: Seq<(crate::coord::Version, u32)>,
+    slot: int, displaced: crate::coord::Version, cut: u64,
+)
+    requires
+        0 <= slot < ends.len(),
+        floor.0 <= cut,
+        displaced.0 <= cut,
+        ends[slot] == SlotEnd::At(displaced),
+        forall|i: int, at: u64| 0 <= i < ends.len() && floor.0 <= at
+            ==> #[trigger] masked(sealed, later, i, at) == !ends[i].visible(at),
+    ensures masked(sealed, later, slot, cut),
+{
+    assert(!ends[slot].visible(cut));
 }
 
 }

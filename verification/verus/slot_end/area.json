@@ -1,5 +1,5 @@
 {
-  "summary": "Where each slot of a transaction block ends. The first edit that displaced a sample counts, and the base mask holds what the floor absorbed. To raise the floor changes no cut at or above it. The caller checks that every masked slot lies in its block.",
+  "summary": "Where each slot of a transaction block ends. The first edit that displaced a sample counts, and the base mask holds what the floor absorbed. To raise the floor changes no cut at or above it. The masks of a block that is written again hide exactly the samples that were hidden, at their new places. The caller checks that every masked slot lies in its block.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
@@ -19,7 +19,9 @@
     "proof::slot_end::SlotEnds::displace": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnds::of": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnds::into_slots": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::laws::the_first_mask_ends_the_sample": "verification/verus/slot_end/laws.rs"
+    "proof::laws::the_first_mask_ends_the_sample": "verification/verus/slot_end/laws.rs",
+    "proof::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::laws::a_rewrite_brings_no_displaced_sample_back": "verification/verus/slot_end/laws.rs"
   },
   "controls": {
     "a_later_mask_moves_the_end": {
@@ -70,6 +72,57 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
           "function": "mask_follows",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewrite_drops_an_absorbed_mask": {
+      "defect": "A block that is written again forgets the samples that the floor absorbed, so they show again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::Sealed => sealed.push(slot as u32),",
+          "replace": "SlotEnd::Sealed => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "masks",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_rewrite_masks_the_first_place": {
+      "defect": "A displacement above the floor is written for the first place of the block instead of the sample's own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "later.push((at, slot as u32))",
+          "replace": "later.push((at, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "masks",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_rewrite_dates_a_mask_at_the_floor": {
+      "defect": "A displacement above the floor is dated at the floor, so the sample disappears from cuts that saw it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "later.push((at, slot as u32))",
+          "replace": "later.push((floor, slot as u32))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "masks",
+          "category": "assertion failed"
         }
       ]
     }

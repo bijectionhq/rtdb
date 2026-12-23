@@ -239,25 +239,23 @@ impl PersistedTimeSeriesBlock {
         }).collect()
     }
 
-    // Sorting and filtering move whole slots. Emit both mask planes only
-    // after the final order is known, using the very same output index.
+    // Sorting and filtering move whole slots. The masks are made only after
+    // the final order is known, from the ends in that order.
     fn from_slots(created: Version, floor: Version, slots: impl IntoIterator<Item = (Version, Sample, SlotEnd)>) -> Result<Self> {
         let mut samples = Vec::new();
         let mut origins = Vec::new();
-        let mut base = RoaringBitmap::new();
-        let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
+        let mut ends = Vec::new();
         for (origin, row, end) in slots {
-            let slot = samples.len() as u32;
-            match end.above(floor) {
-                SlotEnd::Live => {}
-                SlotEnd::At(at) => { suffix.entry(at).or_default().insert(slot); }
-                SlotEnd::Sealed => { base.insert(slot); }
-            }
             samples.push(row);
             origins.push(origin.0 as i64);
+            ends.push(end);
         }
+        let masks = super::slot_end::masks(&ends, floor)
+            .ok_or_else(|| invalid("A transaction block has more samples than a mask can name"))?;
+        let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
+        for (at, slot) in masks.later { suffix.entry(at).or_default().insert(slot); }
         let mut block = Self::from_versioned_samples(created, &samples, origins)?;
-        block.retractions = VersionedRetractions::new(base);
+        block.retractions = VersionedRetractions::new(masks.sealed.into_iter().collect());
         for (at, bits) in suffix { block.retractions.record_delta(at, bits); }
         Ok(block)
     }
