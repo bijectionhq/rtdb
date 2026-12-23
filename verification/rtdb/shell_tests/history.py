@@ -2669,8 +2669,10 @@ class HistoryShellTests(ShellCase):
         for original, replacement in (
             ('if !in_window { continue; }',
              'if !in_window || hidden_before { continue; }'),
-            ('        if !within_frontier(at, receipt) { continue; }\n        let disclose_redaction',
-             '        if !within_frontier(at, receipt) || erasures.hides(event) { continue; }\n        let disclose_redaction'),
+            ('        if !within_frontier(at, receipt) { continue; }\n        if let Some(slot)',
+             '        if !within_frontier(at, receipt) || erasures.hides(event) { continue; }\n        if let Some(slot)'),
+            ('    let order = oldest_first(&held);\n    let mut changes',
+             '    let order = oldest_first(&held[1..]);\n    let mut changes'),
             ('        let admission = admission.cloned();\n',
              '        let admission = admission.cloned();\n        if !visible { continue; }\n'),
         ):

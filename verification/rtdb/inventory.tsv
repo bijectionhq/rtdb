@@ -3997,6 +3997,11 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/database/src/feeds/window_events.rs	window_events	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
+verification/verus/window_events/area.json	-	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
+verification/verus/window_events/area.json	window_events	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
+verification/verus/window_events/proof.rs	-	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
+verification/verus/window_events/proof.rs	window_events	verus	keep	r-w11-adapter	the events of a row that a feed page delivers, each once and the oldest first [spec/read.allium]	design	active
 rust/crates/tx/src/transact/fence_premise.rs	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/area.json	-	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/area.json	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active

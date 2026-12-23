@@ -27,6 +27,7 @@ use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use crate::read_files::{DatabaseFiles, ReadBudget};
+use super::window_events::oldest_first;
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{EntityId, Iid, TableIids, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
@@ -1151,8 +1152,9 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
     // the scope could read.
     let mut erased_from = SeenRangeErase::default();
-    let mut changes = Vec::new();
-    for (index, event) in events.iter().enumerate() {
+    let mut held = Vec::with_capacity(events.len());
+    for event in events {
+        held.push(None);
         if let StoredOperation::Erase = event.operation {
             erased_from.observe(event);
         }
@@ -1175,6 +1177,14 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let receipt = writer_change_key(table, event.header());
         if !request.retains_event(at, receipt) { continue; }
         if !within_frontier(at, receipt) { continue; }
+        if let Some(slot) = held.last_mut() { *slot = Some((at, receipt, hidden)); }
+    }
+    let order = oldest_first(&held);
+    let mut changes = Vec::with_capacity(order.len());
+    for index in order {
+        let (Some(event), Some(&Some((at, receipt, hidden)))) = (events.get(index), held.get(index)) else {
+            return Err(crate::errors::broken_read("A page names an event that its row history lacks"));
+        };
         let disclose_redaction = redaction_disclosed(scope.for_table(visibility_at_change(head, table, event.system_from, Some(at)).is_some()));
         let end = if matches!(event.operation, StoredOperation::Erase) { key.len().saturating_add(1) } else { 0 };
         charge_touch(budget, key, end)?;
@@ -1232,7 +1242,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             });
         }
     }
-    for (index, event, at, receipt, disclose_redaction, source_redacted, mut change) in changes.into_iter().rev() {
+    for (index, event, at, receipt, disclose_redaction, source_redacted, mut change) in changes {
         let admits_marker = || {
             let basis = Basis::new(head.cut().basis.database_id(), at);
             let governed = rtdb_value::labels::Visibility::builtin(table).is_some()

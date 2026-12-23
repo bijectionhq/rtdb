@@ -1,0 +1,48 @@
+{
+  "summary": "A feed page delivers each stored event of a row that its window holds once and the oldest first, over a history that is read newest first. Premise by reading: `project_row_touches` marks an event as held where the window, the cursor and the frontier of the page keep it, and makes one touch for each place named here.",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/adapter_changes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::window_events::oldest_first": "rust/crates/database/src/feeds/window_events.rs"
+  },
+  "controls": {
+    "the_newest_event_first": {
+      "defect": "The page names an event that it does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/window_events.rs",
+          "find": "        if held[at].is_some() {\n",
+          "replace": "        if held[at].is_some() || at == 0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/window_events.rs",
+          "function": "oldest_first",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_oldest_event_is_missed": {
+      "defect": "The walk stops before the oldest event of the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/window_events.rs",
+          "find": "    while at > 0 {",
+          "replace": "    while at > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/window_events.rs",
+          "function": "oldest_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

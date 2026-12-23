@@ -43,7 +43,7 @@ the fork's own.
 | `held` | `CatalogHistory.replayed_head`. Read: the feed reads the runs of the cold archive beside the catalog's files (`FeedReader.sources`). |
 | `occupies` | Read: `effective_valid` and the typed `ValidTime::new` refuse an empty valid time. |
 | `carried` | Read: the row of an event holds the cells of its operation. |
-| `gathered`, `ordered` | The conclusion of the scan as `FeedPage.a_page_gives_each_stored_version` states it. Read: `project_row_touches` makes one delivery of each stored event, and the page sorts them by version and receipt, whose first bytes are the phase and the ordinal. |
+| `gathered`, `ordered` | The conclusion of the scan as `FeedPage.a_page_gives_each_stored_version` states it. Verus `window_events` (`oldest_first`): one delivery of each event that the page holds, none twice and none missing. Read: `project_row_touches` holds an event where the window, the cursor and the frontier keep it, and the page sorts them by version and receipt, whose first bytes are the phase and the ordinal. |
 | the operations of a batch | Read: each effect of a record stages its own row or none (`RowStep`), and `TransactionBuffer` gives each staged row the next ordinal. |
 -/
 

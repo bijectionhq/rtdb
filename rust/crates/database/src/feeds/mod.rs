@@ -7,6 +7,7 @@ pub use adapter_read::engine_equivalence;
 mod adapter_changes;
 mod definitions;
 mod page_start;
+mod window_events;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
     pub use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};
