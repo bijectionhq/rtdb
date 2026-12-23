@@ -34,6 +34,7 @@ pub use replaced::{PutOrigin, Replaced};
 mod told;
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
+pub mod feed_hold_step;
 pub mod lanes;
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
@@ -311,6 +312,17 @@ pub struct CursorPinLapsing {
 pub struct PinnedChanges {
     pub changes: Changes,
     pub pin_lapsing: Option<CursorPinLapsing>,
+}
+
+/// What an embedded feed answers under a cursor pin. A consumer goes on from each without reading an error code.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HeldFeed {
+    Read(PinnedChanges),
+    /// The pin expired, was released, or another enrollment took its name. That says nothing of the cursor, so the consumer
+    /// enrolls again there.
+    Lapsed,
+    /// The cursor lies before `floor`, where the pin or the retained history starts. The consumer reads the table again.
+    Before { floor: Version },
 }
 
 pub enum FeedWindow<T> {

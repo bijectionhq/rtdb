@@ -232,7 +232,7 @@
         "rust/crates/typed-memory/src/memory/retention.rs"
       ],
       "require": {
-        "a keyed lane must read under a live pin covering its least advanced frontier (R74)": "(?s)self\\.held_changes\\(pin, lane\\.retained_after\\(\\), \\|\\| self\\.keyed_lane_changes\\(lane, through, limits, selection, scope\\)\\).*?self\\.require_cursor_pin\\(pin\\)\\?;\\s*if !after\\.covers\\(pin\\.cursor\\)"
+        "a keyed lane must read under a live pin covering its least advanced frontier (R74)": "(?s)self\\.held_changes\\(pin, lane\\.retained_after\\(\\), \\|\\| self\\.keyed_lane_changes\\(lane, through, limits, selection, scope\\)\\).*?match held\\(after\\.version\\(\\)\\.0, self\\.retention\\.floor, standing\\.and_then\\(\\|standing\\| standing\\.after\\), same\\) \\{\\s*Held::Live if after\\.covers\\(pin\\.cursor\\) => \\{\\}"
       }
     },
     {

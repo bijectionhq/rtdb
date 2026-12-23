@@ -18,7 +18,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, KeyedSelection, PinnedChanges, feed_window, lanes::Lane},
+    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, KeyedSelection, PinnedChanges, feed_hold_step::{Held, held}, feed_window, lanes::Lane},
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
@@ -367,7 +367,7 @@ impl MemoryDatabase {
     pub fn changes_held(
         &self, pin: &CursorPin, after: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: &Selection, scope: &ReaderScope,
-    ) -> Result<PinnedChanges> {
+    ) -> Result<HeldFeed> {
         self.held_changes(pin, after, || self.changes(after, through, limits, selection, scope))
     }
 
@@ -375,22 +375,26 @@ impl MemoryDatabase {
     pub fn keyed_lane_changes_held(
         &self, pin: &CursorPin, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits,
         selection: &KeyedSelection, scope: &ReaderScope,
-    ) -> Result<PinnedChanges> {
+    ) -> Result<HeldFeed> {
         self.held_changes(pin, lane.retained_after(), || self.keyed_lane_changes(lane, through, limits, selection, scope))
     }
 
     fn held_changes(
         &self, pin: &CursorPin, after: ChangeCursor, read: impl FnOnce() -> Result<Changes>,
-    ) -> Result<PinnedChanges> {
-        self.require_cursor_pin(pin)?;
-        if !after.covers(pin.cursor) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The read cursor precedes this feed's pin"));
+    ) -> Result<HeldFeed> {
+        self.require_pinned_database(pin)?;
+        let standing = self.retention.live_pin(&pin.name);
+        let same = standing.is_some_and(|standing| standing.at == Some(pin.opened_at));
+        match held(after.version().0, self.retention.floor, standing.and_then(|standing| standing.after), same) {
+            Held::Live if after.covers(pin.cursor) => {}
+            Held::Live => return Ok(HeldFeed::Before { floor: pin.cursor.version() }),
+            Held::Before { floor } => return Ok(HeldFeed::Before { floor: Version(floor) }),
+            Held::Lapsed => return Ok(HeldFeed::Lapsed),
         }
         let changes = read()?;
         let pin_lapsing = (self.retention.witnessed_time() >= pin.window.warn_at)
             .then_some(CursorPinLapsing { cursor: pin.cursor, expires: pin.window.expires });
-        Ok(PinnedChanges { changes, pin_lapsing })
+        Ok(HeldFeed::Read(PinnedChanges { changes, pin_lapsing }))
     }
 
     fn cursor_pin_cut(&self, cursor: ChangeCursor) -> Result<Option<Timestamp>> {
@@ -403,11 +407,16 @@ impl MemoryDatabase {
         Ok(cut_time)
     }
 
-    fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HistoryPinState> {
+    fn require_pinned_database(&self, pin: &CursorPin) -> Result<()> {
         self.require_live()?;
         if pin.database != DatabaseId(self.id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The cursor pin names another database"));
         }
+        Ok(())
+    }
+
+    fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HistoryPinState> {
+        self.require_pinned_database(pin)?;
         self.retention.holds.get(&pin.name).copied()
             .filter(|held| held.at == Some(pin.opened_at) && held.holds(self.retention.witnessed_lo))
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The cursor pin has lapsed"))

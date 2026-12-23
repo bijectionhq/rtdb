@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::EraseBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, Read};
 pub use rtdb_fold_persisted::read::{DatabaseCapture, ReadCut};
-use super::feed_hold_step::{Held, held};
+use rtdb_typed::changes::feed_hold_step::{Held, held};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};

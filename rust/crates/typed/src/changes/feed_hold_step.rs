@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(crate) enum Held {
+pub enum Held {
     Live,
     /// No hold of the name stands, or not the one that the reader began with.
     Lapsed,
@@ -29,7 +29,7 @@ pub(crate) enum Held {
         after < floor ==> out == (Held::Before { floor }),
         floor <= after && from is None ==> out is Lapsed,
 ))]
-pub(crate) fn held(after: u64, floor: u64, from: Option<u64>, same: bool) -> Held {
+pub fn held(after: u64, floor: u64, from: Option<u64>, same: bool) -> Held {
     if after < floor {
         return Held::Before { floor };
     }

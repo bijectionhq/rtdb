@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, lanes::LaneCount},
+    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed, lanes::LaneCount},
     erase::binding::SubjectPage,
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     filter::{Keyset, Predicate},
@@ -78,9 +78,9 @@ impl Runner for Memory {
 
     async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
         let enrolled = self.cursors.get(&pin).ok_or("the cursor pin was not enrolled")?;
-        let held = self.parent.changes_held(
+        let HeldFeed::Read(held) = self.parent.changes_held(
             enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ReaderScope::Unrestricted,
-        )?;
+        )? else { return Err("the cursor pin does not hold the cursor".into()) };
         let Changes::Page { groups, .. } = held.changes else { return Err("the pinned feed gave no page".into()) };
         Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
             let change = event.change;

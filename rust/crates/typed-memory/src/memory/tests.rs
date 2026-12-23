@@ -1,5 +1,6 @@
 use super::*;
 use rtdb_typed::{
+    changes::{HeldFeed, PinnedChanges},
     filter::ValidSelect,
     generation_floor::GenerationLease,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
@@ -8206,7 +8207,11 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
     let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let scope = ReaderScope::Unrestricted;
-    let page = db.changes_held(&pin, after, Some(2), limits, &selection, &scope).unwrap();
+    let read = |answer: Result<HeldFeed>| match answer.unwrap() {
+        HeldFeed::Read(page) => page,
+        ended => panic!("the pin holds the cursor: {ended:?}"),
+    };
+    let page = read(db.changes_held(&pin, after, Some(2), limits, &selection, &scope));
     assert_eq!(page.pin_lapsing, None);
     let Changes::Page { cursor, .. } = page.changes else { panic!("first event page") };
     assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
@@ -8215,7 +8220,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(2));
     assert!(db.advance_cursor_pin(&mut pin, after, Timestamp(5)).is_err());
     db.witness_time(pin.warning_at());
-    let page = db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope).unwrap();
+    let page = read(db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope));
     let warning = page.pin_lapsing.expect("warning on the feed");
     assert_eq!(warning.cursor, cursor);
     assert!(warning.expires > pin.warning_at());
@@ -8223,14 +8228,21 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(2)), Timestamp(4)).unwrap();
     assert_eq!(db.cut(), before);
     assert_eq!(db.pin_register(&[]).occupancy.read, 1);
-    assert!(db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope).is_err());
-    assert_eq!(db.changes_held(&pin, ChangeCursor::Commit(Version(2)), Some(2), limits, &selection, &scope)
-        .unwrap().pin_lapsing.unwrap().expires, warning.expires);
+    assert_eq!(db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope).unwrap(), HeldFeed::Before { floor: Version(2) });
+    assert_eq!(read(db.changes_held(&pin, ChangeCursor::Commit(Version(2)), Some(2), limits, &selection, &scope))
+        .pin_lapsing.unwrap().expires, warning.expires);
 
     db.witness_time(warning.expires);
+    let acknowledged = ChangeCursor::Commit(Version(2));
+    assert_eq!(db.changes_held(&pin, acknowledged, None, limits, &selection, &scope).unwrap(), HeldFeed::Lapsed);
+    let again = db.enroll_cursor(acknowledged, 7, b"reader", warning.expires, None).unwrap();
+    assert_eq!(db.changes_held(&pin, acknowledged, None, limits, &selection, &scope).unwrap(), HeldFeed::Lapsed,
+        "a later enrollment of the name is not the pin of this handle");
+    read(db.changes_held(&again, acknowledged, None, limits, &selection, &scope));
+    db.release_cursor_pin(again, warning.expires).unwrap();
     let head = db.cut().basis.version();
     assert_eq!(db.reclaim(head).unwrap().basis.version(), head);
-    assert!(db.changes_held(&pin, cursor, None, limits, &selection, &scope).is_err());
+    assert_eq!(db.changes_held(&pin, cursor, None, limits, &selection, &scope).unwrap(), HeldFeed::Before { floor: head });
 }
 
 #[test]
@@ -8256,13 +8268,13 @@ fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
     let read = |db: &MemoryDatabase, pin| db.keyed_lane_changes_held(
         pin, &lane, Some(2), ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
     );
-    assert!(read(&db, &pin).is_ok());
-    assert!(read(&db, &ahead_pin).is_err());
+    assert!(matches!(read(&db, &pin).unwrap(), HeldFeed::Read(_)));
+    assert_eq!(read(&db, &ahead_pin).unwrap(), HeldFeed::Before { floor: Version(2) });
     db.witness_time(pin.warning_at());
-    let warning = read(&db, &pin).unwrap().pin_lapsing.unwrap();
+    let HeldFeed::Read(PinnedChanges { pin_lapsing: Some(warning), .. }) = read(&db, &pin).unwrap() else { panic!("a warned page") };
     assert_eq!(warning.cursor, initial);
     db.witness_time(warning.expires);
-    assert!(read(&db, &pin).is_err());
+    assert_eq!(read(&db, &pin).unwrap(), HeldFeed::Lapsed);
 }
 
 #[test]

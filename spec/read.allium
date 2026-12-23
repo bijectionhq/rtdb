@@ -1437,6 +1437,7 @@ entity EmbeddedTypedFeedPage {
     -- A partial page resumes immediately after its last event receipt.
     -- A page marks complete-through for each named place's storage-key range.
     -- A partial page marks at most the version strictly before its final partial commit.
+    -- A read under a cursor pin answers a page, Lapsed where the pin no longer stands or another enrollment took its name, or Before with the floor where the cursor lies below the pin or the retained history. The hosted feed asks the same step about a named hold.
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- A family-masked predecessor yields the admitted receipt and table with no place, row identifier or image, including after purge.

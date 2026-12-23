@@ -652,6 +652,14 @@ Before, it asked the standard library, so another compiler could split the same 
 The name of a text index stays what the released builds gave it, so nothing is built again and no node has to wait for another one.
 A database that was filled by a build with Rust 1.100.0 from before this change names its text indexes otherwise: they are built again once.
 
+=== A lapsed cursor pin of the embedded feed is an answer
+
+`MemoryDatabase::changes_held` and `keyed_lane_changes_held` return `HeldFeed` instead of `PinnedChanges`.
+`Read` holds the page. `Lapsed` says that the pin expired, was released or was enrolled again by another handle: enroll again at the same cursor.
+`Before` names the floor below which the cursor lies: read the table again.
+Both were errors before, a `CutRetired` and an `Invalid`, which a consumer had to tell from others by their code.
+Acknowledging or releasing a lapsed pin is still refused with `CutRetired`.
+
 === A dropped table ends the native change feed
 
 A native `Changes` follower of a table that was dropped got no word of it and kept every row of the table.

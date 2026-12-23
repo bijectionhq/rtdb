@@ -1,13 +1,14 @@
 {
   "summary": "A page of a feed or an archive is read under a named hold only at a cursor that neither the hold nor the retained floor left behind, and only while the enrollment stands that the reader began with.",
   "caller_sources": [
+    "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/database/src/read_capture.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::feed_hold_step::held": "rust/crates/database/src/feed_hold_step.rs",
+    "proof::feed_hold_step::held": "rust/crates/typed/src/changes/feed_hold_step.rs",
     "proof::laws::no_page_below_the_hold": "verification/verus/feed_hold/laws.rs",
     "proof::laws::a_replaced_hold_ends_the_reader": "verification/verus/feed_hold/laws.rs",
     "proof::laws::the_told_floor_is_far_enough": "verification/verus/feed_hold/laws.rs",
@@ -18,14 +19,14 @@
       "defect": "A page is read before the start of its hold.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "find": "            if after < start {\n                Held::Before { floor: start }\n            } else if same {",
           "replace": "            if same {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +36,14 @@
       "defect": "A page is read below the retained floor.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "find": "    if after < floor {\n        return Held::Before { floor };\n    }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +53,14 @@
       "defect": "A reader goes on under another enrollment of the name.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "find": "            } else if same {\n                Held::Live\n            } else {\n                Held::Lapsed\n            }",
           "replace": "            } else {\n                Held::Live\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feed_hold_step.rs",
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }

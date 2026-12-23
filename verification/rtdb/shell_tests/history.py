@@ -3687,8 +3687,9 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
             ("self.held_changes(pin, pin.cursor,",))
         self.check_rejected_replacements(shell, pin,
-            "self.require_cursor_pin(pin)?;\n        if !after.covers(pin.cursor) {",
-            ("if !after.covers(pin.cursor) {", "self.require_cursor_pin(pin)?;\n        if false {"))
+            "match held(after.version().0, self.retention.floor, standing.and_then(|standing| standing.after), same) {",
+            ("match held(after.version().0, self.retention.floor, standing.and_then(|standing| standing.after), true) {",))
+        self.check_rejected_replacements(shell, pin, "Held::Live if after.covers(pin.cursor) => {}", ("Held::Live => {}",))
 
     def test_placed_grouped_kept_totals_hand_off_settle_inherited_masks_and_merge_owners(self):
         shell = "kept-settlement"
