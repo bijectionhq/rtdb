@@ -429,9 +429,20 @@ message HeadQuery {
 // RetainedFootprint. Unary, with no rows or database route.
 // A footprint capability or permission to read the database's head admits
 // the call. It never wakes, attaches, or resumes a database.
+//
+// Whether the caller may read footprints at all is judged before the ids are.
+// A request that names no database asks only that. It is answered with an
+// empty RetainedFootprints if the caller holds the right, and with a refusal of
+// the whole reply otherwise: Unauthorized if it does not. The right on one
+// database is still judged in its entry. A malformed id is refused in its entry,
+// with InvalidRequest to a caller that holds the right and Unauthorized to one
+// that does not. More than 1024 entries or a repeated id refuse the call with
+// INVALID_ARGUMENT before any of this.
+// LogicalCensus, RetainedFloor and RestorableFloors do not promise this order:
+// they refuse a malformed id with INVALID_ARGUMENT to every caller.
 
 message RetainedFootprintRequest {
-  // At most 1024 entries, with distinct database ids.
+  // At most 1024 entries, with distinct database ids. May be empty.
   repeated HeadQuery databases = 1;
 }
 

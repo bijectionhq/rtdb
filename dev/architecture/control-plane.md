@@ -619,6 +619,7 @@ A restore of a suspended database also retires its epoch, and the answer names t
 ConfirmScopes retains request order while checking each database's authority and current scope.
 The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
 RetainedFootprint decodes each database separately and carries malformed identities only to their corresponding refusal entries.
+It judges first whether the caller may read footprints at all, so a request without a database tells a caller whether it still has that right.
 The adapter passes a typed pool and page limit to RouteChanges and RouteSnapshot.
 RouteChanges also receives the decoded position and bounded wait, and RouteSnapshot verifies its continuation after checking Read on the whole cell.
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.

@@ -60,8 +60,16 @@ impl BoundHeads {
         UnaryAnswer::batch(entries)
     }
 
+    /// Whether the caller may read the footprint of any database at all, which is judged before what it asks for.
+    pub(crate) fn footprint_right(&self) -> Reply<()> { self.footprint_grant().map(|_| ()) }
+
     fn footprint_grant(&self) -> Reply<FootprintGrant<'_>> {
-        let Some(capability) = self.principal.capability() else { return Ok(FootprintGrant::Configured(&self.principal)); };
+        let Some(capability) = self.principal.capability() else {
+            if !self.principal.reads_some_footprint().map_err(|error| refusal(&error))? {
+                return Err(Reason::Unauthorized(Default::default()));
+            }
+            return Ok(FootprintGrant::Configured(&self.principal));
+        };
         let node = &self.heads;
         if capability.cell().as_str() != node.access.cell()
             || !capability.rights().contains(Right::ReadFootprint)

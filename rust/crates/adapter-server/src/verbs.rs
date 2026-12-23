@@ -1092,6 +1092,13 @@ pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<UnaryAnswer<proto::RetainedFootprintReply>, Status> {
     use proto::retained_footprint_reply::Outcome;
+    if request.databases.is_empty() {
+        let outcome = match backend.footprint_right() {
+            Ok(()) => Outcome::Read(proto::RetainedFootprints::default()),
+            Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+        };
+        return Ok(UnaryAnswer::refused(proto::RetainedFootprintReply { outcome: Some(outcome) }));
+    }
     let DecodedFootprintRequest(queries) = DecodedFootprintRequest::try_from(&request)?;
     let answer = backend.retained_footprint(queries).await;
     directory::footprint_reply(&request, answer.reply())?;

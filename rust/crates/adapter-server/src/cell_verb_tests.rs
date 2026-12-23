@@ -188,6 +188,42 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 }
 
 #[tokio::test]
+async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
+    use proto::{retained_footprint_entry::Outcome as Entry, retained_footprint_reply::Outcome};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let chain = |right| issue(rtdb_auth::Coverage::Cell, RightSet::only(right));
+    let scoped = |rights| rtdb_auth::PolicyGrant::scoped(rights, rtdb_value::labels::LabelScope::default());
+    let not_applied = |reason| proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied);
+    let asks = |principal: Arc<rtdb_auth::Principal>, ids: Vec<&'static [u8]>| {
+        let heads = fixture.heads.bind(principal, None);
+        async move {
+            let databases = ids.into_iter()
+                .map(|id| proto::HeadQuery { database_id: Bytes::from_static(id), incarnation_name: None }).collect();
+            let answer = crate::verbs::retained_footprint(&heads, proto::RetainedFootprintRequest { databases }).await.unwrap();
+            answer.into_parts().0.outcome.unwrap()
+        }
+    };
+    for holder in [chain(Right::ReadFootprint), footprint_reader(&["orders"]).await] {
+        assert_eq!(asks(holder.clone(), Vec::new()).await, Outcome::Read(proto::RetainedFootprints::default()));
+        let Outcome::Read(read) = asks(holder, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
+        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Empty {})))));
+    }
+    for stranger in [
+        chain(Right::Read),
+        configured_reader(&["orders"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await,
+        configured_reader(&["orders"], scoped(RightSet::only(Right::Read).with(Right::ReadFootprint))).await,
+    ] {
+        let unauthorized = not_applied(Reason::Unauthorized(Default::default()));
+        assert_eq!(asks(stranger.clone(), Vec::new()).await, Outcome::Refusal(unauthorized.clone()));
+        let Outcome::Read(read) = asks(stranger, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
+        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(unauthorized)));
+    }
+}
+
+#[tokio::test]
 async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use crate::verbs::{self, WatchRequest, WatchSubscription};
     use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};

@@ -407,6 +407,14 @@ impl AccessPolicy {
         self.grant_on(database).rights
     }
 
+    /// Whether the default or any named database grants the read of a whole footprint.
+    fn grants_some_footprint(&self) -> bool {
+        std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| {
+            matches!(grant.rights.grant(RightSet::only(Right::ReadFootprint)), Grant::Whole)
+                && grant.labels.reader_scope(grant.rights) == ReaderScope::Unrestricted
+        })
+    }
+
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
     pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
         let (key, grant) = self.overrides.get_key_value(database)
@@ -1315,6 +1323,15 @@ impl Principal {
     pub fn configured_footprint(&self, database: &str) -> Result<ConfiguredFootprint> {
         self.authorize_whole(database, Right::ReadFootprint)?;
         Ok(ConfiguredFootprint { _private: () })
+    }
+
+    /// Whether a configured account may read the footprint of any database at all. Each database is still judged by its name.
+    pub fn reads_some_footprint(&self) -> Result<bool> {
+        let Authority::Configured { policy, cell, .. } = &self.authority else { return Ok(false) };
+        if let Some(cell) = cell {
+            cell.position()?;
+        }
+        Ok(policy.grants_some_footprint())
     }
 
     pub fn authorize_control(&self, database: &str) -> Result<()> {
