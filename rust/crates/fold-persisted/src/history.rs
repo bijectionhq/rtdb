@@ -597,8 +597,6 @@ impl IndexHead {
 
     pub fn tables(&self, basis: Cut) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables(self.lookup_basis(basis)) }
 
-    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables_at(time) }
-
     pub fn defined_at(&self, table: &TableRef) -> Option<Cut> { self.definitions.defined_at(table) }
 
     pub fn changed_tables_after(&self, after: rtdb_value::coord::Version) -> impl Iterator<Item = &TableRef> {

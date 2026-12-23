@@ -20,6 +20,13 @@ pub(crate) struct Line {
     pub(crate) dropped: bool,
 }
 
+/// What a read names to find its definition: an instant, or a version of the database.
+#[derive(Clone, Copy)]
+pub(crate) enum Asked {
+    Time(i64),
+    Position(u64),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -41,6 +48,29 @@ pub(crate) open spec fn shown_to(lines: Seq<Line>, position: u64, k: int) -> boo
     &&& 0 <= k < lines.len()
     &&& lines[k].position <= position
     &&& forall|j: int| k < j < lines.len() ==> position < (#[trigger] lines[j]).position
+}
+
+impl Asked {
+    pub(crate) open spec fn has_reached(self, line: Line) -> bool {
+        match self {
+            Asked::Time(time) => line.is_set_by(time),
+            Asked::Position(position) => line.position <= position,
+        }
+    }
+
+    pub(crate) open spec fn resolves(self, lines: Seq<Line>, k: int) -> bool {
+        match self {
+            Asked::Time(time) => shown_at(lines, time, k),
+            Asked::Position(position) => shown_to(lines, position, k),
+        }
+    }
+}
+
+pub(crate) open spec fn placed<'a, E: 'a, Place: Fn(&'a E) -> Line>(defined: Seq<E>, place: Place, lines: Seq<Line>) -> bool {
+    &&& defined.len() == lines.len()
+    &&& forall|i: int| 0 <= i < defined.len() ==> #[trigger] call_requires(place, (&defined[i],))
+    &&& forall|i: int, line: Line| 0 <= i < defined.len()
+        && #[trigger] call_ensures(place, (&defined[i],), line) ==> line == lines[i]
 }
 
 /// A version at or after `floor` lies behind every definition that was set before the floor.
@@ -82,11 +112,69 @@ impl Line {
         match self.set { Some(set) => set < floor, None => false }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.position <= position)))]
+    pub(crate) fn reached_by(self, position: u64) -> bool {
+        self.position <= position
+    }
+
+    /// The version from which on a read that resolves to this definition shows rows. The last version, which no row has,
+    /// while the name is dropped.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.dropped ==> out == u64::MAX,
+        forall|version: u64| version < u64::MAX ==> (out <= version <==> !self.dropped && self.generation <= version),
+    ))]
+    pub(crate) fn rows_from(self) -> u64 {
+        if self.dropped { u64::MAX } else { self.generation }
+    }
+
     /// Whether a read that resolves to this definition shows a row written at `version`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.dropped && self.generation <= version)))]
     pub(crate) fn shows(self, version: u64) -> bool {
         !self.dropped && self.generation <= version
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Asked {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_reached(line)))]
+    fn reached(self, line: Line) -> bool {
+        match self {
+            Asked::Time(time) => line.set_by(time),
+            Asked::Position(position) => line.reached_by(position),
+        }
+    }
+}
+
+/// The definition that a read resolves to: the newest one that it has reached. Of the definitions that one commit set, the
+/// last one counts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires placed(defined@, place, lines@),
+    ensures
+        out is None ==> forall|k: int| 0 <= k < lines@.len() ==> !asked.has_reached(#[trigger] lines@[k]),
+        out is Some ==> exists|k: int| #[trigger] asked.resolves(lines@, k) && *out->Some_0 == defined@[k],
+))]
+pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
+    defined: &'a [E], asked: Asked, place: Place,
+    #[cfg(verus_keep_ghost)] lines: Ghost<Seq<Line>>,
+) -> Option<&'a E> {
+    let mut at = defined.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= defined@.len(),
+            placed(defined@, place, lines@),
+            forall|j: int| at <= j < lines@.len() ==> !asked.has_reached(#[trigger] lines@[j]),
+        decreases at,
+    ))]
+    while at > 0 {
+        at -= 1;
+        let candidate = &defined[at];
+        if asked.reached(place(candidate)) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(asked.resolves(lines@, at as int)); }
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// The definition that a read at `time` resolves to.
@@ -177,6 +265,19 @@ mod tests {
         assert_eq!(unread(&lines, 21), 2);
         assert_eq!(unread(&lines, i64::MAX), 3, "the newest stays");
         assert_eq!(unread(&[], 5), 0);
+    }
+
+    #[test]
+    fn a_version_takes_the_last_definition_of_its_commit_and_an_instant_the_last_of_all_at_it() {
+        let lines = [line(2, Some(20), 0, false), line(5, Some(50), 5, true), line(5, Some(50), 5, false), line(7, Some(50), 5, false)];
+        let found = |asked| newest(&lines, asked, |line| *line).map(|line| (line.position, line.dropped));
+        assert_eq!(found(Asked::Position(1)), None);
+        assert_eq!(found(Asked::Position(4)), Some((2, false)));
+        assert_eq!(found(Asked::Position(5)), Some((5, false)), "the drop and the new definition share one commit");
+        assert_eq!(found(Asked::Position(6)), Some((5, false)));
+        assert_eq!(found(Asked::Time(50)), Some((7, false)));
+        assert_eq!(found(Asked::Time(19)), None);
+        assert_eq!(lines.map(Line::rows_from), [0, u64::MAX, 5, 5]);
     }
 
     #[test]

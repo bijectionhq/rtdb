@@ -80,17 +80,20 @@ pub(crate) fn a_time_is_reached_first_at_one_version(times: &Vec<Option<i64>>, f
             first <= left.first <= left.last <= last < count,
             left.last == last || reaches(times@[left.last as int], asked),
             forall|w: int| first <= w < left.first ==> !reaches(#[trigger] times@[w], asked),
-        ensures left.first == left.last,
         decreases left.last - left.first,
     {
-        let at = match left.middle() { Some(at) => at, None => { break; } };
+        let at = match left.middle() {
+            Some(at) => at,
+            None => {
+                return match times[left.first as usize] {
+                    Some(time) => if time >= asked { Some(left.first) } else { None },
+                    None => None,
+                };
+            },
+        };
         let reached = match times[at as usize] { Some(time) => time >= asked, None => false };
         proof { up_to(times@, at as int, asked); }
         left = left.after_reached(at, reached);
-    }
-    match times[left.first as usize] {
-        Some(time) => if time >= asked { Some(left.first) } else { None },
-        None => None,
     }
 }
 

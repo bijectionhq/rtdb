@@ -1,9 +1,11 @@
 {
-  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take.",
+  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A restore and a fork keep the definitions through their cut, so no read at or below it changes. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/definitions.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
-    "rust/crates/fold-persisted/src/snapshot/drops.rs"
+    "rust/crates/fold-persisted/src/snapshot/drops.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/fold-persisted/src/history/fork_child.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,7 +19,13 @@
     "proof::laws::an_eviction_changes_no_read": "verification/verus/definition_line/laws.rs",
     "proof::line::Line::shows": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::line::shown": "rust/crates/fold-persisted/src/history/definitions/line.rs",
-    "proof::laws::a_scan_shows_no_row_that_a_rewrite_leaves_out": "verification/verus/definition_line/laws.rs"
+    "proof::laws::a_scan_shows_no_row_that_a_rewrite_leaves_out": "verification/verus/definition_line/laws.rs",
+    "proof::line::Line::reached_by": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::Line::rows_from": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::Asked::reached": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::newest": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::laws::a_restore_changes_no_read_at_or_below_its_cap": "verification/verus/definition_line/laws.rs",
+    "proof::laws::a_read_after_a_drop_shows_no_row_before_it": "verification/verus/definition_line/laws.rs"
   },
   "controls": {
     "a_definition_at_the_floor_ends_its_predecessor": {
@@ -119,6 +127,57 @@
           "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
           "function": "shown",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_read_takes_a_definition_after_its_version": {
+      "defect": "A read at a version takes a definition that a later commit set.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        self.position <= position\n    }",
+          "replace": "        self.position <= position || true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "reached_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_takes_the_oldest_definition": {
+      "defect": "A read takes a definition that a newer one has replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        if asked.reached(place(candidate)) {",
+          "replace": "        if asked.reached(place(candidate)) || true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "newest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_dropped_name_shows_rows_from_its_drop": {
+      "defect": "A read of a dropped name shows the rows that the commit of the drop wrote first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        if self.dropped { u64::MAX } else { self.generation }",
+          "replace": "        self.generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "rows_from",
+          "category": "postcondition not satisfied"
         }
       ]
     }

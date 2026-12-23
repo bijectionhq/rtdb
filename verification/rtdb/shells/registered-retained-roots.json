@@ -172,7 +172,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "embedded fork and restore use admitted history entries": "fn open_retained\\([\\s\\S]*?history\\.open_basis\\(selector, restores, \\|cut\\| \\{\\s*let entry = self\\.history\\.get\\(&cut\\.position\\(\\)\\)\\.ok_or_else\\(basis_ahead\\)\\?;[\\s\\S]*?pub fn fork\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\?;\\s*let at = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\);[\\s\\S]*?pub fn restore\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(cap\\)\\)\\)\\?;\\s*let cap = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
+        "embedded fork and restore use admitted history entries": "fn open_retained\\([\\s\\S]*?history\\.open_basis\\(selector, &restores, \\|cut\\| \\{\\s*let entry = self\\.history\\.get\\(&cut\\.position\\(\\)\\)\\.ok_or_else\\(basis_ahead\\)\\?;[\\s\\S]*?pub fn fork\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\?;\\s*let at = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\);[\\s\\S]*?pub fn restore\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(cap\\)\\)\\)\\?;\\s*let cap = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
       }
     },
     {

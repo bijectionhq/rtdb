@@ -312,7 +312,8 @@ impl WriterCore {
             return Ok(SourceEvidence::Owner(order));
         }
         let Some(admission) = tx.write_admission() else { return Ok(SourceEvidence::Absent) };
-        let visibility = head.meta.visibility_at(&source.table, tx.receipt().system_time);
+        let visibility = rtdb_value::labels::Visibility::builtin(&source.table)
+            .or_else(|| head.meta.definition_at_version(&source.table, source.version)?.visibility.as_ref());
         let labels = tx.effects().iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table == source.table => match cells.get(rtdb_typed::model::ID) {
                 Some(Value::Binary(key)) if keyed

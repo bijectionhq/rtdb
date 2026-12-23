@@ -834,7 +834,7 @@ fn definition_coverage(
         let table = &target.table;
         let Some(defined) = definitions.get(table) else { continue };
         let Ok(next) = target.evolution(&defined.def) else { continue };
-        let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
+        let generation = view.meta().definition_at_version(&table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation);
         keys.extend(rtdb_typed::index_projection::unmaintained(&next, &defined.def)
             .map(|(_, identity)| (table, identity, generation)));
     }
@@ -859,7 +859,7 @@ fn definition_coverage(
         if !matches!(staged.index.kind, rtdb_typed::model::IndexKind::Ordered { .. }) {
             continue;
         }
-        let generation = view.meta().definition_at(&condition.table.table_ref(), time).map_or(0, |definition| definition.generation);
+        let generation = view.meta().definition_at_version(&condition.table.table_ref(), view.cut.basis.version()).map_or(0, |definition| definition.generation);
         keys.extend(
             rtdb_typed::index_projection::staged_projections(&defined.def, staged)
                 .map(|projection| (&condition.table, projection.identity(), generation)),

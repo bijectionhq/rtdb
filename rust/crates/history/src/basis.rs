@@ -4,7 +4,6 @@ use std::future::Future;
 
 use rtdb_value::{
     coord::{Cut, Version},
-    cut_selection::{CutSelection, select_cut},
     error::{Anomaly, BusyKind, CUT_RETIRED, Code, HISTORY_WINDOW, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -20,11 +19,15 @@ pub(crate) mod interval;
 pub mod marker_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod reverse;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod selection;
 mod time_search;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod time_span;
 pub use interval::{RestoreLink, UndoneSpan};
 pub use reverse::{RestoreBoundary, RestoreStep};
+pub use selection::before_time_floor;
+use selection::{Selection, select};
 use time_search::Candidates;
 use time_span::{SurvivingSpan, TimeSearch, surviving_span};
 
@@ -59,7 +62,7 @@ impl History {
     /// The fact reader opens coverage for the selected version of this observation.
     /// Its absent time denotes an authenticated untimed prefix. Unavailable evidence is an error.
     pub fn open_basis<C>(
-        &self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>,
+        &self, selector: BasisSelector, restores: &[RestoreLink],
         open: impl FnOnce(Cut) -> Result<(Option<Timestamp>, C)>,
     ) -> Result<OpenedBasis<C>> {
         let cut = self.select_basis(selector, restores)?;
@@ -68,7 +71,7 @@ impl History {
     }
 
     pub async fn open_basis_async<C, F>(
-        &self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>,
+        &self, selector: BasisSelector, restores: &[RestoreLink],
         recorded_data_time: impl FnOnce(Cut) -> F, coverage: C,
     ) -> Result<OpenedBasis<C>>
     where
@@ -79,27 +82,25 @@ impl History {
         self.finish(cut, recorded_time, coverage)
     }
 
-    fn select_basis(&self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>) -> Result<Cut> {
+    fn select_basis(&self, selector: BasisSelector, restores: &[RestoreLink]) -> Result<Cut> {
         let version = match selector {
             BasisSelector::Head => self.head.version(),
             BasisSelector::Exact(version) => version,
         };
         let cut = Cut { version, ..self.head };
-        if let Some(link) = restores.into_iter().find(|link| link.span().contains(version.0)) {
-            return Err(Anomaly::cut_undone(
+        match select(self.version_floor, self.head.version(), restores, version) {
+            Selection::Undone(link) => Err(Anomaly::cut_undone(
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
-            ));
-        }
-        match select_cut(self.version_floor.0, self.head.version().0, version.0) {
-            CutSelection::Retired => Err(cut_retired(version, self.version_floor)),
-            CutSelection::Ahead => Err(basis_ahead()),
-            CutSelection::Admitted => Ok(cut),
+            )),
+            Selection::Retired => Err(cut_retired(version, self.version_floor)),
+            Selection::Ahead => Err(basis_ahead()),
+            Selection::Admitted => Ok(cut),
         }
     }
 
     fn check_time_floor(&self, time: Option<Timestamp>) -> Result<()> {
         if let Some(floor) = self.time_floor
-            && time.map_or(floor > Timestamp::MIN, |time| time < floor)
+            && before_time_floor(time, floor)
         {
             return Err(Anomaly::from_code(
                 Code::new(HISTORY_WINDOW, Kind::Incorrect(IncorrectKind::Invalid)),
@@ -133,7 +134,7 @@ impl History {
         };
         self.check_time_floor(Some(asked))?;
         let recorded_time = if version == head { head_time } else { recorded_data_time(version).await? };
-        let mut opened = self.open_basis(BasisSelector::Exact(version), restores.iter().copied(), |_| Ok((recorded_time, coverage)))?;
+        let mut opened = self.open_basis(BasisSelector::Exact(version), restores, |_| Ok((recorded_time, coverage)))?;
         opened.effective_cap = Some(asked);
         Ok(opened)
     }
@@ -249,7 +250,7 @@ mod tests {
     fn exact_basis_preserves_both_restore_endpoints_and_refuses_the_interior() {
         let history = History::new(Cut::new([2; 16], 21), Version(10), Some(Timestamp(100)));
         let restore = RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(250)) };
-        let open = |version| history.open_basis(BasisSelector::Exact(Version(version)), [restore], |cut| {
+        let open = |version| history.open_basis(BasisSelector::Exact(Version(version)), &[restore], |cut| {
             Ok((Some(Timestamp(100)), cut.version()))
         });
         for version in [10, 20, 21] {
@@ -273,7 +274,7 @@ mod tests {
                 cap: Version(cap), cap_time: Some(Timestamp(10)),
                 marker: Version(cap + 2), marker_commit: Some(Timestamp(20)),
             };
-            history.open_basis(BasisSelector::Exact(Version(version)), [link], |cut| Ok((None, cut)))
+            history.open_basis(BasisSelector::Exact(Version(version)), &[link], |cut| Ok((None, cut)))
         };
         assert_eq!(open(1, 1, 6).unwrap().cut(), open(1, 3, 6).unwrap().cut());
         assert_eq!(open(1, 1, 2).unwrap_err().kind, Kind::Conflict(ConflictKind::CutUndone));
@@ -288,10 +289,10 @@ mod tests {
     fn head_uses_its_own_version_and_the_time_floor_compares_recorded_time() {
         let cut = Cut::new([1; 16], 6);
         let history = |floor| History::new(cut, Version(6), Some(floor));
-        let opened = history(Timestamp::MIN).open_basis(BasisSelector::Head, [], |cut| Ok((None, cut))).unwrap();
+        let opened = history(Timestamp::MIN).open_basis(BasisSelector::Head, &[], |cut| Ok((None, cut))).unwrap();
         assert_eq!(opened.cut(), cut);
         assert_eq!(opened.recorded_time(), None);
-        let refused = history(Timestamp(150)).open_basis(BasisSelector::Head, [], |_| Ok((Some(Timestamp(100)), ())));
+        let refused = history(Timestamp(150)).open_basis(BasisSelector::Head, &[], |_| Ok((Some(Timestamp(100)), ())));
         assert_eq!(refused.unwrap_err().code.name, HISTORY_WINDOW);
     }
 

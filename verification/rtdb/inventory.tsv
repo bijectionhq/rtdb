@@ -4051,6 +4051,17 @@ verification/verus/due_claim/laws.rs	-	verus	keep	r-w1-core	How the claim on a f
 verification/verus/due_claim/laws.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
 verification/verus/due_claim/proof.rs	-	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
 verification/verus/due_claim/proof.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
+rust/crates/fold-persisted/src/history/restore.rs	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+rust/crates/fold-persisted/src/history/fork_child.rs	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+rust/crates/history/src/basis/selection.rs	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+rust/crates/history/src/basis.rs	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+rust/crates/database/src/feeds/adapter_read.rs	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/area.json	-	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/area.json	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/laws.rs	-	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/laws.rs	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/proof.rs	-	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
+verification/verus/basis_selection/proof.rs	basis_selection	verus	keep	r-w2-fold	A read opens a version only between floor and head and outside every restore	design	active
 rust/crates/index-witness/src/count.rs	footprint_cover	verus	keep	r-w1-core	What one signed entry adds to a sum over the keys of a footprint	design	active
 rust/crates/erasure/src/passes/erasure/line_step.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active
 rust/crates/erasure/src/passes/erasure/plan.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active

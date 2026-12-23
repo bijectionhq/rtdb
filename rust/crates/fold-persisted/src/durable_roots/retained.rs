@@ -170,7 +170,7 @@ impl RegisteredRetainedRoot {
         let head = Cut::new(self.database.into_bytes(), publish.frontier.0);
         let history = History::new(head, Version(publish.writer_history_floor), None);
         let recorded_time = (publish.t_through != Timestamp::MIN).then_some(publish.t_through);
-        history.open_basis(BasisSelector::Head, [], |_| Ok((recorded_time, image)))
+        history.open_basis(BasisSelector::Head, &[], |_| Ok((recorded_time, image)))
     }
 }
 

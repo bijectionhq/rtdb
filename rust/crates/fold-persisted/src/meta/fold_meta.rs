@@ -226,7 +226,10 @@ impl Defined {
         }
     }
 
-    pub(crate) fn set_by(&self, time: Timestamp) -> bool { self.line().set_by(time.0) }
+    /// Whether a read at `basis` has this definition or a later one behind it.
+    pub(crate) fn reached_by(&self, basis: Basis) -> bool {
+        self.basis.database_id() == basis.database_id() && self.line().reached_by(basis.position())
+    }
 
     /// The runs `next` continues from this definition, which is being evicted.
     pub(crate) fn carry_into(&self, next: &mut Self) {
@@ -835,8 +838,8 @@ impl DbHead {
     /// The first version whose rows a read of `table` at `version` shows: that of its newest drop, 0 without one, and no version
     /// while the name is dropped. A restore or a fork takes the definitions of its cut, so a drop after that cut hides nothing.
     pub fn shown_from(&self, table: &TableRef, version: rtdb_value::coord::Version) -> u64 {
-        self.definition_at_version(table, version)
-            .map_or(0, |definition| if definition.dropped { u64::MAX } else { definition.generation })
+        self.index.definitions.defined(table, Basis::new(self.head().basis.database_id(), version.0))
+            .map_or(0, |defined| defined.line().rows_from())
     }
 
     /// [`DbHead::shown_from`] at the head: every stored row of `table` below it belongs to an earlier table of the name.
@@ -870,10 +873,6 @@ impl DbHead {
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.index.tables(basis)
-    }
-
-    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.index.tables_at(time)
     }
 
     /// The tables a drop ended whose stored rows no live definition leads to any more.
@@ -1072,7 +1071,6 @@ mod tests {
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(100)), Some(&old));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(299)), Some(&old));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(300)), Some(&altered));
-        assert_eq!(meta.definitions().tables_at(Timestamp(200)).map(|(_, definition)| definition.schema.columns()).collect::<Vec<_>>(), [old.schema.columns()]);
         Ok(())
     }
 

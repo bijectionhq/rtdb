@@ -1258,6 +1258,8 @@ entity SealedSnapshotRead {
 -- A page is written only where its valid-time and system-time bounds, read back as a reader reads them, enclose the times of all its rows.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
+-- A write decision and the labels of a firing's source take the declaration at their own version in the same way.
+-- Of the declarations that one commit sets, the last one counts from its version on.
 -- A typed read shows no row written before the newest drop of its table at or below its cut (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).
 -- Such a row is skipped before it nominates a key, counts for a limit or covers valid time, so each plan gives the same answer.
 -- While the name is dropped such a read shows no row at all, those that the commit of the drop wrote first included, so no row deadline acts for one.

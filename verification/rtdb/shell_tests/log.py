@@ -369,20 +369,20 @@ class LogShellTests(ShellCase):
 
     def test_home_definitions_are_stamped_at_the_fold_and_rewound_to_the_restore_cap(self):
         shell = "restore-chain"
-        law1 = 'a definition is set by a cap iff it has no time or one at or below the cap'
+        law1 = 'a definition stands on its line at its own version, time and generation'
         law2 = 'a definition is stamped at the cut it is folded at'
         law3 = "home's restore keeps the definitions set by the cap"
         law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
         for law, original, replacement in (
-            (law1, 'self.line().set_by(time.0)',
-             'self.system_time.is_some()'),
+            (law1, 'position: self.basis.position(), set:',
+             'position: self.definition.generation, set:'),
             (law2, 'system_time: Some(head.system_time), definition,',
              'system_time: None, definition,'),
             (law2, 'basis: head.basis, system_time: Some(head.system_time), definition,',
              'basis: Basis::new(head.basis.database, 0), system_time: Some(head.system_time), definition,'),
             (law3, 'self.tables = definitions_set_by(&self.tables, cap);',
              'let _ = cap;'),
-            (law6, '.filter(|defined| defined.basis.position() <= cap)',
+            (law6, '.filter(|defined| defined.line().reached_by(cap))',
              ''),
             ('an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time',
              'restore.require_goes_back(head, self.lineage())?;', ''),

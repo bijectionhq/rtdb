@@ -22,7 +22,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "the registered source binds the checkpoint before opening the logical frontier": "pub fn at_checkpoint\\([\\s\\S]*?checkpoint\\.db\\.db\\.0 != self\\.database\\.as_u128\\(\\) \\|\\| checkpoint\\.through != self\\.through[\\s\\S]*?self\\.clone\\(\\)\\.narrow\\(Selection::Checkpoint\\(checkpoint\\.reference\\(\\)\\)\\)[\\s\\S]*?self\\.at_checkpoint\\(image\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unregistered\\)\\?\\)\\?;[\\s\\S]*?pub\\(super\\) async fn open_checkpoint_basis\\([\\s\\S]*?self\\.at_checkpoint\\(checkpoint\\)\\?\\.image\\(store\\)\\.await\\?;[\\s\\S]*?let head = Cut::new\\(self\\.database\\.into_bytes\\(\\), publish\\.frontier\\.0\\);[\\s\\S]*?history\\.open_basis\\(BasisSelector::Head, \\[\\], \\|_\\| Ok\\(\\(recorded_time, image\\)\\)\\)"
+        "the registered source binds the checkpoint before opening the logical frontier": "pub fn at_checkpoint\\([\\s\\S]*?checkpoint\\.db\\.db\\.0 != self\\.database\\.as_u128\\(\\) \\|\\| checkpoint\\.through != self\\.through[\\s\\S]*?self\\.clone\\(\\)\\.narrow\\(Selection::Checkpoint\\(checkpoint\\.reference\\(\\)\\)\\)[\\s\\S]*?self\\.at_checkpoint\\(image\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unregistered\\)\\?\\)\\?;[\\s\\S]*?pub\\(super\\) async fn open_checkpoint_basis\\([\\s\\S]*?self\\.at_checkpoint\\(checkpoint\\)\\?\\.image\\(store\\)\\.await\\?;[\\s\\S]*?let head = Cut::new\\(self\\.database\\.into_bytes\\(\\), publish\\.frontier\\.0\\);[\\s\\S]*?history\\.open_basis\\(BasisSelector::Head, &\\[\\], \\|_\\| Ok\\(\\(recorded_time, image\\)\\)\\)"
       }
     },
     {

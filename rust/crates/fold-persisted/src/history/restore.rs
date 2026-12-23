@@ -243,7 +243,7 @@ impl Definitions {
 /// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps.
 fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: u64) -> Map<TableRef, Arc<Vec<Defined>>> {
     definitions.iter().filter_map(|(table, history)| {
-        let history = history.iter().filter(|defined| defined.basis.position() <= cap).cloned().collect::<Vec<_>>();
+        let history = history.iter().filter(|defined| defined.line().reached_by(cap)).cloned().collect::<Vec<_>>();
         (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
     }).collect()
 }

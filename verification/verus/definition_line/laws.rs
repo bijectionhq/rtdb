@@ -56,4 +56,35 @@ proof fn an_eviction_changes_no_read(lines: Seq<Line>, floor: i64, gone: int, ti
     assert forall|j: int| 0 <= j < rest.len() implies #[trigger] rest[j] == lines[j + gone] by {}
 }
 
+/// DEFINITION-LINE-4: a restore to `cap`, or a fork there, keeps the definitions through `cap`. A read at or below it resolves as
+/// before, and a later read resolves to what was in force at `cap`, so a later drop or change of the table counts no more.
+proof fn a_restore_changes_no_read_at_or_below_its_cap(lines: Seq<Line>, cap: u64, kept: int, position: u64, k: int)
+    requires
+        0 <= kept <= lines.len(),
+        forall|i: int| 0 <= i < kept ==> (#[trigger] lines[i]).position <= cap,
+        forall|i: int| kept <= i < lines.len() ==> cap < (#[trigger] lines[i]).position,
+    ensures
+        position <= cap && shown_to(lines, position, k) ==> shown_to(lines.take(kept), position, k),
+        cap <= position && 0 < kept ==> shown_to(lines.take(kept), position, kept - 1),
+        cap <= position && 0 < kept ==> shown_to(lines, cap, kept - 1),
+{
+    let rest = lines.take(kept);
+    assert forall|j: int| 0 <= j < rest.len() implies #[trigger] rest[j] == lines[j] by {}
+}
+
+/// DEFINITION-LINE-5: once a name was dropped, a read from the drop on shows no row written before it, also when the same commit
+/// defined the name again. The version of the drop is the generation of the drop and of each definition that follows.
+fn a_read_after_a_drop_shows_no_row_before_it(lines: &[Line], dropped: usize, position: u64, version: u64) -> (shown: bool)
+    requires
+        rising(lines@), dropped < lines@.len(), lines@[dropped as int].dropped,
+        lines@[dropped as int].generation == lines@[dropped as int].position,
+        lines@[dropped as int].position <= position, version < lines@[dropped as int].position,
+    ensures !shown,
+{
+    match newest(lines, Asked::Position(position), |line: &Line| -> (out: Line) ensures out == *line { *line }, Ghost(lines@)) {
+        Some(line) => line.rows_from() <= version,
+        None => false,
+    }
+}
+
 }

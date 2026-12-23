@@ -305,7 +305,7 @@ impl DbHead {
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().filter_map(|(table, history)| {
-            let history = history.iter().filter(|defined| cap.is_none_or(|cap| defined.basis.position() <= cap.position)).map(|defined| {
+            let history = history.iter().filter(|defined| cap.is_none_or(|cap| defined.line().reached_by(cap.position))).map(|defined| {
                 let mut defined = Defined { basis: rebase(defined.basis), ..defined.clone() };
                 defined.carried.index_since.values_mut().for_each(|since| *since = rebase(*since));
                 defined

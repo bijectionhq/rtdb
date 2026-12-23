@@ -35,7 +35,7 @@ pub async fn open_basis<C>(
         BasisRequest::Exact(target) => BasisSelector::Exact(target),
         BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &times.restores, read, coverage).await,
     };
-    history.open_basis_async(selector, times.restores.iter().copied(), |cut| read(cut.version()), coverage).await
+    history.open_basis_async(selector, &times.restores, |cut| read(cut.version()), coverage).await
 }
 
 /// The surviving cut held by a timestamp on this observed head, including the cap of an undone interval.

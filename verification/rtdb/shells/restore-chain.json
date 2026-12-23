@@ -148,7 +148,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.line\\(\\)\\.set_by\\(time\\.0\\)\\s*\\}"
+        "a definition stands on its line at its own version, time and generation": "DefinitionLine \\{\\s*position: self\\.basis\\.position\\(\\), set: self\\.system_time\\.map\\(\\|set\\| set\\.0\\),\\s*generation: self\\.definition\\.generation, dropped: self\\.definition\\.dropped,\\s*\\}"
       }
     },
     {
@@ -165,7 +165,7 @@
       ],
       "require": {
         "home's restore keeps the definitions set by the cap": "self\\.tables\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);",
-        "definitions_set_by filters each history by set_by and drops empty tables": "let\\s*history\\s*=\\s*history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s*defined\\.basis\\.position\\(\\)\\s*<=\\s*cap\\)\\.cloned\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*\\(!history\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(table\\.clone\\(\\),\\s*Arc::new\\(history\\)\\)\\)",
+        "definitions_set_by filters each history by set_by and drops empty tables": "let\\s*history\\s*=\\s*history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s*defined\\.line\\(\\)\\.reached_by\\(cap\\)\\)\\.cloned\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*\\(!history\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(table\\.clone\\(\\),\\s*Arc::new\\(history\\)\\)\\)",
         "an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time": "let head = self\\.index\\.cut;\\s*restore\\.require_goes_back\\(head, self\\.lineage\\(\\)\\)\\?;\\s*let mut next = self\\.clone\\(\\);"
       }
     },

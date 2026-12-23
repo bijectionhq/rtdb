@@ -10,6 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, c
 use rtdb_value::coord::TimedCut as Cut;
 
 use crate::keyed::change_one;
+use line::Asked;
 use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
 
 #[derive(Clone, Debug, Default)]
@@ -23,27 +24,26 @@ impl Definitions {
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.tables.get(table)?.iter().rev().find(|defined| defined.basis.order(basis).is_some_and(|order| order.is_le())).map(|defined| &defined.definition)
+        self.defined(table, basis).map(|defined| &defined.definition)
+    }
+
+    /// The entry of [`Definitions::definition`]. None for a basis of another database: every entry names this one.
+    pub(crate) fn defined(&self, table: &TableRef, basis: Basis) -> Option<&Defined> {
+        let history = self.tables.get(table)?;
+        if history.last()?.basis.database_id() != basis.database_id() { return None; }
+        line::newest(history.as_slice(), Asked::Position(basis.position()), Defined::line)
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
     /// An as-of read resolves its tables' definitions here at its cut's system time.
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
-        self.tables.get(table)?.iter().rev().find(|defined| defined.set_by(time)).map(|defined| &defined.definition)
-    }
-
-    /// The tables live at system time `time`, with their definitions then.
-    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.tables.keys().filter_map(move |table| {
-            let definition = self.definition_at(table, time)?;
-            (!definition.dropped).then_some((table, definition))
-        })
+        line::newest(self.tables.get(table)?.as_slice(), Asked::Time(time.0), Defined::line).map(|defined| &defined.definition)
     }
 
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         let mut since = None;
-        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.basis.order(at).is_some_and(|order| order.is_le())) {
+        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.reached_by(at)) {
             if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
             since = Some(match offset {
                 0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),
@@ -71,7 +71,7 @@ impl Definitions {
         self.tables.iter()
             .filter(|(_, history)| history.iter().any(|defined| defined.definition.dropped || defined.definition.generation > 0))
             .map(|(table, history)| {
-                let set = history.iter().filter(|defined| defined.basis.order(basis).is_some_and(|order| order.is_le()));
+                let set = history.iter().filter(|defined| defined.reached_by(basis));
                 (table.clone(), set.map(Defined::line).collect())
             })
             .collect()

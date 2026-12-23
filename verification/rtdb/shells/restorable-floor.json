@@ -282,8 +282,8 @@
       ],
       "require": {
         "a retired cut names its position and the floor": "pub fn cut_retired\\(version: Version, floor: Version\\) -> Anomaly \\{\\s*Anomaly::from_code\\(Code::new\\(CUT_RETIRED, Kind::NotFound\\(NotFoundKind::CutRetired\\)\\), \"[^\"]*\"\\)\\s*\\.with_context\\(\"position\", version\\.0\\.into\\(\\)\\)\\.with_context\\(\"floor\", floor\\.0\\.into\\(\\)\\)\\s*\\}",
-        "History refuses strictly below the selected version floor": "match\\s*select_cut\\(self\\.version_floor\\.0,\\s*self\\.head\\.version\\(\\)\\.0,\\s*version\\.0\\)\\s*\\{\\s*CutSelection::Retired\\s*=>\\s*Err\\(cut_retired\\(version,\\s*self\\.version_floor\\)\\),\\s*CutSelection::Ahead\\s*=>\\s*Err\\(basis_ahead\\(\\)\\),\\s*CutSelection::Admitted\\s*=>\\s*Ok\\(cut\\),",
-        "History compares recorded data time to its own inclusive floor": "fn check_time_floor\\(&self, time: Option<Timestamp>\\) -> Result<\\(\\)> \\{\\s*if let Some\\(floor\\) = self\\.time_floor\\s*&& time\\.map_or\\(floor > Timestamp::MIN, \\|time\\| time < floor\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(HISTORY_WINDOW,[\\s\\S]*?fn finish<C>[^\\n]*\\{\\s*self\\.check_time_floor\\(recorded_time\\)\\?;",
+        "History refuses strictly below the selected version floor": "match select\\(self\\.version_floor, self\\.head\\.version\\(\\), restores, version\\) \\{[\\s\\S]*?Selection::Retired => Err\\(cut_retired\\(version, self\\.version_floor\\)\\),\\s*Selection::Ahead => Err\\(basis_ahead\\(\\)\\),\\s*Selection::Admitted => Ok\\(cut\\),",
+        "History compares recorded data time to its own inclusive floor": "fn check_time_floor\\(&self, time: Option<Timestamp>\\) -> Result<\\(\\)> \\{\\s*if let Some\\(floor\\) = self\\.time_floor\\s*&& before_time_floor\\(time, floor\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(HISTORY_WINDOW,[\\s\\S]*?fn finish<C>[^\\n]*\\{\\s*self\\.check_time_floor\\(recorded_time\\)\\?;",
         "AsOf checks its requested time against the same floor": "self\\.check_time_floor\\(Some\\(asked\\)\\)\\?;\\s*let recorded_time"
       }
     },

@@ -1,0 +1,26 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod coord;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+
+#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+pub mod cut_selection;
+
+#[path = "../../../rust/crates/history/src/basis/interval.rs"]
+pub mod interval;
+pub mod basis { pub use crate::interval::RestoreLink; }
+
+#[path = "../../../rust/crates/history/src/basis/time_span.rs"]
+mod time_span;
+
+#[path = "../../../rust/crates/history/src/basis/selection.rs"]
+mod selection;
+
+mod laws;
+
+fn main() {}

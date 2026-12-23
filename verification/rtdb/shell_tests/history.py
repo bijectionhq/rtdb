@@ -1834,7 +1834,7 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "no head opens below the retry floor its image reclaimed under",
              "!self.root.fold.reclaimed_within(head.effective_retry_floor())", "false"),
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
-             "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
+             "defined.line().reached_by(cap.position)", "defined.line().set_by(cap.system_time.0)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
              "Birth::fork(version.0,",
              "Birth::fork(fork.at,"),
@@ -2991,17 +2991,16 @@ class HistoryShellTests(ShellCase):
              "|| sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)",
              ("|| false",)),
             ("restorable-floor", "History refuses strictly below the selected version floor",
-             "select_cut(self.version_floor.0, self.head.version().0, version.0)",
-             ("select_cut(self.version_floor.0 + 1, self.head.version().0, version.0)",)),
+             "select(self.version_floor, self.head.version(), restores, version)",
+             ("select(Version(0), self.head.version(), restores, version)", "select(self.version_floor, self.head.version(), &[], version)")),
             ("restorable-floor", "History refuses strictly below the selected version floor",
-             "CutSelection::Retired => Err(cut_retired(version, self.version_floor)),",
-             ("CutSelection::Retired => Ok(cut),",)),
+             "Selection::Retired => Err(cut_retired(version, self.version_floor)),",
+             ("Selection::Retired => Ok(cut),",)),
             ("restorable-floor", "a retired cut names its position and the floor",
              ".with_context(\"floor\", floor.0.into())", (".with_context(\"floor\", version.0.into())",)),
             ("restorable-floor", "History compares recorded data time to its own inclusive floor",
-             "time.map_or(floor > Timestamp::MIN, |time| time < floor)",
-             ("time.map_or(floor >= Timestamp::MIN, |time| time < floor)",
-              "time.map_or(floor > Timestamp::MIN, |time| time <= floor)", "self.head.version().0 < floor.0")),
+             "before_time_floor(time, floor)",
+             ("before_time_floor(time, Timestamp::MIN)", "self.head.version().0 < floor.0")),
             ("restorable-floor", "AsOf checks its requested time against the same floor",
              "self.check_time_floor(Some(asked))?;", ("", "self.check_time_floor(head_time)?;")),
         ):
@@ -3393,7 +3392,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "restore clips definitions only through its selected cut",
-            ".filter(|defined| defined.basis.position() <= cap).cloned()",
+            ".filter(|defined| defined.line().reached_by(cap)).cloned()",
             (".cloned()",),
         )
 
