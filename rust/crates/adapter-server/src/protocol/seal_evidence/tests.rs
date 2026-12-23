@@ -627,7 +627,10 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     let held = verifier.signed_cut(&signed_cut(&WriterSeal { genesis: other, seal: None }), &cut(0), None).unwrap().segment;
     assert!(verifier.signed_cut(&short, &cut(7), Some(&held)).is_err(), "a genesis of another segment");
 
-    let opened = signed_cut(&WriterSeal { genesis: segment, seal: None });
+    let unsigned = WriterSeal { genesis: segment, seal: None };
+    assert_eq!(exact_evidence(&tip).unwrap().kind(), proto::SealKind::Exact);
+    assert!(exact_evidence(&unsigned).is_err(), "an unsigned segment proves no cut");
+    let opened = signed_cut(&unsigned);
     let shown = verifier.signed_cut(&opened, &cut(0), None).unwrap();
     assert_eq!((shown.standing, shown.committed), (CutStanding::Opened, None));
     assert!(shown.committed().is_err(), "an opened segment shows no commit");

@@ -24,7 +24,6 @@ pub use native::decode_client_admission_tag;
 pub(crate) use native::decode_generation_lease;
 mod ports;
 pub(crate) mod read_step;
-mod retention;
 mod verb;
 pub mod read_cursors;
 pub mod release;
@@ -69,7 +68,6 @@ pub use native::{DecodedSubmit, SubmitOrder, dedicated_turn, lower_publication_p
 pub use ports::SubmitAnswer;
 #[cfg(test)]
 pub(crate) use native::{lower_submit_branches, submit};
-pub use retention::admit_read_floor;
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,
     status_from_external, status_from_refusal, status_with_metadata,

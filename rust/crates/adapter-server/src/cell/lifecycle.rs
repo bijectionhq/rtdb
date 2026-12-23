@@ -409,5 +409,5 @@ pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>
     let Some(sealed) = sealed else { return Ok(None) };
     let seal = rtdb_log::writer_seal::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CUSTODY_SEAL, "A node's exact seal does not decode"))?;
-    Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+    crate::protocol::seal_evidence::exact_evidence(&seal).map(Some)
 }

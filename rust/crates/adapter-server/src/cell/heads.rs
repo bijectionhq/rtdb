@@ -5,7 +5,7 @@ use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvi
 use rtdb_cell_records::floor_evidence::FloorEvidence;
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
+use crate::protocol::seal_evidence::{birth_evidence, exact_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
 /// A confirmed head's evidence. A carried placed certificate (a fork birth's parent cut) is encoded by the installed verifier.
 pub fn confirmed(
@@ -21,9 +21,9 @@ pub fn confirmed(
             (Kind::Parked(proto::ParkedHead {
                 through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking,
                 evidence: evidence.map(|evidence| match evidence {
-                    ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
-                    ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
-                }),
+                    ParkedEvidence::Exact(kept) => exact_evidence(&kept).map(Evidence::Exact),
+                    ParkedEvidence::FenceBacked(fenced) => Ok(Evidence::FenceBacked(fence_backed(fenced))),
+                }).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?,
             }), restorable_floor)
         }
         ConfirmedKind::Moved { pool, route_generation } => return Err(moved(pool, route_generation)),
@@ -60,7 +60,7 @@ pub(crate) fn floor_evidence(
             let frame = boundary.frame();
             (
                 boundary.cut().position(), floor.time_micros,
-                Evidence::Exact(seal_evidence(&frame.witness.genesis, frame.witness.seal.as_ref(), proto::SealKind::Exact)),
+                Evidence::Exact(exact_evidence(&frame.witness)?),
                 Some(frame_evidence(&frame.frame)?),
             )
         }

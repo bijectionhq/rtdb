@@ -9,7 +9,7 @@ use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
 use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
-use rtdb_log::fence_backed::FenceBacked;
+use rtdb_log::{fence_backed::FenceBacked, writer_seal::WriterSeal};
 
 use crate::protocol::proto;
 
@@ -32,6 +32,13 @@ pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: p
     }
 }
 
+/// The Exact evidence of `sealed`: its genesis and the writer's signature of the batch, so that it verifies with nothing
+/// else. Every Exact answer over a [`WriterSeal`] is built here. A seal without a signed batch proves no cut, so it is refused as malformed.
+pub fn exact_evidence(sealed: &WriterSeal) -> rtdb_value::error::Result<proto::SealEvidence> {
+    let batch = sealed.seal.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?;
+    Ok(seal_evidence(&sealed.genesis, Some(batch), proto::SealKind::Exact))
+}
+
 /// The writer's signed tip as an answer below it carries it, its genesis inlined.
 pub fn signed_cut(tip: &rtdb_log::sealed_frame::CommittedTip) -> rtdb_value::error::Result<proto::SignedCut> {
     let mut sealed = Vec::new();
@@ -51,6 +58,8 @@ pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
 }
 
 /// Verify a terminal receipt's fenced cut offline with the cell's trusted CA.
+/// The server checks only the form of the evidence that it sends, so a client must do this check: without it, it knows
+/// what the server says of the end, and not that a quorum of keepers signed it.
 /// The receipt supplies the terminal decision's database, parked epoch, cut and chain.
 pub fn verify_terminal_fence(receipt: &proto::TerminalSealed, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
     let checkpoint = terminal_fence(receipt)?;
@@ -97,6 +106,8 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
 }
 
 /// Verify the fenced end of a parked heads answer offline with trusted keeper identities.
+/// The server checks only the form of the evidence that it sends, so a client must do this check: without it, it knows
+/// what the server says of the parked end, and not that a quorum of keepers signed it.
 pub fn verify_parked_fence(head: &proto::HeadEvidence, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
     let checkpoint = parked_fence(head)?;
     checkpoint.verify_evidence(verifier).map_err(|_| SealRefused::BadSignature)?;
@@ -181,7 +192,7 @@ pub fn frame_evidence(frame: &rtdb_log::sealed_frame::FrameProof) -> rtdb_value:
 pub fn created_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::CreatedBirthEvidence> {
     if !birth.is_created() { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(proto::CreatedBirthEvidence {
-        sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
+        sealed: Some(exact_evidence(&birth.witness)?),
         frame: Some(frame_evidence(&birth.frame)?),
     })
 }
@@ -193,7 +204,7 @@ pub fn fork_birth(
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     if birth.forked(facts)?.is_none() { return Err(rtdb_log::seal_pack::malformed()); }
     Ok(proto::ForkBirthEvidence {
-        sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
+        sealed: Some(exact_evidence(&birth.witness)?),
         frame: Some(frame_evidence(&birth.frame)?),
     })
 }
@@ -230,7 +241,7 @@ pub fn verify_frame_with_replication(
     replication: logkeeper_contract::Replication,
 ) -> Result<VerifiedOpening, SealRefused> {
     use rtdb_history::frame_header::{FrameHeader, FrameOpening};
-    use rtdb_log::{sealed_frame::FrameProof, writer_seal::WriterSeal};
+    use rtdb_log::sealed_frame::FrameProof;
 
     let (genesis, seal) = decode(sealed, None)?;
     if sealed.kind() != proto::SealKind::Exact { return Err(SealRefused::Malformed); }
@@ -349,6 +360,9 @@ pub fn verify_birth(
     }
 }
 
+/// Verify that `opening` is the filter whose digest the signed birth of the fork holds.
+/// The server answers the birth and the opening apart, so a client must do this check: without it, it knows that the fork
+/// was filtered, and not which rows the filter left out.
 pub fn verify_fork_filter_opening(
     evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
 ) -> Result<rtdb_history::fork_filter::ForkFilter, SealRefused> {
@@ -389,7 +403,7 @@ pub fn sealed_restore(
     restore: &rtdb_log::sealed_frame::SealedRestore,
 ) -> rtdb_value::error::Result<proto::SealedRestore> {
     Ok(proto::SealedRestore {
-        sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
+        sealed: Some(exact_evidence(&restore.sealed)?),
         frame: Some(frame_evidence(&restore.frame)?),
         opening: Some(restored_record_opening(database_id, &restore.opening)?),
     })
@@ -410,7 +424,7 @@ pub fn last_restore_evidence(
             position: restore.cap_position().0,
             time_micros,
         }),
-        sealed: Some(seal_evidence(&restore.sealed.genesis, restore.sealed.seal.as_ref(), proto::SealKind::Exact)),
+        sealed: Some(exact_evidence(&restore.sealed)?),
         frame: Some(frame_evidence(&restore.frame)?),
         opening: Some(restored_record_opening(database_id, &restore.opening)?),
     })

@@ -267,7 +267,7 @@
         "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(seal_evidence\\(&birth\\.witness\\.genesis, birth\\.witness\\.seal\\.as_ref\\(\\), proto::SealKind::Exact\\)\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
+        "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(exact_evidence\\(&birth\\.witness\\)\\?\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
       }
     },
     {

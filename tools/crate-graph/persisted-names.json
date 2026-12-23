@@ -1010,7 +1010,6 @@
    "rtdb.multi/database-id",
    "rtdb.multi/database_id",
    "rtdb.multi/disposal-retained",
-   "rtdb.multi/drop-record",
    "rtdb.multi/due-config",
    "rtdb.multi/embedded-not-served",
    "rtdb.multi/erase-audit-failed",

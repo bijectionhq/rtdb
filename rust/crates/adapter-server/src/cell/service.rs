@@ -154,10 +154,6 @@ impl AdmittedRoutes for CellService {
     fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
 }
 
-fn pre(error: Anomaly) -> Status {
-    status_from_anomaly(error, RefusalEffect::NotApplied)
-}
-
 /// Runs `work` until the call is cancelled.
 async fn run<T>(admitted: &Admitted, work: impl Future<Output = T>, effect: RefusalEffect) -> Result<T, Status> {
     admitted.cancellation().run_until_cancelled(work).await.ok_or_else(|| cancelled_status(effect))

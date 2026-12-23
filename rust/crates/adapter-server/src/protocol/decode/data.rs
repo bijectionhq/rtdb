@@ -99,6 +99,7 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 pub trait ReadFrame: Name + Default {
     fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_choices::<Self>(frame) }
 
+    /// The bytes that a request may carry above the envelope for its continuations: none, unless its type says otherwise.
     fn resume_budget() -> usize { 0 }
 
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {

@@ -9,7 +9,6 @@ pub const CUSTODY_SEAL: Code = Code::new("rtdb.multi/custody-seal", Kind::Fault(
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database-id", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INSTALLATION_FORBIDDEN: Code = Code::new("rtdb.multi/installation-forbidden", Kind::Forbidden(ForbiddenKind::OutOfScope));
 pub const INSTALLATION_GONE: Code = Code::new("rtdb.multi/installation-gone", Kind::NotFound(NotFoundKind::Database));
-pub const DROP_RECORD: Code = Code::new("rtdb.multi/drop-record", Kind::Fault(FaultKind::Internal));
 pub const INVALID_REQUEST: Code = Code::new("rtdb.multi/invalid-request", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LIMIT_EXCEEDED: Code = Code::new("rtdb.multi/limit-exceeded", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));

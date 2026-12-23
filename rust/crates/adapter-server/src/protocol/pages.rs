@@ -568,8 +568,8 @@ pub fn cursor_expired(floor: proto::Cut, restores: MissedRestores) -> Reason {
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
 pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
-    let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
-    Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+    let exact = exact.ok_or_else(unavailable)?;
+    crate::protocol::seal_evidence::exact_evidence(&exact).map_err(|_| unavailable())
 }
 
 /// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis

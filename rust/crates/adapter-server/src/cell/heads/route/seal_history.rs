@@ -1,8 +1,9 @@
 use logkeeper_contract::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
-use rtdb_log::{feed_key, writer_seal::WriterSeal};
+use rtdb_log::feed_key;
 
 use super::*;
+use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
 const PAGE_RESTORES: usize = 32;
@@ -60,11 +61,11 @@ impl BoundHeads {
             HistoryError::Read(error) => refusal(&error),
         })?;
         let continuation = entries.last().filter(|entry| entry.witness().seal.is_some_and(|seal| seal.last.0 < through.position))
-            .map(|entry| wire(entry.witness()));
+            .map(|entry| exact_evidence(entry.witness())).transpose().map_err(|error| refusal(&error))?;
         let entries = entries.into_iter().map(|entry| {
             let frames = entry.frames().iter().map(crate::protocol::seal_evidence::frame_evidence)
                 .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
-            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(entry.witness())), frames })
+            Ok::<_, Reason>(proto::SealedFrames { sealed: Some(exact_evidence(entry.witness()).map_err(|error| refusal(&error))?), frames })
         }).collect::<std::result::Result<_, _>>()?;
         let release = self.directory_release(id, &pool).await?;
         Ok((proto::SealsAfterPage { entries, continuation }, release))
@@ -117,10 +118,6 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
         HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
         HistoryError::Read(error) => refusal(&error),
     }
-}
-
-fn wire(entry: &WriterSeal) -> proto::SealEvidence {
-    seal_evidence(&entry.genesis, entry.seal.as_ref(), proto::SealKind::Exact)
 }
 
 fn invalid() -> Reason {
