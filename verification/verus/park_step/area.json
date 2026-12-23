@@ -1,0 +1,69 @@
+{
+  "summary": "How long an ordered submission of the writer may wait before it is ordered again. park_room gives the time to the end its caller set, at most a fixed limit and nothing once that end passed, and next_round counts the probe rounds up to a fixed number. So no refusal orders a submission again forever.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+    "proof::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+    "proof::laws::a_wait_ends_by_the_callers_deadline": "verification/verus/park_step/laws.rs",
+    "proof::laws::a_later_look_leaves_no_more_time": "verification/verus/park_step/laws.rs",
+    "proof::laws::probes_end": "verification/verus/park_step/laws.rs"
+  },
+  "controls": {
+    "a_wait_passes_the_callers_end": {
+      "defect": "A submission waits the whole limit past its caller's deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if left < limit { left } else { limit }",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "park_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passed_end_still_waits": {
+      "defect": "A submission whose deadline passed waits once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if end <= now { return 0; }",
+          "replace": "if end <= now { return limit; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "park_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_probe_too_many": {
+      "defect": "A probe round follows the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if taken < most { Some(taken + 1) } else { None }",
+          "replace": "if taken <= most && taken < u32::MAX { Some(taken + 1) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "next_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

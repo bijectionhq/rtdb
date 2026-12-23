@@ -1,4 +1,5 @@
 mod beacon_step;
+mod park_step;
 mod confirmed;
 mod cut_action;
 mod cut_attempt;
@@ -2964,10 +2965,9 @@ impl Reordering {
 
     /// Takes one more descendant probe round, refused incomplete past [`Self::PROBE_ROUNDS`].
     pub(super) fn probe_round(&mut self) -> Result<()> {
-        self.probe_rounds += 1;
-        if self.probe_rounds > Self::PROBE_ROUNDS {
-            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The descendant probes did not settle the submission"));
-        }
+        self.probe_rounds = park_step::next_round(self.probe_rounds, Self::PROBE_ROUNDS).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INCOMPLETE, "The descendant probes did not settle the submission")
+        })?;
         Ok(())
     }
 }
@@ -2995,12 +2995,9 @@ fn binding_park_end(
     use std::time::Duration;
 
     // X8 plus one owner failover interval.
-    const PARK_LIMIT: Duration = Duration::from_secs(15);
-    let room = caller_end.map_or(PARK_LIMIT, |end| {
-        let remaining = end.0.saturating_sub(wall_micros);
-        Duration::from_micros(u64::try_from(remaining).unwrap_or(0)).min(PARK_LIMIT)
-    });
-    let end = now.saturating_add(room);
+    const PARK_LIMIT_MICROS: u64 = 15_000_000;
+    let room = park_step::park_room(caller_end.map(|end| end.0), wall_micros, PARK_LIMIT_MICROS);
+    let end = now.saturating_add(Duration::from_micros(room));
     previous_end.map_or(end, |previous| previous.min(end))
 }
 
