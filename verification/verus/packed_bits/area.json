@@ -1,5 +1,5 @@
 {
-  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits. A page's IID filter admits every IID that it was built from.",
+  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits. A page's IID filter admits every IID that it was built from. It has one stored form, reads back as it was written, and bytes that are refused store no filter.",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/timeseries.rs",
@@ -26,7 +26,16 @@
     "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
-    "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs"
+    "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs",
+    "proof::packed_bits::bit_of_the_tail": "rust/crates/format/src/packed_bits.rs",
+    "proof::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::same_words": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::one_more_word": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::read_filter": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::filter_frame::write_filter": "rust/crates/format/src/trie/filter_frame.rs",
+    "proof::laws::a_stored_filter_reads_back": "verification/verus/packed_bits/laws.rs",
+    "proof::laws::a_filter_has_one_stored_form": "verification/verus/packed_bits/laws.rs",
+    "proof::laws::a_refused_input_stores_no_filter": "verification/verus/packed_bits/laws.rs"
   },
   "controls": {
     "the_tail_is_kept": {
@@ -127,6 +136,57 @@
         {
           "file": "rust/crates/format/src/trie/filter_step.rs",
           "function": "probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bits_past_the_count_are_read": {
+      "defect": "A stored filter with a bit past its last one is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "if spare != 0 && words[words.len() - 1] >> spare != 0 {",
+          "replace": "if spare != 0 && words[words.len() - 1] >> spare > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "exact",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind_the_words_are_read": {
+      "defect": "Bytes behind the last word of a filter are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "if rest.len() != 8 * count {",
+          "replace": "if rest.len() < 8 * count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "read_filter",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_filter_of_no_bits_is_read": {
+      "defect": "A filter without bits is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "if bits == 0 || bits > MAX_BITS {",
+          "replace": "if bits > MAX_BITS {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "read_filter",
           "category": "postcondition not satisfied"
         }
       ]

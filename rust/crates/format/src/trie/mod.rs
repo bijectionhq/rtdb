@@ -1,5 +1,7 @@
 pub mod bloom;
 mod bucketer;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod filter_frame;
 mod filter_step;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod insert_step;

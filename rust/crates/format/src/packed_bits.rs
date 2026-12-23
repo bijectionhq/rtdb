@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub struct PackedBits {
@@ -25,6 +25,12 @@ pub open spec fn bit(words: Seq<u64>, at: int) -> bool {
 /// How many words hold `len` bits.
 pub open spec fn needed(len: int) -> int { (len + 63) / 64 }
 
+/// `words` are the one form of `len` bits: as many as the bits need, and clear past the last bit.
+pub open spec fn one_form(words: Seq<u64>, len: int) -> bool {
+    &&& words.len() == needed(len)
+    &&& forall|at: int| len <= at < 64 * words.len() ==> !#[trigger] bit(words, at)
+}
+
 impl PackedBits {
     pub closed spec fn size(self) -> int { self.len as int }
 
@@ -32,10 +38,12 @@ impl PackedBits {
 
     pub closed spec fn bits(self) -> Seq<bool> { Seq::new(self.len as nat, |at: int| bit(self.words@, at)) }
 
-    pub closed spec fn well(self) -> bool {
-        &&& self.words@.len() == needed(self.len as int)
-        &&& forall|at: int| self.len <= at < 64 * self.words@.len() ==> !#[trigger] bit(self.words@, at)
-    }
+    pub closed spec fn well(self) -> bool { one_form(self.words@, self.len as int) }
+
+    pub proof fn its_words_are_the_one_form(self)
+        requires self.well(),
+        ensures one_form(self.packed(), self.size()),
+    {}
 }
 
 proof fn marked_word(word: u64, i: u64, j: u64)
@@ -66,6 +74,20 @@ proof fn empty_tail(word: u64, kept: u64, j: u64)
         requires word >> kept == 0u64, kept <= j, j < 64u64;
 }
 
+/// A word with something past its first `kept` bits has a bit there.
+proof fn bit_of_the_tail(word: u64, kept: u64) -> (j: u64)
+    requires kept < 64, word >> kept != 0,
+    ensures kept <= j < 64, (word >> j) & 1u64 == 1u64,
+{
+    let tail = word >> kept;
+    axiom_u64_trailing_zeros(tail);
+    let at = u64_trailing_zeros(tail) as u64;
+    let j = add(kept, at);
+    assert(kept <= j && j < 64 && (word >> j) & 1u64 == 1u64) by (bit_vector)
+        requires tail == word >> kept, (tail >> at) & 1u64 == 1u64, kept < 64, at < 64, j == add(kept, at);
+    j
+}
+
 }
 
 /// The bits of a bitmap's last byte that belong to `len` packed bits. All of them where the bits fill it.
@@ -90,7 +112,7 @@ pub fn last_byte_mask(len: usize) -> u8 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed(len as int)))]
-fn words_for(len: usize) -> usize {
+pub(crate) fn words_for(len: usize) -> usize {
     if len % 64 == 0 { len / 64 } else { len / 64 + 1 }
 }
 
@@ -149,12 +171,23 @@ impl PackedBits {
 
     /// The bits of `words`, or `None` where they are not the one form of `len` bits.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> one_form(words@, len as int),
         out matches Some(read) ==> read.well() && read.size() == len && read.packed() == words@,
     ))]
     pub fn exact(words: Vec<u64>, len: usize) -> Option<PackedBits> {
         if words.len() != words_for(len) { return None; }
         let spare = (len % 64) as u64;
-        if spare != 0 && words[words.len() - 1] >> spare != 0 { return None; }
+        if spare != 0 && words[words.len() - 1] >> spare != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let last = words@.len() - 1;
+                let j = bit_of_the_tail(words@[last], spare);
+                let at = 64 * last + j;
+                assert(at / 64 == last && at % 64 == j);
+                assert(len <= at && bit(words@, at));
+            }
+            return None;
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|at: int| len <= at < 64 * words@.len() implies !#[trigger] bit(words@, at) by {

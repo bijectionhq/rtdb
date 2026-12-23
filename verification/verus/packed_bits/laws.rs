@@ -1,6 +1,7 @@
 // What an owner of packed bits relies on.
 
 use crate::packed_bits::PackedBits;
+use crate::filter_frame::{MAX_BITS, proper, read_filter, same_words, stored, stored_parts, write_filter};
 use crate::filter_step::{admits_entry, mark_entry};
 use vstd::prelude::*;
 
@@ -37,6 +38,48 @@ fn a_filter_never_denies_what_it_was_built_from(size: usize, first: (u64, u64), 
     let early = admits_entry(&marks, first.0, first.1);
     let late = admits_entry(&marks, second.0, second.1);
     assert(early && late);
+}
+
+/// A filter that is written reads back with the same bits.
+fn a_stored_filter_reads_back(marks: &PackedBits)
+    requires marks.well(), 1 <= marks.size() <= MAX_BITS,
+{
+    let bytes = write_filter(marks);
+    let read = read_filter(bytes.as_slice());
+    proof {
+        let bits = marks.size() as u32;
+        marks.its_words_are_the_one_form();
+        assert(proper(bits, marks.packed()) && bytes@ == stored(bits, marks.packed()));
+        assert(read is Ok);
+        if let Ok(again) = read {
+            stored_parts(bits, marks.packed());
+            stored_parts(again.size() as u32, again.packed());
+            same_words(again.packed(), marks.packed());
+            assert(again.size() == marks.size() && again.packed() == marks.packed());
+        }
+    }
+}
+
+/// Bytes that are read are the bytes that a writer makes of the filter that was read.
+fn a_filter_has_one_stored_form(input: &[u8]) {
+    if let Ok(marks) = read_filter(input) {
+        let bytes = write_filter(&marks);
+        assert(bytes@ == input@);
+    }
+}
+
+/// Bytes that are refused are the form of no filter.
+fn a_refused_input_stores_no_filter(input: &[u8], marks: &PackedBits)
+    requires marks.well(), 1 <= marks.size() <= MAX_BITS,
+{
+    let bytes = write_filter(marks);
+    if read_filter(input).is_err() {
+        proof {
+            marks.its_words_are_the_one_form();
+            assert(proper(marks.size() as u32, marks.packed()));
+        }
+        assert(bytes@ != input@);
+    }
 }
 
 }

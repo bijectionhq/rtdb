@@ -1,10 +1,9 @@
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
-use super::filter_step::{admits_entry, mark_entry};
-use crate::{field, packed_bits::PackedBits};
+use super::{filter_frame::{MAX_BITS, Misread, read_filter, write_filter}, filter_step::{admits_entry, mark_entry}};
+use crate::packed_bits::PackedBits;
 
 const BITS_PER_ENTRY: u32 = 10;
-const MAX_BITS: u32 = 1 << 24;
 
 /// The two halves of an IID, little-endian.
 fn halves(iid: &Iid) -> (u64, u64) {
@@ -38,26 +37,18 @@ impl Bloom {
         admits_entry(&self.marks, low, high)
     }
 
-    /// The bit count, then each word, all little-endian.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(4 + 8 * self.marks.words().len());
-        bytes.extend_from_slice(&self.bits().to_le_bytes());
-        for word in self.marks.words() { bytes.extend_from_slice(&word.to_le_bytes()); }
-        bytes
-    }
+    pub fn to_bytes(&self) -> Vec<u8> { write_filter(&self.marks) }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let mut words = bytes;
-        let bits = field::u32_le(&mut words).ok_or_else(|| invalid("IID filter is missing its bit count"))?;
-        if !(1..=MAX_BITS).contains(&bits) { return Err(invalid("IID filter bit count is out of range")); }
-        let (words, rest) = words.as_chunks::<8>();
-        if !rest.is_empty() || words.len() != bits.div_ceil(64) as usize {
-            return Err(invalid("IID filter length does not match its bit count"));
+        match read_filter(bytes) {
+            Ok(marks) => Ok(Self { marks }),
+            Err(why) => Err(invalid(match why {
+                Misread::Count => "IID filter is missing its bit count",
+                Misread::Size => "IID filter bit count is out of range",
+                Misread::Length => "IID filter length does not match its bit count",
+                Misread::Spare => "IID filter sets bits past its bit count",
+            })),
         }
-        let words = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
-        let marks = PackedBits::exact(words, bits as usize)
-            .ok_or_else(|| invalid("IID filter sets bits past its bit count"))?;
-        Ok(Self { marks })
     }
 }
 
@@ -112,8 +103,12 @@ mod tests {
     #[test]
     fn a_malformed_encoding_is_refused() {
         let bytes = Bloom::with_capacity(1).to_bytes();
+        assert!(Bloom::from_bytes(&bytes[..3]).is_err());
         assert!(Bloom::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+        assert!(Bloom::from_bytes(&[&bytes[..], &[0]].concat()).is_err());
+        assert!(Bloom::from_bytes(&[&bytes[..], &[0; 8]].concat()).is_err());
         assert!(Bloom::from_bytes(&[0, 0, 0, 0]).is_err());
+        assert!(Bloom::from_bytes(&(MAX_BITS + 1).to_le_bytes()).is_err());
         let mut overrun = 65u32.to_le_bytes().to_vec();
         overrun.extend_from_slice(&[0; 8]);
         overrun.extend_from_slice(&u64::MAX.to_le_bytes());
