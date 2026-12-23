@@ -19,6 +19,7 @@ use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
+use rtdb_cell_records::records::NameRecord;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -589,6 +590,27 @@ impl HeadAccess {
         records.name_birth_generation(&self.cell, name, db).await
     }
 
+    /// What is told of `database`, which has a route to `pool`, to a caller who may read `name`, where that name has no
+    /// birth generation for it. `published` is the name it was born with. Only its End tells how it ended. A name that never
+    /// belonged to it tells what an unknown database is told.
+    pub async fn unnamed(&self, name: &str, published: Option<&str>, pool: &str, database: Uuid) -> Result<NameGone> {
+        let (db, pool) = (Db(database), Pool::new(pool));
+        let records = self.registers.control_records();
+        let state = records.name(&pool, name).await?.map(|observed| observed.value);
+        if published != Some(name) && state.as_ref().is_none_or(|state| state.database() != db) { return Ok(NameGone::Unknown); }
+        match self.logs.of(&pool).await?.database(database).head().await {
+            Ok(head) if matches!(head.value, Head::End { .. }) =>
+                return head_evidence::ended(&records, &self.cell, db, &head.value).await,
+            Ok(_) | Err(Refusal::NotFound) => {}
+            Err(Refusal::RetiredUnborn { .. }) => return Ok(NameGone::Unknown),
+            Err(error) => return Err(keeper_refusal(error)),
+        }
+        Ok(match state.as_ref().and_then(NameRecord::serving) {
+            Some(other) if other != db => NameGone::Rebound(*other.0.as_bytes()),
+            _ => NameGone::UnderWay,
+        })
+    }
+
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
         head_evidence::read(self.logs.as_ref(), self.registers.directory(), &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
     }
@@ -950,5 +972,38 @@ mod tests {
         host.logs().end(db.0).await.unwrap();
         assert_eq!(gone(access.binding(db.0, None, |_| Ok(true)).await), NameGone::Dropped);
         assert_eq!(gone(access.owner_feed_binding(db.0, None, Some("stopped")).await), NameGone::Dropped);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_does_not_serve_a_live_database_tells_of_no_drop() {
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let (db, other) = (Db(Uuid::from_u128(45)), Db(Uuid::from_u128(46)));
+        let statement = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+        let birth = NamedRecord { birth_access: Some(TenantAccess::Open), ..NamedRecord::new("orders", statement) };
+        records.create_named(&cell, db, &birth).await.unwrap();
+        records.claim_route(&cell, "orders", &pool, db, true).await.unwrap();
+        host.create(db.0).await;
+        let access = HeadAccess::new(registers, Arc::new(OnePool(host.logs().observer_pool())), None, cell);
+        let told = async |name: &str, published: Option<&str>| access.unnamed(name, published, pool.as_str(), db.0).await.unwrap();
+        let put = async |record: NameRecord| {
+            let observed = records.name(&pool, "orders").await.unwrap();
+            records.put_name(&pool, "orders", observed.as_ref(), &record).await.unwrap();
+        };
+
+        assert_eq!(told("elsewhere", None).await, NameGone::Unknown, "a name that never belonged to it tells nothing");
+        assert_eq!(told("orders", Some("orders")).await, NameGone::UnderWay, "the name is bound last");
+        for left in [NameRecord::Moved { db, pool: Pool::new("dest") }, NameRecord::Dropped { db }] {
+            put(left).await;
+            assert_eq!(told("orders", None).await, NameGone::UnderWay, "a live head is no drop");
+        }
+        put(NameRecord::bound(other)).await;
+        assert_eq!(told("orders", Some("orders")).await, NameGone::Rebound(*other.0.as_bytes()));
+        host.logs().end(db.0).await.unwrap();
+        assert_eq!(told("orders", Some("orders")).await, NameGone::Dropped);
+        assert_eq!(told("elsewhere", None).await, NameGone::Unknown);
     }
 }

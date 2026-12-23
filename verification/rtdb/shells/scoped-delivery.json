@@ -151,7 +151,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a name tells of a drop only where a drop is recorded": "\\(_,\\s+Some\\(NameRecord::Dropped\\s+\\{\\s+db:\\s+ended\\s+\\}\\)\\)\\s+if\\s+ended\\s+==\\s+db\\s+=>\\s+NameGone::Dropped,\\s+_\\s+if\\s+dropped\\s+=>\\s+NameGone::Dropped,\\s+\\(_,\\s+Some\\(NameRecord::Bound\\s+\\{\\s+db:\\s+other,\\s+\\.\\.\\s+\\}\\)\\)\\s+if\\s+other\\s+!=\\s+db\\s+=>\\s+NameGone::Rebound\\(\\*other\\.0\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+NameGone::UnderWay,",
+        "a name tells of a drop only where a drop is recorded": "=>\\s+NameGone::lost\\(db,\\s+loss\\),\\s+_\\s+if\\s+dropped\\s+=>\\s+NameGone::Dropped,\\s+\\(_,\\s+Some\\(NameRecord::Bound\\s+\\{\\s+db:\\s+other,\\s+\\.\\.\\s+\\}\\)\\)\\s+if\\s+other\\s+!=\\s+db\\s+=>\\s+NameGone::Rebound\\(\\*other\\.0\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+NameGone::UnderWay,",
         "a head tells of a drop only where its End is one": "EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\}\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+DatabaseEnd::Dropped,\\s+EndCause::Terminal\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DatabaseEnd::Ended,[\\s\\S]*?DatabaseEnd::Lost\\([\\s\\S]*?EndCause::Lost\\s+\\{\\s+successor:\\s+None\\s+\\}\\s+=>\\s+return\\s+Ok\\(None\\),"
       }
     },

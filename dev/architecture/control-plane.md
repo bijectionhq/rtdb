@@ -199,7 +199,9 @@ Before any act the record fixes one successor id and the version of the lost hea
 The version that the lost database and its successor share is recorded before the name passes (`Seats::surviving_cut`).
 It comes from the successor's lineage register and birth root, because its head changes with its first writer, a move or a restore.
 Whoever finishes a loss that was sealed without it records it then. After the successor's own disposal nothing tells that version, and the loss is recorded without it.
-`Gone{Dropped}` is answered only for a recorded drop, and `Gone{Rebound}` says nothing of how the database ended.
+`Gone{Dropped}` is answered only for a recorded drop: the drop record, the kept end (`EndedDatabase`) or the End of the head, never the state of a name.
+A live database that is asked for under a name which does not bind it is told as under way or, for a name that never belonged to it, as an unknown one.
+`Gone{Rebound}` is answered where the name binds another database, and it says nothing of how the database ended.
 Every read that finds a database ended answers what its End says: `Dropped`, `Lost` with the successor, or `Ended` for a terminal seal or a split, whose databases carry the data on.
 A drop record goes about a day after the legal erasure bound, and register disposal then deletes the birth record.
 Before it does, it records the end for good (`EndedDatabase`, written once by the control process and never deleted), so an owner who asks years later still learns it.

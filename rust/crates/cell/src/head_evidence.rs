@@ -109,13 +109,13 @@ impl NameGone {
 
 /// Interprets the name of a database that no route or name serves, with its recorded loss and its recorded drop. The caller
 /// read its birth record. Without either record a name tells of no end: a birth can bind it later, a loss can be sealed and
-/// not recorded yet, and a name can have passed on.
+/// not recorded yet, and a name can have passed on. A `Dropped` name says only that its database ended, because a birth
+/// whose database ended meanwhile also leaves one, however it ended. The head tells the rest.
 fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<NameRecord>) -> NameGone {
     let bound = state.as_ref().and_then(NameRecord::serving);
     match (loss, state) {
         (Some(loss), _)
             if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::lost(db, loss),
-        (_, Some(NameRecord::Dropped { db: ended })) if ended == db => NameGone::Dropped,
         _ if dropped => NameGone::Dropped,
         (_, Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
         _ => NameGone::UnderWay,
@@ -336,10 +336,9 @@ mod tests {
         let lost_to = NameGone::Lost {
             predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), surviving,
         };
-        assert_eq!(name_gone(db, None, false, Some(NameRecord::Dropped { db })), NameGone::Dropped);
         assert_eq!(name_gone(db, None, false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
         // A loss that is sealed and not recorded yet looks like this, so none of them may be called a drop.
-        for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db: other })] {
+        for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db }), Some(NameRecord::Dropped { db: other })] {
             assert_eq!(name_gone(db, None, false, state.clone()), NameGone::UnderWay, "no record of an end: {state:?}");
         }
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: other })] {
@@ -352,7 +351,7 @@ mod tests {
         assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
         assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
-        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::Dropped { db })), NameGone::UnderWay, "the head tells the end");
     }
 
     #[tokio::test]

@@ -171,10 +171,11 @@ impl NodeHeads {
             self.resolve_database(principal, db).await.map_err(|error| refusal(&error))??
         };
         let Binding { database: db, pool, name: published, .. } = binding;
-        let dropped = || gone(GoneCause::Dropped);
         let birth = match name {
-            Some(name) => Some(self.access.name_birth_generation(name, &pool, db).await
-                .map_err(|error| refusal(&error))?.ok_or_else(dropped)?),
+            Some(name) => match self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? {
+                Some(birth) => Some(birth),
+                None => return Err(self.unnamed(name, published.as_deref(), &pool, db).await),
+            },
             None => None,
         };
         let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.as_ref())
@@ -182,7 +183,7 @@ impl NodeHeads {
         let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {
             if self.access.name_birth_generation(name, &pool, db).await.map_err(|error| refusal(&error))? != Some(birth) {
-                return Err(dropped());
+                return Err(self.unnamed(name, published.as_deref(), &pool, db).await);
             }
             let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
             let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
@@ -190,6 +191,14 @@ impl NodeHeads {
         }
         let release = configured_whole_release(principal, name.or(published.as_deref()))?;
         Ok((reply, release))
+    }
+
+    /// The refusal of a head asked for under a name that has no birth generation for the database.
+    async fn unnamed(&self, name: &str, published: Option<&str>, pool: &str, db: uuid::Uuid) -> Reason {
+        match self.access.unnamed(name, published, pool, db).await {
+            Ok(told) => super::name_gone(told),
+            Err(error) => refusal(&error),
+        }
     }
 
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
