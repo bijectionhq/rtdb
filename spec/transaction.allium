@@ -786,6 +786,7 @@ rule CommitTransaction {
 -- Derivation keeps the exact prefix and replaces the payload or nonce with all 32 digest bytes, rejecting an all-zero digest.
 -- No request, receipt or fingerprint carries a horizon beside the key, so the same key cannot be presented under another horizon: other horizon bytes are another key.
 -- A bounded key at or past its horizon at the keeper-witnessed lower bound of the folded head refuses KeyExpired with MAY_HAVE_APPLIED, judged from the key before its row is read.
+-- A horizon further ahead than an hour or than the history window, whichever is less, refuses KeyWindowTooLong, and a head that never folded a window counts with the default of seven days.
 -- A row compaction dropped, a row it has not reached and a row that never existed therefore answer alike, and the refusal claims nothing about what the key decided.
 -- No host wall clock expires a key that may have been used: a horizon only the fresh keeper sample has reached refuses a key whose row the decision has just proved absent.
 -- Compaction of the receipts table drops live and redacted rows of bounded keys whose horizon the witnessed bound of its planning root has reached, and no other receipt row.

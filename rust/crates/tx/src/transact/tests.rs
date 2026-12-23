@@ -1495,9 +1495,8 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     Ok(())
 }
 
-/// Each frame of a group is checked against the head the frame before it left. The first defines a placed table, the second
-/// puts a row that only that placement keys, and the third adds a column to the definition. Checked against the head before
-/// the group, the second and the third would be refused although the writer decided them and the log acknowledged them.
+/// The first frame defines a placed table, the second puts a row that only that placement keys, and the third adds a column to
+/// the definition. The group is not promoted, and the ordinary replay takes each frame at the head that the one before it left.
 #[tokio::test]
 async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay() -> Result<()> {
     use crate::replay::{Committed, StagedBatch, StagedFrame};
@@ -3594,7 +3593,9 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         .unwrap();
     let live_meta = Arc::new(meta.witnessed(safe_before.as_timestamp()));
     assert_eq!(live_meta.effective_retry_floor(), Some(safe_before.as_timestamp()));
-    assert!(crate::ledger::admit_key(&key, safe_before.as_timestamp(), live_meta.effective_retry_floor(), live_meta.history_window()).is_ok());
+    let request = GuardedWrite { key: key.clone(), ..request_value(vec![4; 16]) };
+    assert_eq!(live_meta.history_window(), std::time::Duration::ZERO, "the head never folded a window");
+    assert_eq!(request.admit_key(safe_before.as_timestamp(), &live_meta), Ok(()));
     let live_head = HeadState::from_parts((**base.catalog()).clone(), live_meta, live.clone(), base.snapshot().lineage_keys().clone())?;
     let live_state = TransactState::new(live_head, Arc::clone(&budget))
         .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
@@ -3617,7 +3618,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         .unwrap();
     let expired_meta = Arc::new(meta.witnessed(safe_at.as_timestamp()));
     assert_eq!(expired_meta.effective_retry_floor(), Some(horizon));
-    assert!(crate::ledger::admit_key(&key, safe_at.as_timestamp(), expired_meta.effective_retry_floor(), expired_meta.history_window()).is_err());
+    assert_eq!(request.admit_key(safe_at.as_timestamp(), &expired_meta), Err(crate::ledger::SubmitRefusal::KeyExpired { not_after: horizon }));
     let expired_head = HeadState::from_parts((**base.catalog()).clone(), expired_meta, live, base.snapshot().lineage_keys().clone())?;
     let expired_state = TransactState::new(expired_head, budget)
         .with_adapter_receipt_retention(std::time::Duration::from_secs(60));

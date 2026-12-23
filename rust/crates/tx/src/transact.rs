@@ -285,7 +285,7 @@ impl GuardedWrite {
     pub fn admit_key(
         &self, witnessed_lower: Timestamp, meta: &DbHead,
     ) -> std::result::Result<(), crate::ledger::SubmitRefusal> {
-        crate::ledger::admit_key(&self.key, witnessed_lower, meta.effective_retry_floor(), meta.history_window())
+        crate::ledger::admit_key(&self.key, witnessed_lower, meta.effective_retry_floor(), meta.readable_window())
     }
 }
 
