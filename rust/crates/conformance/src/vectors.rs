@@ -77,6 +77,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.visibility_declarations());
     vectors.push(f.operand_kinds());
     vectors.push(f.position_kinds());
+    vectors.push(f.named_places());
     vectors.push(f.placement_declarations());
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
@@ -2225,12 +2226,6 @@ impl Fixture {
         let refused = || Expected::Read(ReadAnswer::InvalidQuery);
         let mut two_places = page(vec![], vec![key(2)]);
         two_places.predicate.places.insert(THERE.to_vec());
-        let family = |name: &[u8]| {
-            let mut read = shape(&def, Shape::Count);
-            read.predicate.places.clear();
-            read.predicate.families.insert(name.to_vec());
-            read
-        };
         let guarded = |retry, values| Batch {
             guards: vec![Guard::Absent { predicate: beyond(values) }], ..self.batch(retry, vec![written(4)])
         };
@@ -2250,14 +2245,39 @@ impl Fixture {
                 read(at(), page(n(), vec![Value::Int64(2), Value::Binary(vec![2])]), refused()),
                 read(at(), page(vec![], vec![Value::Binary(vec![2])]), refused()),
                 read(at(), two_places, refused()),
-                read(at(), family(b"tenant"), Expected::Read(ReadAnswer::Count(3))),
-                read(at(), family(HERE), refused()),
                 read(at(), counted(vec![key(2), id(2)]), refused()),
                 submit(guarded(3, vec![key(2), id(2)]), Expected::Refused(Refusal::InvalidPredicate {
                     detail: "Guard 0: The operand for column n must be Int64, and it is Binary".into(),
                 })),
                 applied(guarded(4, vec![Value::Int64(3), id(3)]), "guarded"),
             ],
+        }
+    }
+
+    fn named_places(&self) -> Vector {
+        let def = self.def("named_places");
+        let most = rtdb_typed::model::MAX_KEY_BYTES;
+        let at = |place: Vec<u8>| Predicate { places: [place].into(), ..predicate(&def, HERE) };
+        let of = |family: Vec<u8>| Predicate { places: BTreeSet::new(), families: [family].into(), ..predicate(&def, HERE) };
+        let counted = |predicate: &Predicate, expected| read(
+            Some("written"), Query { predicate: predicate.clone(), ..shape(&def, Shape::Count) }, Expected::Read(expected),
+        );
+        let guarded = |retry, predicate: Predicate| Batch {
+            guards: vec![Guard::Absent { predicate }], ..self.batch(retry, vec![put(&def, row(HERE, 2, "kept"))])
+        };
+        let mut operation = vec![applied(self.batch(2, vec![put(&def, row(HERE, 1, "kept"))]), "written")];
+        for (retry, unnamed) in (3..).zip([at(vec![]), at(vec![1; most + 1]), of(HERE.to_vec()), of(vec![1; most + 1])]) {
+            operation.push(counted(&unnamed, ReadAnswer::InvalidQuery));
+            operation.push(submit(guarded(retry, unnamed), Expected::Refused(Refusal::InvalidMutation { mutation: 0 })));
+        }
+        operation.extend([(at(HERE.to_vec()), 1), (of(b"tenant".to_vec()), 1), (at(vec![1; most]), 0), (of(vec![]), 0)]
+            .map(|(named, count)| counted(&named, ReadAnswer::Count(count))));
+        operation.push(applied(guarded(8, at(vec![1; most])), "guarded"));
+        Vector {
+            name: "a selection names places and families that a row can have",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation,
         }
     }
 

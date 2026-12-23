@@ -167,7 +167,9 @@
 -- An id column takes an id for these tests, and bytes for a prefix.
 -- A range test over a column of lists, structs, vectors, points or geometries is refused, as their order serves equality alone.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
--- A place family that holds a zero byte has no member, so a read, a guard or a feed selection that names one is refused.
+-- A place family that holds a zero byte or is longer than a place has no member, so a read, a guard or a feed selection that names one is refused.
+-- An empty place and one longer than a key are refused there too, as a destination of a place set and as its registry place, because no row stands at either.
+-- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
 -- A keyset bound and the position that an ordered row page resumes after follow the same rule: each value has the kind of its order column, and the one after them is an id.
 -- A null is admitted at each of them, as an absent value has a place in every order.
 -- A page in storage order, at one place under no order or the order of ids, resumes after a row key in that place instead, and no other page takes one.

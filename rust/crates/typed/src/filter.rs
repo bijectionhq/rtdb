@@ -490,13 +490,20 @@ impl Filter {
     }
 }
 
-/// Checks place families: a family ends before the member separator, so one that holds a zero byte has no member.
-pub(crate) fn check_families(families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
-    if families.iter().any(|family| family.contains(&0)) {
-        return Err("A place family is named without its member separator, a zero byte".to_owned());
+/// Checks the places and the families that a selection names. No row stands at an empty place or at one longer than a key.
+/// A family ends before the member separator, a zero byte, and is no longer than a place. The empty family has members: the
+/// places that begin with the separator.
+pub(crate) fn check_places(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
+    if !places.iter().all(|place| is_place(place)) {
+        return Err("A selection names a place that is empty or longer than a key".to_owned());
+    }
+    if families.iter().any(|family| family.len() > super::model::MAX_KEY_BYTES || family.contains(&0)) {
+        return Err("A place family is named without its member separator, a zero byte, and is no longer than a key".to_owned());
     }
     Ok(())
 }
+
+fn is_place(place: &[u8]) -> bool { (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) }
 
 /// Checks an order: every key names an orderable column once.
 pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
@@ -703,10 +710,10 @@ impl Predicate {
         if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.registry.table) {
             return Err("An indexed selector resolves a named family through a different typed table".to_owned());
         }
-        if self.exact_destinations().any(|place| place.len() > super::model::MAX_KEY_BYTES)
-            || self.memberships().any(|(_, membership)| membership.registry.place.len() > super::model::MAX_KEY_BYTES)
+        if !self.exact_destinations().all(|place| is_place(place))
+            || !self.memberships().all(|(_, membership)| is_place(&membership.registry.place))
         {
-            return Err("A place-set destination or registry place exceeds the place key limit".to_owned());
+            return Err("A place-set destination or registry place is empty or longer than a key".to_owned());
         }
         self.check_filter(def, self.row_filter())
     }
@@ -715,7 +722,7 @@ impl Predicate {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
-        check_families(&self.families)?;
+        check_places(&self.places, &self.families)?;
         if !def.valid_time() && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
         }
@@ -848,10 +855,15 @@ mod tests {
     }
 
     #[test]
-    fn a_family_is_named_without_its_separator() {
-        let checked = |family: &[u8]| check_families(&[b"tenant".to_vec(), family.to_vec()].into());
-        assert!(checked(b"team").is_ok());
-        assert!(checked(b"team\0").is_err() && checked(b"team\0one").is_err());
+    fn a_selection_names_places_and_families_that_a_row_can_have() {
+        let most = crate::model::MAX_KEY_BYTES;
+        let place = |place: Vec<u8>| check_places(&[b"home".to_vec(), place].into(), &BTreeSet::new()).is_ok();
+        assert!(place(vec![0]) && place(vec![1; most]));
+        assert!(!place(vec![]) && !place(vec![1; most + 1]));
+        let family = |family: Vec<u8>| check_places(&BTreeSet::new(), &[b"tenant".to_vec(), family].into()).is_ok();
+        assert!(family(vec![]) && family(b"team".to_vec()) && family(vec![1; most]));
+        assert!(!family(b"team\0".to_vec()) && !family(b"team\0one".to_vec()) && !family(vec![1; most + 1]));
+        assert!(check_places(&BTreeSet::new(), &BTreeSet::new()).is_ok(), "the selection of every place names none");
     }
 
     #[test]
