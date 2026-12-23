@@ -250,7 +250,7 @@ impl<'b> Parser<'b> {
         }
         if self.is_kw("BEGIN") || self.is_kw("START") || self.is_kw("COMMIT")
             || self.is_kw("ROLLBACK") || self.is_kw("SET") || self.is_kw("RESET")
-            || self.is_kw("SHOW") || self.is_kw("DISCARD")
+            || self.is_kw("SHOW") || self.is_kw("DISCARD") || self.is_kw("CLOSE") || self.is_kw("UNLISTEN")
             || self.is_kw("PREPARE") || self.is_kw("EXECUTE")
         {
             return self.parse_control().map(Statement::Control);
@@ -301,7 +301,7 @@ impl<'b> Parser<'b> {
     }
 
     // -----------------------------------------------------------------------
-    // Control statements (BEGIN, COMMIT, ROLLBACK, SET CLOCK_TIME, SET TIME ZONE, SET, SHOW, DISCARD)
+    // Control statements (BEGIN, COMMIT, ROLLBACK, SET CLOCK_TIME, SET TIME ZONE, SET, SHOW, DISCARD, CLOSE, UNLISTEN)
     // -----------------------------------------------------------------------
 
     fn parse_control(&mut self) -> Result<ControlStatement, ParseError> {
@@ -368,6 +368,14 @@ impl<'b> Parser<'b> {
         }
         if self.eat_kw("ROLLBACK") {
             return Ok(ControlStatement::Rollback { span: start.merge(self.prev_span()) });
+        }
+        if self.eat_kw("CLOSE") {
+            self.expect_kw("ALL")?;
+            return Ok(ControlStatement::CloseAll { span: start.merge(self.prev_span()) });
+        }
+        if self.eat_kw("UNLISTEN") {
+            self.expect_punct(Punct::Asterisk)?;
+            return Ok(ControlStatement::UnlistenAll { span: start.merge(self.prev_span()) });
         }
         if self.eat_kw("DISCARD") {
             let target = if self.eat_kw("ALL") {

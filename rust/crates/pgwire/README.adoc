@@ -95,6 +95,9 @@ The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
 `SET ROLE`, `SET SESSION AUTHORIZATION`, and the settings `role` and `session_authorization` in `SET` or in the startup options are refused with `0A000` if they name anyone but the current user: a session keeps the rights of the principal that it authenticated as.
 With `NONE`, `DEFAULT` or the name of the current user (`SELECT CURRENT_USER`) they are answered and change nothing.
+The reset queries of asyncpg, npgsql, pgbouncer, pgx and SQLAlchemy are answered.
+`CLOSE ALL` closes every portal of the connection. `CLOSE name` is refused, because there is no `DECLARE`.
+`UNLISTEN *` and `SELECT pg_advisory_unlock_all()` do nothing: `LISTEN`, `NOTIFY` and the functions that take an advisory lock are refused, so there is nothing to leave or to unlock.
 `RESET ALL` returns the settings to the values that the connection started with, its startup options included.
 BackendKeyData sends a random secret for the session, and a CancelRequest that does not state it is ignored.
 Upstream sends zero and checks nothing, so anyone who can connect can cancel any query; RTDB differs here on purpose.

@@ -1073,6 +1073,7 @@ impl ProtocolSession {
                             self.implicit = false;
                             self.drop_earlier_reads();
                         }
+                        if matches!(statement.kind(), ControlKind::CloseAll) { self.retired.append(&mut self.portals); }
                         if let Some((name, value)) = parameter_status {
                             self.tell_settings(Some(&name.to_ascii_lowercase()), writer).await?;
                             writer.parameter(display_parameter(&name), wire_value(&name, &value)).await?;

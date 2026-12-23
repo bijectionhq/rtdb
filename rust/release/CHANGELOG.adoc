@@ -451,6 +451,12 @@ Over Flight SQL and gRPC the same limit now also holds for a client that never r
 `RESET ALL`, `RESET ROLE`, `RESET SESSION AUTHORIZATION`, `RESET TIME ZONE`, `RESET name`, `SET name TO DEFAULT`, `SET ROLE DEFAULT` and `SET SESSION AUTHORIZATION DEFAULT` now work, and a setting returns to the value that the connection started with.
 `SET ROLE NONE` had no answer over the PostgreSQL protocol, where a client waits for one; it now answers `SET`.
 
+=== The reset query of asyncpg works
+
+`CLOSE ALL`, `UNLISTEN *` and `SELECT pg_advisory_unlock_all()` were errors, so asyncpg could not give a connection back to its pool, and neither could npgsql when it keeps prepared statements.
+`CLOSE ALL` closes every portal of the connection.
+The other two do nothing, because `LISTEN` and advisory locks are still refused.
+
 === A rollback puts back every setting
 
 A `SET` inside a transaction kept its value after `ROLLBACK`, except for the time zone, so the next user of a pooled connection ran with it.

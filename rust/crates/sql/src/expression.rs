@@ -1148,6 +1148,8 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
         "pg_get_userbyid" if count.is_some() => (Value::Utf8("rtdb".into()), column()),
         "pg_get_indexdef" if count.is_some() => (Value::Null, matches!(count, Some(1 | 3))),
         "pg_get_expr" => (Value::Null, matches!(count, None | Some(2 | 3))),
+        // Advisory locks cannot be taken here, so none is left to give up. Poolers ask for it between two users.
+        "pg_advisory_unlock_all" if count.is_some() => (Value::Null, count == Some(0)),
         "_pg_expandarray" => (Value::Null, matches!(count, None | Some(1))),
         _ => return Ok(None),
     };

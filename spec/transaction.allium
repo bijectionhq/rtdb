@@ -1248,6 +1248,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A session keeps the rights of its authenticated principal. SET ROLE and SET SESSION AUTHORIZATION are the settings role and session_authorization, and one that names anyone but the current user is refused Unsupported on every front end, because a client that gives rights up must not go on with all of them.
 -- NONE, DEFAULT, RESET and the name of the current user change nothing and are answered, because poolers send them for every client.
 -- RESET ALL returns every setting but the database to its value of when the session opened, which a front end fixes once it has applied the options that its client connected with. The await token is no setting; DISCARD ALL and SET AWAIT_TOKEN = NULL clear it.
+-- CLOSE ALL closes every portal of a pgwire connection but the one that runs it. UNLISTEN * and pg_advisory_unlock_all() change nothing: LISTEN, NOTIFY and every function that takes an advisory lock are refused, so a session never holds what they give up.
 -- A typed settings message that names a typed setting among its user settings, or carries a clock or a timeout that is no valid instant or duration, is refused whole.
 -- Changing a session's selected database requires an idle transaction and admits the new attachment before replacing the settings.
 -- An autonomous write with an explicit target retains that target's admitted attachment for the write and leaves the session's database selected.

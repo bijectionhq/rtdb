@@ -56,6 +56,8 @@ fn control_grammar_is_shared_by_bare_commands_and_prepared_children() {
         "SHOW \"TimeZone\"",
         "COMMIT SYNC",
         "ROLLBACK",
+        "CLOSE ALL",
+        "unlisten *",
     ] {
         let command = parse(source);
         let admitted = parse_admitted_control_in(source, &options, &memory).unwrap().unwrap();
@@ -82,6 +84,7 @@ fn malformed_controls_are_rejected_by_the_sql_parser() {
         "BEGIN READ WRITE WITH (\"metadata\" NULL)", "BEGIN READ ONLY, \"TIMEZONE\" 'UTC'",
         "SET TRANSACTION", "SET TRANSACTION READ ONLY WITH ()", "SET TIME ZONE = 'UTC'", "SET TIME ZONE TO 'UTC'",
         "SET LOCAL foo = 'bar'", "SET \"time\" ZONE 'UTC'", "SHOW", "SHOW a b c",
+        "CLOSE", "CLOSE one_cursor", "UNLISTEN", "UNLISTEN one_channel", "LISTEN one_channel", "NOTIFY one_channel",
     ] {
         let prepared = format!("PREPARE p AS {source}");
         assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");

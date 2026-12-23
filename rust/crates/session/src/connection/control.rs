@@ -134,6 +134,7 @@ pub enum ControlKind<'a> {
     SetSessionCharacteristics,
     Commit,
     Rollback,
+    CloseAll,
     SetTimeZone,
     SetClockTime,
     SetAwaitToken,
@@ -157,6 +158,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::SetSessionCharacteristics(_) => ControlKind::SetSessionCharacteristics,
             ControlStatement::Commit(_) => ControlKind::Commit,
             ControlStatement::Rollback => ControlKind::Rollback,
+            ControlStatement::CloseAll => ControlKind::CloseAll,
             ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
             ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
             ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
@@ -411,6 +413,10 @@ impl Session {
                 Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })
             }
             ControlStatement::Rollback => { self.state.rollback_tx()?; Ok(command("ROLLBACK", allocation)) }
+            // The cursors are the front end's. One that keeps any between two statements closes them on this kind.
+            ControlStatement::CloseAll => Ok(command("CLOSE CURSOR ALL", allocation)),
+            // LISTEN is refused, so the session hears no channel that it could leave.
+            ControlStatement::UnlistenAll => Ok(command("UNLISTEN", allocation)),
             ControlStatement::SetSessionCharacteristics(access) => { self.state.set_session_characteristics(*access)?; Ok(command("SET SESSION CHARACTERISTICS", allocation)) }
             ControlStatement::SetTimeZone(expression) => {
                 let session_env = control_session_env(self.state.effective_timezone(), self.state.database(), principal)?;

@@ -65,6 +65,8 @@ pub enum ControlStatement<E = Expr> {
     SetTransaction(TransactionOptions<E>),
     Commit(Option<ControlCommitMode>),
     Rollback,
+    CloseAll,
+    UnlistenAll,
     SetSessionCharacteristics(Option<AccessMode>),
     SetTimeZone(E),
     SetClockTime(ControlValue<E>),
@@ -91,6 +93,8 @@ impl<E> ControlStatement<E> {
             Self::SetTransaction(options) => ControlStatement::SetTransaction(options.try_map_expressions(&mut map, map_clock)?),
             Self::Commit(mode) => ControlStatement::Commit(mode),
             Self::Rollback => ControlStatement::Rollback,
+            Self::CloseAll => ControlStatement::CloseAll,
+            Self::UnlistenAll => ControlStatement::UnlistenAll,
             Self::SetSessionCharacteristics(access) => ControlStatement::SetSessionCharacteristics(access),
             Self::SetTimeZone(value) => ControlStatement::SetTimeZone(map(value)?),
             Self::SetClockTime(value) => ControlStatement::SetClockTime(

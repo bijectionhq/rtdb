@@ -175,6 +175,14 @@ pub enum ControlStatement {
     Rollback {
         span: Span,
     },
+    /// `CLOSE ALL`. There is no `DECLARE`, so no single cursor has a name to close.
+    CloseAll {
+        span: Span,
+    },
+    /// `UNLISTEN *`. There is no `LISTEN`, so no single channel can be left.
+    UnlistenAll {
+        span: Span,
+    },
     /// `SET CLOCK_TIME = TIMESTAMP '...' | DEFAULT` — its own variant; never starts an implicit tx (M3).
     SetClockTime {
         value: ClockTimeSetting,

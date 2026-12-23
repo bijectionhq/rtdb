@@ -48,6 +48,11 @@ async fn catalog_introspection_functions_are_constants() {
     assert_eq!(query("SELECT pg_get_expr(1, 2), pg_catalog.pg_get_expr(1, 2, true), pg_get_expr, pg_get_indexdef(1), pg_get_indexdef(1, 2, false), _pg_expandarray(ARRAY[1]), information_schema._pg_expandarray").await.unwrap(),
         [vec![V::Null; 7]]);
     assert!(query("SELECT pg_get_indexdef(1, 2)").await.is_err());
+    assert_eq!(query("SELECT pg_advisory_unlock_all(), pg_catalog.pg_advisory_unlock_all()").await.unwrap(), [vec![V::Null; 2]]);
+    for taken in ["pg_advisory_unlock_all(1)", "pg_advisory_lock(1)", "pg_try_advisory_lock(1)", "pg_advisory_unlock(1)"] {
+        assert!(query(&format!("SELECT {taken}")).await.is_err(), "{taken}");
+    }
+    assert_eq!(query("SELECT t.close FROM (VALUES (3)) t(close)").await.unwrap(), [vec![V::I64(3)]]);
 }
 
 #[tokio::test]

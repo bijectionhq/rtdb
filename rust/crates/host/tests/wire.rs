@@ -2376,6 +2376,56 @@ async fn what_a_pooler_sends_between_two_users_is_answered_and_gives_no_rights_a
     running.stop().await;
 }
 
+/// What pools send to a connection that goes to another user, as they send it.
+#[tokio::test]
+async fn the_reset_query_of_each_pool_leaves_nothing_of_the_last_user() {
+    const ASYNCPG: &str = "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;";
+    const NPGSQL_KEEPS_STATEMENTS: &str = "SET SESSION AUTHORIZATION DEFAULT;RESET ALL;CLOSE ALL;UNLISTEN *;SELECT pg_advisory_unlock_all();DISCARD SEQUENCES;DISCARD TEMP";
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect_named(&running.server, None, Some("startup-app")).await;
+    client.query("INSERT INTO docs (_id, v) VALUES (1, 10), (2, 20), (3, 30)").await;
+    let timeout = rows(&client.query("SHOW statement_timeout").await);
+    // A pool that finds an open transaction rolls it back first. pgbouncer, npgsql and pgx send DISCARD ALL, and SQLAlchemy
+    // what its documentation proposes for a reset.
+    let pools: [(&str, &[&str], &[&str]); 4] = [
+        ("asyncpg", &[ASYNCPG], &["SELECT 1", "CLOSE CURSOR ALL", "UNLISTEN", "RESET"]),
+        ("npgsql with prepared statements", &[NPGSQL_KEEPS_STATEMENTS], &["SET", "RESET", "CLOSE CURSOR ALL", "UNLISTEN", "SELECT 1", "DISCARD SEQUENCES", "DISCARD TEMP"]),
+        ("pgbouncer, npgsql and pgx", &["DISCARD ALL"], &["DISCARD ALL"]),
+        ("SQLAlchemy", &["CLOSE ALL", "RESET ALL", "DISCARD TEMP"], &["CLOSE CURSOR ALL", "RESET", "DISCARD TEMP"]),
+    ];
+    for (pool, resets, ended) in pools {
+        client.query("SET statement_timeout = '5s'").await;
+        client.query("BEGIN").await;
+        client.query("SET statement_timeout = '7s'").await;
+        assert_eq!(tags(&client.query("ROLLBACK").await).last(), Some(&b'Z'), "{pool}");
+        let mut answered = Vec::new();
+        for reset in resets {
+            let answers = client.query(reset).await;
+            assert!(!tags(&answers).contains(&b'E'), "{pool}: {:?}", tags(&answers));
+            assert_eq!(answers.last().unwrap().1, b"I", "{pool}");
+            answered.extend(answers.into_iter().filter(|frame| frame.0 == b'C').map(|frame| String::from_utf8(frame.1).unwrap().trim_end_matches('\0').to_owned()));
+        }
+        assert_eq!(answered, ended, "{pool}");
+        assert_eq!(rows(&client.query("SHOW statement_timeout").await), timeout, "{pool}");
+    }
+
+    client.query("BEGIN").await;
+    client.parse("", "SELECT v FROM docs", &[]).await;
+    client.bind("held", "").await;
+    client.execute("held", 1).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"12DsZ");
+    assert_eq!(tags(&client.query("CLOSE ALL").await), b"CZ");
+    client.execute("held", 1).await;
+    client.send(b'S', &[]).await;
+    let closed = client.through(b'Z').await;
+    assert_eq!(error_fields(&closed[0].1).1, "no such portal");
+    client.query("ROLLBACK").await;
+    assert_eq!(tags(&client.query("LISTEN orders").await), b"EZ", "UNLISTEN has nothing to leave because this is refused");
+    drop(client);
+    running.stop().await;
+}
+
 /// PostgreSQL runs the statements between two Syncs as one transaction, also those that only change settings.
 #[tokio::test]
 async fn a_setting_of_a_pipeline_stays_only_if_the_pipeline_does() {

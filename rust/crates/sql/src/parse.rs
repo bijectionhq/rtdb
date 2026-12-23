@@ -611,6 +611,8 @@ pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
             | ast::ControlStatement::SetSessionCharacteristics { span, .. }
             | ast::ControlStatement::Commit { span, .. }
             | ast::ControlStatement::Rollback { span }
+            | ast::ControlStatement::CloseAll { span }
+            | ast::ControlStatement::UnlistenAll { span }
             | ast::ControlStatement::SetClockTime { span, .. }
             | ast::ControlStatement::SetTimeZone { span, .. }
             | ast::ControlStatement::SetAwaitToken { span, .. }

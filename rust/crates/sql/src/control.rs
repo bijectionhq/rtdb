@@ -107,6 +107,8 @@ impl<'input> ParsedControl<'input> {
                 self.syntax,
                 ControlStatement::Begin(_)
                     | ControlStatement::Discard(_)
+                    | ControlStatement::CloseAll
+                    | ControlStatement::UnlistenAll
                     | ControlStatement::Reset(ResetTarget::All)
                     | ControlStatement::SetTransaction(_)
                     | ControlStatement::SetClockTime(_)
@@ -185,7 +187,7 @@ pub(super) fn is_control_head(first: &Token) -> bool {
         TokenKind::Word { keyword: Some(kw), .. }
             if matches!(
                 kw.canonical,
-                "BEGIN" | "START" | "SET" | "RESET" | "COMMIT" | "ROLLBACK" | "DISCARD" | "SHOW" | "PREPARE" | "EXECUTE" | "COPY"
+                "BEGIN" | "START" | "SET" | "RESET" | "COMMIT" | "ROLLBACK" | "DISCARD" | "CLOSE" | "UNLISTEN" | "SHOW" | "PREPARE" | "EXECUTE" | "COPY"
             )
     )
 }
@@ -283,6 +285,8 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
             ast::CommitMode::Async => ControlCommitMode::Async,
         }))),
         ast::ControlStatement::Rollback { .. } => Ok(ControlStatement::Rollback),
+        ast::ControlStatement::CloseAll { .. } => Ok(ControlStatement::CloseAll),
+        ast::ControlStatement::UnlistenAll { .. } => Ok(ControlStatement::UnlistenAll),
         ast::ControlStatement::SetClockTime { value, .. } => Ok(ControlStatement::SetClockTime(match value {
             ast::ClockTimeSetting::Default => ControlValue::Default,
             ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
