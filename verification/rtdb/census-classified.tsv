@@ -370,6 +370,10 @@ rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes o
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
+rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
+rust/crates/crypto/src/signed.rs	from_bytes	shell	check_size decides; open callees: check_size (this file)
+rust/crates/crypto/src/signed.rs	from_envelope	shell	check_size decides; open callees: check_size (this file)
+rust/crates/crypto/src/signed.rs	sign	shell	prepare decides; then the signer signs once and the signature is attached; open callees: prepare (this file), attach (this file)
 rust/crates/database/src/adapter.rs	adapter_answer	shell	copies the fields of the answer that Receipt::into_answer gives
 rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	passes the submission to the writer and copies its answer; open callees: adapter_submit_with_fences (writer/src/pipeline/writer.rs)
 rust/crates/database/src/adapter.rs	publish_publication	shell	passes the publication to the writer and copies its answer; open callees: publish_publication_with_edep (writer/src/pipeline/writer/ports.rs)
