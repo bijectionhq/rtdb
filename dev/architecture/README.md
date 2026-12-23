@@ -66,6 +66,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [A signed statement of how a database ended](signed-end-proposal.md) is approved and not yet built. Its parts on "disposal settled" and on the digests in heads are proposals.
 [The open questions on SQL numbers and casts](sql-numbers-proposal.md) is a proposal, and nothing in it is built.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
+[Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 
