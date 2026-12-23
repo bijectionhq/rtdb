@@ -237,6 +237,14 @@ impl AdapterOrigin {
 
 pub type AdapterRow = (Row, AdapterOrigin);
 
+/// What a recorded answer keeps of a row whose erase ends it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowUnits {
+    pub version: VersionId,
+    pub valid: crate::model::ValidTime,
+    pub units: BTreeSet<Vec<u8>>,
+}
+
 /// One query's answer, with the definition of the table it read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedAnswer {
@@ -402,6 +410,9 @@ pub trait SectionSource: OwnerSectionSource {
     /// Resolve shadowing before returning live, scope-admitted pieces.
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
+    /// The units of every row that [`Self::rows`] gives at the cut's clock. It holds no column of them.
+    fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<RowUnits>>> + Send;
     fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
 
     /// Filter at the cut clock for ordinary pages. Only expiry pages omit the time filter.
@@ -543,16 +554,31 @@ pub(crate) async fn unit_rows<S: SectionSource>(
     unit_point_rows(source, defined, predicate, keys, destinations, budget).await
 }
 
-async fn unit_point_rows<S: SectionSource>(
-    source: &S, defined: &Defined, predicate: &Predicate, keys: BTreeSet<Vec<u8>>,
-    destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
-) -> Result<Vec<(VersionId, AdapterRow)>> {
+/// As [`unit_rows`], and it holds no column of a row.
+pub(crate) async fn unit_row_units<S: SectionSource>(
+    source: &S, defined: &Defined, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
+    budget: &mut S::Budget,
+) -> Result<Vec<RowUnits>> {
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![index::unit_entries(unit)], None, budget).await?;
+    let keys = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
+    source.row_units(defined, unit_points(predicate, keys, destinations), budget).await
+}
+
+/// The points of `keys` at the places that the read admits.
+fn unit_points(predicate: &Predicate, keys: BTreeSet<Vec<u8>>, destinations: Option<&BTreeSet<Vec<u8>>>) -> Vec<KeyRange> {
     let keys = keys.into_iter().filter(|key| {
         split_key(key).is_some_and(|(place, _)| {
             destinations.map_or_else(|| predicate.admits_place(place), |places| places.contains(place))
         })
     });
-    let ranges = keys.map(|key| index::row_point(&key)).collect();
+    keys.map(|key| index::row_point(&key)).collect()
+}
+
+async fn unit_point_rows<S: SectionSource>(
+    source: &S, defined: &Defined, predicate: &Predicate, keys: BTreeSet<Vec<u8>>,
+    destinations: Option<&BTreeSet<Vec<u8>>>, budget: &mut S::Budget,
+) -> Result<Vec<(VersionId, AdapterRow)>> {
+    let ranges = unit_points(predicate, keys, destinations);
     Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
 }
 
@@ -3043,7 +3069,7 @@ async fn ordered_answer<S: RankedPageSource>(
                         // A retained key can name a row whose current ordered values have moved.
                         if !candidate.keys().any(|key| plan.matches_entry(key, &row)) { continue; }
                         if !query.predicate.valid.admits(&row.valid) { continue; }
-                        erasure.add_version(&table, version, &row, budget)?;
+                        erasure.add_version(&table, version, &row.units, budget)?;
                         if let Some(work) = &mut work { work.examined(1, true); }
                         if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
                             if rows.len() == limit {

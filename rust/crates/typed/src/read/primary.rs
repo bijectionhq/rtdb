@@ -393,15 +393,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         units: &[Vec<u8>],
         budget: &mut impl super::Admission,
     ) -> Result<()> {
-        let stub = Row {
-            id: Vec::new(),
-            place: Vec::new(),
-            units: units.iter().cloned().collect(),
-            valid: crate::model::ValidTime::ALWAYS,
-            expires: None,
-            columns: std::collections::BTreeMap::new(),
-        };
-        erasure.add_version(table, version, &stub, budget)
+        erasure.add_version(table, version, &units.iter().cloned().collect(), budget)
     }
 }
 
@@ -737,7 +729,7 @@ pub(super) async fn answer<S: SectionSource>(
         }
         if let Some(work) = &mut work { work.examined(1, false); }
         match version {
-            Some(version) => erasure.add_version(&table, version, &row, budget)?,
+            Some(version) => erasure.add_version(&table, version, &row.units, budget)?,
             None => erasure.add_units(&row, budget)?,
         }
         if !query.predicate.matches(&row) { continue; }

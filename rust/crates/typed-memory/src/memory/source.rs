@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
+use std::{borrow::Cow, collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed::{model::{Defined, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
+use rtdb_typed::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices, visible_slices_of};
 
@@ -49,21 +49,22 @@ impl<'a> MemorySections<'a> {
     fn admit_row(
         &self, table: &Table, event: &Event, valid: ValidTime, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<Option<AdapterRow>> {
-        let Some(raw) = event.row() else { return Ok(None); };
-        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) {
-            return Ok(None);
-        }
-        let visibility = table.visibility.as_ref();
-        let access = self.scope.for_table(visibility.is_some());
-        if access == RowAccess::Hidden { return Ok(None); }
-        let row = event.read_row(&table.def).expect("a put has a row");
-        if !access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-            return Ok(None);
-        }
+        let Some(row) = self.admitted(table, event, live_at) else { return Ok(None); };
         budget.charge(row.held_bytes() as u64)?;
         let mut row = row.into_owned();
         row.valid = valid;
         Ok(Some((row, event.origin(self.database.id))))
+    }
+
+    /// The row of `event` as this read may see it, before any copy.
+    fn admitted<'e>(&self, table: &Table, event: &'e Event, live_at: Option<Timestamp>) -> Option<Cow<'e, Row>> {
+        let raw = event.row()?;
+        if live_at.is_some_and(|at| !raw.live_at(at.0)) || event.erased(self.erased) { return None; }
+        let visibility = table.visibility.as_ref();
+        let access = self.scope.for_table(visibility.is_some());
+        if access == RowAccess::Hidden { return None; }
+        let row = event.read_row(&table.def).expect("a put has a row");
+        access.admits(visibility.and_then(|label| row.visibility_label(&label.column))).then_some(row)
     }
 }
 
@@ -304,6 +305,22 @@ impl SectionSource for MemorySections<'_> {
             entries.push(rows);
         }
         Ok(entries)
+    }
+
+    async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<RowUnits>> {
+        let table = &self.state.tables[&def.def.table];
+        let mut found = Vec::new();
+        for range in ranges {
+            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(&range).holds(key)) {
+                for (valid, event) in visible_slices_of(history) {
+                    let Some(row) = self.admitted(table, event, Some(self.cut.system_time)) else { continue };
+                    let units = row.units.iter().fold(0usize, |bytes, unit| bytes.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
+                    budget.charge(size_of::<RowUnits>().saturating_add(units) as u64)?;
+                    found.push(RowUnits { version: event.version, valid, units: row.units.clone() });
+                }
+            }
+        }
+        Ok(found)
     }
 
     async fn primary_rows(

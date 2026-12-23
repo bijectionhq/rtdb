@@ -814,6 +814,7 @@ A point with H pieces costs one source resolution and O(H log(H+1)) grouping com
 A long single-key run therefore groups once, while an alternating eviction pattern can still cost a whole timeline per batch.
 Charge cold blocks and source scratch on each miss, and account separately for posting traversal, residuals, row bytes, admission charges and the ranked window.
 An interrupted page, continuation or rewind starts cold.
+A recorded answer collects the versions and units of every row at its places through `SectionSource::row_units`, which holds no column of them.
 The memory source and durable `seek_rank_rows` apply visibility and expiry to resolved winners, including empty histories.
 A missing group or wrong row key refuses the batch.
 A partial retraction can leave two pieces of the same version with equal score and different continuation positions.

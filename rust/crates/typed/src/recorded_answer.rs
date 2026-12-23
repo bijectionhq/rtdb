@@ -17,7 +17,7 @@ use crate::{
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName, Value},
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
-    read::{Admission, KeyIndex, RankedPageSource, ReadSections, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
+    read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
     seek,
     total_basis::TotalBasis,
     total_rule::Carry,
@@ -138,9 +138,9 @@ impl AnswerErasure {
         Ok(())
     }
 
-    pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         self.add_version_id(table, version, budget)?;
-        self.add_units(row, budget)
+        self.add_unit_refs(units, budget)
     }
 
     /// Record a signed version when its table has no attached units.
@@ -430,20 +430,21 @@ impl RecordedAnswer {
         let access = scope.for_table(visibility.is_some());
         if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
             let defined = definitions.get(&predicate.table).ok_or_else(AnswerReadToken::invalid)?;
-            let rows = self.admitted_data_rows(source, defined, budget).await?;
-            for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
-                if let Shape::LiveMin { column, .. } = &self.query.shape {
-                    let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
-                    if !row.live_at(cut.system_time.0) || !predicate.matches(&row)
-                        || !access.admits(visibility.and_then(|column| row.visibility_label(column)))
-                        || !minimum.contributes(row.columns.get(column))
+            if let Shape::LiveMin { column, .. } = &self.query.shape {
+                let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
+                let rows = self.admitted_data_rows(source, defined, budget).await?;
+                for (version, (row, _)) in rows {
+                    if predicate.valid.admits(&row.valid) && row.live_at(cut.system_time.0) && predicate.matches(&row)
+                        && access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                        && minimum.contributes(row.columns.get(column))
                     {
-                        continue;
+                        erasure.add_version(&table, version, &row.units, budget)?;
                     }
                 }
-                erasure.add_version(&table, version, &row, budget)?;
-                if predicate.table.is_legal_hold() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
-                    erasure.add_unit_refs(&row.units, budget)?;
+            } else {
+                let rows = self.data_row_units(source, defined, budget).await?;
+                for row in rows {
+                    if predicate.valid.admits(&row.valid) { erasure.add_version(&table, row.version, &row.units, budget)?; }
                 }
             }
             for row in self.staged_dependencies(access, visibility) {
@@ -462,10 +463,10 @@ impl RecordedAnswer {
                 budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
                 keys.insert(key);
             }
-            let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
-            for (version, (row, _)) in rows.into_iter().flatten() {
+            let rows = source.row_units(defined, keys.iter().map(|key| seek::row_point(key)).collect(), budget).await?;
+            for row in rows {
                 if membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from)) {
-                    erasure.add_version(table, version, &row, budget)?;
+                    erasure.add_version(table, row.version, &row.units, budget)?;
                 }
             }
         }
@@ -494,6 +495,26 @@ impl RecordedAnswer {
         }).collect::<Result<BTreeSet<_>>>()?;
         let rows = source.rows(defined, keys.iter().map(|key| seek::row_point(key)).collect(), None, budget).await?;
         Ok(rows.into_iter().flatten().collect())
+    }
+
+    /// The rows whose erase ends this answer, without their columns: an answer stays as large as what it returns, however
+    /// large the rows of its places are. A held copy belongs to the unit in its columns, so a unit of them reads whole rows.
+    async fn data_row_units<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget,
+    ) -> Result<Vec<RowUnits>> {
+        let predicate = &self.query.predicate;
+        let Some(unit) = crate::read::query_unit(&self.query) else {
+            let places = self.selected_places(source, budget).await?;
+            return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
+        };
+        if predicate.table.is_legal_hold() {
+            return Ok(self.admitted_data_rows(source, defined, budget).await?.into_iter()
+                .map(|(version, (row, _))| RowUnits { version, valid: row.valid, units: row.units }).collect());
+        }
+        let destinations = self.witness.footprint().membership_destinations();
+        let mut rows = crate::read::unit_row_units(source, defined, predicate, &unit, destinations.as_ref(), budget).await?;
+        rows.retain(|row| row.units.contains(&unit));
+        Ok(rows)
     }
 
     pub(crate) async fn admitted_data_rows<S: SectionSource>(

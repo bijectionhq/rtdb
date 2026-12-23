@@ -993,6 +993,28 @@ impl DurableSections<'_> {
         }
     }
 
+    /// The rows of `ranges` in the window of this read's owner, of which each holds what `holds` names.
+    async fn ranked_rows(
+        &self, def: &Defined, ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds, budget: &mut ReadBudget,
+    ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+        let table = def.def.table.table_ref();
+        let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
+        let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+        let mut rows = seek_rank_rows(
+            self.head, self.storage, &self.range, self.cut, self.scope, def, ranges, live_at, holds,
+            zone_map, Some(&mut local_stats), budget,
+        ).await?;
+        self.record_zone_map_stats(local_stats);
+        let fetched_rows: u64 = rows.iter().map(|g| g.len() as u64).sum();
+        self.record_base_table_access(local_stats.pages_decoded, fetched_rows, fetched_rows > 0);
+        if let Some(window) = self.owner_window {
+            for group in &mut rows {
+                group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
+            }
+        }
+        Ok(rows)
+    }
+
     fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
         self.table_zone_maps.clear();
         for predicate in queries.iter().flat_map(Query::predicates) {
@@ -1309,24 +1331,13 @@ impl SectionSource for DurableSections<'_> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
-        let table = def.def.table.table_ref();
-        let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
-        let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        let mut rows = seek_rank_rows(
-            self.head, self.storage, &self.range, self.cut, self.scope, def, ranges,
-            live_at.unwrap_or(self.cut.system_time), zone_map, Some(&mut local_stats), budget,
-        ).await?;
-        self.record_zone_map_stats(local_stats);
-        let fetched_rows: u64 = rows.iter().map(|g| g.len() as u64).sum();
-        self.record_base_table_access(local_stats.pages_decoded, fetched_rows, fetched_rows > 0);
-        if let Some(window) = self.owner_window {
-            for group in &mut rows {
-                group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
-            }
-        }
-        Ok(rows)
+        self.ranked_rows(def, ranges, live_at.unwrap_or(self.cut.system_time), Holds::Rows, budget).await
     }
 
+    async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget) -> Result<Vec<read::RowUnits>> {
+        Ok(self.ranked_rows(def, ranges, self.cut.system_time, Holds::Units, budget).await?.into_iter().flatten()
+            .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect())
+    }
 
     async fn primary_rows(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect,
@@ -1449,7 +1460,7 @@ fn shown_from(def: &Defined, valid: rtdb_typed::filter::ValidSelect, cut: Cut) -
 #[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
     head: &CapturedHead, storage: &DatabaseFiles, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
-    ranges: Vec<KeyRange>, live_at: Timestamp,
+    ranges: Vec<KeyRange>, live_at: Timestamp, holds: Holds,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
     stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     budget: &mut ReadBudget,
@@ -1462,7 +1473,7 @@ async fn seek_rank_rows(
     let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
         captured.head(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All,
         shown_from(def, rtdb_typed::filter::ValidSelect::All, cut), &|_| true, None, &mut budget.0,
-        zone_map, stats, typed_put(def, visibility, access), put_bytes,
+        zone_map, stats, holds.put(typed_put(def, visibility, access)), put_bytes,
     ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
@@ -1480,6 +1491,26 @@ async fn seek_rank_rows(
 }
 
 type TypedPut = (Row, Option<Basis>);
+
+/// What a seek of rows holds of each. Both decode the whole row, so a damaged one refuses either read.
+#[derive(Clone, Copy)]
+enum Holds {
+    Rows,
+    /// Everything but the columns.
+    Units,
+}
+
+impl Holds {
+    fn put<'a>(
+        self, whole: impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a,
+    ) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+        move |event| {
+            let mut put = whole(event)?;
+            if let (Self::Units, Some((row, _))) = (self, &mut put) { row.columns = BTreeMap::new(); }
+            Ok(put)
+        }
+    }
+}
 
 fn typed_put<'a>(
     defined: &'a Defined, visibility: Option<&'a Visibility>, access: RowAccess<'a>,
@@ -5997,6 +6028,13 @@ mod covering_scan_tests {
         let (source, defs) = open_typed_sections(
             &head, &files, res_out.cut, &scope, &BTreeSet::from([def.table.clone()]), &mut budget,
         ).await.unwrap();
+        let us = || vec![rtdb_typed::seek::place_rows(b"us")];
+        let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());
+        let rows = source.rows(&defs[&def.table], us(), None, &mut whole).await.unwrap().remove(0);
+        assert!(!rows.is_empty());
+        assert_eq!(source.row_units(&defs[&def.table], us(), &mut light).await.unwrap(), rows.into_iter()
+            .map(|(version, (row, _))| read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());
+        assert!(light.0.charged() < whole.0.charged(), "the columns are not held");
         let labels = BTreeSet::from([b"us".to_vec()]);
         let visibility = Visibility { column: "fat_blob".into() };
         for request in [&residual_q, &count_q] {

@@ -4924,7 +4924,7 @@ class TransactionShellTests(ShellCase):
     def test_unit_reads_never_fall_back_to_table_rows(self):
         for law, original, replacement in (
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
-             "let ranges = keys.map(|key| index::row_point(&key)).collect();", "let ranges = vec![index::whole_range()];"),
+             "keys.map(|key| index::row_point(&key)).collect()", "vec![index::whole_range()]"),
             ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
              "matches!(operators[*number], PageOperator::Scalar)\n                && !query.predicate.has_membership()",
              "matches!(operators[*number], PageOperator::Scalar | PageOperator::Units(_))\n                && !query.predicate.has_membership()"),
@@ -4949,6 +4949,8 @@ class TransactionShellTests(ShellCase):
              "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
              "if let Some(unit) = crate::read::query_unit(&self.query)", "if let Some(unit) = None"),
+            ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
+             "let Some(unit) = crate::read::query_unit(&self.query) else {", "let Some(unit) = None::<Vec<u8>> else {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 
@@ -5016,7 +5018,7 @@ class TransactionShellTests(ShellCase):
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse)",
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, None, reverse)"),
             ("primary Rows seek a bounded window after the storage key",
-             "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
+             "Some(version) => erasure.add_version(&table, version, &row.units, budget)?,",
              "Some(_) => erasure.add_units(&row, budget)?,"),
             ("primary Rows seek a bounded window after the storage key",
              "Self::Partial(cursor) => (Some(cursor), true),",

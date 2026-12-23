@@ -2116,6 +2116,41 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
 }
 
 #[test]
+fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_read() {
+    use rtdb_typed::read::SectionSource;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let body = "large ".repeat(1024);
+    apply(&mut db, 2, (0..40).map(|id| put(id, &body, &[b'u', id])).collect());
+    // A staged edit keeps the count from giving the versions itself.
+    let query = Query {
+        shape: Shape::Count, staged: rtdb_typed::query::Staged::new(Vec::new(), vec![(b"one".to_vec(), vec![99])]).unwrap(), ..text()
+    };
+    let data = &db.state.tables[&table()];
+    let answer = read::TypedAnswer {
+        def: data.def.def.clone().into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(40),
+        section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
+    };
+    let (cut, scope, erased) = (db.cut(), ReaderScope::Unrestricted, BTreeSet::new());
+    let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
+    let place = || vec![rtdb_typed::seek::place_rows(b"one")];
+    assert!(complete(source.rows(&data.def, place(), None, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
+
+    let recorded = complete(RecordedAnswer::record(
+        &source, &mut source::Budget::new(64 << 10), &BTreeMap::from([(table(), data.def.clone())]), cut, 0, &scope, &query, &answer,
+    )).unwrap().expect("a count of a named place is recorded");
+    for id in 0..40 {
+        let unit = UnitDigest::of(&[b'u', id]);
+        assert!(recorded.erasure().intersects(|closed| *closed == unit, |_, _| false), "the erase of row {id} ends the answer");
+    }
+    assert!(!recorded.erasure().intersects(|closed| *closed == UnitDigest::of(b"other"), |_, _| false));
+    for (version, _) in complete(source.rows(&data.def, place(), None, &mut source::Budget::new(usize::MAX))).unwrap().remove(0) {
+        assert!(recorded.erasure().intersects(|_| false, |_, held| *held == version));
+    }
+}
+
+#[test]
 fn protected_writes_need_a_live_generation_lease_but_retries_replay() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);

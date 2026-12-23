@@ -907,6 +907,7 @@ entity TypedRead {
     -- A transient match can trigger replay and still leave the final projected page and continuation equal.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.
+    -- Collecting its erasure premise holds the versions and units of the rows at its places and no column of them, so an answer does not refuse for the size of rows that it does not return.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
     -- A selection of every place takes such a write in the same way, so a row at a place that held none invalidates a witness that the engine admits for it.
