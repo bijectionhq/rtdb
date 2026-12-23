@@ -51,7 +51,7 @@ pub fn first_stop(erase: Option<u64>, drop: Option<u64>) -> Option<FeedStop> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     stop is None ==> out == (PageEnd::Answers { more: full }),
     stop is Some && (full || !empty) ==> out == (PageEnd::Answers { more: true }),
-    stop matches Some(stop) && !full && empty ==> out == (if stop.dropped { PageEnd::Dropped } else { PageEnd::Expired }),
+    stop matches Some(stop) ==> (!full && empty ==> out == (if stop.dropped { PageEnd::Dropped } else { PageEnd::Expired })),
 ))]
 pub fn page_end(stop: Option<FeedStop>, full: bool, empty: bool) -> PageEnd {
     match stop {
