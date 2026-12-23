@@ -63,7 +63,7 @@ pub enum ScalarId {
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
     LocalDate, LocalTime, LocalTimestamp,
-    DateTrunc, DateBin, Extract, Age, RangeBins, EpochNanosBe, SingleFieldInterval, MultiFieldInterval, AtTimeZone,
+    DateTrunc, DateBin, Extract, Age, RangeBins, EpochNanosBe, AtTimeZone,
     // Period
     Period, PeriodLower, PeriodUpper, LowerInf, UpperInf,
     PeriodContains, PeriodEquals, PeriodOverlaps,
@@ -135,7 +135,7 @@ impl ScalarId {
             S::CurrentTimezone => "current_timezone", S::LocalDate => "local_date", S::LocalTime => "local_time", S::LocalTimestamp => "local_timestamp",
             S::DateTrunc => "date_trunc", S::DateBin => "date_bin", S::Extract => "extract", S::Age => "age",
             S::RangeBins => "range_bins", S::EpochNanosBe => "epoch_nanos_be",
-            S::SingleFieldInterval => "single_field_interval", S::MultiFieldInterval => "multi_field_interval", S::AtTimeZone => "at_time_zone",
+            S::AtTimeZone => "at_time_zone",
             S::Period => "period", S::PeriodLower => "lower", S::PeriodUpper => "upper", S::LowerInf => "lower_inf", S::UpperInf => "upper_inf",
             S::PeriodContains => "contains", S::PeriodEquals => "equals", S::PeriodOverlaps => "overlaps",
             S::PeriodStrictlyContains => "strictly_contains", S::PeriodStrictlyOverlaps => "strictly_overlaps",

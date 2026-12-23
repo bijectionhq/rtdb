@@ -607,7 +607,7 @@ The decoded interval retains year-month, month-day-micro or month-day-nano metad
 Invalid literals fail during preparation with the original input and parser message in the SQL planning error, including in unused expressions and settings.
 The planner accumulates interval diagnostics in encounter order and constructs their error envelope before publishing a prepared statement.
 Query literal admission precedes group-expression replacement; HAVING, SELECT and GROUP BY retain the source planner's diagnostic order, including nested queries.
-The shared internal names `single_field_interval` and `multi_field_interval` are available through XTQL generic calls and remain outside SQL named-function syntax.
+The names `single_field_interval` and `multi_field_interval` are XTQL syntax for an interval cast and remain outside SQL named-function syntax.
 Numeric FLOOR and CEIL parser forms lower to the shared scalar evaluators.
 `tests/interval_constructors.rs` records the interval dialect boundary and literal qualifier checks.
 `tests/temporal_casts.rs` covers the original interval literal assertions and their prepared schema, Arrow output and RANGE stride.
