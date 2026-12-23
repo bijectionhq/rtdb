@@ -46,7 +46,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "append",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -63,7 +63,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "append",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -98,6 +98,11 @@
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "keep",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -114,7 +119,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "extend",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -131,7 +136,7 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "extend",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

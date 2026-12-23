@@ -42,6 +42,7 @@ pub fn the_first_equal_row_that_stands_is_taken<T: Copy>(
         }),
 {
     let mut search = Search { next: first, all };
+    proof { rows.its_chains_are_sound(); }
     let ghost bucket = search.left(rows.chains());
     let ghost mut passed: int = 0;
     loop

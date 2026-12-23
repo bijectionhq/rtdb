@@ -1122,7 +1122,7 @@ private theorem in_one_part {κ γ : Type} [DecidableEq κ] (x : γ) (k : κ) :
       try rfl
 
 /-- Rows that are split by a key and put together again are the same rows. -/
-private theorem parted {κ γ : Type} [DecidableEq κ] (key : γ → κ) (parts : List κ) (nodup : parts.Nodup) :
+theorem parted {κ γ : Type} [DecidableEq κ] (key : γ → κ) (parts : List κ) (nodup : parts.Nodup) :
     ∀ rows : List γ, (∀ x ∈ rows, key x ∈ parts) →
       (parts.flatMap fun p => rows.filter fun x => decide (key x = p)).Perm rows
   | [], _ => by

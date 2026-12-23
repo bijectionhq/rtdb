@@ -10,6 +10,11 @@ The [read subsystem](read.md) admits the catalog, snapshot and visibility used b
 
 An operator or optimizer rule owes one local law: the two sides denote the same answer to an observer that sees row order, multiplicity or only membership.
 Lean `RTDB.Query.Semantics` defines these three equalities (`Same`) and proves which operators carry each one upwards.
+Lean `RTDB.Query.Plan` gives a whole plan its meaning.
+A query without a total order has several answers, so a plan denotes the set of answers it allows (`Allows`).
+`Rule` lists rewrites with their conditions, and `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
+`Physical.Sound` is what the planner and the executor owe: a scan that names every row the predicate can admit, and parts that keep matching rows together.
+Lean `RTDB.Query.Splits` states once when an operator may run part by part (`Divides`) and proves it for hash joins, `GROUP BY`, `DISTINCT` and the set operations.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
 `INTERSECT ALL` keeps the smaller number of copies and `EXCEPT ALL` the difference (`count_intersectAll`, `count_exceptAll`), so both inputs matter as bags.
 `BatchSet` keeps each left row by `join_sides::keeps_member`, the decision of a semi or an anti join (`intersectAll_step`, `exceptAll_step`).

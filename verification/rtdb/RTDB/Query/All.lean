@@ -17,6 +17,7 @@ import RTDB.Query.PartitionedTopK
 import RTDB.Query.Precedence
 import RTDB.Query.Periods
 import RTDB.Query.Phantom
+import RTDB.Query.Plan
 import RTDB.Query.ProgressWait
 import RTDB.Query.RangeObservation
 import RTDB.Query.RankCutoff
@@ -29,6 +30,7 @@ import RTDB.Query.SearchVisibility
 import RTDB.Query.SearchWindows
 import RTDB.Query.Semantics
 import RTDB.Query.SharedPlans
+import RTDB.Query.Splits
 import RTDB.Query.TableSlugs
 import RTDB.Query.TypedRange
 import RTDB.Query.TypeJoin

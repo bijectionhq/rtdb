@@ -61,6 +61,11 @@
         {
           "file": "rust/crates/query-operators/src/take_once.rs",
           "function": "step",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]

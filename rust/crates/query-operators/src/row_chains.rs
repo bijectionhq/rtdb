@@ -86,6 +86,12 @@ impl<T> Runs<T> {
     /// `row` is the first of its key.
     pub closed spec fn starts(&self, row: int) -> bool { 0 <= row < self.last@.len() && self.last@[row] != END }
 
+    /// The rows of a sound index are sound.
+    pub proof fn its_chains_are_sound(self)
+        requires self.sound(),
+        ensures self.chains().sound(),
+    {}
+
     /// Each first row knows the end of its own walk, and no two walks share an end.
     pub closed spec fn sound(&self) -> bool {
         &&& self.rows.sound()
@@ -262,6 +268,8 @@ impl<T: Copy> Runs<T> {
     pub fn reserve(&mut self, more: usize) {
         self.rows.reserve(more);
         self.last.reserve(more);
+        #[cfg(verus_keep_ghost)]
+        proof! { the_ends_stay(*old(self), *self); }
     }
 
     #[inline]
@@ -299,7 +307,11 @@ impl<T: Copy> Runs<T> {
                 self.rows.ends(self.last@[other] as int) && self.rows.from(other).last() == self.last@[other]
                 && (other != row ==> old(self).starts(other) && self.last@[other] == old(self).last@[other]
                     && self.last@[other] < row) by {
-                if other != row { assert(old(self).starts(other) && old(self).rows.ends(old(self).last@[other] as int)); }
+                if other != row {
+                    assert(self.last@[other] == old(self).last@[other]);
+                    assert(old(self).starts(other));
+                    assert(old(self).rows.ends(old(self).last@[other] as int));
+                }
             }
         }
         Some(row)
@@ -359,7 +371,11 @@ impl<T: Copy> Runs<T> {
                 ==> #[trigger] final(self).chains().from(other) == old(self).chains().from(other),
             forall|other: int| #[trigger] final(self).starts(other) == old(self).starts(other),
     ))]
-    pub fn keep(&mut self, row: usize, item: T) { self.rows.keep(row, item); }
+    pub fn keep(&mut self, row: usize, item: T) {
+        self.rows.keep(row, item);
+        #[cfg(verus_keep_ghost)]
+        proof! { the_ends_stay(*old(self), *self); }
+    }
 
     /// The rows of an index that grows no more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures out == self.chains(), out.sound()))]
@@ -368,6 +384,27 @@ impl<T: Copy> Runs<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// An index whose walks and whose last rows are the same is as sound as before.
+proof fn the_ends_stay<T>(before: Runs<T>, now: Runs<T>)
+    requires
+        before.sound(), now.rows.sound(), now.last@ == before.last@, now.rows.count() == before.rows.count(),
+        forall|row: int| 0 <= row < before.rows.count() ==> #[trigger] now.rows.from(row) == before.rows.from(row),
+        forall|row: int| #[trigger] now.rows.ends(row) == before.rows.ends(row),
+    ensures now.sound(), forall|row: int| #[trigger] now.starts(row) == before.starts(row),
+{
+    assert forall|row: int| #[trigger] now.starts(row) implies {
+        &&& now.rows.ends(now.last@[row] as int)
+        &&& now.rows.from(row).last() == now.last@[row]
+    } by {
+        assert(before.starts(row));
+        assert(now.rows.from(row) == before.rows.from(row));
+    }
+    assert forall|a: int, b: int| #[trigger] now.starts(a) && #[trigger] now.starts(b) && a != b
+        implies now.last@[a] != now.last@[b] by {
+        assert(before.starts(a) && before.starts(b));
+    }
+}
 
 proof fn an_item_moves_no_link<T>(before: Seq<Row<T>>, now: Seq<Row<T>>, at: int)
     requires
