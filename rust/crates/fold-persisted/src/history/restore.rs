@@ -236,6 +236,7 @@ impl Definitions {
     pub(crate) fn restore(&mut self, cap: u64, changed: Basis) {
         self.tables = definitions_set_by(&self.tables, cap);
         self.changed = Some(changed);
+        self.typed = Default::default();
     }
 
 }

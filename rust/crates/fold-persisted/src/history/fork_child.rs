@@ -72,6 +72,7 @@ impl DbHead {
             }).collect();
             (table.clone(), Arc::new(history))
         }).collect();
+        index.definitions.typed = Default::default();
         next.with_inherited_fence_floors([])
     }
 
@@ -230,6 +231,7 @@ impl DbHead {
             definitions: Definitions {
                 tables: definitions, // (1)
                 changed: _, // (2)
+                typed: _, // (2): the child reads the definitions that it inherits
             },
             retention: Retention {
                 scoped: _, // (2)
@@ -343,7 +345,7 @@ impl DbHead {
                 inherited_undone: index.lineage.heritable_undone(),
                 inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh.lineage.clone()
             },
-            definitions: Definitions { tables: definitions, changed: None },
+            definitions: Definitions { tables: definitions, changed: None, ..Definitions::default() },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
             erasure: erasure_at_birth,

@@ -27,14 +27,14 @@ impl<'a> TransactionReads<'a> {
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
 
     /// The statement's read context, using the transaction's writes when supplied.
-    pub(super) fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp, side_indexes: Arc<rtdb_query::SideIndexes>) -> Result<Arc<QueryContext>> {
+    pub(super) async fn context_with(&self, writes: Option<&TransactionWrites<'_>>, time: Timestamp, side_indexes: Arc<rtdb_query::SideIndexes>) -> Result<Arc<QueryContext>> {
         let read = match writes {
             Some(writes) => self.read(writes)?,
             None => self.base.clone(),
         };
         let capture = DatabaseCapture::from_read(read, Arc::clone(&self.context.storage))?;
         let capture = OverlaidCapture::new(self.context.database.clone(), capture);
-        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, side_indexes, &self.visibility)
+        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, side_indexes, &self.visibility).await
     }
 
     /// Whether the read with the transaction’s own writes holds `table`.
@@ -43,7 +43,7 @@ impl<'a> TransactionReads<'a> {
     }
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context_with(Some(writes), time, Arc::clone(&self.context.side_indexes))?;
+        let context = self.context_with(Some(writes), time, Arc::clone(&self.context.side_indexes)).await?;
         if rtdb_effects::buggify!("resolve::delay_claim_read") {
             rtdb_effects::yield_now().await;
         }
@@ -57,7 +57,7 @@ impl<'a> TransactionReads<'a> {
             if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
             return Ok(None);
         }
-        let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::new(rtdb_query::SideIndexes::empty()))?;
+        let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::new(rtdb_query::SideIndexes::empty())).await?;
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::from_code(crate::errors::INSERT_TABLE, "Insert table disappeared from its ordered snapshot"))?;
         let columns = names.iter().copied().enumerate().map(|(index, name)| Field {

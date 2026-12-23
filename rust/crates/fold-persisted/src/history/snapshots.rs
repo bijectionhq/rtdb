@@ -554,7 +554,7 @@ impl Schema for Definitions {
             }
             SNAPSHOT.once(tables.insert(table, Arc::new(history)).is_none(), "a table")?;
         }
-        Ok(Self { tables, changed: snapshot.changed.map(|changed| basis(Some(changed))).transpose()? })
+        Ok(Self { tables, changed: snapshot.changed.map(|changed| basis(Some(changed))).transpose()?, ..Self::default() })
     }
 }
 

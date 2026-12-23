@@ -1,4 +1,15 @@
-use rtdb_value::{logical::LogicalType, ordered::StructFields};
+use rtdb_value::{logical::LogicalType, ordered::StructFields, value::Value};
+
+/// What a column that a later definition added to a typed table shows in the versions written before that definition.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Backfill {
+    /// The stored cell of the backfill. Never null.
+    pub value: Value,
+    /// The log position of the definition. A version written below it shows `value`.
+    pub added: u64,
+    /// Whether the definition forbids null, so that a version without the cell is one written before it.
+    pub required: bool,
+}
 
 pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))

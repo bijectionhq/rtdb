@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::{equal_columns, join_push, row_need};
+use crate::{backfill::passes_rows, equal_columns, join_push, row_need};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -616,7 +616,7 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
         RelationNode::Project { input: child, expressions }
         | RelationNode::Rename { input: child, expressions, .. }
         | RelationNode::Extend { input: child, expressions }
-            if expressions.iter().all(NamedExpr::is_positional) => {
+            if passes_rows(expressions) => {
             // A sibling output can fail even when the predicate reads only copies.
             let retains_child_fields = matches!(input.node(), RelationNode::Extend { .. });
             let mut replacements = BTreeMap::new();
@@ -1139,7 +1139,7 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     Ok(Arc::new(Relation::join(left, right, kind, condition)?))
 }
 
-// A positional BatchProject copies one output per input without running a scalar.
+// A positional BatchProject copies one output per input without running a scalar, and a shown backfill fails for no row.
 // Even an immutable computation can fail on a row discarded by OFFSET.
 fn fuse_bounds(relation: &Arc<Relation>, offset: &Option<Expr>, fetch: &Option<Expr>) -> Result<Arc<Relation>> {
     match relation.node() {
@@ -1153,7 +1153,7 @@ fn fuse_bounds(relation: &Arc<Relation>, offset: &Option<Expr>, fetch: &Option<E
         }
         RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
         | RelationNode::Extend { expressions, .. }
-            if expressions.iter().all(NamedExpr::is_positional) =>
+            if passes_rows(expressions) =>
             with_children(relation, |child| stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || fuse_bounds(child, offset, fetch))),
         _ => Ok(Arc::clone(relation)),
     }

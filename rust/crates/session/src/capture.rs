@@ -48,8 +48,8 @@ impl AdmittedQuery {
 }
 
 /// The engine's database over an admitted read, whose statements each open the tables they scan.
-pub fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
-    DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)
+pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
+    DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)?.with_backfills().await
 }
 
 /// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far, as the

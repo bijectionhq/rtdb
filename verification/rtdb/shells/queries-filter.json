@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/session/src/connection/attached_connection.rs"],
       "require": {
-        "held wire statements compare the admitted database before catalog opening": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, None, cancellation\\)\\.await\\?;\\s*if read\\.cut\\(\\)\\.basis\\.database_id\\(\\) != held\\.database_id\\(\\) \\{ return Err\\(catalog_not_admitted\\(\\)\\); \\}\\s*let snapshot = crate::admitted_snapshot\\(read, held\\.storage\\(\\)\\)\\?;\\s*let settings = ReadSettings::at\\(current_time, self\\.default_timezone\\(\\), authority\\.reader_scope\\(\\)\\.clone\\(\\), rtdb_query::DeliveryGuard::Unguarded\\(rtdb_query::Unguarded::Transport\\)\\);",
+        "held wire statements compare the admitted database before catalog opening": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, None, cancellation\\)\\.await\\?;\\s*if read\\.cut\\(\\)\\.basis\\.database_id\\(\\) != held\\.database_id\\(\\) \\{ return Err\\(catalog_not_admitted\\(\\)\\); \\}\\s*let snapshot = crate::admitted_snapshot\\(read, held\\.storage\\(\\)\\)\\.await\\?;\\s*let settings = ReadSettings::at\\(current_time, self\\.default_timezone\\(\\), authority\\.reader_scope\\(\\)\\.clone\\(\\), rtdb_query::DeliveryGuard::Unguarded\\(rtdb_query::Unguarded::Transport\\)\\);",
         "plain attached queries use the authorized scope": "let settings = basis\\.read_settings\\(authority\\.reader_scope\\(\\)\\.clone\\(\\), guard\\);"
       }
     },

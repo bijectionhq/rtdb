@@ -54,14 +54,14 @@ pub struct ResolveContext {
 
 impl ResolveContext {
     #[cfg(test)]
-    fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
+    async fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
-        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes), &DecisionVisibility::unrestricted())
+        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes), &DecisionVisibility::unrestricted()).await
     }
     /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `side_indexes`: across shards
     /// (SHARD-v1 §4), every shard's part.
-    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
-        let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
+    async fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
+        let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source).with_backfills().await?;
         let host = QueryHost { side_indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
         QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone, visibility.clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
@@ -264,7 +264,7 @@ mod tests {
 
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
         let probe = MemoryBudget::new(1 << 20);
-        let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).unwrap();
+        let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).await.unwrap();
         let bound = rtdb_sql::prepare_in(&source, &context.catalog, &Default::default(), &probe).unwrap().statement;
         let crate::lower::dml::Lowered::Assert { input, .. } = crate::lower::dml::statement(bound).unwrap() else { panic!("expected ASSERT relation"); };
         assert_eq!(probe.used_bytes(), 0);

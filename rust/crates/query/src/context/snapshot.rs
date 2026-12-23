@@ -2,6 +2,7 @@ use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::typed_backfill::{ReadBackfills, TableBackfills, may_define};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
 
@@ -23,6 +24,8 @@ pub struct DatabaseSnapshot {
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
+    /// What the typed definitions at each read's cut fill. Absent until [`Self::with_backfills`] reads it.
+    backfills: Option<Arc<[ReadBackfills]>>,
 }
 
 impl DatabaseSnapshot {
@@ -39,7 +42,7 @@ impl DatabaseSnapshot {
     ) -> Self {
         let scan_source = scan_factory(&storage);
         let basis = partitions.first().and_then(|part| temporal_basis_for_read(part.read()).ok());
-        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source }
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, backfills: None }
     }
 
     pub fn from_capture(
@@ -50,7 +53,7 @@ impl DatabaseSnapshot {
         let scan_source = scan_factory(&storage);
         let basis = Some(capture.basis());
         let partitions = vec![Partition::whole(capture.into_read())];
-        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source }
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, backfills: None }
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
@@ -61,6 +64,35 @@ impl DatabaseSnapshot {
     ) -> Result<Self> {
         let unloaded = admitted.unloaded(Arc::clone(&storage))?;
         Ok(Self { stage: ReadStage::Catalog { reopen_cap: admitted.cap(), admitted }, ..Self::from_capture(unloaded, scan_factory) })
+    }
+
+    /// Reads the backfills of the typed tables at each read's cut. A database that may hold a typed table binds none
+    /// without them.
+    pub async fn with_backfills(mut self) -> Result<Self> {
+        let read = match &self.stage {
+            ReadStage::Catalog { admitted, .. } => vec![Box::pin(admitted.backfills(&self.storage)).await?],
+            ReadStage::Opened(_) => {
+                let mut read = Vec::with_capacity(self.partitions.len());
+                for partition in &self.partitions { read.push(Box::pin(partition.read().backfills(&self.storage)).await?); }
+                read
+            }
+        };
+        self.backfills = Some(read.into());
+        Ok(self)
+    }
+
+    /// The backfills of `table` at this database's cut, lowered to the time that the statement reads at.
+    fn table_backfills(&self, table: &TableRef) -> Result<Arc<TableBackfills>> {
+        if !self.snapshots().any(|snapshot| may_define(snapshot, table)) { return Ok(Arc::default()); }
+        let read = self.backfills.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::BACKFILLS_UNREAD, "A typed table was bound before its definitions were read")
+        })?;
+        let cap = self.snapshots().filter_map(Snapshot::system_time_cap).min();
+        for read in read.iter() {
+            let backfills = read.of(table, cap)?;
+            if !backfills.is_empty() { return Ok(backfills); }
+        }
+        Ok(Arc::default())
     }
 
     /// Whether some partition serves less than every row: a read across shards, whose scans keep to each share and
@@ -108,7 +140,7 @@ impl DatabaseSnapshot {
     pub fn narrowed_to(&self, partition: &Partition) -> Option<Self> {
         let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
         Some(Self { partitions: vec![partition.clone()],
-            stage: ReadStage::Opened(self.basis()), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source) })
+            stage: ReadStage::Opened(self.basis()), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source), backfills: self.backfills.clone() })
     }
 
     /// A database with no partition, which holds no table.
@@ -146,6 +178,7 @@ impl DatabaseSnapshot {
         let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
         let mut opened = Self::from_capture(capture, self.scan_factory);
         opened.cap_partitions(*reopen_cap)?;
+        opened.backfills = self.backfills.clone();
         Ok(Some(opened))
     }
 
@@ -235,6 +268,16 @@ impl CatalogSnapshot {
     pub fn overlaid(capture: &crate::OverlaidCapture, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>) -> Self {
         let database = DatabaseSnapshot::from_capture(capture.capture().clone(), scan_factory);
         Self::holding(capture.database().to_owned(), BTreeMap::from([(capture.database().to_owned(), database)]), true)
+    }
+
+    /// Reads the backfills of every database held.
+    pub async fn with_backfills(mut self) -> Result<Self> {
+        let mut databases = BTreeMap::new();
+        for (name, database) in self.databases.iter() {
+            databases.insert(name.clone(), database.clone().with_backfills().await?);
+        }
+        self.databases = Arc::new(databases);
+        Ok(self)
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
@@ -351,6 +394,12 @@ impl CatalogSnapshot {
                         part.table_schema_allocation_bound(database, table)?
                     };
                     bytes.checked_add(schema).ok_or_else(overflow)
+                }).and_then(|bytes| {
+                    if declarations_only { return Ok(bytes); }
+                    snapshot.table_backfills(table)?.iter().try_fold(bytes, |bytes, (name, backfill)| {
+                        bytes.checked_add(4096).and_then(|bytes| bytes.checked_add(name.len().checked_mul(4)?))
+                            .and_then(|bytes| bytes.checked_add(backfill.value.retained_bytes().ok()?.checked_mul(4)?)).ok_or_else(overflow)
+                    })
                 })?
         };
         let reservation = memory.reserve(bytes)?;
@@ -425,7 +474,9 @@ impl CatalogSnapshot {
         let columns = columns.unwrap_or_default();
         binding.oid = oid;
         binding.columns = columns;
-        Ok(Some(binding))
+        // A reader who may see only the declarations sees none of the table's values.
+        if declarations_only { return Ok(Some(binding)); }
+        Ok(Some(binding.with_backfills(&*self.database(database)?.table_backfills(table)?)))
     }
 }
 

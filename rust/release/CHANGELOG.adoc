@@ -547,6 +547,12 @@ Both used to take another instant.
 
 Rows:
 
+* SQL and XTQL show the backfill of a typed column in each row written before the define that added the column, and showed null.
+`WHERE`, joins, aggregates and `INSERT ... SELECT` read the same value, also before any row stores the column.
+A required column of this kind is declared without null in the Arrow schema and in Describe.
+A read at a cut before the define shows no backfill.
+The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and follows that feed must apply the backfill itself, or follow the typed feed.
+Compute again: copies and totals that a statement took from such a column.
 * A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
 * A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
 * A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.

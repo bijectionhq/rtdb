@@ -1738,9 +1738,9 @@ Full images retain sparse null semantics and stay separate from projections even
 A hosted scan carries its table and scope's union of filter and requested fields through stored cell decoding.
 The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.
 An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
-Only typed reads, guards, indexes and this feed read a backfill.
-SQL and the `rtdb.v1` feed give the stored cells, so in both a version older than the column has no value there.
-[A proposal](sql-backfill-proposal.md) says how SQL could read it.
+Typed reads, guards, indexes, this feed, SQL and XTQL read a backfill.
+The `rtdb.v1` feed gives the stored cells, so a version older than the column has no value there.
+[How SQL reads it](sql-backfill-proposal.md) says where the definitions come from and what a filter costs.
 A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.

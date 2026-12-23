@@ -1570,7 +1570,7 @@ fn infallible(expression: &Expr) -> bool {
             let (first, second) = (left.data_type(), right.data_type());
             matches!(kinds(&first), Kinds::Identical) && plain_type(&first) == plain_type(&second) && infallible(left) && infallible(right)
         }
-        _ => false,
+        _ => crate::backfill::shows_backfill(expression),
     }
 }
 

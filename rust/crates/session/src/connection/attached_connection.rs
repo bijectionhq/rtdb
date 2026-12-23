@@ -160,7 +160,7 @@ impl Node {
     ) -> Result<crate::StatementAdmission> {
         let (held, authority) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
-        let snapshot = crate::admitted_snapshot(read, held.storage())?;
+        let snapshot = crate::admitted_snapshot(read, held.storage()).await?;
         let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Transport));
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
     }
