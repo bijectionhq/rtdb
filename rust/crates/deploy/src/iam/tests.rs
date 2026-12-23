@@ -46,7 +46,7 @@ fn only_control_can_write_route_state_and_name_bindings_remain_cell_create_only(
 
     for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
         ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference, ControlFamily::FounderAuthority, ControlFamily::FounderTrust, ControlFamily::ReservationLimits,
-        ControlFamily::StoreAdmission]
+        ControlFamily::StoreAdmission, ControlFamily::PoolClockStatement]
     {
         let declaration = family.declaration();
         assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin), "{family:?}");

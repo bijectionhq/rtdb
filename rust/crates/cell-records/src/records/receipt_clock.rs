@@ -37,6 +37,14 @@ pub(super) struct ReceiptClock {
     pending: Option<Publication>,
 }
 
+/// The registered bounds of one pool, for its nodes to read. A pool's registered bounds only join, so what this says stays
+/// true however old it is, and a node that it covers has nothing to register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PoolClockStatement {
+    bounds: ValidatedClockBounds,
+}
+
 const CLOCK_HELP_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn busy() -> Anomaly {
@@ -159,6 +167,29 @@ impl ControlRecords {
         }
         Ok(bounds)
     }
+
+    fn pool_clock_statements(&self) -> Register<PoolClockStatement> {
+        self.store().family(ControlFamily::PoolClockStatement.declaration())
+    }
+
+    /// Copies `registered`, which [`Self::acquire_pool_policy`] answered for `pool`, to where the pool's nodes may read it.
+    /// The registration has landed by then, so the copy never says more than Control holds. Copies join, so a late one
+    /// takes nothing back.
+    pub async fn state_pool_clock(&self, cell: &Cell, pool: &Pool, registered: ValidatedClockBounds) -> Result<()> {
+        let key = ControlFamily::PoolClockStatement.key(cell.as_str(), &[pool.as_str()])?;
+        self.pool_clock_statements().cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
+            let stated = current.map(|statement| statement.bounds);
+            if stated.is_some_and(|stated| stated.covers(registered)) { return Ok(None); }
+            Ok(Some(PoolClockStatement { bounds: stated.map_or(registered, |stated| stated.join(registered)) }))
+        }).await?.or_contended(&key)?;
+        Ok(())
+    }
+
+    /// Bounds that Control holds for `pool` at least. `None` says nothing about what it holds.
+    pub async fn stated_pool_clock(&self, cell: &Cell, pool: &Pool) -> Result<Option<ValidatedClockBounds>> {
+        let key = ControlFamily::PoolClockStatement.key(cell.as_str(), &[pool.as_str()])?;
+        Ok(self.pool_clock_statements().read(&key).await?.map(|statement| statement.value.bounds))
+    }
 }
 
 #[cfg(test)]
@@ -170,6 +201,24 @@ mod tests {
 
     fn wide() -> ValidatedClockBounds {
         ValidatedClockBounds::new(logkeeper_contract::ClockBounds::new(120_000_000, 120_000_000, 500).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_narrower_policy_narrows_neither_the_registration_nor_its_copy() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (cell, pool, narrow) = (Cell::new("c"), Pool::new("p"), ValidatedClockBounds::DEFAULT);
+        records.acquire_cell_policy(&cell, narrow).await.unwrap();
+        assert_eq!(records.stated_pool_clock(&cell, &pool).await.unwrap(), None);
+        for (asked, stands) in [(narrow, narrow), (wide(), wide()), (narrow, wide())] {
+            let registered = records.acquire_pool_policy(&cell, &pool, asked).await.unwrap();
+            assert_eq!(registered, stands);
+            records.state_pool_clock(&cell, &pool, registered).await.unwrap();
+            assert_eq!(records.pool_sweep_policy_floor(&cell, &pool).await.unwrap(), Some(stands));
+            assert_eq!(records.stated_pool_clock(&cell, &pool).await.unwrap(), Some(stands));
+        }
+        records.state_pool_clock(&cell, &pool, narrow).await.unwrap();
+        assert_eq!(records.stated_pool_clock(&cell, &pool).await.unwrap(), Some(wide()), "a late copy takes nothing back");
+        assert_eq!(records.stated_pool_clock(&cell, &Pool::new("other")).await.unwrap(), None);
     }
 
     #[tokio::test]

@@ -600,7 +600,7 @@ These stand still:
 | What | What users see |
 | --- | --- |
 | A commit under a client's retry key, and the question how such a commit ended (`BindReceiptBirth`, `ReadReceiptBirth`) | The request is refused as unavailable, with `prior use unknown`. Nothing is written. The caller repeats it under the same key. |
-| The start of a node (`RegisterReceiptPolicy`) | A new or restarted node ends with an error before it serves, and is started again until Control answers. The pool runs on the nodes that it has. When all of them restart, the pool is down until Control is back. |
+| The first start of a node in a pool, and the first one with a wider clock policy (`RegisterReceiptPolicy`) | The node ends with an error before it serves, and is started again until Control answers. Every other node starts without Control: it reads in `pool-clock-statement` that Control already waits for its policy. |
 | A new database and the attach of a fork (`CreatePlaced`, `ClaimRoute`, `AttachPlaced`) | The call is refused or its outcome stays unknown. The caller repeats it. |
 | A move to another pool, and the balance between the pools of a class | A database that is under way stays stopped, with `rtdb.multi/move-in-flight`. |
 | The route of the successor of a declared loss (`SucceedRoute`) | The declaration does not finish. The caller repeats it. |
@@ -608,7 +608,7 @@ These stand still:
 | The last registers of a dropped database, and expired key births | Nothing. `RtdbDueOverdue` (`dispose`) and `RtdbKeyBirthsLate` tell an operator after an hour. |
 | The reports of an unfinished rebuild, attach or balance | Nobody is told. |
 
-How a node could start, and a client's key be answered, without Control is a [proposal](control-outage-proposal.md), and nothing in it is built.
+Why a node starts without Control, and what could still be done for the keys of clients, is told in [a page of its own](control-outage-proposal.md).
 
 `RtdbPoolSilent` tells an operator when no control replica sends metrics, so an hour without Control does not pass unseen.
 

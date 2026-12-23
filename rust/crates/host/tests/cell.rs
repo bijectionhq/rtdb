@@ -1994,6 +1994,22 @@ async fn an_awake_due_ends_only_after_the_live_node_that_the_head_names_writes_a
     second.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_of_a_registered_pool_starts_and_serves_without_control() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    first.put(db, &[(1, "before")]).await.unwrap();
+    cell.kill_control().await;
+    first.kill().await;
+
+    let second = cell.start_node().await.expect("the pool's clock bounds are stated");
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+    assert_eq!(second.session(db).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "before")]));
+    assert!(cell.start_node_in(OTHER_POOL).await.is_err(), "a pool that never registered needs Control");
+    second.kill().await;
+}
+
 // Rows that expire in a database whose writer died and that nobody asks for.
 // Setup: the first node writes a row that expires in an hour, and its next visit of the seat arms the due. Then it dies.
 // Actions and assertions: the due fires on the second node, which seats a writer. The due then waits for the row again.

@@ -522,6 +522,13 @@ impl Cell {
     }
 
 
+    /// Ends the Control process, and no other starts.
+    pub async fn kill_control(&self) {
+        let control = self.control.get().expect("a node started");
+        control.process.kill();
+        control.process.lifecycle().stopped().await;
+    }
+
     pub async fn create(&self, name: &str, owner: &Node) -> Result<Db> {
         use rtdb_cell::admin::{Reply, Request};
         use rtdb_domain::{names::CellName, tenant::TenantSelectors};

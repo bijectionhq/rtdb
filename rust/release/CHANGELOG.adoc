@@ -683,6 +683,13 @@ When that node was full, was stopping itself or had died, nobody served the data
 It now asks the next node.
 It does so after 10 seconds as well when the first node does not answer.
 
+=== A node starts while Control is away
+
+A new or restarted node had to register its clock policy with Control before it served, so a pool whose nodes all restarted during an outage of Control stayed down.
+Now Control copies what it registered for a pool to where the nodes of the cell may read it, and a node whose policy the copy covers starts without asking.
+The first node of a pool, and the first one with a wider clock policy, still need Control.
+A pool has no copy until one of its nodes starts with this release while Control is up.
+
 === A process that stops names what holds it
 
 A process waited without a bound for its parts to stop, and its container was then killed without a word about which one hung.

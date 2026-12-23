@@ -238,10 +238,12 @@ pub enum ControlFamily {
     UnbornBirth,
     /// Who ordered the replacement of one KEK generation of a pool. Control alone reads and writes it.
     PoolKekOrder,
+    /// What Control waits for in one pool before it deletes expired receipts, copied to where nodes may read it.
+    PoolClockStatement,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 56] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -297,6 +299,7 @@ impl ControlFamily {
         Self::EndedDatabase,
         Self::UnbornBirth,
         Self::PoolKekOrder,
+        Self::PoolClockStatement,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -389,6 +392,7 @@ impl ControlFamily {
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
             Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
+            Self::PoolClockStatement => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
         }
     }
 

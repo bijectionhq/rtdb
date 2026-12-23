@@ -598,7 +598,11 @@ impl ControlPlane {
         let cell = self.desk.cell();
         records.require_active_authority_cut(cell).await?;
         let required = bounds.join(self.acquire_clock_policy().await?);
-        records.acquire_pool_policy(cell, &pool, required).await?;
+        let registered = records.acquire_pool_policy(cell, &pool, required).await?;
+        // The node needs the registration alone. Without the copy its next start asks again.
+        if let Err(error) = records.state_pool_clock(cell, &pool, registered).await {
+            tracing::warn!(pool = pool.as_str(), code = %error.code.name, "The registered clock bounds of a pool are not copied for its nodes");
+        }
         Ok(())
     }
 

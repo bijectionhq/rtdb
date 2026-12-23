@@ -73,8 +73,17 @@ impl ControlLifecycleClient {
         }
     }
 
+    /// Makes Control wait for `bounds` in this node's pool. It is not asked where its own statement already says so: the bounds
+    /// that it holds never shrink. A statement that is missing, narrower or cannot be read decides nothing.
     pub(crate) async fn register_receipt_policy(&self, bounds: ValidatedClockBounds) -> Result<()> {
-        let cell = self.dialer.identity().scope().cell;
+        let scope = self.dialer.identity().scope();
+        let pool = rtdb_cell_records::pool_name::data_pool(scope.pool())?;
+        let cell = scope.cell;
+        match self.records.stated_pool_clock(&Cell::new(cell.to_string()), &pool).await {
+            Ok(Some(stated)) if stated.covers(bounds) => return Ok(()),
+            Ok(_) => {}
+            Err(error) => tracing::warn!(code = %error.code.name, "The registered clock bounds of this pool cannot be read; Control is asked"),
+        }
         match self.ask_ranked(ControlRank::Reclamation(cell.as_str()), peer::Request::RegisterReceiptPolicy(bounds)).await? {
             Answer::Done => Ok(()),
             other => Err(unexpected_control_answer(&other)),

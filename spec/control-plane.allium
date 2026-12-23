@@ -126,6 +126,10 @@
 -- Live data-pool nodes supply validated X-7 keeper witnesses (`ForkTimeWitness`, carrying both per-answer `policy_floor` and fleet `effective_bounds`) via `ReclaimReceiptBirths` routed through `ControlRank::Reclamation` and `LifecycleRead::ForkTime` via `KeeperTime::witness_scope_for_policy`, including when zero databases, writers, forks, or installations remain, and never a host wall clock.
 -- After activating its authority cut and before serving, Control joins deployment.keepers.clockBounds from ControlSections into the nondeletable ReceiptSweep/clock register.
 -- Before serving or advertising, a data node registers its configured PoolLog policy through RegisterReceiptPolicy on the authenticated cell channel.
+-- After a registration landed, Control copies the pool's registered bounds into the cell-admin register pool-clock-statement, which nodes read and only Control writes.
+-- The registered bounds and the copy only join, so the copy never says more than Control holds, however old it is.
+-- A node whose policy the copy covers registers nothing and starts without Control; a missing, narrower or unreadable copy means that it asks.
+-- An authority incarnation that starts from empty registers must first remove the copies.
 -- Control derives the target pool from the certificate and joins its policy with the cell requirement and all prior registrations for this pool.
 -- The resulting pool sweep row exists even without a witness, a watermark, a database or any remaining pool members.
 -- NoWitness carries the target requirement on both paths and can acquire policy without creating time evidence.
