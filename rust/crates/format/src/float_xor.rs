@@ -22,136 +22,33 @@ use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bit_stream;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod value_stream;
 mod window_step;
-use bit_stream::{BitReader, BitWriter};
-use window_step::{Coded, Window, kept, opened, step};
-
-/// A streaming encoder of one `f64` value stream.
-pub struct XorFloatEncoder {
-    out: BitWriter,
-    previous: Option<u64>,
-    window: Option<Window>,
-    count: usize,
-}
-
-impl Default for XorFloatEncoder {
-    fn default() -> Self { Self::new() }
-}
-
-impl XorFloatEncoder {
-    pub fn new() -> Self { Self { out: BitWriter::new(), previous: None, window: None, count: 0 } }
-
-    /// The number of values pushed.
-    pub fn len(&self) -> usize { self.count }
-
-    pub fn is_empty(&self) -> bool { self.count == 0 }
-
-    /// Appends `value`, by its bit pattern.
-    pub fn push(&mut self, value: f64) { self.push_bits(value.to_bits()); }
-
-    /// Appends the value whose IEEE-754 bit pattern is `bits`.
-    pub fn push_bits(&mut self, bits: u64) {
-        self.count += 1;
-        let Some(previous) = self.previous.replace(bits) else {
-            self.out.write(bits, 64);
-            return;
-        };
-        match step(self.window, bits ^ previous) {
-            Coded::Same => self.out.write(0, 1),
-            Coded::Kept(window, bits) => {
-                self.out.write(0b10, 2);
-                self.out.write(bits, window.len());
-            }
-            Coded::Opened(window, bits) => {
-                self.out.write(0b11, 2);
-                self.out.write(window.leading, 5);
-                self.out.write(window.len() - 1, 6);
-                self.out.write(bits, window.len());
-                self.window = Some(window);
-            }
-        }
-    }
-
-    /// The encoded stream.
-    pub fn finish(self) -> Vec<u8> { self.out.finish() }
-}
+use value_stream::{Misread, read_values, write_values};
 
 /// The encoded stream of `values`.
 pub fn encode(values: &[f64]) -> Vec<u8> {
-    let mut encoder = XorFloatEncoder::new();
-    for &value in values { encoder.push(value); }
-    encoder.finish()
-}
-
-/// A streaming decoder of `count` values from one encoded stream, yielding each value's bits as they are reached.
-pub struct XorFloatDecoder<'a> {
-    input: BitReader<'a>,
-    left: usize,
-    previous: Option<u64>,
-    window: Option<Window>,
-}
-
-impl<'a> XorFloatDecoder<'a> {
-    pub fn new(bytes: &'a [u8], count: usize) -> Self {
-        Self { input: BitReader::new(bytes), left: count, previous: None, window: None }
-    }
-
-    /// The number of values not yet decoded.
-    pub fn remaining(&self) -> usize { self.left }
-
-    fn read(&mut self, count: u64) -> Result<u64> {
-        self.input.read(count).ok_or_else(|| corrupt("it ends inside a value"))
-    }
-
-    /// The next value's bits.
-    pub fn next_bits(&mut self) -> Result<Option<u64>> {
-        if self.left == 0 { return Ok(None); }
-        self.left -= 1;
-        let bits = match self.previous {
-            None => self.read(64)?,
-            Some(previous) => previous ^ self.next_xor()?,
-        };
-        self.previous = Some(bits);
-        Ok(Some(bits))
-    }
-
-    fn next_xor(&mut self) -> Result<u64> {
-        if self.read(1)? == 0 { return Ok(0); }
-        if self.read(1)? == 0 {
-            let window = self.window.ok_or_else(|| corrupt("a value reuses a window none opened"))?;
-            let bits = self.read(window.len())?;
-            return kept(window, bits).ok_or_else(|| corrupt("a changed value carries no changed bit"));
-        }
-        let leading = self.read(5)?;
-        let len = self.read(6)? + 1;
-        let window = Window::named(leading, len).ok_or_else(|| corrupt("a window is wider than a value"))?;
-        let bits = self.read(len)?;
-        let xor = opened(self.window, window, bits)
-            .ok_or_else(|| corrupt("a window is not the one that its value opens"))?;
-        self.window = Some(window);
-        Ok(xor)
-    }
-
-    pub(crate) fn finish(self) -> Result<()> {
-        if self.left != 0 { return Err(corrupt("values remain unread")); }
-        if self.input.has_spare_byte() { return Err(corrupt("bytes follow its last value")); }
-        if self.input.has_set_padding() { return Err(corrupt("a padding bit is set")); }
-        Ok(())
-    }
+    write_values(&values.iter().map(|value| value.to_bits()).collect::<Vec<_>>())
 }
 
 /// The `count` values of the encoded stream `bytes`; refuses a stream that is not their canonical encoding.
 pub fn decode(bytes: &[u8], count: usize) -> Result<Vec<f64>> {
-    // A value takes at least one bit, so a count the bytes cannot carry is refused before it is allocated.
-    if count.saturating_sub(64).div_ceil(8) > bytes.len() { return Err(corrupt("its value count exceeds its bytes")); }
-    let mut out = Vec::with_capacity(count);
-    let mut decoder = XorFloatDecoder::new(bytes, count);
-    while let Some(bits) = decoder.next_bits()? { out.push(f64::from_bits(bits)); }
-    decoder.finish()?;
-    Ok(out)
+    let values = read_values(bytes, count).map_err(misread)?;
+    Ok(values.into_iter().map(f64::from_bits).collect())
 }
 
-fn corrupt(message: &str) -> Anomaly {
+fn misread(why: Misread) -> Anomaly {
+    let message = match why {
+        Misread::Count => "its value count exceeds its bytes",
+        Misread::Truncated => "it ends inside a value",
+        Misread::Unopened => "a value reuses a window none opened",
+        Misread::Unchanged => "a changed value carries no changed bit",
+        Misread::Wide => "a window is wider than a value",
+        Misread::Loose => "a window is not the one that its value opens",
+        Misread::Spare => "bytes follow its last value",
+        Misread::Padding => "a padding bit is set",
+    };
     crate::errors::XOR_FLOAT_STREAM.because(format_args!("A Gorilla XOR float stream is malformed: {message}"))
 }
 
@@ -164,9 +61,6 @@ mod tests {
     fn round_trip(values: &[f64]) -> Vec<u8> {
         let bytes = encode(values);
         assert_eq!(bits(&decode(&bytes, values.len()).unwrap()), bits(values), "every bit pattern survives");
-        let mut decoder = XorFloatDecoder::new(&bytes, values.len());
-        for &value in values { assert_eq!(decoder.next_bits().unwrap(), Some(value.to_bits())); }
-        assert_eq!(decoder.next_bits().unwrap(), None);
         bytes
     }
 
@@ -230,24 +124,5 @@ mod tests {
         let mut padded = encode(&[1.0, 1.0]);
         *padded.last_mut().unwrap() |= 1;
         assert_eq!(code(decode(&padded, 2)), crate::errors::XOR_FLOAT_STREAM.code(), "a set padding bit");
-
-        let mut reopened = BitWriter::new();
-        reopened.write(1.0f64.to_bits(), 64);
-        let Coded::Opened(window, first) = step(None, 1.0f64.to_bits() ^ 3.0f64.to_bits()) else { panic!("a change opens a window") };
-        for _ in 0..2 {
-            reopened.write(0b11, 2);
-            reopened.write(window.leading, 5);
-            reopened.write(window.len() - 1, 6);
-            reopened.write(first, window.len());
-        }
-        assert_eq!(code(decode(&reopened.finish(), 3)), crate::errors::XOR_FLOAT_STREAM.code(), "a window opened where the open one fits");
-
-        let mut loose = BitWriter::new();
-        loose.write(0, 64);
-        loose.write(0b11, 2);
-        loose.write(0, 5);
-        loose.write(63, 6);
-        loose.write(1, 64);
-        assert_eq!(code(decode(&loose.finish(), 2)), crate::errors::XOR_FLOAT_STREAM.code(), "a window wider than its value's bits");
     }
 }

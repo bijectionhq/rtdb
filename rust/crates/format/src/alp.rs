@@ -270,17 +270,8 @@ fn scan(
                 }
             }
             Encoding::Xor => {
-                let mut decoder = float_xor::XorFloatDecoder::new(page, n);
-                for i in 0..hi {
-                    let bits = decoder
-                        .next_bits()?
-                        .ok_or_else(|| damaged("Missing XOR value"))?;
-                    if i >= lo {
-                        visit(Run::Float(f64::from_bits(bits)));
-                    }
-                }
-                if hi == n {
-                    decoder.finish()?;
+                for &value in float_xor::decode(page, n)?.iter().take(hi).skip(lo) {
+                    visit(Run::Float(value));
                 }
             }
             Encoding::Decimal => {
@@ -379,6 +370,20 @@ mod tests {
         assert_eq!(round_trip(&random)[12], RAW);
         let repeated: Vec<_> = random.iter().flat_map(|&v| [v; 4]).collect();
         assert_eq!(round_trip(&repeated)[12], XOR);
+    }
+
+    #[test]
+    fn a_damaged_xor_page_is_refused_for_each_of_its_rows() {
+        let stream = |xor: &[u8]| {
+            let mut out = [&MAGIC[..], &2u64.to_le_bytes()].concat();
+            write_page(&mut out, Encoding::Xor, xor);
+            seal(out)
+        };
+        let mut xor = float_xor::encode(&[1.5, 1.5]);
+        assert_eq!(AlpBlock::selected(&stream(&xor), 2, 0..1).unwrap(), [1.5]);
+        *xor.last_mut().unwrap() |= 1;
+        assert!(AlpBlock::selected(&stream(&xor), 2, 0..1).is_err());
+        assert!(AlpBlock::selected(&stream(&xor), 2, 1..2).is_err());
     }
 
     #[test]
