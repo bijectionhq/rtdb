@@ -108,6 +108,24 @@ async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compac
 }
 
 #[tokio::test]
+async fn an_order_reads_only_its_range_and_ranks_a_row_by_its_versions_in_the_range() {
+    const AFTER: &str = "SELECT _id FROM orders FOR ALL VALID_TIME WHERE customer > ? ORDER BY customer DESC LIMIT 2";
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    indexed_orders(&placed, &mut session).await;
+    commit(&mut session, "INSERT INTO orders RECORDS {_id: 20, customer: 'd', priority: 1}, {_id: 21, customer: 'c', priority: 1}, {_id: 22, customer: 'e', priority: 1}, {_id: 23, priority: 1}").await;
+    commit(&mut session, "UPDATE orders FOR PORTION OF VALID_TIME FROM DATE '2100-01-01' SET customer = 'a' WHERE _id = 22").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    for (after, expected) in [("b", vec![22, 20]), ("d", vec![22]), ("e", vec![])] {
+        assert_eq!(ids(session.query_sql(AFTER, vec![Value::Utf8(after.into())]).await.unwrap()).await, expected, "after {after}");
+    }
+    assert!(ids(session.query_sql(AFTER, vec![Value::Null]).await.unwrap()).await.is_empty());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn an_erased_indexed_row_never_appears_through_the_index() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();

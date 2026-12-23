@@ -147,14 +147,16 @@ impl ClaimProvider for OrderedClaimProvider {
             let Some(lead) = declaration.columns.first() else {
                 continue;
             };
+            let predicate = find_conjunct(context.predicates, |expr| extract_ordered_predicate(expr, lead, context));
+            let payload = predicate.as_ref().map_or_else(|| OrderedClaimPayload::FullOrder.encode(), OrderedClaimPayload::encode);
             if let Some([first, ..]) = context.order_by
                 && let Expr::Column { id, .. } = &first.expr
                 && context.column_name(*id) == Some(lead.as_str())
             {
-                claims.push(claim(declaration, ordered_shape(first), 12, OrderedClaimPayload::FullOrder.encode()));
+                claims.push(claim(declaration, ordered_shape(first), 12, payload.clone()));
             }
-            if let Some(payload) = find_conjunct(context.predicates, |expr| extract_ordered_predicate(expr, lead, context)) {
-                claims.push(claim(declaration, ClaimShape::Narrow, 30, payload.encode()));
+            if predicate.is_some() {
+                claims.push(claim(declaration, ClaimShape::Narrow, 30, payload));
             }
         }
         claims
@@ -533,6 +535,49 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn an_order_with_a_range_on_its_leading_column_claims_only_the_range() {
+        use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
+        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+
+        let table = TableRef::new("public", "scores");
+        let field = |id, name: &str, scalar| Field {
+            id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(scalar),
+        };
+        let columns = vec![field(0, "score", ScalarType::I64), field(1, "extra", ScalarType::I64), field(2, "ratio", ScalarType::F64)];
+        let binding = TableBinding::new(
+            QualifiedTable { database: "rtdb".into(), table: table.clone() }, None,
+            columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect::<StructFields<_>>(),
+        );
+        let after = |column: usize, bound| Expr::Binary {
+            op: BinaryOp::Gt, left: Box::new(columns[column].expression()), right: Box::new(Expr::Literal(bound)),
+        };
+        let claimed = |leading: usize, predicates: &[Expr]| {
+            let declaration = IndexDeclaration {
+                table: table.clone(), name: "by_leading".into(), kind: ORDERED_KIND,
+                columns: vec![columns[leading].name.clone(), "_id".into()],
+                partition_columns: Vec::new(), generation: 1, spec: vec![1],
+            };
+            let order = [SortExpr { expr: columns[leading].expression(), descending: false, nulls_first: false }];
+            let claims = OrderedClaimProvider.propose(&ClaimContext {
+                table: &binding, columns: &columns, predicates, order_by: Some(&order), top_k: None,
+                declarations: std::slice::from_ref(&declaration),
+            });
+            let ordered = claims.iter().find(|claim| matches!(claim.shape, ClaimShape::Ordered { .. })).unwrap();
+            OrderedClaimPayload::decode(&ordered.payload).unwrap()
+        };
+        let range = |family, atom| OrderedClaimPayload::Predicate { op: Comparison::Gt, family, bound: Fixed::Literal(atom) };
+        assert_eq!(claimed(0, &[after(0, Value::I64(5))]), range(Family::Integer, Atom::Integer(5)));
+        assert_eq!(claimed(0, &[]), OrderedClaimPayload::FullOrder);
+        assert_eq!(claimed(0, &[after(1, Value::I64(5))]), OrderedClaimPayload::FullOrder, "a range on another column");
+        assert_eq!(claimed(0, &[after(0, Value::F64(5.0))]), OrderedClaimPayload::FullOrder, "another kind of number");
+        assert_eq!(claimed(0, &[after(0, Value::Null)]), OrderedClaimPayload::FullOrder);
+        for unbounded in [0.0, -0.0, f64::NAN] {
+            assert_eq!(claimed(2, &[after(2, Value::F64(unbounded))]), OrderedClaimPayload::FullOrder, "{unbounded}");
         }
     }
 

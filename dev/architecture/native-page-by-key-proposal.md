@@ -1,6 +1,6 @@
 # Proposal: native query pages that continue by key
 
-**This is a proposal. None of it is built.** It was written on 2026-12-23 from the source.
+**This is a proposal. Only the range in the ordered claim, named at the end, is built.** It was written on 2026-12-23 from the source.
 Costs are counted from the source and not measured.
 
 ## What happens today
@@ -16,7 +16,7 @@ A page that continues by key replaces the skip and the digest with a cut: only r
 **The cut alone does not remove the square.**
 Rows lie in the order of a keyed hash of `_id`, so no scan is ordered by a value, and each page still scans the table.
 The cut saves the full sort, because a page needs only its first `n` rows, and it saves the digest.
-An ordered index does not help yet, because the claim for a whole order reads every entry of the index for each page.
+An ordered index alone does not help, because the claim for a whole order reads every entry of the index for each page.
 The square goes away only when the cut also bounds the index read.
 
 ## When an order is total
@@ -64,11 +64,10 @@ Where no key is found, the order counts as not total, and the page takes today's
 ## Decision asked for
 
 **Do not build it now.** It is not additive.
-It needs unique keys in the plan, an operator that seeks with the comparator of the sort, a range in the ordered claim, and a new token format.
+It needs unique keys in the plan, an operator that seeks with the comparator of the sort, and a new token format.
 
-The step to take first is in `sql-indexes` and changes no format.
-When the leading column of an order also has a range predicate, `OrderedClaimProvider::propose` gives the ordered claim that predicate instead of `FullOrder`.
-The ordered reader already narrows by such a payload.
+One step of it is built, because it changes no format.
+When the leading column of an order also has a range predicate, the ordered claim of the index carries that predicate.
 A client that writes `WHERE k > $1 ORDER BY k LIMIT n` with a unique `k`, at an exact basis, then pays only for the rest of the index on each page.
 
-Until then a client that wants the whole answer asks without a page: the answer is one stream and costs one run.
+Until pages continue by key, a client that wants the whole answer asks without a page: the answer is one stream and costs one run.

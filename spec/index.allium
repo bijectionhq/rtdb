@@ -755,6 +755,9 @@ rule DescribeStages {
 -- Apply, replay, repair and backfill derive that prefix from the row under the table's placement class.
 -- A SQL table with an ordered declaration derives signed sections under its table generation.
 -- The SQL scalar key and physical row identity nominate a version.
+-- An SQL order over the leading column of an ordered declaration reads only the range of one comparison with that column, when the scan has such a comparison.
+-- The comparison is checked again on every row that is read, so a row outside the range is absent and a row in it is ranked by its versions in the range.
+-- A comparison with null, zero, NaN or a value of another kind narrows nothing, and the order then reads the whole index.
 -- Apply, replay and file repair retract the valid slices an event ends and carry forward the surviving slices.
 
 -- A SQL search declaration derives one signed text projection per declared column under the selected analyzer.
