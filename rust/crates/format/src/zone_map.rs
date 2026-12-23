@@ -588,13 +588,14 @@ impl PageZoneMap {
     /// Returns true iff this page may contain at least one row attached to any erasure unit in `units`.
     ///
     /// Used by erasure-scanning paths (such as `held_versions_of`) to skip unrelated pages in O(1)
-    /// with zero false negatives.
+    /// with zero false negatives. A page that names no unit but states that its rows have one contradicts itself, so it
+    /// is read.
     pub fn may_contain_any_erasure_unit(&self, zone_map_salt: &[u8; 32], units: &[[u8; 32]]) -> bool {
         if self.is_empty() || units.is_empty() {
             return false;
         }
         if self.erasure_unit_bloom == 0 {
-            return false;
+            return self.flags & FLAG_ALL_ROWS_UNIT_BOUND != 0 || self.single_unit_salted_tag.is_some();
         }
         if (self.flags & FLAG_EXACT_UNIT_BITSET) != 0 {
             return true;
@@ -1345,6 +1346,18 @@ mod tests {
         // Salted-digest unit membership conservatively returns true on exact interned bitsets.
         let salt = derive_zone_map_salt(&[0x99; 32]);
         assert!(zm.may_contain_any_erasure_unit(&salt, &[UnitDigest::of(b"any-unit").0]));
+    }
+
+    #[test]
+    fn a_page_that_contradicts_itself_about_units_is_read() {
+        let salt = derive_zone_map_salt(&[0x99; 32]);
+        let unit = UnitDigest::of(b"unit").0;
+        let none = PageZoneMap::exact_bitset(interned_bit(5), 0, false, None, 10, 50);
+        assert!(!none.may_contain_any_erasure_unit(&salt, &[unit]));
+        let bound = PageZoneMap::exact_bitset(interned_bit(5), 0, true, None, 10, 50);
+        assert!(bound.may_contain_any_erasure_unit(&salt, &[unit]));
+        let tagged = PageZoneMap { single_unit_salted_tag: Some([7; 16]), ..none };
+        assert!(tagged.may_contain_any_erasure_unit(&salt, &[unit]));
     }
 
     #[test]

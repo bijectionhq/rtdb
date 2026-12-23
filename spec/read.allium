@@ -1214,6 +1214,7 @@ entity SealedSnapshotRead {
 -- A directory with up to 128 distinct salted label identities intersects each page mask with the query mask in one bitwise operation.
 -- Larger directories compare the full sorted salted identities without truncation.
 -- Mixed label sources cannot exclude a page.
+-- A page summary that names no erasure unit but states that its rows have one contradicts itself, and the page is read.
 -- Summary agreement does not prove coverage or grant visibility, and a match still requires the current winner check before ordering and paging.
 -- Visibility labels and places remain opaque bytes in distinct domains, and a page summary never grants row access.
 -- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
