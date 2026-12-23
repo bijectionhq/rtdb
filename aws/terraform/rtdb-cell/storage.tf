@@ -195,6 +195,9 @@ locals {
   # Each explicit denial holds over every IAM grant in the account. Of the bucket's own settings they refuse lifecycle rules
   # alone, so the role that applies this module can still remove the policy. The denials allow nothing: a writer keeps the
   # limits of its own grants.
+  # Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket. Whoever holds one of them can remove
+  # these denials and the bucket's denials of versioning, replication and Object Lock, so premise X-9 (spec/rtdb.allium)
+  # covers every such principal.
   key_write_boundary = {
     for name, arn in local.key_bucket_arns : name => concat([
       {

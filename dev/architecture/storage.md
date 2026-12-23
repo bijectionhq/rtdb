@@ -216,6 +216,8 @@ Both key buckets are unversioned, and their policies deny versioning, Object Loc
 The deployment decides which key service a process may open, and no setting waives it.
 A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both domain keys before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
 The posture is read at open only; the bucket policies keep it from changing afterwards.
+Nobody is denied `s3:PutBucketPolicy` or `s3:DeleteBucketPolicy` on a key bucket, and either right can remove those denials.
+Premise X-9 therefore covers every principal that holds one of them, not only the role that applies the module.
 A local deployment opens `BucketKeyService::files` on one disk, and its processes listen on loopback only.
 Its keys last as long as that disk, and the disk may keep a readable copy of a destroyed key, so premise X-9 does not hold there and an erasure settled in a local cell is no evidence of physical erasure.
 
