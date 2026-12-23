@@ -491,6 +491,21 @@ impl Mutation {
         }
     }
 
+    /// Whether its decision needs a keeper time that only a round gives. An append that witnesses its own time offers an
+    /// older lower bound and no upper bound. The binding of a new unit and the settlement of a due counter are judged at
+    /// the lower bound and would be refused without cause, and an erase is stamped at the upper bound.
+    pub fn needs_round(&self) -> bool {
+        match self {
+            Self::PutBound { .. } | Self::Erase(_) | Self::SettleOwnerCounter(_) => true,
+            Self::Add(add) => !add.bindings.is_empty(),
+            Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
+            | Self::Delete { .. } | Self::Retract { .. } | Self::RowDeadline(_) | Self::Reaction(_)
+            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::RequireUnique(_)
+            | Self::Fence(_) | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::Observe(_) | Self::Delta(_) => false,
+        }
+    }
+
     /// The row that it leaves live at the commit, whatever is stored.
     fn live_row(&self) -> Option<Key> {
         let (table, place, id) = match self {
@@ -2164,6 +2179,18 @@ mod tests {
         assert!(address("app", "family_claim_handles").is_none(), "only the internal schema holds projections");
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), String::new(), b"scope".to_vec()).is_none());
         assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), "by_claim".into(), Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_binding_and_an_erase_need_a_round_and_a_plain_write_does_not() {
+        let table = TableName::new("app", "notes").unwrap();
+        let row = PutRow {
+            id: b"a".to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+            columns: BTreeMap::new(), bound_debits: Default::default(),
+        };
+        assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());
+        assert!(Mutation::PutBound { table, row, bindings: Vec::new() }.needs_round());
+        assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], hold: None, requested_at: None }).needs_round());
     }
 
     #[test]

@@ -415,12 +415,7 @@ impl Work {
         if self.force_stamped || !self.batchable() || !self.can_prepare_open_time(durable) {
             return false;
         }
-        if self.request.adapter_submit().is_some_and(|(_, submit)| {
-            submit.all_ops().any(|op| !op.binding_refs().is_empty() || matches!(
-                op,
-                rtdb_typed::submit::Mutation::PutBound { .. } | rtdb_typed::submit::Mutation::SettleOwnerCounter(_)
-            ))
-        }) {
+        if self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed::submit::Mutation::needs_round)) {
             return false;
         }
         let before = rtdb_tx::time_window::TimeWindow::of(&self.request).before.map(|before| before.0);
