@@ -33,6 +33,8 @@ use crate::{
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub struct RankedEntry<R = Row> {
     pub row: R,
+    /// Of the version held when the snapshot was made. A projection can exclude it from the comparison
+    /// ([`crate::maintained::RankedProjection::include_origin`]), and then it may be older than the answer.
     pub origin: AdapterOrigin,
 }
 

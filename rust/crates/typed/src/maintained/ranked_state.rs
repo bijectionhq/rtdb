@@ -92,6 +92,10 @@ pub struct RankedProjection {
     /// rendered output and participates in [`RankedAnswerFingerprint`]. `true` for
     /// `Projection::All` or whenever `_pos` is explicitly picked; `false` for narrow
     /// column picks omitting `_pos` so writes to unprojected columns stay `Quiet`.
+    ///
+    /// The snapshot carries the origins either way, because its reader stamps each row with one. Where they are excluded,
+    /// a snapshot that a caller keeps over a `Quiet` step can hold the origin of an earlier version of a row than the one
+    /// that shows the same now. A caller that shows an origin or judges by it has to include it.
     pub include_origin: bool,
     /// True iff the corpus statistics of a `Text` watch are observable. Where they are not, the snapshot holds none, and a
     /// change of the corpus that moves no hit and no score is `Quiet`.
