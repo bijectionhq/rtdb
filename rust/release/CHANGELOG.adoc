@@ -179,6 +179,8 @@ Each line has an example, with the old answer last.
 The largest `BIGINT` is no longer refused.
 A transit client that sends the decimal 2^63 as an `i64` is now refused; the largest `BIGINT` was stored in its place.
 The refusal of a retry says nothing about its first try: an earlier build may have applied that one, so read the row before you send a corrected write.
+* A `BIGINT` or a `DECIMAL` cast to `REAL` was rounded to a double first.
+`1152921573326323713::BIGINT::REAL::BIGINT` is `1152921642045800448`, and was `1152921504606846976`.
 * The negation and `ABS` of a `DECIMAL` went through a double too.
 `-('900719925474099.31'::DECIMAL(20, 2))` keeps every digit and stays a `DECIMAL(20, 2)`.
 * A number of seconds cast to a `DURATION` lost its last microsecond.

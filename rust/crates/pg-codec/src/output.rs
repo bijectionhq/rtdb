@@ -69,7 +69,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         PgType::Float4 => {
             let number = match value {
                 Value::F32(number) => *number,
-                value => rtdb_value::numeric::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
+                value => rtdb_value::numeric::real(value).ok_or_else(|| incompatible(ty, value))?,
             };
             if binary { number.to_be_bytes().to_vec() }
             else { rtdb_value::float_text::java_f32_text(number).into_bytes() }

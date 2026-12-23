@@ -290,8 +290,8 @@ pub fn cast_bound_float_list(
     } else {
         allocation.reserve(payload.checked_add(validity + 256).ok_or_else(overflow)?)?;
         match target_scalar {
-            ScalarType::F32 => Arc::new(convert_float::<Float32Type>(values.as_ref(), |n| n as f32)?),
-            _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n)?),
+            ScalarType::F32 => Arc::new(convert_float::<Float32Type>(values.as_ref(), |n| n as f32, |n| n as f32)?),
+            _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n, |n| n as f64)?),
         }
     };
     let element_ty = LogicalType::Scalar(target_scalar);
@@ -366,6 +366,7 @@ fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T
 fn convert_float<T: ArrowPrimitiveType>(
     values: &dyn Array,
     through: impl Fn(f64) -> T::Native,
+    whole: impl Fn(i64) -> T::Native,
 ) -> Result<PrimitiveArray<T>> {
     fn each<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(
         values: &dyn Array,
@@ -385,7 +386,7 @@ fn convert_float<T: ArrowPrimitiveType>(
         DataType::Int8 => each::<Int8Type, T>(values, |number| through(f64::from(number))),
         DataType::Int16 => each::<Int16Type, T>(values, |number| through(f64::from(number))),
         DataType::Int32 => each::<Int32Type, T>(values, |number| through(f64::from(number))),
-        DataType::Int64 => each::<Int64Type, T>(values, |number| through(number as f64)),
+        DataType::Int64 => each::<Int64Type, T>(values, &whole),
         DataType::Float16 => each::<Float16Type, T>(values, |number| through(number.to_f64())),
         DataType::Float32 => each::<Float32Type, T>(values, |number| through(f64::from(number))),
         DataType::Float64 => each::<Float64Type, T>(values, &through),

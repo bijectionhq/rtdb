@@ -23,7 +23,7 @@ use rtdb_value::{
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
-    numeric::{integer, number},
+    numeric::{integer, number, real},
     temporal_text,
     value::Value,
     zone::ZoneId,
@@ -437,7 +437,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::U32 => cast_to_i128(value).and_then(|v| u32::try_from(v).map(Value::U32).map_err(|_| overflow())),
         S::U64 => cast_to_i128(value).and_then(|v| u64::try_from(v).map(Value::U64).map_err(|_| overflow())),
         S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
-        S::F32 => cast_to_f64(value).map(|v| Value::F32(v as f32)),
+        S::F32 => real(value).map(Value::F32).ok_or_else(|| cast_err("Cannot cast value to float")),
         S::F64 => cast_to_f64(value).map(Value::F64),
         S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width, DecimalRounding::HalfUp),
         S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
@@ -867,6 +867,20 @@ mod tests {
             }
         }
         assert!(timestamp_ticks(i64::MAX, Second, Millisecond).is_err());
+    }
+
+    #[test]
+    fn a_cast_to_real_rounds_the_exact_number_once() {
+        let real = LogicalType::Scalar(ScalarType::F32);
+        let bigint = (1i64 << 60) + (1 << 36) + 1;
+        let above = ((1u64 << 60) + (1 << 37)) as f32;
+        assert_eq!(crate::cast(&Value::I64(bigint), &real, "UTC").unwrap(), Value::F32(above));
+        let list = crate::cast(&Value::list(vec![Value::I64(bigint), Value::Null]), &LogicalType::list(real.clone().maybe()), "UTC");
+        assert_eq!(list.unwrap(), Value::list(vec![Value::F32(above), Value::Null]));
+        let decimal = crate::cast(&Value::Utf8("1.000000059604644775390625000001".into()),
+            &LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale: 30, bit_width: 128 }), "UTC").unwrap();
+        assert_eq!(crate::cast(&decimal, &real, "UTC").unwrap(), Value::F32(1.0 + f32::EPSILON));
+        assert!(crate::cast(&Value::Bool(true), &real, "UTC").is_err());
     }
 
     #[test]

@@ -23,6 +23,18 @@ pub fn number(value: &Value) -> Option<f64> {
     }
 }
 
+/// The REAL nearest to a number. It is rounded once: through a DOUBLE, a BIGINT or a decimal just past the middle of two
+/// REAL values would fall back on it and then go to the even one.
+pub fn real(value: &Value) -> Option<f32> {
+    if let Some(value) = integer(value) { return Some(value as f32); }
+    match value {
+        Value::F16(bits) => Some(half::f16::from_bits(*bits).to_f32()),
+        Value::F32(v) => Some(*v), Value::F64(v) => Some(*v as f32),
+        Value::Decimal(value) => Some(crate::decimal_float::decimal_bytes_to_f32(&value.unscaled, value.scale)),
+        _ => None,
+    }
+}
+
 pub fn integer_value(value: i128, ty: &ScalarType) -> Result<Value> {
     integer_cell(value, ty).map(NumericCell::into_value)
 }
@@ -125,6 +137,9 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
             if let Value::Utf8(text) = value {
                 return parse_float(text, target).map(NumericCell::into_value);
             }
+            if *target == S::F32 {
+                return real(value).map(Value::F32).ok_or_else(|| inapplicable("float", &[value]));
+            }
             Ok(floating_value(number(value).ok_or_else(|| inapplicable("float", &[value]))?, target))
         }
         _ => Err(inapplicable("numeric cast", &[value])),
@@ -133,10 +148,25 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_integer, DecimalValue};
+    use super::{decimal_integer, real, DecimalValue, Value};
 
     fn whole(coefficient: i128, scale: i32) -> Option<i128> {
         decimal_integer(&DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 }).ok()
+    }
+
+    #[test]
+    fn a_number_is_rounded_once_to_a_real() {
+        let past_the_middle = (1i64 << 60) + (1 << 36) + 1;
+        assert_eq!(real(&Value::I64(past_the_middle)), Some(((1u64 << 60) + (1 << 37)) as f32));
+        assert_eq!(past_the_middle as f64 as f32, (1u64 << 60) as f32);
+        let decimal = |coefficient: i128, scale| real(&Value::Decimal(DecimalValue {
+            unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128,
+        }));
+        assert_eq!(decimal(1_000_000_059_604_644_775_390_625_000_001, 30), Some(1.0 + f32::EPSILON));
+        assert_eq!(decimal(-1_000_000_059_604_644_775_390_625, 24), Some(-1.0));
+        assert_eq!((decimal(7, -3), decimal(0, -3), decimal(1, 60)), (Some(7_000.0), Some(0.0), Some(0.0)));
+        assert_eq!((decimal(1, -39), decimal(-1, -39)), (Some(f32::INFINITY), Some(f32::NEG_INFINITY)));
+        assert_eq!((real(&Value::F64(0.1)), real(&Value::Null)), (Some(0.1), None));
     }
 
     #[test]

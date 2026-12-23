@@ -536,13 +536,13 @@ fn typed_array_element(element: PgType, cell: ArrowCell<'_>) -> Result<Option<Ar
         (PgType::Float8, DataType::Float64) =>
             Some(ArrayElement::Float8(array.as_primitive::<Float64Type>().value(row))),
         _ => {
-            let number = match field.data_type() {
-                DataType::Float16 => Some(array.as_primitive::<Float16Type>().value(row).to_f64()),
-                _ => cell.integer().map(|value| value as f64),
-            };
-            match (element, number) {
-                (PgType::Float4, Some(number)) => Some(ArrayElement::Float4(number as f32)),
-                (PgType::Float8, Some(number)) => Some(ArrayElement::Float8(number)),
+            let half = (field.data_type() == &DataType::Float16)
+                .then(|| array.as_primitive::<Float16Type>().value(row));
+            match element {
+                PgType::Float4 => half.map(|value| value.to_f32())
+                    .or_else(|| cell.integer().map(|value| value as f32)).map(ArrayElement::Float4),
+                PgType::Float8 => half.map(|value| value.to_f64())
+                    .or_else(|| cell.integer().map(|value| value as f64)).map(ArrayElement::Float8),
                 _ => None,
             }
         }

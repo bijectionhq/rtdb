@@ -7,6 +7,13 @@ pub fn decimal_bytes_to_f64(coefficient: &[u8], scale: i32) -> f64 {
     decimal_parts_to_f64(BigInt::from_signed_bytes_be(coefficient), scale)
 }
 
+/// Rounds the same decimal once to binary32, which a step through binary64 would round twice.
+#[allow(clippy::expect_used, reason = "The text is an integer and an exponent, which every float parser reads.")]
+pub fn decimal_bytes_to_f32(coefficient: &[u8], scale: i32) -> f32 {
+    let text = format!("{}e{}", BigInt::from_signed_bytes_be(coefficient), -i64::from(scale));
+    text.parse().expect("an integer with an exponent is a number")
+}
+
 /// Rounds a signed 128-bit decimal coefficient times ten to the negated scale to binary64.
 pub fn decimal_i128_to_f64(unscaled: i128, scale: u8) -> f64 {
     decimal_parts_to_f64(BigInt::from(unscaled), i32::from(scale))
