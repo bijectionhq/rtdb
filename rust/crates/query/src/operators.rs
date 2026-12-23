@@ -146,7 +146,7 @@ async fn build_batches_at(
             let predicates = match stacked {
                 Some(stacked) => {
                     for bound in stacked.bounds.iter() {
-                        let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
+                        let lease = crate::owned_charge(&mut state)?;
                         lease.grow_to(lease.bytes().checked_add(*bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
                         input = input.child(0)?;
@@ -158,7 +158,7 @@ async fn build_batches_at(
                     let mut stages = vec![predicate.clone()];
                     while let Op::Filter { predicate, .. } = input.physical().operator() {
                         let bound = rtdb_plan::local_relation_allocation_bound(input.relation())?;
-                        let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
+                        let lease = crate::owned_charge(&mut state)?;
                         lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
                         stages.push(predicate.clone());
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
@@ -328,7 +328,7 @@ async fn build_complex_batches_inner(
                 return Ok(Some(Box::new(window)));
             }
             let input_order = input_order.and_then(|plan| InputOrder::from_plan(plan, &execution.context.memory));
-            if input_order.is_none() && let Some(limit) = row_number_limit {
+            if input_order.is_none() && let Some(limit) = row_number_limit && let [rank] = expressions.as_slice() {
                 let window_execution = execution.clone();
                 let reopen = Box::new(move || {
                     Box::pin(async move {
@@ -338,7 +338,7 @@ async fn build_complex_batches_inner(
                 });
                 let observation = execution.operator_observation();
                 let options = crate::sort::sort_options(&execution.context.options);
-                let window = TopKWindow::new(input, &schema, partition_by, &expressions[0], execution.context, options, limit, reopen)?.observing(observation);
+                let window = TopKWindow::new(input, &schema, partition_by, rank, execution.context, options, limit, reopen)?.observing(observation);
                 return Ok(Some(Box::new(window)));
             }
             let observation = execution.operator_observation();
@@ -530,7 +530,7 @@ async fn build_complex_batches_inner(
             Ok(Some(Box::new(join)))
         }
         Op::Join { kind, condition, evidence } => {
-            let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
+            let [left, right] = physical.children() else { return Err(template_mismatch()); };
             let (left, right) = (left.logical(), right.logical());
             let (Some(_), Some(_)) = (batch_shape(&runtime.child(0)?)?, batch_shape(&runtime.child(1)?)?) else { return Ok(None); };
             let swapped = match evidence {
@@ -541,8 +541,9 @@ async fn build_complex_batches_inner(
             let mut layout = rtdb_query_operators::join_key::JoinLayout::new(build_relation,probe_relation,condition.as_ref(),&execution.context.memory)?;
             layout.resolve_types(runtime.child(build_side)?.schema(),runtime.child(probe_side)?.schema(),&execution.expressions())?;
             let Some(order) = rtdb_query_operators::batch_join::key_order(&layout) else { return Ok(None) };
+            let comparisons = layout.comparisons.get(layout.left.key_count()..).ok_or_else(template_mismatch)?;
             let (theta, residual) = match rtdb_query_operators::theta::ThetaTests::bind(
-                &layout.left.schema, &layout.right.schema, &layout.comparisons[layout.left.key_count()..], &execution.context.memory,
+                &layout.left.schema, &layout.right.schema, comparisons, &execution.context.memory,
             ) {
                 Some(theta) => (theta, None),
                 None => (Default::default(), Some(rtdb_query_operators::batch_join::Residual::new(&layout, &execution.context.memory)?)),
@@ -569,7 +570,7 @@ async fn build_complex_batches_inner(
         | Op::Project { .. }
         | Op::Rename { .. }
         | Op::Extend { .. }
-        | Op::Limit { .. } => unreachable!("handled in build_batches_at"),
+        | Op::Limit { .. } => Err(template_mismatch()),
     }
 }
 

@@ -36,7 +36,7 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType},
 };
 
-use crate::{context::QueryContext, invalid};
+use crate::{context::QueryContext, invalid, owned_charge};
 
 type TagsBuilder = MapBuilder<StringBuilder, StringBuilder>;
 
@@ -80,12 +80,13 @@ impl CatalogColumns {
                 let builder: Option<Box<dyn ArrayBuilder>> = match arrow_field.data_type() {
                     arrow_schema::DataType::Map(entries, _) => {
                         let arrow_schema::DataType::Struct(fields) = entries.data_type() else {
-                            unreachable!()
+                            return Err(catalog_layout());
                         };
+                        let [key, value] = &**fields else { return Err(catalog_layout()) };
                         let names = arrow_array::builder::MapFieldNames {
                             entry: entries.name().clone(),
-                            key: fields[0].name().clone(),
-                            value: fields[1].name().clone(),
+                            key: key.name().clone(),
+                            value: value.name().clone(),
                         };
                         Some(Box::new(
                             TagsBuilder::new(
@@ -93,8 +94,8 @@ impl CatalogColumns {
                                 StringBuilder::with_capacity(0, 0),
                                 StringBuilder::with_capacity(0, 0),
                             )
-                            .with_keys_field(Arc::clone(&fields[0]))
-                            .with_values_field(Arc::clone(&fields[1])),
+                            .with_keys_field(Arc::clone(key))
+                            .with_values_field(Arc::clone(value)),
                         ))
                     }
                     arrow_schema::DataType::Null => None,
@@ -144,12 +145,10 @@ impl CatalogColumns {
                     arrow_schema::DataType::Struct(children) => checked(1, scale(children.len(), 9)?)?,
                     _ => 9,
                 },
-                Cell::Type(_) | Cell::TrieKey(_) => unreachable!(),
+                Cell::Type(_) | Cell::TrieKey(_) => return Err(catalog_layout()),
             };
             self.bound = checked(self.bound, scale(buffer_bytes, 4)?)?;
-            Arc::get_mut(&mut self.reservation)
-                .expect("A catalog page owns its allocation")
-                .grow_to(self.bound)?;
+            owned_charge(&mut self.reservation)?.grow_to(self.bound)?;
             let builder = builder.as_any_mut();
             macro_rules! primitive {
                 ($builder:ty, $value:expr) => {{
@@ -242,7 +241,7 @@ impl CatalogColumns {
                         return Err(catalog_layout());
                     }
                 }
-                Cell::Type(_) | Cell::TrieKey(_) => unreachable!(),
+                Cell::Type(_) | Cell::TrieKey(_) => return Err(catalog_layout()),
             }
         }
         self.rows += 1;
@@ -278,9 +277,7 @@ impl CatalogColumns {
         if retained > reservation.bytes() {
             return Err(Anomaly::from_code(crate::errors::CATALOG_ALLOCATION_BOUND, "System catalog rows exceed their reserved allocation"));
         }
-        Arc::get_mut(&mut reservation)
-            .expect("A catalog batch owns its allocation")
-            .shrink_to(retained)?;
+        owned_charge(&mut reservation)?.shrink_to(retained)?;
         Ok(ColumnBatch::sharing(columns, rows, reservation))
     }
 }
@@ -859,11 +856,9 @@ fn column_bindings<'a>(
         let bytes = binding.columns.iter().try_fold(bytes, |bytes, (name, ty)| {
             checked(bytes, checked(name.capacity(), scale(ty.retained_bytes()?, 4)?)?)
         })?;
-        let grant = Arc::get_mut(&mut grant).expect("A new binding owns its allocation");
+        let grant = owned_charge(&mut grant)?;
         grant.shrink_to(bytes)?;
-        Arc::get_mut(&mut inventory)
-            .expect("The binding inventory owns its allocation")
-            .absorb(grant)?;
+        owned_charge(&mut inventory)?.absorb(grant)?;
         bindings.push(binding);
     }
     Ok(CatalogRows::new(bindings, inventory))
@@ -1019,9 +1014,7 @@ fn artefact_inventory<'a>(
                     match files.entry((table, object)) {
                         Entry::Vacant(file) => {
                             let bytes = checked(inventory.bytes(), checked(256, key_bytes)?)?;
-                            Arc::get_mut(&mut inventory)
-                                .expect("The artefact inventory owns its allocation")
-                                .grow_to(bytes)?;
+                            owned_charge(&mut inventory)?.grow_to(bytes)?;
                             file.insert((historical, owner, artefact));
                         }
                         Entry::Occupied(mut file) => match (file.get().2.file_size, artefact.file_size) {

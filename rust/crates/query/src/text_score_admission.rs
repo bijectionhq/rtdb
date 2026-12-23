@@ -121,7 +121,7 @@ pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<O
         let scorer = if let Some(scorer) = scorers.get(&(origin, analyzer)).and_then(|by_probe| by_probe.get(probe)) {
             Arc::clone(scorer)
         } else {
-            let admission = Arc::get_mut(&mut memory).expect("statement opening owns its reservation");
+            let admission = crate::owned_charge(&mut memory)?;
             admission.grow_to(admission.bytes().saturating_add(probe.len().saturating_mul(32)).saturating_add(512))?;
             let (scorer, used) = bind(execution, scan, column, analyzer, probe).await?;
             footprint.exact_statistics |= used.exact_statistics;
@@ -131,7 +131,7 @@ pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<O
             scorer
         };
         if origin != *id {
-            let admission = Arc::get_mut(&mut memory).expect("statement opening owns its reservation");
+            let admission = crate::owned_charge(&mut memory)?;
             admission.grow_to(admission.bytes().saturating_add(probe.len()).saturating_add(128))?;
             scorers.entry((*id, analyzer)).or_default().insert(probe.into(), scorer);
         }
@@ -201,7 +201,7 @@ async fn bind(
     let mut terms: BTreeSet<String> = query.literal_terms().filter(|(_, scoring)| *scoring)
         .map(|(term, _)| term.to_owned()).collect();
     let mut scratch = context.memory.reserve(0).map_err(corpus_error)?;
-    let allocation = Arc::get_mut(&mut scratch).expect("opening a scorer owns its scratch");
+    let allocation = crate::owned_charge(&mut scratch)?;
     let mut published = if epoch_eligible && !query.has_patterns() {
         select_epochs(&sources, &key, &terms)
     } else {
@@ -214,7 +214,7 @@ async fn bind(
                     .await.map_err(corpus_error)?);
             }
             if access != RowAccess::All || may_expire {
-                let held = source.held.as_ref().expect("opened section");
+                let held = source.held.as_ref().ok_or_else(|| section_missing(table))?;
                 let section = held.read();
                 let mut versions = BTreeSet::new();
                 for entry in corpus_entries(&section, source, TEXT_DOCUMENT, None) {
@@ -228,7 +228,7 @@ async fn bind(
                 source.admitted = Some(labels.into_keys().collect());
             }
             if query.has_patterns() {
-                let section = source.read();
+                let section = source.read(table)?;
                 for entry in corpus_entries(&section, source, TEXT_TERM, None) {
                     context.check_cancelled()?;
                     let (_, key) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
@@ -261,7 +261,7 @@ async fn bind(
                 let mixed = statistics.iter().any(|part| part.rare.iter().any(|mode| matches!(mode, epochs::RareTerm::Except(_))));
                 let labels = if mixed {
                     let label_column = label_column.ok_or_else(|| section_missing(table))?;
-                    let section = source.read();
+                    let section = source.read(table)?;
                     let mut versions = BTreeSet::new();
                     for (place, part) in source.places().iter().zip(&statistics) {
                         for (term, mode) in terms.iter().zip(&part.rare) {
@@ -284,7 +284,7 @@ async fn bind(
                     let mut stats = part.statistics;
                     for ((term, count), mode) in terms.iter().zip(&mut stats.frequencies).zip(part.rare) {
                         if mode.needs_postings() {
-                            let section = source.read();
+                            let section = source.read(table)?;
                             for entry in place_entries(&section, source, place, TEXT_TERM, Some(term)) {
                                 context.check_cancelled()?;
                                 let label = match &mode {
@@ -301,7 +301,7 @@ async fn bind(
         }
         Ok(None) | Err(epochs::PartitionLimit) => {
             for source in &sources {
-                let section = source.read();
+                let section = source.read(table)?;
                 let exact = exact_statistics(execution, source, &section, &terms)?;
                 totals.accumulate(exact);
             }
@@ -350,8 +350,9 @@ impl CorpusSource<'_> {
         self.held.as_ref().map_or(HOME, CapturedSections::places)
     }
 
-    fn read(&self) -> IndexRead<'_> {
-        self.held.as_ref().expect("exact statistics opened the section").read().with_admitted_versions(self.admitted.as_ref())
+    fn read(&self, table: &TableRef) -> Result<IndexRead<'_>> {
+        let held = self.held.as_ref().ok_or_else(|| section_missing(table))?;
+        Ok(held.read().with_admitted_versions(self.admitted.as_ref()))
     }
 }
 

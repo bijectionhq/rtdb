@@ -107,17 +107,24 @@ struct TracedBatches {
     trace: CursorTrace,
 }
 
+impl TracedBatches {
+    #[allow(clippy::expect_used, reason = "Only `drop` takes the input.")]
+    fn input(&mut self) -> &mut rtdb_columnar::BoxBatchCursor {
+        self.input.as_mut().expect("open traced cursor owns input")
+    }
+}
+
 #[async_trait]
 impl rtdb_columnar::BatchCursor for TracedBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         self.trace.start();
         let started = self.trace.pull();
-        let result = self.input.as_mut().expect("open traced cursor owns input").next_batch().await;
+        let result = self.input().next_batch().await;
         if let Ok(batch) = &result { self.trace.completed(started, batch.as_ref().map(|batch| batch.len)); }
         result
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> {
-        self.input.as_mut().expect("open traced cursor owns input").skip_complete_pages(rows)
+        self.input().skip_complete_pages(rows)
     }
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
         self.input.as_ref().and_then(|input| input.remaining())

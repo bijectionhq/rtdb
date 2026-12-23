@@ -112,6 +112,7 @@ impl<'a> Sorted<'a> {
             keys,
             times: times.values().as_ref(),
         };
+        let mut previous = None;
         for (i, &t) in sorted.times.iter().enumerate() {
             if let Some(end) = ends
                 && end.is_valid(i)
@@ -119,15 +120,13 @@ impl<'a> Sorted<'a> {
             {
                 return Err(input(format!("Nonpositive interval at row {i}")));
             }
-            if i == 0 {
-                continue;
-            }
+            let Some(previous) = previous.replace(t) else { continue };
             match sorted.compare(i - 1, &sorted, i) {
                 Ordering::Less => continue,
                 Ordering::Greater => return Err(input(format!("Descending partition at row {i}"))),
                 Ordering::Equal => {}
             }
-            if sorted.times[i - 1] > t {
+            if previous > t {
                 return Err(input(format!("Descending time at row {i}")));
             }
             if let Some(end) = ends
@@ -204,6 +203,7 @@ pub fn interval_containment_join(
     )
 }
 
+#[allow(clippy::indexing_slicing, reason = "Each row of `rhs` is below its length, or one before a row that is.")]
 fn merge(
     left: &RecordBatch,
     right: &RecordBatch,

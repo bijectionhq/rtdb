@@ -66,7 +66,7 @@ impl ScanSource for IndexScanSource {
                 decode_point_page(file, page, put_columns, memory).await
             }), |page, (batch, charge)| {
                 check_cancelled()?;
-                if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
+                if pages.get(&page).and_then(|(_, rows)| *rows).is_some_and(|rows| rows != batch.len()) {
                     return Err(Anomaly::from_code(crate::errors::POINT_PAGE_ROWS, "Primary page row count differs from its metadata"));
                 }
                 inspected = inspected.saturating_add(batch.len());
@@ -171,11 +171,13 @@ impl ScanSource for IndexScanSource {
     }
 }
 
+fn unopened() -> Anomaly { invalid(crate::errors::PAGE_ROWS, "A page is read before its data file is open") }
+
 /// A primary page for a point read, decoded under the query's budget.
 async fn decode_point_page(
     file: &PageReader, page: usize, put_columns: &[String], memory: &Arc<MemoryBudget>,
 ) -> Result<(EventBatch, Arc<MemoryReservation>)> {
-    let opened = file.opened().expect("the data file is open");
+    let opened = file.opened().ok_or_else(unopened)?;
     let reader = &opened.layout.decoder;
     let wire = file.read_page(page, memory).await?;
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
@@ -203,7 +205,7 @@ pub async fn visit_trie_iids(
     for page in 0..pages {
         check_cancelled()?;
         {
-            let opened = file.opened().expect("the data file is open");
+            let opened = file.opened().ok_or_else(unopened)?;
             let decoder = &opened.layout.decoder;
             let metadata = file.read_range(decoder.page_metadata_range(page)?, memory).await?;
             let page_rows = decoder.page_rows(page, metadata.as_slice())?;

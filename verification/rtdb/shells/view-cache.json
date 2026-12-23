@@ -289,7 +289,7 @@
         "rust/crates/query/src/context.rs"
       ],
       "require": {
-        "the held query opens each admitted database over the stored tables its statement scans": "(?s)pub\\(crate\\) async fn open_statement\\(mut self: Arc<Self>, scans: &\\[&TableBinding\\]\\) -> Result<Arc<Self>> \\{(?:(?!\\n    \\}).)*?if !scan\\.source\\(\\)\\.is_stored\\(\\)(?:(?!\\n    \\}).)*?let Some\\(snapshot\\) = self\\.catalog\\.databases\\[database\\]\\.opened\\(&tables\\)\\.await\\? else \\{ continue \\};(?:(?!\\n    \\}).)*?catalog\\.read_view = Arc::default\\(\\);\\s*Ok\\(self\\)"
+        "the held query opens each admitted database over the stored tables its statement scans": "(?s)pub\\(crate\\) async fn open_statement\\(mut self: Arc<Self>, scans: &\\[&TableBinding\\]\\) -> Result<Arc<Self>> \\{(?:(?!\\n    \\}).)*?if !scan\\.source\\(\\)\\.is_stored\\(\\)(?:(?!\\n    \\}).)*?let Some\\(snapshot\\) = self\\.catalog\\.database\\(database\\)\\?\\.opened\\(&tables\\)\\.await\\? else \\{ continue \\};(?:(?!\\n    \\}).)*?catalog\\.read_view = Arc::default\\(\\);\\s*Ok\\(self\\)"
       }
     },
     {

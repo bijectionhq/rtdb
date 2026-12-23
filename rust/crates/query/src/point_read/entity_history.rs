@@ -168,7 +168,7 @@ fn same_identity(identities: &mut BTreeMap<Iid, Option<Vec<u8>>>, iid: Iid, key:
 }
 
 pub(crate) fn charge_history(charge: &mut Arc<rtdb_budget::memory::MemoryReservation>, count: usize, key_bytes: usize) -> Result<()> {
-    let lease = Arc::get_mut(charge).expect("unpublished histories own their reservation");
+    let lease = crate::owned_charge(charge)?;
     let needed = 4096usize.saturating_add(count.saturating_mul(384)).saturating_add(key_bytes);
     if needed > lease.bytes() { lease.grow_to(needed.max(lease.bytes().saturating_mul(2)))?; }
     Ok(())

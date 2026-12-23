@@ -96,16 +96,17 @@ impl PointGatherer<'_> {
         }
         let pages_used = located.len();
         let mut resolved = Vec::with_capacity(rows.len());
+        let unread = || invalid(crate::errors::POINT_ROW, "Resolved point row names a page that was not read");
         for row in rows {
             let (batch, position) = match &row.location {
-                PointRowLocation::Persisted { trie, page, row } => (located[&(trie.clone(), *page)], *row),
+                PointRowLocation::Persisted { trie, page, row } => (located.get(&(trie.clone(), *page)).copied().ok_or_else(unread)?, *row),
                 PointRowLocation::Live(source) => {
                     let batch = sources.len() as u32;
                     sources.push(Arc::clone(&source.batch));
                     (batch, u32::try_from(source.row).map_err(|error| invalid(crate::errors::POINT_ROW, error))?)
                 }
             };
-            let source = &sources[batch as usize];
+            let source = sources.get(batch as usize).ok_or_else(unread)?;
             let header = source.header(position as usize)?;
             if header.version() != row.version || header.op != EventOp::Put
                 || (row.origin.is_some() && source.view().origin(position as usize)? != row.origin)

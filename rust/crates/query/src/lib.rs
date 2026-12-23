@@ -1,5 +1,10 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+use std::sync::Arc;
+
+use rtdb_budget::memory::MemoryReservation;
 
 mod point_read;
 mod side_indexes;
@@ -44,6 +49,11 @@ pub use query_cpu::QueryCpu;
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(code, message.to_string())
+}
+
+/// The one lease of a charge that its page has not shared yet.
+fn owned_charge(charge: &mut Arc<MemoryReservation>) -> rtdb_value::error::Result<&mut MemoryReservation> {
+    Arc::get_mut(charge).ok_or_else(|| invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared"))
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.

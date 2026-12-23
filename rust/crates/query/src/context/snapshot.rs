@@ -251,6 +251,7 @@ impl CatalogSnapshot {
         self.fragment_origin = origin;
         self
     }
+    #[allow(clippy::indexing_slicing, reason = "`new` refuses a default database that is not held, `overlaid` holds it alone, and none is ever removed.")]
     pub(crate) fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> {
         self.databases[&self.default_database].storage.monotonic()
     }

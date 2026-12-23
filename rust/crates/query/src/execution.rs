@@ -86,7 +86,7 @@ impl ApplyArguments {
                 let result_type = typed.result_type();
                 // The vector slots are already funded. Reserve the cloned type's owned layout before copying it.
                 types_scope.reserve(result_type.retained_bytes()? - std::mem::size_of::<LogicalType>())?;
-                types[*index] = result_type.clone();
+                *types.get_mut(*index).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "An Apply parameter lies past its layout"))? = result_type.clone();
             }
             if let rtdb_plan::Expr::Column { id, .. } = expression
                 && let Some(position) = schema.position(*id)
@@ -101,7 +101,8 @@ impl ApplyArguments {
         }
         let outer = execution.outer.prepend(&self.schema, outer_input, memory)?;
         let prepared = draft.map(|(types, scope)| ParameterTypes::from_scope(types, scope)).transpose()?;
-        let types = self.types.get().or(prepared.as_ref()).expect("Apply parameter layout was prepared");
+        let types = self.types.get().or(prepared.as_ref())
+            .ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Apply parameters have no layout"))?;
         let parameters = Arc::new(execution.parameters.overlay_sources(parameters, Arc::clone(types), memory)?);
         if let Some(types) = prepared {
             self.types.get_or_init(|| types);
@@ -172,7 +173,7 @@ impl Execution {
             let retained = programs.iter().try_fold(0, |bytes, program| {
                 rtdb_budget::allocation::checked_add(bytes, program.retained_bytes()?)
             })?;
-            let lease = Arc::get_mut(&mut reservation).expect("The list cursor owns its program reservation");
+            let lease = crate::owned_charge(&mut reservation)?;
             if retained <= bound {
                 lease.shrink_to(retained)?;
             } else {

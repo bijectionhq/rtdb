@@ -19,7 +19,7 @@ impl RangeFile for PrimaryRangeFile {
         if pages.len() < 2 { return Ok(None); }
         if self.0.ensure_parquet(memory).await?.is_some() { return Ok(None); }
         self.0.open(memory).await?;
-        let opened = self.0.opened().expect("the data file is open");
+        let opened = self.0.opened().ok_or_else(super::unopened)?;
         let mut ranges = Vec::with_capacity(pages.len());
         let mut bytes = 0;
         for page in pages {

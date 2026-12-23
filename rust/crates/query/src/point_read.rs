@@ -136,12 +136,13 @@ impl PointRead<'_> {
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.gatherer.erased(row));
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
-        let mut batch = match self.gatherer.gather_point_rows(scan, &rows, &visibility, pages.as_ref()).await {
-            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && pages.is_some() => {
-                pages.as_ref().expect("point reuse is active").clear();
+        let gathered = self.gatherer.gather_point_rows(scan, &rows, &visibility, pages.as_ref()).await;
+        let mut batch = match (gathered, &pages) {
+            (Err(error), Some(pages)) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                pages.clear();
                 self.gatherer.gather_point_rows(scan, &rows, &visibility, None).await?
             }
-            result => result?,
+            (result, _) => result?,
         };
         if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
             let schema = Schema::new(scan.columns.clone())?;
@@ -175,7 +176,7 @@ fn resolve_located_point_in<W: Copy>(
     for events in history.values_mut() {
         events.sort_unstable_by_key(|event| (std::cmp::Reverse(event.header.precedence()), event.header.valid_time.lower()));
         if events.windows(2).any(|pair| {
-            let (left, right) = (&pair[0], &pair[1]);
+            let [left, right] = pair else { return true };
             if left.header.version() != right.header.version() { return false; }
             match (left.origin, right.origin) {
                 (Some(a), Some(b)) if a == b => left.header.op != right.header.op || left.header.valid_time.intersects(right.header.valid_time),

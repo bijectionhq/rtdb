@@ -10,7 +10,7 @@
       "paths": ["rust/crates/query/src/text_score_admission.rs"],
       "require": {
         "SQL only selects epochs with full row access": "(?s)let mut epoch_eligible = access == RowAccess::All\\s*&& matches!\\(scan\\.system_time, TemporalFilter::Default\\).*?if epoch_eligible && !query\\.has_patterns\\(\\) \\{\\s*select_epochs\\(&sources, &key, &terms\\).*?if query\\.has_patterns\\(\\) && epoch_eligible && .*?\\{\\s*published = select_epochs\\(&sources, &key, &terms\\)",
-        "SQL pattern expansion and exact statistics use the admitted versions": "(?s)label_index_versions\\(.*?source\\.admitted = Some\\(labels\\.into_keys\\(\\)\\.collect\\(\\)\\);.*?if query\\.has_patterns\\(\\) \\{\\s*let section = source\\.read\\(\\);.*?let exact = exact_statistics\\(execution, source, &section, &terms\\)\\?;.*?fn read\\(&self\\) -> IndexRead<'_> \\{[^\\n]*\\n[^\\n]*\\.with_admitted_versions\\(self\\.admitted\\.as_ref\\(\\)\\)"
+        "SQL pattern expansion and exact statistics use the admitted versions": "(?s)label_index_versions\\(.*?source\\.admitted = Some\\(labels\\.into_keys\\(\\)\\.collect\\(\\)\\);.*?if query\\.has_patterns\\(\\) \\{\\s*let section = source\\.read\\(table\\)\\?;.*?let exact = exact_statistics\\(execution, source, &section, &terms\\)\\?;.*?fn read\\(&self\\) -> IndexRead<'_> \\{[^\\n]*\\n[^\\n]*\\.with_admitted_versions\\(self\\.admitted\\.as_ref\\(\\)\\)"
       }
     },
     {

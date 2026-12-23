@@ -91,7 +91,7 @@ impl PreparedQuery {
         let mut join_statistics = JoinStatistics::default();
         let physical = match catalog {
             Some(catalog) => {
-                let reservation = Arc::get_mut(&mut plan_reservation).expect("Preparing the plan owns its reservation");
+                let reservation = crate::owned_charge(&mut plan_reservation)?;
                 let path = |scan: &rtdb_plan::Scan| {
                     if matches!(mode, Some(rtdb_plan::ExplainMode::Plan)) {
                         crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
@@ -301,7 +301,7 @@ impl PreparedQuery {
         let bytes = fields.len().checked_mul(size_of::<FundedColumn>())
             .and_then(|bytes| bytes.checked_add(size_of::<FundedBatch>() + 256)).ok_or_else(parameter_projection_size)?;
         let mut reservation = memory.reserve(bytes)?;
-        let page = Arc::get_mut(&mut reservation).expect("Parameter projection owns its page reservation");
+        let page = crate::owned_charge(&mut reservation)?;
         let mut columns = Vec::with_capacity(fields.len());
         for ((array, direct), field) in sources.into_iter().zip(fields) {
             columns.push(project_parameter_array(field, array, direct, arguments, page)?);
@@ -567,7 +567,7 @@ fn project_parameter_array(
     let copy = copy_nullable_cells(&[array.as_ref()], &[Some((0, 0))])?;
     let (column, residual) = FundedColumn::admit_relayout(copy, scratch, None, &[], None, false)?;
     if let Some(mut residual) = residual {
-        page.absorb(Arc::get_mut(&mut residual).expect("parameter projection residual has a single owner"))?;
+        page.absorb(crate::owned_charge(&mut residual)?)?;
     }
     Ok(column)
 }
@@ -756,7 +756,7 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             if offset + count < batch.len { self.pending = Some((Arc::clone(&batch), offset + count)); }
             let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256))
                 .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch inventory exceeds addressable memory"))?;
-            Arc::get_mut(&mut reservation).expect("The output owns its page inventory").grow_to(bytes)?;
+            crate::owned_charge(&mut reservation)?.grow_to(bytes)?;
             sources.push(batch);
             spans.push(offset..offset + count);
             rows += count;
@@ -942,11 +942,14 @@ impl PositionedInput {
             QueryInput::Rows { input, offset } => {
                 let limit = context.options.batch_rows;
                 match input {
-                    ReportRows::Owned { rows, .. } => &rows.as_slice()[..rows.len().min(limit)],
+                    ReportRows::Owned { rows, .. } => {
+                        let rows = rows.as_slice();
+                        rows.get(..limit).unwrap_or(rows)
+                    }
                     ReportRows::Plan { plan, .. } => {
                         let rows = plan.rows();
                         let end = offset.saturating_add(limit).min(rows.len());
-                        let page = &rows[*offset..end];
+                        let page = rows.get(*offset..end).unwrap_or_default();
                         *offset = end;
                         page
                     }
@@ -956,7 +959,9 @@ impl PositionedInput {
         if rows.is_empty() { return Ok(None); }
         let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &context.memory)?;
         let columns: Vec<FundedColumn> = schema.fields().iter().enumerate().map(|(column, field)| {
-            copy_funded_column_refs(&field.data_type, &rows.iter().map(|row| &row[column]).collect::<Vec<_>>(), &context.memory)
+            let cells = rows.iter().map(|row| row.get(column)).collect::<Option<Vec<_>>>()
+                .ok_or_else(|| invalid(crate::errors::ROW_WIDTH, "A report row is narrower than its schema"))?;
+            copy_funded_column_refs(&field.data_type, &cells, &context.memory)
         }).collect::<Result<_>>()?;
         let count = rows.len();
         if let QueryInput::Rows { input: ReportRows::Owned { rows, .. }, .. } = input {

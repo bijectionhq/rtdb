@@ -491,7 +491,7 @@ impl QueryContext {
         let mut opened = Vec::with_capacity(tables.len());
         for (database, tables) in tables {
             self.check_cancelled()?;
-            let Some(snapshot) = self.catalog.databases[database].opened(&tables).await? else { continue };
+            let Some(snapshot) = self.catalog.database(database)?.opened(&tables).await? else { continue };
             opened.push((database.to_owned(), snapshot));
         }
         let catalog = &mut Arc::make_mut(&mut self).catalog;
@@ -984,12 +984,14 @@ impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
 /// An in-memory database of committed writes with no persistent store behind it.
 pub struct MemoryDatabase(rtdb_fold_persisted::PartitionState);
 
+#[allow(clippy::unwrap_used, reason = "Only tests open this database.")]
 impl Default for MemoryDatabase {
     fn default() -> Self {
         Self(rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap())
     }
 }
 
+#[allow(clippy::unwrap_used, reason = "Only tests write to this database, and a write it refuses must fail them.")]
 impl MemoryDatabase {
     /// Commits a put of `document` into `table` over `valid`, as the transaction `key`.
     pub fn put(
