@@ -135,7 +135,7 @@ groups:
       - alert: RtdbErasePartsStalled
         expr: increase(rtdb_erase_parts_stalled_total{job="rtdb"}[15m]) > 0
         annotations:
-          summary: A database could not go on naming the rows of a large erase, or could not remove copies under a legal hold whose erase never closed. They are hidden and still stored, and the database takes no write until it succeeds. For the rows of an erase the legal deadline runs. The log line names the database, which of the two it is and the error
+          summary: A database could not name the rows of an erase of its own or of an ancestor, or could not remove copies under a legal hold whose erase never closed. They are hidden and still stored, and the database takes no write until it succeeds. For the rows of an erase the legal deadline runs. The log line names the database, which of the two it is, the erase and the error code. monitoring/README.adoc says what to do for a code
       - alert: RtdbRootObjectDamaged
         expr: increase(rtdb_root_object_damaged_total{job="rtdb"}[1h]) > 0
         annotations:

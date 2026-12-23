@@ -7205,6 +7205,40 @@ async fn a_fork_without_unpublished_room_still_resolves_a_family_erase() {
     drop(full);
 }
 
+/// Unrun. A fork that fails before any record of its own names a row of its parent's erase refuses every write. Each attempt
+/// tells the operator, and the due that repeats it stands until one succeeds. A parked database is not woken for it.
+#[tokio::test(start_paused = true)]
+async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_until_it_can() {
+    use crate::due::{Disposition, DueKey};
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
+    let due = Arc::new(super::DueItems::default());
+    fork.options.due_reporter = Some(due.clone());
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    let told = || cell.incidents.count(crate::incidents::ERASE_PARTS_STALLED_TOTAL);
+    for attempt in 1..=2 {
+        cell.faults.fail_next_write("/erase-ledger/");
+        assert!(fork.erasure_work().hold_family_closure().await.is_err(), "{attempt}");
+        assert!(fork.erasure_reader.current().has_unresolved());
+        assert_eq!(told(), attempt);
+        assert!(due.has(CHILD, &DueKey::HeldCopies), "{attempt}: the next attempt is owed");
+    }
+    let (_, parked) = fork.erasure().due_report(false, Disposition::Parked).await.unwrap();
+    assert!(!parked.by_key().contains_key(&DueKey::HeldCopies), "a parked database takes no write");
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    assert_eq!(told(), 2);
+    assert!(!due.has(CHILD, &DueKey::HeldCopies), "the last name ends it");
+}
+
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
 /// resolution then follows it.
 #[tokio::test(start_paused = true)]
@@ -7232,6 +7266,7 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
 
     let refused = fork.erasure_work().hold_family_closure().await.unwrap_err();
     assert_eq!(refused.code, crate::errors::FLUSH_UNSETTLED);
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_PARTS_STALLED_TOTAL), 0, "a write in flight is no failure");
     assert!(!fork.seat.phase.recovering());
     assert_eq!(fork.seat.phase.writer().unwrap().pipeline.in_flight(), 1);
 

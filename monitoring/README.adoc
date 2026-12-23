@@ -220,8 +220,8 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 |Expired rows stay stored. Check that the database opens.
 
 |`held_copies`
-|Copies under a legal hold stand without the erase that makes them final, and the writer that removes them does not get through.
-|The copies are hidden and still stored, and the database takes no write. Handle it as `RtdbErasePartsStalled`. Check that the database opens.
+|Copies under a legal hold stand without the erase that makes them final, or an erase still owes the names of its rows in a database that serves, and the writer does not get through.
+|The copies or rows are hidden and still stored, and the database takes no write. Handle it as `RtdbErasePartsStalled`. Check that the database opens.
 
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.
@@ -309,7 +309,7 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |`RtdbEraseLedgerFull`
 
 |`rtdb_erase_parts_stalled_total`
-|An attempt to go on with an erase that is recorded in parts failed, or to remove copies under a legal hold whose erase never closed. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries the removal again every minute, also when nobody asks for the database. The log line says which of the two it is. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
+|An attempt to name the rows of an erase failed, or to remove copies under a legal hold whose erase never closed. The erase is the database's own, recorded in parts, or that of an ancestor, whose rows a fork names itself. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The due `held_copies` tries again every minute, also when nobody asks for the database, so the alert stays while the failure lasts. The log line names the database, which of the two it is, the erase and the error code. An `Unavailable` or `Busy` code is of the log or the store: restore that service, and the next attempt succeeds. With `rtdb/index-rows-missing` no attempt succeeds, because the fork was born without the index entries of the rows it inherited: read from it, and fork its parent again. For any other code keep the database and its log and report the code. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
 |`RtdbErasePartsStalled`
 
 |`rtdb_root_object_damaged_total`

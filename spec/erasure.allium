@@ -587,7 +587,9 @@ rule IssuerErasesInParts {
     -- The set of rows to name can then only shrink.
     -- Its ledger entry says that the rows are owed, and its mark is raised before the acknowledgement as for any other erase.
     -- The issuer then resolves its own erase as a member resolves an inherited one, without a caller: at once after the acknowledgement, and before the next write, flush, job result or open that finds it owed.
-    -- A failed attempt counts rtdb_erase_parts_stalled_total.
+    -- A failed attempt counts rtdb_erase_parts_stalled_total, and so does one of a member that no record of its own names a row for yet. It names the database, the erase and the error code.
+    -- An attempt that met a write in flight is no failure. It is made again when the write lands.
+    -- While a serving database owes names, it asks for the due held_copies, so attempts and alerts repeat within a minute until one succeeds. A parked member is not woken for them.
     -- The first record decides about a hold. It keeps the copies of a hold of its own, and a hold ordered before it is honoured. One ordered later finds the units closed and keeps nothing of them.
     -- Copies that do not fit beside it lie in records before it (HeldCopiesGoAhead), so the units still close first and every row they hide has its copy by then.
     -- The first record decides every other operation and condition of the batch as if the rows were gone, and answers all of it. Only the names of rows wait.

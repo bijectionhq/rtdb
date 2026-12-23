@@ -373,7 +373,10 @@ The units close first because the other order has two holes: the rows that no re
 
 The writer goes on by itself after the answer (`resolve_family_erase`), and the database takes no write until the last part.
 After a crash the next open, write, flush or job result finds the erase owed in the ledger and goes on after the last entry.
-A failed attempt raises `rtdb_erase_parts_stalled_total`.
+A failed attempt raises `rtdb_erase_parts_stalled_total` with the database, the erase and the error code, also where no record names a row yet: a fork that fails there refuses its writes in the same way.
+While the database serves, its due report asks for `held_copies` as long as an erase owes names, so an attempt is made every minute and the alert stays until one succeeds.
+A parked database takes no write, so nothing wakes it for this.
+What an operator does for each code stands beside the alert in `monitoring/README.adoc`.
 
 - **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.
 - **Purged.** The erase is purged only once the entry of each part is purged, and its receipt is dated by the latest. The entries with which forks resolve it count too ([below](#when-a-fork-has-resolved-an-erase)).

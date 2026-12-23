@@ -281,7 +281,8 @@ pub enum DuePurpose {
     RowExpiry { at_micros: i64 },
     /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
     ReceiptReclamation { at_micros: i64 },
-    /// Held copies stand without the record of their erase. The database's writer closes the erase or removes them, now.
+    /// Held copies stand without the record of their erase, or an erase still owes the names of its rows and stops the writes of
+    /// a database that serves. The database's writer closes the erase, removes the copies or names the rows, now.
     HeldCopies,
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(EventTimer),
@@ -575,8 +576,9 @@ pub struct DeriveInput {
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
     pub earliest_receipt_reclamation_micros: Option<i64>,
-    /// Whether the head holds copies under a legal hold without the record that closes their erase.
-    pub has_open_held_copies: bool,
+    /// Whether the head holds copies under a legal hold without the record that closes their erase, or a database that serves
+    /// has not named the rows that an erase of its family hides.
+    pub has_unfinished_erase: bool,
     /// Optional single application due entry.
     pub app_due: Option<AppDue>,
     /// Optional disposal instant for `Ended(Dropped)`.
@@ -613,7 +615,7 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     if let Some(at_micros) = input.earliest_receipt_reclamation_micros {
         items.push(DuePurpose::ReceiptReclamation { at_micros });
     }
-    if input.has_open_held_copies {
+    if input.has_unfinished_erase {
         items.push(DuePurpose::HeldCopies);
     }
     if let Some(app) = &input.app_due {

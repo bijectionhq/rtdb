@@ -61,8 +61,9 @@ pub const ERASE_LEDGER_FILLING_TOTAL: &str = "rtdb_erase_ledger_filling_total";
 /// Nothing was erased, and the legal duty to erase stands.
 pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 
-/// Attempts to go on naming the rows of an erase that left them to later records, which failed. The rows are hidden and stay
-/// stored, the database takes no write, and the erase is not reported purged. The legal deadline runs from the first record.
+/// Attempts to name the rows of an erase that failed: those that it left to later records, and those of a fork, which the
+/// erase of an ancestor hides there. The rows are hidden and stay stored, the database takes no write, and the erase is not
+/// reported purged. The legal deadline runs from the first record.
 /// Also attempts to remove copies under a hold whose erase never closed, which stop the writes in the same way.
 pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 

@@ -120,7 +120,8 @@ pub enum DueKind {
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
     RowExpiry,
     /// `held_copies/<db>`: armed before an erase writes the first held copy ahead of its record. Reach the database's writer,
-    /// waking it if parked or suspended: it removes every copy whose erase never closed.
+    /// waking it if parked or suspended: it removes every copy whose erase never closed. A database that serves asks for it
+    /// too while an erase owes the names of its rows there, and its writer then names them.
     HeldCopies,
     /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's

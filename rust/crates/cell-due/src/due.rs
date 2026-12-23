@@ -75,7 +75,7 @@ mod tests {
     /// Unrun.
     #[test]
     fn copies_without_the_record_of_their_erase_are_due_now_whether_the_database_serves_or_is_parked() {
-        let input = DeriveInput { has_open_held_copies: true, ..DeriveInput::default() };
+        let input = DeriveInput { has_unfinished_erase: true, ..DeriveInput::default() };
         for disposition in [Disposition::Serving, Disposition::Parked] {
             assert_eq!(due_commit(&derive(&input, disposition)), [Due { kind: DueKind::HeldCopies, at: 0 }]);
             assert!(due_commit(&derive(&DeriveInput::default(), disposition)).is_empty(), "the last removal ends it");

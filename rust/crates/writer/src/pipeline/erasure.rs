@@ -207,10 +207,8 @@ impl ErasureWork<'_> {
         if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.current().has_unresolved() {
             return Ok(());
         }
-        // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one never placed
-        // resolves nothing, its reads admitting the committed family mask and its versions leaving through the normal purge.
-        self.finish_owed_erasure().await?;
         let resolved = async {
+            self.finish_owed_erasure().await?;
             for erase in self.database.erasure_reader.current().unresolved() { self.resolve_family_erase(erase).await?; }
             self.database.publish_exact_mirror();
             Ok(())
@@ -220,16 +218,22 @@ impl ErasureWork<'_> {
         resolved
     }
 
-    /// Tells the operator that an erase with a record here still owes rows after a failed attempt to name them.
+    /// Tells the operator that an erase still owes rows here after a failed attempt to name them, whether or not a record of
+    /// this database names some already. An attempt that met a write in flight did not fail: it is made again when the write
+    /// lands.
     fn report_parts_stalled(&self, error: &Anomaly) {
+        if error.code == crate::errors::FLUSH_UNSETTLED { return; }
         let current = self.database.erasure_reader.current();
         for erase in current.unresolved() {
-            let Some(parts) = current.resolution_parts(erase.issuer, erase.position) else { continue };
+            let named = match current.resolution_parts(erase.issuer, erase.position) {
+                Some(parts) => format!("{} records in this database and none after them names the rest of its rows, due by {}", parts.entries, parts.erase_by.0),
+                None => "no record in this database that names the rows it hides here".to_owned(),
+            };
             let database = self.database.options.database;
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
-                format!("The erase at {} of {} has {} records in this database and none after them names the rest of its rows, due by {}: \
-                    {error}. The next write or open tries again", erase.position, Uuid::from_bytes(erase.issuer), parts.entries, parts.erase_by.0),
+                format!("The erase at {} of {} has {named}: {error}. The database takes no write until an attempt succeeds. The due \
+                    held_copies tries again", erase.position, Uuid::from_bytes(erase.issuer)),
             ).with_database(database.to_string()));
         }
     }
@@ -1041,7 +1045,9 @@ impl ErasureView<'_> {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
-            has_open_held_copies: meta.open_held_copies().is_some(),
+            // A parked database takes no write, so an erase of its family does not wake it.
+            has_unfinished_erase: meta.open_held_copies().is_some()
+                || disposition == crate::due::Disposition::Serving && self.database.erasure_reader.current().has_unresolved(),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);
