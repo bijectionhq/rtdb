@@ -265,6 +265,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
 |`RtdbJobUnusableReply`
 
+|`rtdb_cold_run_refused_total`
+|A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.
+|None
+
 |`rtdb_erase_acknowledged_late_total`
 |The reply to an erase came too late to certify its bound on answers in flight. The erase stands.
 |None

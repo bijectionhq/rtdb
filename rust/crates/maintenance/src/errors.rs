@@ -1,7 +1,7 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
 use rtdb_value::error::{
-    Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnavailableKind,
+    Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnavailableKind, UnsupportedKind,
 };
 
 pub const CAPTURED: Code = Code::new("rtdb.jobs/captured", Kind::Interrupted(InterruptedKind::Cancelled));
@@ -19,4 +19,7 @@ pub const UNACCOUNTED: Code = Code::new("rtdb.maintenance/unaccounted-row", Kind
 /// A worker's reply that is no publication of the job it was asked for: its record does not decode, or its counts do not
 /// close, or it publishes something else. The same build gives it again.
 pub const UNUSABLE_REPLY: Code = Code::new("rtdb.jobs/unusable-reply", Kind::Fault(FaultKind::Internal));
+/// The cold form cannot hold a value of a warm run, so the run is not graduated. It stays live and warm.
+/// The anomaly says so in its context ([`crate::RefusedGraduation`]).
+pub const STAYS_WARM: Code = Code::new("rtdb.maintenance/stays-warm", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SECTION_FILE_NOT_NAMED: Code = Code::new("rtdb.index/section-file-not-named", Kind::Fault(FaultKind::Internal));

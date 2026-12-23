@@ -25,6 +25,10 @@ pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
 /// plan wants the job. The alert clears when the count stops rising.
 pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
 
+/// Reports of a warm run with a value that Parquet cannot hold, which stays warm: one when its move is refused, then one a
+/// minute while the run is live and its database is planned here.
+pub const COLD_RUN_REFUSED_TOTAL: &str = "rtdb_cold_run_refused_total";
+
 /// Reports of a physical removal that is projected past a legal deadline, at the configured or at the measured rate: one when
 /// it falls behind, then one a minute while it is planned here and stays behind. Writes still pass.
 pub const ERASURE_BEHIND_TOTAL: &str = "rtdb_erasure_behind_total";
@@ -62,13 +66,14 @@ pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 15] = [
+pub const METRICS: [(&str, Code); 16] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+    (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
@@ -80,7 +85,8 @@ pub const METRICS: [(&str, Code); 15] = [
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
 ];
 
-/// Passive: raises an incident for each file a rewrite refuses, each job without a usable reply and each removal that is behind,
+/// Passive: raises an incident for each file a rewrite refuses, each run that cannot move to the cold tier, each job without a
+/// usable reply and each removal that is behind,
 /// and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
 
@@ -95,6 +101,7 @@ impl CompactionObserver for CompactionIncidents {
         let (metric, code) = match refused {
             Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
             Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
+            Refused::Graduation(_) => (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
         };
         self.0.record(Incident::new(metric, code.name, refused.to_string())
             .with_database(refused.database().to_string()));

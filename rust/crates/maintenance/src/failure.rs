@@ -187,23 +187,72 @@ impl std::fmt::Display for RefusedJob {
     }
 }
 
-/// What a rewrite could not account for, or a job that got no usable reply, as it is reported.
+/// Whether `error` is of the Parquet writer: a value or type that Parquet cannot hold, or a file that could not be written.
+pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code == rtdb_format::errors::INVALID_PARQUET }
+
+/// A live warm run whose cold file could not be written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedGraduation {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    /// The store key of the run's data object.
+    pub file: String,
+    pub trie: String,
+}
+
+impl RefusedGraduation {
+    /// What marks the refusal in an anomaly, because its code does not cross the wire.
+    const CONTEXT: &'static str = "stays_warm";
+
+    /// What the failure `error` of a graduation is to the planner.
+    pub(crate) fn refuse(error: Anomaly) -> Anomaly {
+        if !refused_by_cold_form(&error) { return error; }
+        let message = error.message.unwrap_or_else(|| "The cold form cannot hold a value of this run".to_owned());
+        Anomaly::from_code(crate::errors::STAYS_WARM, message).with_context(Self::CONTEXT, true.into())
+    }
+
+    pub(crate) fn refused_by(error: &Anomaly) -> bool { error.context.contains_key(Self::CONTEXT) }
+}
+
+/// What an operator reads: the run, what stays as it is and what to do.
+impl std::fmt::Display for RefusedGraduation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "The run {} ({}) of table {} did not move to the cold tier, because its Parquet file could \
+            not be written: a value does not fit the Parquet column of its type, or the scratch disk of the node or worker is full. The \
+            run is whole. It stays live in the warm tier, and reads, merges and erasures take it as before. It is tried again each \
+            hour, and at once after a restart. The failed job is logged with its output. Free the scratch disk, or let the history \
+            of the row with the value expire", self.file, self.trie, self.table.schema_and_table())
+    }
+}
+
+/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, as it is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
     Table(RefusedTable),
     Job(RefusedJob),
+    Graduation(RefusedGraduation),
 }
 
 impl Refused {
     pub fn database(&self) -> uuid::Uuid {
-        match self { Self::File(file) => file.database, Self::Table(table) => table.database, Self::Job(job) => job.database }
+        match self {
+            Self::File(file) => file.database,
+            Self::Table(table) => table.database,
+            Self::Job(job) => job.database,
+            Self::Graduation(run) => run.database,
+        }
     }
 }
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::File(file) => file.fmt(formatter), Self::Table(table) => table.fmt(formatter), Self::Job(job) => job.fmt(formatter) }
+        match self {
+            Self::File(file) => file.fmt(formatter),
+            Self::Table(table) => table.fmt(formatter),
+            Self::Job(job) => job.fmt(formatter),
+            Self::Graduation(run) => run.fmt(formatter),
+        }
     }
 }
 
@@ -251,7 +300,8 @@ pub trait CompactionObserver: Send + Sync {
 
     /// Called when a rewrite refuses a file, and again at an interval for as long as the catalog holds it. Called for a
     /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
-    /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job.
+    /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job. Called
+    /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it.
     fn refused(&self, refused: &Refused);
 
     /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
@@ -286,6 +336,8 @@ impl CompactionObserver for LoggingCompactionObserver {
             Refused::Table(table) => tracing::error!(database = %table.database, table = %table.table.schema_and_table(),
                 files = ?table.files, code = crate::errors::UNACCOUNTED.name, "{table}"),
             Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::UNUSABLE_REPLY.name, "{job}"),
+            Refused::Graduation(run) => tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
+                trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
         }
     }
 }
@@ -293,6 +345,15 @@ impl CompactionObserver for LoggingCompactionObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_the_cold_form_refuses_keeps_a_run_warm_and_the_planner_knows_it_after_the_wire() {
+        let refused = RefusedGraduation::refuse(Anomaly::from_code(rtdb_format::errors::INVALID_PARQUET, "too wide"));
+        assert_eq!(refused.code, crate::errors::STAYS_WARM);
+        let received: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
+        assert!(RefusedGraduation::refused_by(&received) && UnaccountedFile::refused_by(&received).is_empty());
+        assert!(!RefusedGraduation::refused_by(&RefusedGraduation::refuse(crate::closed())));
+    }
 
     #[test]
     fn a_refusal_names_its_files_and_counts_after_it_crossed_the_wire() {

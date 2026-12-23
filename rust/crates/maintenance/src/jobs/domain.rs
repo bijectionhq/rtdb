@@ -293,12 +293,22 @@ impl DomainJobs {
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
-    /// and got no usable reply waits itself. Any other error does nothing. Every caller that asks for a job to be built
-    /// hands its error here.
+    /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. Any other error does nothing.
+    /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
         if !matches!(request.job, JobKind::Compaction { .. }) && error.code == crate::errors::UNUSABLE_REPLY {
             self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if crate::RefusedGraduation::refused_by(error) {
+            for file in &request.held.taken {
+                let Ok(name) = file.name() else { continue };
+                let refused = crate::RefusedGraduation {
+                    database, table: request.job.table().clone(), file: file.file.clone(), trie: file.trie.clone(),
+                };
+                self.observer.refused(&self.refusals.note_warm(name, refused, self.monotonic.now()));
+            }
             return;
         }
         let files = request.refused(error).into_iter().filter_map(|file| {

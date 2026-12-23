@@ -147,6 +147,10 @@ rule PlanAvailableJob {
     -- When no worker gives a usable reply to a compaction, that is a refusal of the whole rewrite, so it is not built again at every pass.
     -- When no worker gives a usable reply to any other job, the job itself waits an hour, and a new process asks for it at once.
     -- The node raises rtdb_job_unusable_reply_total with the job when it is refused, and at most once a minute while a plan still wants the job.
+    -- A graduation of a run with a value that Parquet cannot hold is refused with rtdb.maintenance/stays-warm, and the run stays live in the warm tier.
+    -- That run is not offered for graduation again for an hour, and every other job takes it, because its rows are all accounted for.
+    -- The node raises rtdb_cold_run_refused_total with the run when it is refused, and at most once a minute while the catalog holds it.
+    -- Any other job whose output would be cold writes that output warm when Parquet cannot hold one of its values, so such a value never stops a merge or an erasure.
     -- When a removal falls behind its deadlines, its alert and its throttle name the refused files that it waits for.
     -- A refused rewrite of an inherited file does not stop the rewrites of the others that an erase waits for.
     -- An offload moves files and reads no row, so its record carries no count.
@@ -164,7 +168,7 @@ rule PlanAvailableJob {
     -- For the next hour each level-0 file of that table rolls up alone, and no split, historical merge or pruning of the table is planned.
     -- The same incident then names the table, once a minute until the hour ends, whatever its files are named since.
     -- A combination that no build can merge is tried again after each hour, so the table's pruning waits and its files and read cost grow until a new build.
-    -- The request carries the files left out, the files that wait for a trial and whether the table is apart, so the worker plans the same job.
+    -- The request carries the files left out, the files that wait for a trial, the files that do not graduate and whether the table is apart, so the worker plans the same job.
     -- Roll-ups and current splits go past a file left out, as they go past a tainted file without a mask, and such a job has no horizon.
     -- A historical window never spans a file left out, and a pruning rewrite of its table waits.
     -- A roll-up that later takes such a file takes an epoch above its planning base when an earlier roll-up ended at the same position.

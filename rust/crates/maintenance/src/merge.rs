@@ -794,18 +794,28 @@ impl MergeOutput {
     pub(crate) fn normalize(self, table: &rtdb_value::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
         let target = config.target_for_output(self.recency, self.max_recency())?;
-        self.normalize_with_target(table, target, memory, seed, cancellation)
+        self.normalize_with_target(table, target, target, memory, seed, cancellation)
     }
 
-    pub(crate) fn normalize_with_target(mut self, table: &rtdb_value::id::TableRef, target: crate::compact::cold_tier::ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    /// Writes this output as `target`, or as `otherwise` when the cold form cannot hold one of its values.
+    pub(crate) fn normalize_with_target(mut self, table: &rtdb_value::id::TableRef, mut target: crate::compact::cold_tier::ColdTarget,
+        otherwise: crate::compact::cold_tier::ColdTarget, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
-        let result = layout::normalize_with_target(&self, table, target, memory, seed, cancellation);
-        if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) {
-            return result;
+        loop {
+            let error = match layout::normalize_with_target(&self, table, target, memory, seed, cancellation) {
+                Ok(normalized) => return Ok(normalized),
+                Err(error) => error,
+            };
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            if matches!(self.pages, MergePages::Retained(_)) && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) {
+                self.start_spill(memory, cancellation)?;
+                self = self.finish(memory, cancellation)?;
+            } else if target != otherwise && crate::failure::refused_by_cold_form(&error) {
+                target = otherwise;
+            } else {
+                return Err(error);
+            }
         }
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        self.start_spill(memory, cancellation)?;
-        layout::normalize_with_target(&self.finish(memory, cancellation)?, table, target, memory, seed, cancellation)
     }
 }
 

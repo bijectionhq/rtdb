@@ -27,6 +27,8 @@ pub(crate) struct HeldFiles {
     pub due: BTreeSet<ObjectName>,
     /// The tables whose files pass alone and are refused together. No job of these merges files that can go alone.
     pub apart: BTreeSet<TableRef>,
+    /// The runs that the cold form cannot hold. Every job but a graduation takes these.
+    pub warm: BTreeSet<ObjectName>,
 }
 
 impl HeldFiles {
@@ -440,6 +442,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
         if let Some((policy, explicit_now)) = cold
             && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
         {
+            let idle: BTreeSet<ObjectName> = idle.union(&held.warm).copied().collect();
             let taken = taken(&planned, &idle);
             planned.extend(plan_cold_graduation_jobs(
                 &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now, turn,

@@ -19,6 +19,9 @@
 //!
 //! A job that is no compaction names no file to leave out. When no worker gives a usable reply to it, the job itself waits
 //! [`RETRY`] and is reported as a file is, for as long as a plan still wants it.
+//!
+//! A run that the cold form cannot hold accounts for its rows. Only its graduation waits [`RETRY`], and every other job
+//! takes it. It is reported as a refused file is.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
@@ -26,7 +29,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName};
 use uuid::Uuid;
 
-use crate::{failure::{Refused, RefusedFile, RefusedJob, RefusedTable}, job::HeldFiles, jobs::JobKind};
+use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
@@ -62,12 +65,20 @@ struct Unanswered {
     report_at: Tick,
 }
 
+/// A run that the cold form cannot hold.
+struct Warm {
+    refused: RefusedGraduation,
+    retry_at: Tick,
+    report_at: Tick,
+}
+
 #[derive(Default)]
 struct Standings {
     files: BTreeMap<(Uuid, ObjectName), Standing>,
     unexplained: BTreeMap<(Uuid, TableRef), Unexplained>,
     apart: BTreeMap<(Uuid, TableRef), Apart>,
     jobs: Vec<Unanswered>,
+    warm: BTreeMap<(Uuid, ObjectName), Warm>,
 }
 
 /// Active: the refusals that stand, by database.
@@ -94,7 +105,7 @@ impl Refusals {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart, jobs: _ } = &mut *standings;
+        let Standings { files: held, unexplained, apart, jobs: _, warm: _ } = &mut *standings;
         let mut whole = files.len() > 1 && files.iter().any(|(_, refused)| refused.file.read.is_none());
         if whole && files.iter().any(|(name, _)| held.contains_key(&(database, *name))) {
             files.retain(|(name, _)| held.contains_key(&(database, *name)));
@@ -131,6 +142,18 @@ impl Refusals {
         Refused::Job(refused)
     }
 
+    /// Remembers that the run `name` stays warm, and gives what to report. The rewrite read all its rows, so a trial of the
+    /// file ends here.
+    pub(super) fn note_warm(&self, name: ObjectName, refused: RefusedGraduation, now: Tick) -> Refused {
+        let key = (refused.database, name);
+        let mut standings = self.standings();
+        standings.files.remove(&key);
+        standings.warm.insert(key, Warm {
+            refused: refused.clone(), retry_at: now.saturating_add(RETRY), report_at: now.saturating_add(REPEAT),
+        });
+        Refused::Graduation(refused)
+    }
+
     /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
     pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
         let mut standings = self.standings();
@@ -148,15 +171,16 @@ impl Refusals {
             .map(|(_, standing)| standing.refused.file.file.clone()).collect()
     }
 
-    /// The tables of `database` with a refused file, and those apart.
+    /// The tables of `database` with a refused file or a run that stays warm, and those apart.
     pub(super) fn tables(&self, database: Uuid) -> BTreeSet<TableRef> {
         let standings = self.standings();
         standings.files.iter().filter(|((owner, _), _)| *owner == database).map(|(_, standing)| standing.refused.table.clone())
-            .chain(standings.apart.keys().filter(|(owner, _)| *owner == database).map(|(_, table)| table.clone())).collect()
+            .chain(standings.apart.keys().filter(|(owner, _)| *owner == database).map(|(_, table)| table.clone()))
+            .chain(standings.warm.values().filter(|warm| warm.refused.database == database).map(|warm| warm.refused.table.clone())).collect()
     }
 
     /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
-    /// [`Refusals::tables`], and each table that is gone or whose time apart is over, and gives what a plan at `now` does with the others.
+    /// [`Refusals::tables`], and each table or warm run that is gone or whose time is over, and gives what a plan at `now` does with the others.
     pub(super) fn review(&self, database: Uuid, live: &BTreeMap<TableRef, BTreeSet<ObjectName>>, now: Tick) -> Review {
         let mut review = Review::default();
         let mut standings = self.standings();
@@ -167,6 +191,15 @@ impl Refusals {
             false
         });
         standings.apart.retain(|(owner, table), apart| *owner != database || (now < apart.until && live.contains_key(table)));
+        standings.warm.retain(|(owner, name), warm| *owner != database
+            || (now < warm.retry_at && live.get(&warm.refused.table).is_some_and(|files| files.contains(name))));
+        for ((_, name), warm) in standings.warm.iter_mut().filter(|((owner, _), _)| *owner == database) {
+            review.held.warm.insert(*name);
+            if warm.report_at <= now {
+                warm.report_at = now.saturating_add(REPEAT);
+                review.reports.push(Refused::Graduation(warm.refused.clone()));
+            }
+        }
         for ((_, name), standing) in standings.files.iter_mut().filter(|((owner, _), _)| *owner == database) {
             if standing.report_at <= now {
                 standing.report_at = now.saturating_add(REPEAT);
@@ -213,7 +246,7 @@ mod tests {
     fn live(sequences: impl IntoIterator<Item = u64>) -> BTreeMap<TableRef, BTreeSet<ObjectName>> { BTreeMap::from([(table(), names(sequences))]) }
 
     fn held(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator<Item = u64>) -> HeldFiles {
-        HeldFiles { withheld: names(withheld), due: names(due), apart: BTreeSet::new() }
+        HeldFiles { withheld: names(withheld), due: names(due), ..HeldFiles::default() }
     }
 
     fn whole(files: impl IntoIterator<Item = u64>) -> Vec<(ObjectName, RefusedFile)> {
@@ -243,6 +276,28 @@ mod tests {
         assert_eq!(refusals.review(Uuid::from_u128(2), &BTreeMap::new(), retry), Review::default());
         assert!(!refusals.tables(DATABASE).is_empty(), "another database's plan forgets nothing");
         assert_eq!(refusals.review(DATABASE, &live([2]), retry), Review::default());
+        assert!(refusals.tables(DATABASE).is_empty());
+    }
+
+    #[test]
+    fn a_run_that_the_cold_form_cannot_hold_does_not_graduate_for_an_hour_and_every_other_job_takes_it() {
+        let refusals = Refusals::default();
+        let start = rtdb_effects::system::monotonic().now();
+        let files = live([1, 2]);
+        let refused = RefusedGraduation {
+            database: DATABASE, table: table(), file: "1".into(), trie: "l01-r20260501-b07".into(),
+        };
+        refusals.note(DATABASE, 1, vec![self::refused(1, 1, Some(4))], start);
+        assert_eq!(refusals.note_warm(name(1), refused.clone(), start), Refused::Graduation(refused.clone()));
+        let warm = HeldFiles { warm: names([1]), ..HeldFiles::default() };
+        assert_eq!(refusals.review(DATABASE, &files, start), Review { held: warm.clone(), reports: Vec::new() }, "its trial is over");
+        assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]));
+        let later = start.saturating_add(REPEAT);
+        assert_eq!(refusals.review(DATABASE, &files, later), Review { held: warm, reports: vec![Refused::Graduation(refused.clone())] });
+
+        assert_eq!(refusals.review(DATABASE, &files, start.saturating_add(RETRY)), Review::default(), "a new build can hold it");
+        refusals.note_warm(name(1), refused, start);
+        assert_eq!(refusals.review(DATABASE, &live([2]), start), Review::default());
         assert!(refusals.tables(DATABASE).is_empty());
     }
 

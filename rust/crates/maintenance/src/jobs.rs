@@ -202,6 +202,8 @@ pub struct HeldKeys {
     pub due: Vec<String>,
     /// Whether the files of the job's table are refused together only, so that each is rewritten alone.
     pub apart: bool,
+    /// The files that do not graduate.
+    pub warm: Vec<String>,
     /// The files this job takes, for the planner that asks. A reply that cannot be used names none, and is a refusal of
     /// them all. A worker finds them by its own plan.
     #[serde(skip)]
@@ -247,6 +249,7 @@ impl JobRequest {
         let keys = |names: &std::collections::BTreeSet<_>| names.iter().map(|name| rtdb_value::object::published_object_key(*name)).collect::<Result<_>>();
         self.held = HeldKeys {
             withheld: keys(&held.withheld)?, due: keys(&held.due)?, apart: held.apart.contains(self.job.table()),
+            warm: keys(&held.warm)?,
             taken: job.inputs().iter().map(crate::UnaccountedFile::of_input).collect::<Result<_>>()?,
         };
         Ok(self)
@@ -263,7 +266,7 @@ impl JobRequest {
     fn held_files(&self) -> Result<crate::job::HeldFiles> {
         let names = |keys: &[String]| keys.iter().map(|key| crate::failure::named(key)).collect::<Result<_>>();
         let apart = self.held.apart.then(|| self.job.table().clone()).into_iter().collect();
-        Ok(crate::job::HeldFiles { withheld: names(&self.held.withheld)?, due: names(&self.held.due)?, apart })
+        Ok(crate::job::HeldFiles { withheld: names(&self.held.withheld)?, due: names(&self.held.due)?, apart, warm: names(&self.held.warm)? })
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.

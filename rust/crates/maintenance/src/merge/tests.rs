@@ -2129,7 +2129,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         let mut outputs = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &cancellation).await?.outputs;
         assert_eq!(outputs.len(), 1);
         let merged = outputs.pop().unwrap().finish(&memory, &cancellation)?;
-        let normalized = merged.normalize_with_target(&table, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
+        let normalized = merged.normalize_with_target(&table, target, target, &memory, rtdb_keys::memory::stats_seed(), &cancellation)?;
         assert_eq!(normalized.format, DataFormat::Parquet);
         assert_eq!(normalized.summary.metadata.as_ref().unwrap().data_format, Some(rtdb_format::trie::proto::trie_metadata::Encoding::Parquet as i32));
         assert!(normalized.run_index.is_none());
@@ -2155,6 +2155,43 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         assert_eq!(events.read_event(2)?.iid, Iid([3; 16]));
     }
     Ok(())
+}
+
+#[test]
+fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refused() {
+    use crate::compact::cold_tier::{ColdTableProfile, ColdTarget, ColdTierPolicy};
+    use rtdb_value::{coord::Version, decimal_text::DecimalValue};
+
+    let table = TableRef::new("public", "amounts");
+    let (memory, cancellation, config) = (MemoryBudget::new(8 << 20), CancellationToken::new(), MergeConfig::default());
+    let day = CivilDate::from_epoch_day(10).unwrap();
+    let recency = Timestamp(10 * 86_400_000_000 - 1_000);
+    // The declared precision takes four bytes in Parquet, and the coefficient has five.
+    let amount = Value::Decimal(DecimalValue::new((1_i128 << 32).to_be_bytes().to_vec(), 5, 0, 128).unwrap());
+    let schema = OutputSchema {
+        put: Some(Arc::new(StructFields::from([("amount".into(), amount.logical_type())]))),
+        iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false,
+        include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+    }.with_recency_layout(Some(day));
+    let event = StoredEvent {
+        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(recency),
+        operation: StoredOperation::Put(StructFields::from([("amount".into(), amount)])),
+    };
+    let staged = || {
+        let mut output = MergeOutput::pending(spill_region(u64::MAX), Some(day), &[], schema.clone());
+        output.write(&page(std::slice::from_ref(&event)), Vec::new(), &config, &memory, &cancellation).unwrap();
+        output.finish(&memory, &cancellation).unwrap()
+    };
+    let key = TrieKey::new(1, Some(day), Vec::new(), Version(1)).unwrap();
+    let cold = ColdTierPolicy::default()
+        .select_target_for_trie(&key, Some(recency), Timestamp(100 * 86_400_000_000), config.page_size, ColdTableProfile::Archive).unwrap();
+    assert_eq!(cold.format, DataFormat::Parquet);
+    let written = |otherwise| staged().normalize_with_target(&table, cold, otherwise, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
+    let warm = written(ColdTarget::arrow(config.page_size)).unwrap();
+    assert_eq!(warm.format, DataFormat::ArrowIpc);
+    assert!(warm.run_index.is_some());
+    assert!(crate::failure::refused_by_cold_form(&written(cold).err().unwrap()));
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

@@ -20,7 +20,7 @@ use rtdb_value::id::{Iid, StatsSeed};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::{CompactionJob, RecencyMode, UnaccountedFile, merge::{Merged, SegmentCompactor, layout::Normalized}};
+use crate::{CompactionJob, JobRank, RecencyMode, RefusedGraduation, UnaccountedFile, compact::cold_tier::ColdTarget, merge::{Merged, SegmentCompactor, layout::Normalized}};
 
 /// The refusal of a whole rewrite. No one input is at fault, so each is named.
 fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error::Anomaly {
@@ -62,6 +62,9 @@ impl SegmentCompactor {
         let mut written = Vec::new();
         let mut pruned_sections = Vec::new();
         let names = self.store.object_allocator()?;
+        // A graduation has no use but the cold form. Any other job goes on in the warm one, or a value that the cold form
+        // cannot hold would stop an erasure too.
+        let graduates = job.rank(false) == JobRank::ColdGraduation;
         for mut output in outputs {
             written.push(output.written.take());
             pruned_sections.push(output.pruned_sections.take());
@@ -89,10 +92,11 @@ impl SegmentCompactor {
             } = output.normalize_with_target(
                 &job.table,
                 target,
+                if graduates { target } else { ColdTarget::arrow(self.config.page_size) },
                 &self.memory,
                 stats_seed,
                 cancellation,
-            )?;
+            ).map_err(|error| if graduates { RefusedGraduation::refuse(error) } else { error })?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
