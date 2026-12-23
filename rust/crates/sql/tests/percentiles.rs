@@ -57,10 +57,11 @@ async fn discrete_preserves_text_and_decimal_values_while_continuous_emits_doubl
 }
 
 #[tokio::test]
-async fn discrete_output_uses_decimal_object_write_validation_after_raw_sum() {
+async fn a_percentile_over_a_decimal_sum_holds_its_digits() {
     let input = "(SELECT SUM(n) AS n FROM (VALUES (CAST(9 AS DECIMAL(1,0))), (CAST(9 AS DECIMAL(1,0)))) t(n)) s";
     assert_eq!(query(&format!("SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.unwrap().1, [vec![Value::F64(18.0)]]);
-    assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.err().unwrap().code.name, "rtdb/decimal-precision");
+    assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.unwrap().1,
+        [vec![Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(18i128.to_be_bytes().to_vec(), 38, 0, 128).unwrap())]]);
 }
 
 #[tokio::test]

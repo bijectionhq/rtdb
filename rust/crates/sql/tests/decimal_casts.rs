@@ -131,38 +131,30 @@ async fn decimal_casts_retain_signed32_scale_and_round_result_metadata() {
 
 #[tokio::test]
 async fn decimal_aggregates_use_bounded_full_scale_values() {
-    assert_eq!(query("SELECT SUM(v) FROM (VALUES ('1E-1000'::DECIMAL(32,1000)), ('2E-1000'::DECIMAL(32,1000))) t(v)").await.unwrap().1, decimal(3, 32, 1000, 128));
+    assert_eq!(query("SELECT SUM(v) FROM (VALUES ('1E-1000'::DECIMAL(32,1000)), ('2E-1000'::DECIMAL(32,1000))) t(v)").await.unwrap().1, decimal(3, 38, 1000, 128));
     assert_eq!(query("SELECT AVG(v) FROM (VALUES ('1E-2147483647'::DECIMAL(32,2147483647)), ('2E-2147483647'::DECIMAL(32,2147483647))) t(v)").await.unwrap().1, Value::F64(0.0));
 }
 
 #[tokio::test]
-async fn decimal_sum_raw_output_survives_identity_and_requires_valid_computed_projection() {
+async fn a_decimal_sum_declares_every_digit_that_its_width_holds() {
     let source = "(SELECT SUM(v) AS s FROM (VALUES ('9'::DECIMAL(1,0)), ('9'::DECIMAL(1,0))) t(v)) sums";
-    assert_eq!(query(&format!("SELECT s AS renamed FROM {source}")).await.unwrap().1, decimal(18, 1, 0, 128));
-    for projection in [
-        "CAST(s AS DECIMAL(1,0))", "CAST(s AS DECIMAL)", "COALESCE(s, NULL)",
-        "CASE WHEN true THEN s ELSE NULL END", "ARRAY[s]", "{'v': s}",
-        "ARRAY[s]::DECIMAL(1,0)[]",
+    let total = decimal(18, 38, 0, 128);
+    let (declared, value) = query(&format!("SELECT s AS renamed FROM {source}")).await.unwrap();
+    assert_eq!((declared, value), (total.logical_type().maybe(), total.clone()));
+    for (projection, expected) in [
+        ("CAST(s AS DECIMAL)", total.clone()), ("COALESCE(s, NULL)", total.clone()), ("CASE WHEN true THEN s ELSE NULL END", total.clone()),
+        ("ARRAY[s]", Value::list(vec![total.clone()])), ("s::DECIMAL(2,0)", decimal(18, 2, 0, 128)), ("CAST(s AS TEXT)", Value::Utf8("18".into())),
+        ("s + '0'::DECIMAL(1,0)", decimal(18, 64, 0, 256)), ("COALESCE(s, NULL) > 0", Value::Bool(true)),
     ] {
-        let result = query(&format!("SELECT {projection} FROM {source}")).await;
-        assert_eq!(result.as_ref().err().map(|error| error.code.name), Some("rtdb/decimal-precision"), "{projection}: {result:?}");
+        assert_eq!(query(&format!("SELECT {projection} FROM {source}")).await.unwrap().1, expected, "{projection}");
     }
-    assert_eq!(query(&format!("SELECT s + '0'::DECIMAL(1,0) FROM {source}")).await.unwrap().1, decimal(18, 32, 0, 128));
-    for projection in ["CAST(s AS DECIMAL(1,0)) > 0", "CAST(s AS DECIMAL) > 0", "COALESCE(s, NULL) > 0"] {
-        let (_, actual) = query(&format!("SELECT {projection} FROM {source}")).await
-            .unwrap_or_else(|error| panic!("{projection}: {error:?}"));
-        assert_eq!(actual, Value::Bool(true), "{projection}");
-    }
-    assert_eq!(query(&format!("SELECT CAST(CAST(s AS DECIMAL(1,0)) AS TEXT) FROM {source}")).await.unwrap().1, Value::Utf8("18".into()));
-    assert_eq!(query(&format!("SELECT CASE WHEN false THEN s ELSE NULL END FROM {source}")).await.unwrap().1, Value::Null);
-    assert_eq!(query(&format!("SELECT s::DECIMAL(2,0) FROM {source}")).await.unwrap().1, decimal(18, 2, 0, 128));
+    assert!(query(&format!("SELECT CAST(s AS DECIMAL(1,0)) FROM {source}")).await.is_err());
     let negative = source.replace("'9'", "'-9'");
-    assert_eq!(query(&format!("SELECT s FROM {negative}")).await.unwrap().1, decimal(-18, 1, 0, 128));
-    assert_eq!(query(&format!("SELECT ARRAY[s] FROM {negative}")).await.unwrap_err().code.name, "rtdb/decimal-precision");
-    assert_eq!(
-        query("SELECT ARRAY[s] FROM (VALUES ('-9'::DECIMAL(1,0))) AS t(s)").await.unwrap().1,
-        Value::list(vec![decimal(-9, 1, 0, 128)]),
-    );
+    assert_eq!(query(&format!("SELECT ARRAY[s] FROM {negative}")).await.unwrap().1, Value::list(vec![decimal(-18, 38, 0, 128)]));
+    let wide = "SELECT SUM(v) FROM (VALUES ('9'::DECIMAL(33,0)), (NULL), ('9'::DECIMAL(33,0))) t(v)";
+    assert_eq!(query(wide).await.unwrap().1, decimal(18, 76, 0, 256));
+    let grouped = "SELECT SUM(DISTINCT v) FROM (VALUES (1, '9.5'::DECIMAL(2,1)), (1, '9.5'::DECIMAL(2,1)), (1, '1.5'::DECIMAL(2,1))) t(k, v) GROUP BY k";
+    assert_eq!(query(grouped).await.unwrap().1, decimal(110, 38, 1, 128));
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

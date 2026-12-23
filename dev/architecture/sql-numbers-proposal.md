@@ -57,4 +57,5 @@ No recommendation rewrites a stored row: a row keeps its value until a statement
 
 | # | Question | Before | PostgreSQL | Decided | Commit |
 |---|---|---|---|---|---|
-| 10 | `DECIMAL` or text cast to a `DECIMAL` with fewer places | half to the even digit: `2.5` gave `3` as a `BIGINT` and `2` as a `DECIMAL(1, 0)` | half away from zero | half away from zero, as row 5 | this one |
+| 10 | `DECIMAL` or text cast to a `DECIMAL` with fewer places | half to the even digit: `2.5` gave `3` as a `BIGINT` and `2` as a `DECIMAL(1, 0)` | half away from zero | half away from zero, as row 5 | `433858c6e3` |
+| 12 | The declared type of `SUM` over `DECIMAL(p, s)` | `DECIMAL(p, s)`, although the sum can have more digits: `COALESCE(SUM(v), 0)` was then refused, and row 9 refuses such a result that a client sends back | `NUMERIC` | as many digits as the width holds: 38 at 128 bits, 76 at 256 bits | this one |

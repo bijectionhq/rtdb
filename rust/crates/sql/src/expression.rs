@@ -1074,7 +1074,22 @@ fn exact_sum_input(input: Expr) -> Expr {
 }
 
 fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
-    rtdb_lang::aggregate::output_type_for(function.id(), argument, false, false)
+    let output = rtdb_lang::aggregate::output_type_for(function.id(), argument, false, false)?;
+    Ok(if *function == AggregateFunction::Sum { sum_type(output) } else { output })
+}
+
+/// The type of an SQL SUM. A total can have more digits than its input, so a decimal one declares every digit that its
+/// width holds.
+fn sum_type(output: LogicalType) -> LogicalType {
+    use rtdb_value::logical::ScalarType as S;
+    match output {
+        LogicalType::Maybe(total) => sum_type(*total).maybe(),
+        LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
+            let digits = match bit_width { 32 => 9, 64 => 18, 128 => 38, 256 => 76, _ => precision };
+            LogicalType::Scalar(S::Decimal { precision: precision.max(digits), scale, bit_width })
+        }
+        output => output,
+    }
 }
 
 pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<B> {

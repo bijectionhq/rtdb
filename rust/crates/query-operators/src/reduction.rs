@@ -43,7 +43,17 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
     };
     let filtered = matches!(mode, EmissionMode::Execution) && expression.filter.is_some();
     let output = rtdb_lang::aggregate::output_type_for(expression.function.id(), &typed, !global, filtered)?;
+    let output = if expression.function == AggregateFunction::Sum { with_digits(output, &expression.field.data_type) } else { output };
     Ok(AggregateTypes { input, output: mode.field_type(&output), declared_output: output })
+}
+
+/// The type of a decimal SUM with the digits that its field in the plan declares. Scale and width follow the input.
+fn with_digits(output: LogicalType, declared: &LogicalType) -> LogicalType {
+    match (decimal_type(&output), decimal_type(declared)) {
+        (Some((_, scale, bit_width)), Some((precision, places, width))) if (scale, bit_width) == (places, width) =>
+            LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }).maybe(),
+        _ => output,
+    }
 }
 
 impl AggregateTypes {

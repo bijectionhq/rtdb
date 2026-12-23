@@ -313,6 +313,10 @@ Compute again: rows that a statement chose with `LIKE` over a `BINARY` column.
 `SUM(CASE WHEN paid THEN price ELSE 0 END)` over a `DECIMAL` price now answers.
 The result type holds every digit of both types, so it has more digits than the type of `price`.
 Nothing to compute again.
+* `SUM` over a `DECIMAL(p, s)` declares `DECIMAL(38, s)`, or `DECIMAL(76, s)` where `p` is above 32, and used to declare `DECIMAL(p, s)`.
+The total is the same. An expression over a total with more than `p` digits, such as `COALESCE(SUM(v), 0)`, was refused with `rtdb/decimal-precision` and now answers.
+The described type changes for a client that reads precision and scale. `SUM(v) + 1` is a `DECIMAL` of 256 bits, and was one of 128 bits for a `p` up to 32.
+Nothing to compute again.
 * An Arrow input is refused with `rtdb/decimal-precision` where a value has more digits than its `DECIMAL(p, s)` declares.
 Such a value was accepted, and an expression that computed with it could be refused later.
 This holds for query parameters, statement arguments, bulk ingest over Flight SQL and ADBC, and `COPY` in an Arrow format.
