@@ -36,10 +36,12 @@ RUNNERS = {
     "verification/control_scope.py": "verification/run.py --selftest-verus-coverage",
     "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/run_area.py": "verification/run.py --selftest-verus-coverage",
+    "verification/rtdb/queue_estate.py": "verification/verify_queue_selftest.py",
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
     "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
     "verification/scaffold_link.py": "verification/scaffold_selftest.py",
     "verification/vacuity_audit.py": "verification/vacuity_audit_selftest.py",
+    "verification/verify_queue.py": "verification/verify_queue_selftest.py",
 }
 
 

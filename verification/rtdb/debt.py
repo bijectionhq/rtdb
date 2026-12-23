@@ -258,15 +258,17 @@ def cargo_packages(root: Path) -> dict[str, Path]:
     }
 
 
-def cargo_needs(root: Path, packages: Mapping[str, Path]) -> dict[str, set[str]]:
-    """The workspace packages that each package needs to compile. Its tests may need more."""
+def cargo_needs(
+    root: Path, packages: Mapping[str, Path], sections: Iterable[str] = ("dependencies", "build-dependencies"),
+) -> dict[str, set[str]]:
+    """The workspace packages that each package needs to compile. Its tests also need its `dev-dependencies`."""
     shared = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"].get("dependencies", {})
     needs = {}
     for name, directory in packages.items():
         manifest = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8"))
         found = set()
         for table in (manifest, *manifest.get("target", {}).values()):
-            for section in ("dependencies", "build-dependencies"):
+            for section in sections:
                 for alias, dependency in table.get(section, {}).items():
                     if isinstance(dependency, dict) and dependency.get("workspace"):
                         dependency = shared.get(alias, {})
