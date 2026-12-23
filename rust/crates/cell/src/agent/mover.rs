@@ -1,6 +1,6 @@
-use std::{cmp::Reverse, collections::BTreeSet, net::SocketAddr, sync::Arc, time::Duration};
+use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync::Arc, time::Duration};
 
-use futures::{StreamExt, channel::mpsc};
+use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::WallClock};
@@ -15,6 +15,8 @@ use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+/// How many databases a drain moves to one node at once. That node admits each by its own memory and open slots.
+const MOVES_PER_NODE: usize = 4;
 /// How long a drain waits for the acts that this node started and for the dues that it claimed.
 const ACTS_END_WITHIN: Duration = Duration::from_secs(15);
 /// How long it then waits until the dues whose acts still run are given back.
@@ -381,7 +383,7 @@ impl Mover {
     async fn move_all(&self, stuck: &mut BTreeSet<DatabaseId>) {
         let (stayed, mut again) = mpsc::unbounded();
         let retry = async {
-            let mut running = futures::stream::FuturesUnordered::new();
+            let mut running = FuturesUnordered::new();
             loop {
                 tokio::select! {
                     Some(()) = running.next(), if !running.is_empty() => {}
@@ -418,34 +420,68 @@ impl Mover {
         }
     }
 
-    /// Moves the held databases one after the other at the drain rate, and sends on each whose move failed before its fence.
+    /// Starts to move the held databases at the drain rate, up to [`MOVES_PER_NODE`] at once to each node, so a node that
+    /// hangs holds up only the databases that go to it. Sends on each whose move failed before its fence.
     async fn move_held(&self, stayed: mpsc::UnboundedSender<(DatabaseId, Anomaly)>, stuck: &mut BTreeSet<DatabaseId>) {
-        const PAGE: usize = 32;
-        let mut cursor = None;
-        loop {
-            let mut page = self.residency.held_page(cursor, PAGE);
-            let Some(last) = prioritize_move_page(&mut page) else { return };
-            cursor = Some(last);
-            for (db_id, _) in page {
-                if stuck.contains(&db_id) { continue; }
-                let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-                let moved = match self.successor(db_id) {
-                    Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
-                    None => self.residency.park(db_id).await,
-                };
-                if let Err(error) = moved {
-                    stuck.insert(db_id);
-                    if self.residency.key_seat(db_id).is_none() {
-                        self.left_behind(db_id, &error);
-                    } else if let Err(unsent) = stayed.unbounded_send((db_id, error)) {
-                        let (db_id, error) = unsent.into_inner();
-                        self.left_behind(db_id, &error);
-                    }
-                }
+        let mut held = self.residency.held_page(None, usize::MAX);
+        held.retain(|(db_id, _)| !stuck.contains(db_id));
+        largest_first(&mut held);
+        let mut by_node = BTreeMap::<Option<String>, Vec<DatabaseId>>::new();
+        for (db_id, _) in held {
+            let node = self.successor(db_id).map(|peer| peer.node().as_str().to_owned());
+            by_node.entry(node).or_default().push(db_id);
+        }
+        let (turn, stayed) = (&tokio::sync::Mutex::new(()), &stayed);
+        let failed = in_groups(by_node.into_values(), MOVES_PER_NODE, |db_id| async move {
+            {
+                let _turn = turn.lock().await;
                 tokio::time::sleep(self.pace).await;
             }
-        }
+            self.move_one(db_id, stayed).await.then_some(db_id)
+        }).await;
+        stuck.extend(failed);
     }
+
+    /// Whether the move of `db_id` failed. Its successor is chosen now, because the membership can have changed since the
+    /// drain began.
+    async fn move_one(&self, db_id: DatabaseId, stayed: &mpsc::UnboundedSender<(DatabaseId, Anomaly)>) -> bool {
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
+        let moved = match self.successor(db_id) {
+            Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
+            None => self.residency.park(db_id).await,
+        };
+        let Err(error) = moved else { return false };
+        if self.residency.key_seat(db_id).is_none() {
+            self.left_behind(db_id, &error);
+        } else if let Err(unsent) = stayed.unbounded_send((db_id, error)) {
+            let (db_id, error) = unsent.into_inner();
+            self.left_behind(db_id, &error);
+        }
+        true
+    }
+}
+
+/// Runs `act` on every item, up to `at_once` of one group together. No group waits for another. Collects what `act` gives.
+async fn in_groups<T, R, F: Future<Output = Option<R>>>(
+    groups: impl IntoIterator<Item = Vec<T>>, at_once: usize, act: impl Fn(T) -> F,
+) -> Vec<R> {
+    let act = &act;
+    let mut running = FuturesUnordered::new();
+    for group in groups {
+        running.push(async move {
+            let (mut waiting, mut started, mut given) = (group.into_iter(), FuturesUnordered::new(), Vec::new());
+            loop {
+                while started.len() < at_once && let Some(item) = waiting.next() { started.push(act(item)); }
+                match started.next().await {
+                    Some(one) => given.extend(one),
+                    None => return given,
+                }
+            }
+        });
+    }
+    let mut all = Vec::new();
+    while let Some(given) = running.next().await { all.extend(given); }
+    all
 }
 
 /// Maps a seated maintenance pass outcome to a durable `DueRunner` [`FireOutcome`].
@@ -479,11 +515,9 @@ fn maintenance_fire_outcome(
     }
 }
 
-/// The cursor advances by database ID even when the last ID moves first in the page.
-fn prioritize_move_page(page: &mut [(DatabaseId, u64)]) -> Option<DatabaseId> {
-    let &(last, _) = page.last()?;
-    page.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
-    Some(last)
+/// The databases with the most bytes to flush move first.
+fn largest_first(held: &mut [(DatabaseId, u64)]) {
+    held.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
 }
 
 /// Follows the certificate standing that gates residency admission.
@@ -528,12 +562,31 @@ pub(super) async fn watch_store_admission(
 
 #[cfg(test)]
 #[test]
-fn prioritizing_a_drain_page_advances_past_its_last_id() {
+fn a_drain_moves_the_largest_first() {
     let [first, second, third] = [1, 2, 3].map(DatabaseId::from_log_number);
-    let mut page = [(first, 1), (second, 1), (third, 5)];
-    assert_eq!(prioritize_move_page(&mut page), Some(third));
-    assert_eq!(page, [(third, 5), (first, 1), (second, 1)]);
-    assert_eq!(prioritize_move_page(&mut []), None);
+    let mut held = [(first, 1), (second, 1), (third, 5)];
+    largest_first(&mut held);
+    assert_eq!(held, [(third, 5), (first, 1), (second, 1)]);
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn a_node_that_hangs_holds_up_only_its_own_moves() {
+    let started = tokio::time::Instant::now();
+    let (running, most) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let (running, most) = (&running, &most);
+    let hung: Vec<_> = (0..8).map(|_| 30).collect();
+    let mut ended = in_groups([hung, vec![1; 8]], 4, |seconds| async move {
+        running.set(running.get() + 1);
+        most.set(most.get().max(running.get()));
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        running.set(running.get() - 1);
+        Some((seconds, started.elapsed().as_secs()))
+    }).await;
+    ended.sort_unstable();
+    assert_eq!(ended.iter().filter(|(seconds, _)| *seconds == 1).map(|(_, at)| *at).collect::<Vec<_>>(), [1, 1, 1, 1, 2, 2, 2, 2]);
+    assert_eq!(ended.last(), Some(&(30, 60)));
+    assert_eq!(most.get(), 8);
 }
 
 #[cfg(test)]

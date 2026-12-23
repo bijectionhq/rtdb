@@ -499,6 +499,11 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== A drain moves databases side by side
+
+A node that stops moved its databases one after the other, so one node that did not answer cost each of its databases 30 seconds out of the 80 that the drain has.
+Now up to four at once go to each node, and a node that hangs holds up only its own.
+
 === A process that stops names what holds it
 
 A process waited without a bound for its parts to stop, and its container was then killed without a word about which one hung.

@@ -587,6 +587,12 @@ Each part of a stop has its own time, and together they fit the limit.
 
 A component that has not stopped by then is aborted, and the process ends without it.
 The log names it under `rtdb.incident` by the line that added it to the process, and the process ends as failed.
+A node's drain starts 20 moves a second (`drain_per_second`), up to four at once to each node (`MOVES_PER_NODE`), and one move has 30 s.
+The node that takes them admits each by its own memory and open slots.
+One that hangs therefore holds up only the databases that go to it, until its member record runs out and they go to another node.
+The drain makes two passes over what is held, and beside the first it waits up to 20 s for the acts that run on the node.
+The parts of a drain have no shares of the 80 s.
+At its end every database that has not moved fails over after `q`, and the member record goes while the components stop.
 The metric exporter gives up its last export after 5 s, so an outage of the metric service does not look like a component that hangs.
 
 ### Regional import admission
