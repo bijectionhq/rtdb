@@ -17,13 +17,15 @@ pub(super) enum AttemptFailureKind {
     Indefinite,
     /// The batch was sent and the log may hold it (`AttemptError::MayHold`).
     MayHold,
+    /// The head may hold the reservation of a group that was not sent (`AttemptError::Reserving`).
+    Reserving,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
     impl AttemptFailureKind {
         /// The log may hold the batch.
-        pub(super) open spec fn may_hold(self) -> bool { self is Indefinite || self is MayHold }
+        pub(super) open spec fn may_hold(self) -> bool { self is Reserving || self is Indefinite || self is MayHold }
     }
 }
 
@@ -34,7 +36,7 @@ impl AttemptFailureKind {
     pub(super) fn is_definite(self) -> bool {
         match self {
             Self::Unsent | Self::Expired | Self::DefiniteSegmentLog => true,
-            Self::Indefinite | Self::MayHold => false,
+            Self::Indefinite | Self::MayHold | Self::Reserving => false,
         }
     }
 

@@ -74,12 +74,14 @@ impl AttemptFailureKind {
             ) => Self::DefiniteSegmentLog,
             AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Indefinite,
             AttemptError::MayHold(_) => Self::MayHold,
+            AttemptError::Reserving(_) => Self::Reserving,
         }
     }
 
     fn recovery_cause(self) -> RecoveryCause {
         match self {
             Self::Expired => RecoveryCause::Expired,
+            Self::Reserving => RecoveryCause::Reservation,
             Self::Unsent | Self::DefiniteSegmentLog | Self::Indefinite | Self::MayHold => RecoveryCause::Other,
         }
     }
@@ -130,7 +132,8 @@ impl FailureDisposition {
             && match failure {
                 AttemptFailureKind::Expired => false,
                 AttemptFailureKind::Unsent => !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix,
-                AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold => false,
+                AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold
+                | AttemptFailureKind::Reserving => false,
             };
         let kind = if can_local_reset {
             RecoveryDispositionKind::LocalReset
@@ -172,7 +175,8 @@ enum RollOutcome {
 /// Input fed back into [`SeatRecoveryMachine::advance`] after an I/O step completes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StepOutcome {
-    AppendRecovered,
+    /// The unknown appends are settled, by a roll or on the segment the writer keeps.
+    AppendRecovered { rolled: bool },
     AppendFencedOrHeadMoved,
     Unfenced { unfenced: bool, fence_seen: bool },
     Roll(RollOutcome),
@@ -208,6 +212,8 @@ struct SeatRecoveryMachine {
     cause: RecoveryCause,
     stand: Option<StandFlags>,
     phase: SeatRecoveryPhase,
+    /// This recovery asked for a roll already, so it asks for no second one.
+    rolls: bool,
 }
 
 impl SeatRecoveryMachine {
@@ -216,6 +222,7 @@ impl SeatRecoveryMachine {
             cause,
             stand,
             phase: SeatRecoveryPhase::Initial,
+            rolls: false,
         }
     }
 
@@ -230,7 +237,9 @@ impl SeatRecoveryMachine {
                 self.phase = SeatRecoveryPhase::Done;
                 SeatRecoveryStep::Withdraw
             }
-            Some(flags) if self.cause == RecoveryCause::Other && flags.reseal_forced => {
+            Some(flags) if self.cause == RecoveryCause::Reservation
+                || self.cause == RecoveryCause::Other && flags.reseal_forced =>
+            {
                 self.phase = SeatRecoveryPhase::AwaitingUnfenced;
                 SeatRecoveryStep::CheckUnfenced
             }
@@ -243,7 +252,19 @@ impl SeatRecoveryMachine {
 
     fn advance(&mut self, outcome: StepOutcome) -> SeatRecoveryStep {
         match (self.phase, outcome) {
-            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered) => {
+            // The head was not written, so a reservation still stands on it or can land.
+            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered { rolled: false })
+                if self.cause == RecoveryCause::Reservation =>
+            {
+                if self.rolls {
+                    self.phase = SeatRecoveryPhase::Done;
+                    SeatRecoveryStep::FailUnreachable
+                } else {
+                    self.phase = SeatRecoveryPhase::AwaitingUnfenced;
+                    SeatRecoveryStep::CheckUnfenced
+                }
+            }
+            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered { .. }) => {
                 self.phase = SeatRecoveryPhase::AwaitingFreshHead;
                 SeatRecoveryStep::ReadFreshHead
             }
@@ -253,6 +274,7 @@ impl SeatRecoveryMachine {
             }
             (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: true, .. }) => {
                 self.phase = SeatRecoveryPhase::AwaitingRoll;
+                self.rolls = true;
                 SeatRecoveryStep::RollSegment
             }
             (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: true }) => {
@@ -351,7 +373,7 @@ impl Writes<'_> {
                 error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
             ) => self.mutation_failed(error),
             AttemptError::SegmentLog(error) | AttemptError::MayHold(error) => super::super::segment_log_error(error),
-            AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
+            AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error) => error,
         };
         let (has_seat, fence_seen, unknown_seen) = self
             .database
@@ -471,7 +493,7 @@ impl Writes<'_> {
                                 return Err(no_writer());
                             }
                             installed = Some(end);
-                            step = machine.advance(StepOutcome::AppendRecovered);
+                            step = machine.advance(StepOutcome::AppendRecovered { rolled: true });
                         }
                         // A quorum held every batch sent: the writer stays on `from`, and the fresh head it reads must
                         // reach the end it resumed through.
@@ -480,7 +502,7 @@ impl Writes<'_> {
                                 return Err(no_writer());
                             }
                             installed = Some(through);
-                            step = machine.advance(StepOutcome::AppendRecovered);
+                            step = machine.advance(StepOutcome::AppendRecovered { rolled: false });
                         }
                         Ok(None) => return Err(no_writer()),
                         Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Equivocated { held, sent })
@@ -571,7 +593,11 @@ impl Writes<'_> {
         self.database.catch_up(Lsn(kept.head())).await?;
         self.database.require_authority(writer_epoch)?;
         if let Some(seat) = self.database.db_log.seat() {
-            row_deadlines::settle(&seat.log).await?;
+            if let Err(error) = row_deadlines::settle(&seat.log).await {
+                // A reservation that this segment cannot settle is settled by the roll of the next recovery.
+                self.database.seat.phase.recover(RecoveryCause::Reservation);
+                return Err(error);
+            }
             self.database.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
             self.database.arm_recovered_reaction_conversions(&seat.log).await?;
         }
@@ -820,6 +846,7 @@ mod tests {
             AttemptFailureKind::DefiniteSegmentLog,
             AttemptFailureKind::Indefinite,
             AttemptFailureKind::MayHold,
+            AttemptFailureKind::Reserving,
         ];
         let kinds = [
             Kind::Conflict(ConflictKind::Quarantined),
@@ -862,7 +889,8 @@ mod tests {
                             AttemptFailureKind::Unsent => {
                                 !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
                             }
-                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold => false,
+                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold
+                            | AttemptFailureKind::Reserving => false,
                         };
                     if expected_local_reset {
                         assert_eq!(d.kind, RecoveryDispositionKind::LocalReset);
@@ -871,7 +899,8 @@ mod tests {
                     }
 
                     // Interrupted wrapping: a batch the log may hold always wraps, whatever refusal the error names.
-                    let expected_wrap = matches!(failure, AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold);
+                    let expected_wrap = matches!(failure,
+                        AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold | AttemptFailureKind::Reserving);
                     assert_eq!(d.wrap_interrupted, expected_wrap);
 
                     // Mode after resume fallback.
@@ -884,7 +913,7 @@ mod tests {
 
     #[test]
     fn seat_recovery_machine_exhaustive_combinations_cover_every_branch() {
-        let causes = [RecoveryCause::Expired, RecoveryCause::Other];
+        let causes = [RecoveryCause::Expired, RecoveryCause::Reservation, RecoveryCause::Other];
         let mut stand_options = vec![None];
         for bits in 0u8..8 {
             stand_options.push(Some(StandFlags {
@@ -914,7 +943,14 @@ mod tests {
                             m_fenced.advance(StepOutcome::AppendFencedOrHeadMoved),
                             SeatRecoveryStep::Withdraw
                         );
-                        assert_eq!(m.advance(StepOutcome::AppendRecovered), SeatRecoveryStep::ReadFreshHead);
+                        let mut m_resumed = m;
+                        let resumed = m_resumed.advance(StepOutcome::AppendRecovered { rolled: false });
+                        if cause == RecoveryCause::Reservation {
+                            assert_eq!(resumed, SeatRecoveryStep::CheckUnfenced, "no head write settled the reservation");
+                        } else {
+                            assert_eq!(resumed, SeatRecoveryStep::ReadFreshHead);
+                        }
+                        assert_eq!(m.advance(StepOutcome::AppendRecovered { rolled: true }), SeatRecoveryStep::ReadFreshHead);
                         let mut m_ok = m;
                         assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(Lsn(4)))), SeatRecoveryStep::Proceed(Lsn(4)));
                         let mut m_lost = m;
@@ -923,7 +959,7 @@ mod tests {
                     Some(s) if s.fence_seen => {
                         assert_eq!(first, SeatRecoveryStep::Withdraw);
                     }
-                    Some(s) if cause == RecoveryCause::Other && s.reseal_forced => {
+                    Some(s) if cause == RecoveryCause::Reservation || cause == RecoveryCause::Other && s.reseal_forced => {
                         assert_eq!(first, SeatRecoveryStep::CheckUnfenced);
 
                         // Unfenced false + fence_seen true => Withdraw.
@@ -954,7 +990,14 @@ mod tests {
                             m_unknown.advance(StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)),
                             SeatRecoveryStep::RecoverAppend
                         );
-                        assert_eq!(m_unknown.advance(StepOutcome::AppendRecovered), SeatRecoveryStep::ReadFreshHead);
+                        let mut m_kept = m_unknown;
+                        let kept = m_kept.advance(StepOutcome::AppendRecovered { rolled: false });
+                        if cause == RecoveryCause::Reservation {
+                            assert_eq!(kept, SeatRecoveryStep::FailUnreachable, "the next recovery rolls again");
+                        } else {
+                            assert_eq!(kept, SeatRecoveryStep::ReadFreshHead);
+                        }
+                        assert_eq!(m_unknown.advance(StepOutcome::AppendRecovered { rolled: true }), SeatRecoveryStep::ReadFreshHead);
                         assert_eq!(m_unknown.advance(StepOutcome::FreshHead(Some(Lsn(13)))), SeatRecoveryStep::Proceed(Lsn(13)));
 
                         let mut m_lost = m;

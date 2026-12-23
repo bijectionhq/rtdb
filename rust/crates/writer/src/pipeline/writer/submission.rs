@@ -1022,7 +1022,7 @@ fn failed_behind(failed: AppendFailed) -> Anomaly {
     match failed {
         AppendFailed::Definite { .. } => withdrawn(),
         AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),
-        AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),
+        AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error)) => interrupted(error),
     }
 }
 

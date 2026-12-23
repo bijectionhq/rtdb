@@ -1678,6 +1678,9 @@ pub enum AttemptError {
     /// earlier group of the same batch committed. The error is the log's diagnostic and is never evidence that nothing
     /// landed, whatever refusal it names (`Fenced`, `PastEnd`, `Expired`, ...). Only the writer's recovery settles it.
     MayHold(SegmentLogError),
+    /// The head may hold, or a late write may still give it, a deadline reservation whose group was not sent. The position
+    /// is free again only once the writer's recovery has rolled the segment.
+    Reserving(Anomaly),
 }
 
 impl AttemptError {
@@ -1686,6 +1689,7 @@ impl AttemptError {
         match self {
             Self::BeforeAppend(error) | Self::Local(error) => Self::Local(error),
             Self::SegmentLog(error) | Self::MayHold(error) => Self::MayHold(error),
+            Self::Reserving(error) => Self::Reserving(error),
         }
     }
 }

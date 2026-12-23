@@ -954,7 +954,7 @@ impl ReservedRowDeadlines {
                 "The pool kept the timers of an append that was not written; their fires end them");
         }
         cancelled.map(|_| ())
-            .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))))
+            .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Reserving(rtdb_log::write_error(error))))
     }
 
     /// Takes back the timers of an append that was not written. Each holds its row's key, and its row can be erased long
@@ -1062,7 +1062,7 @@ fn read_failure(error: Refusal) -> DeadlineAppendFailure { before_append(rtdb_lo
 fn reservation_failure(error: WriteError) -> DeadlineAppendFailure {
     match error {
         WriteError::Definite(_) => before_append(rtdb_log::write_error(error)),
-        WriteError::Unknown(_) => DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))),
+        WriteError::Unknown(_) => DeadlineAppendFailure::Unknown(AttemptError::Reserving(rtdb_log::write_error(error))),
     }
 }
 

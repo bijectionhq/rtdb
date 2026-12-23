@@ -419,6 +419,9 @@ rule ReleaseAbandonedPublication {
 -- A deadline-reserved append binds its send to the reserved segment via `SeatedLog::send_group_on` so a roll between reservation and send refuses unsent (`Expired`) and cancels the reservation; dropping a submitted claim or a multi-group deadline append after a verified prefix marks the sending stand unknown synchronously before releasing recovery control.
 -- A rejected, wrong-end or unbound deadline-reserved append leaves its head reservation unsettled for authoritative fenced recovery, while a definite refusal cancels the reservation.
 -- The cancellation is retried over the head that another annex write left, and a head that reserves nothing owes none, so a floor or ceiling raise beside a refused append does not leave a reservation that stops the writer's recovery on that segment.
+-- A reservation whose reply was lost, or whose cancellation did not land, may stand on the head or still land there, although its group was not sent.
+-- Recovery then rolls the segment even if nothing else asks for it: the roll waits for every call on the segment, the fence settles the segment's end, and the head write of the roll settles the reservation against that end and refuses every later write over an older head.
+-- A recovery that cannot settle a reservation on its segment leaves the same cause, so the next one rolls.
 -- `Busy` before the send means a full pipeline, and the group reserves again. After the send it means that every keeper refused, and the write is answered as not applied, like any other.
 -- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
 -- Before any claim, the sealed frames cover the input group's nonempty physical interval in order, exactly once.

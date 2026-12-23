@@ -1050,7 +1050,7 @@ fn failed_append_answers(kind: failure::AttemptFailureKind) {
     let refused = kind.is_definite();
     let unknown = kind.answers_unknown();
     assert(refused == !unknown);
-    assert(kind is Indefinite || kind is MayHold ==> unknown && !refused);
+    assert(kind is Indefinite || kind is MayHold || kind is Reserving ==> unknown && !refused);
 }
 
 /// One step of a writer's acknowledged end: the seat serving under `step.0` acknowledges the confirmed group `step.1`.

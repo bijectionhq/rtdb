@@ -7628,6 +7628,44 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     assert!(matches!(expired.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::KeyExpired))), "{:?}", expired.adapter);
 }
 
+/// The reply to a deadline reservation is lost and its group is never sent. Whether the head holds the reservation or a late
+/// write could still give it one, the writer rolls and serves on, and so does the writer after it.
+#[tokio::test]
+async fn a_lost_reply_to_a_deadline_reservation_stops_no_writer() {
+    use rtdb_log::deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots};
+
+    for landed in [true, false] {
+        let cell = Cell::new();
+        let (log, _faults, cold) = faulted_scoped_log(&cell).await;
+        let mut writer = wake(&cell, &log, cold).await;
+        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        let reserve = |writer: &WriterCore| RowDeadlineAppend::new(
+            Lsn(writer.state().head.0 + 1), [9; 32], RowDeadlineRoots { slots: Some([8; 32]), fired: None },
+        ).unwrap();
+        let observed = log.head().await.unwrap();
+        let append = reserve(&writer);
+        if landed { log.reserve_row_deadline_append(observed.clone(), append).await.unwrap(); }
+
+        let _ = writer.writes().begin_write_recovery(crate::pipeline::writer::AttemptError::Reserving(
+            rtdb_log::write_error(WriteError::unknown(UnknownCause::Register)),
+        ));
+        writer.writes().recover_writer().await.unwrap();
+        assert!(matches!(log.reserve_row_deadline_append(observed.clone(), append).await,
+            Err(WriteError::Definite(Refusal::HeadMoved { .. }))), "a late reservation is refused");
+        let head = log.head().await.unwrap();
+        assert_ne!(head.value.segment().unwrap().id, observed.value.segment().unwrap().id, "the segment that owed it is sealed");
+        assert!(matches!(RowDeadlineHead::from_head(&head), Ok(RowDeadlineHead::Open(roots)) if roots.slots != Some([8; 32])));
+        writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+
+        let append = reserve(&writer);
+        log.reserve_row_deadline_append(log.head().await.unwrap(), append).await.unwrap();
+        drop(writer);
+        let mut next = n1_idle_floor_failover(&cell, &log).await;
+        next.apply_transaction(&put(3, 3, "the next writer")).await.unwrap();
+        assert_eq!(super::visible_docs(&next).await, 3);
+    }
+}
+
 /// A scoped log over injected log faults, with the database's birth head.
 async fn faulted_scoped_log(cell: &Cell) -> (DatabaseLog, Arc<FaultLog<logkeeper::Log>>, Versioned<Head>) {
     let (inner, registers) = cell.logs.scoped_handle(1);

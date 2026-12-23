@@ -411,9 +411,12 @@ impl SeatPhase {
         }
     }
 
-    /// Stops the writer on this seat deciding until a recovery forms it a new token.
+    /// Stops the writer on this seat deciding until a recovery forms it a new token. A reservation owed to the head stays
+    /// the cause until then.
     pub(super) fn recover(&mut self, cause: RecoveryCause) {
-        if let Self::Writing { occupant, .. } = self {
+        if let Self::Writing { occupant, .. } = self
+            && !matches!(occupant.mode, WriterMode::Recovering(RecoveryCause::Reservation))
+        {
             occupant.mode = WriterMode::Recovering(cause);
         }
     }

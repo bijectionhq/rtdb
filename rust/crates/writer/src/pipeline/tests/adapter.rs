@@ -3734,7 +3734,8 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
 }
 
 /// Every keeper refused the append of a write that arms a deadline. It is answered as not applied, as any other write is.
-/// The writer does not reserve and send it again on the same segment while the keepers go on refusing.
+/// The writer does not reserve and send it again on the same segment while the keepers go on refusing. An append whose
+/// reservation got no reply was never sent, and the writer rolls before the retry.
 #[tokio::test]
 async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lands() {
     use logkeeper_contract::WriteError;
@@ -3758,24 +3759,37 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
     let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
     writer.options.due_reporter = Some(Arc::new(Armed));
-    let arming = submission(&cell, &writer, 1, vec![], vec![
+    let arming = |writer: &WriterCore, key| submission(&cell, writer, key, vec![], vec![
         put_value(b"seat", b"standing"),
         adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
             address: adapter::RowDeadlineAddress { key: deadline_key(b"seat"), role: "expire".into() },
             edit: Edit::SetAtCommit { plus_micros: 10_000 },
         }),
     ]);
+    let first = arming(&writer, 1);
 
     faults.inject(LogCall::Append, WriteError::Definite(logkeeper_contract::Refusal::Busy));
     let refused = writer.writes().adapter_submit_as(
-        epoch, PRINCIPAL, Some(FENCE_ACTOR), arming.clone(), rtdb_value::labels::DecisionVisibility::unrestricted(),
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), rtdb_value::labels::DecisionVisibility::unrestricted(),
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::APPEND_REFUSED);
     assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
 
-    let applied = submit(&mut writer, epoch, arming).await;
+    let applied = submit(&mut writer, epoch, first).await;
     assert!(!applied.replayed, "nothing of the refused send was applied");
     assert!(matches!(applied.adapter, Some(Evidence::Applied { ref row_deadlines, .. }) if row_deadlines.len() == 1));
+
+    let second = arming(&writer, 2);
+    let segment = writer.db_log.seat().unwrap().segment().id;
+    faults.inject(LogCall::SetAnnex, WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+    let unknown = writer.writes().adapter_submit_as(
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), second.clone(), rtdb_value::labels::DecisionVisibility::unrestricted(),
+    ).await.unwrap_err();
+    assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(faults.pending(LogCall::SetAnnex), 0);
+    let applied = submit(&mut writer, epoch, second).await;
+    assert!(!applied.replayed, "the group was never sent");
+    assert_ne!(writer.db_log.seat().unwrap().segment().id, segment, "a late reservation finds a newer head");
 }
 
 #[tokio::test]
