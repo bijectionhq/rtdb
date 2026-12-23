@@ -831,6 +831,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor: from `keys` on, helpers that only tests called are gone (about 40 functions, with `tx/src/values/arguments.rs`) or compiled for tests alone (51).
+  By reading only. Nothing was compiled, tested or proved.
+  Compile without tests first, then with them: `ffi`, `keys`, `log`, `maintenance`, `outbound`, `pg-codec`, `plan`, `query`, `query-operators`, `query-scan`, `reclaim-ledger`, `scratch`, `session`, `store-fs`, `tx`, `typed`, `unit-store`, `value`, `wire`, `writer`, `xtdb-wire`. Least sure: the imports of `tx/values.rs`, `query/index_source.rs`, `typed/read/primary.rs` and `xtdb-wire/wire.rs`.
+  Run the tests of these crates and of `host` and `pgwire`, then `verification/unsafe_sites.py` (`store-fs/durability.rs` now has one block).
+  Render `census.tsv` again. In `census-classified.tsv` the rows `apply_statement_settings`, `get_scan_range`, `encode_code` and session `bind` are stale.
 - refactor: 160 functions, and the types only they used, are gone. No production code or test named them, and proofs named only two (below).
   By reading only: a name search over RTDB, Bijection and Logkeeper, then a read of each body. Nothing was compiled.
   Run `cargo check --locked --workspace --all-targets` first; a missed import or method call shows there.
