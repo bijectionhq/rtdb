@@ -26,8 +26,8 @@ pub struct BackfilledColumn {
 pub struct DroppedTable {
     /// The version of the newest drop. A row written below it is of a dropped table. Zero without a drop.
     pub before: u64,
-    /// The columns that some table of the name stored with another type than the definition gives.
-    pub retyped: BTreeSet<String>,
+    /// By the version of the drop that each earlier table followed, its columns that the definition gives another type.
+    pub retyped: BTreeMap<u64, BTreeSet<String>>,
 }
 
 impl BackfilledColumn {
@@ -192,7 +192,7 @@ impl TableBinding {
 
     /// The heap memory of the backfills and of what is known of dropped tables.
     pub fn backfill_bytes(&self) -> Result<usize> {
-        let retyped = self.dropped.retyped.iter().fold(0usize, |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(64));
+        let retyped = self.dropped.retyped.values().flatten().fold(0usize, |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(128));
         self.backfilled.iter().try_fold(retyped, |bytes, (name, column)| {
             Ok(bytes.saturating_add(name.capacity()).saturating_add(size_of::<BackfilledColumn>()).saturating_add(256)
                 .saturating_add(column.backfill.value.retained_bytes()?).saturating_add(column.stored.retained_bytes()?))

@@ -510,6 +510,51 @@ mod tests {
         assert_eq!(read(&moved, Some(suffix), moved.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);
     }
 
+    #[tokio::test]
+    async fn a_read_over_a_suffix_takes_the_definitions_that_no_root_holds_yet() -> Result<()> {
+        use crate::{meta::BranchTable, typed_definition::{DEFINITION_CELL, definition_id, definitions, encode_definition}};
+        use rtdb_typed::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, Value as Typed};
+        use rtdb_value::{ordered::StructFields, value::Value};
+
+        let (head, storage) = empty_head();
+        let at = |version: u64| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let name = TableName::new("app", "t").unwrap();
+        let table = name.table_ref();
+        let column = |name: &str, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: false, backfill };
+        let stage = |snapshot: Snapshot, version: u64, late: Option<Typed>| -> Result<_> {
+            let mut columns = vec![column("n", None)];
+            columns.extend(late.map(|late| column("late", Some(late))));
+            let mut defined = Defined::fresh(TableDef {
+                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            });
+            defined.added = [("late".to_owned(), version)].into();
+            let key = TransactionKey { tx_id: TxId(version as i64), system_time: at(version).system_time };
+            let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
+            tx.put(definitions(), StructFields::from([
+                ("_id".into(), Value::Binary(definition_id(&name))),
+                (DEFINITION_CELL.into(), encode_definition(&defined)?),
+                (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(at(version).basis.to_bytes().to_vec())),
+            ]), rtdb_value::time::Interval::ALL)?;
+            tx.stage()
+        };
+        let first = stage(head.snapshot().clone(), 3, None)?;
+        let snapshot = head.snapshot().with_applied(&first)?;
+        let meta = DbHead::genesis([7; 16]).advance(at(3))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?;
+        let root = head.with_snapshot(snapshot).with_meta(Arc::new(meta));
+        let write = Arc::new(stage(root.snapshot().clone(), 9, Some(Typed::Int64(7)))?);
+        let meta = Arc::new(root.meta.advance(at(9))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?);
+
+        let own = crate::read::read(&root, None, root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert!(own.types.contains_key("n") && own.backfills.is_empty(), "the root ends before the second definition");
+        let suffix = crate::read::Suffix { writes: std::slice::from_ref(&write), meta: &meta };
+        let over = crate::read::read(&root, Some(suffix), root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert_eq!((&over.backfills["late"].value, over.backfills["late"].added), (&Value::I64(7), 9));
+        let own = crate::read::read(&root, None, root.cut())?.typed_definitions(&storage).await?.of(&table, None)?;
+        assert!(own.backfills.is_empty(), "the root does not keep what the suffix read");
+        Ok(())
+    }
+
     #[test]
     fn a_staged_extension_needs_one_database_and_restore_line() -> Result<()> {
         let (head, storage) = empty_head();

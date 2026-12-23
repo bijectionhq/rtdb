@@ -20,7 +20,11 @@ So `SELECT *` at one cut has the same columns for ever, a column that a later de
 A required column is never nullable at a cut whose definition requires it, although a later definition relaxed it.
 Once an earlier table of the name was dropped, a scan with `FOR SYSTEM_TIME` can reach its rows, so that scan alone declares every column nullable.
 It shows a backfill only in the versions from the drop on (`DroppedTable`), since a row of a dropped table never had the later column.
-Where it reaches back before the drop and reads a column that another type was stored for, it is refused with `rtdb.query/dropped-column-type` (`check_dropped_types`).
+Where its system time shows the rows of an earlier table and it reads a column that this table stored with another type, it is refused with `rtdb.query/dropped-column-type` (`check_dropped_types`).
+`DefinedColumns::retyped` lists these columns for each earlier table, so a drop long ago refuses no read of a later time.
+The registry keeps the versions of each time that a read may name, so the definition of the table that such a read shows is there.
+A typed table is unknown at a cut before its first definition (`ReadDefinitions::reaches_definition`), because only typed submissions write it and none is older.
+A dropped table has the columns of its last definition, since an earlier system time still shows its rows.
 A name that a dropped table stored with another type keeps both types, because the files of both are still read.
 
 ## How a plan shows it

@@ -179,9 +179,11 @@
 -- A typed table has the columns, types and nullability of its definition at the cut, whether or not a version stores them, so the columns of an answer at one cut stay the same.
 -- A required column is never declared nullable, also at a cut before the definition that relaxed it. A scan that names a system time can reach the rows of an earlier table of the name that was dropped, and declares every column nullable.
 -- Such a scan shows a backfill only in the versions from the drop on. A row of a dropped table shows what it stores, and null for a column that it does not store.
--- It is refused with `rtdb.query/dropped-column-type` where it reaches back before the drop and reads a column that some table of the name stored with another type than the definition of the statement gives. A read at a cut before the drop is not.
+-- It is refused with `rtdb.query/dropped-column-type` where its system time shows the rows of an earlier table of the name and it reads a column that this table stored with another type than the definition of the statement gives. A read at a cut before the drop is not.
+-- A typed table is unknown at a cut before its first definition, and no catalog lists it there.
+-- A typed table that is dropped at the cut has the columns of its last definition and no rows, and a scan of an earlier system time still reads its rows.
 -- A Flight SQL answer has the names, types and nullability that its ticket was announced with, or it is refused before its first batch.
--- A batch with a null in a column that the schema declares without nulls is refused and not sent.
+-- A batch with a null in a column, or in a field of a struct or list in it, that the schema declares without nulls is refused and not sent. A cell that no row shows does not count.
 -- A name that an earlier table of the same name stored with another type has both types, and a table without a definition at the cut has the columns of every write that the node has applied.
 -- Filters, joins, aggregates and INSERT ... SELECT read the same value, and a backfilled column that no version stores yet is a column of its table.
 -- A backfilled column that its definition requires has a type without null.

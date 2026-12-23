@@ -128,6 +128,18 @@ impl Running {
         self.seat.maintenance().applied_head().await.unwrap().applied_version()
     }
 
+    /// Submits `ops` to the database as the typed retry `retry`.
+    pub async fn submit_typed(&self, retry: u8, ops: Vec<rtdb_typed::submit::Mutation>) {
+        let handle = self.seat.handle().as_ref();
+        let epoch = handle.adapter_writer().await.unwrap().epoch;
+        let submit = rtdb_typed::submit::Submit {
+            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        };
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    }
+
     /// Ensure a retained root covers everything written so far.
     pub async fn flush(&self) {
         let written = self.copy_applied_version().await;

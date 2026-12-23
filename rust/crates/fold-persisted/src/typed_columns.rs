@@ -7,14 +7,14 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use rtdb_format::{SystemColumn, event::{StoredOperation, written_basis}, relation_types::Backfill};
-use rtdb_typed::model::{ColumnType, Defined, EXPIRES, PLACE, TableName, UNITS};
+use rtdb_typed::{client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, PLACE, TableName, UNITS}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Result, id::TableRef, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value,
 };
 
 use crate::{
-    HeadState, erasure::masked_stored_event, persisted::{ReadKey, read_with_limit}, read::{AdmittedCut, Read},
+    HeadState, erasure::masked_stored_event, meta::{Defined as AppliedDefinition, Map}, persisted::{ReadKey, read_with_limit}, read::{AdmittedCut, Read},
     snapshot::Snapshot, typed_cell::{stored, stored_type}, typed_definition::{decode_definition, definitions},
 };
 
@@ -29,6 +29,8 @@ pub struct DefinedColumns {
     /// The version of the newest drop of a table of this name before the definition, zero without one. A row written below
     /// it is of an earlier table.
     pub generation: u64,
+    /// By the generation of each earlier table of the name, its columns that this definition gives another type.
+    pub retyped: BTreeMap<u64, BTreeSet<String>>,
     pub backfills: BTreeMap<String, Backfill>,
 }
 
@@ -74,28 +76,46 @@ impl DefinitionMemo {
 pub struct ReadDefinitions {
     history: Arc<DefinitionHistory>,
     through: Version,
+    /// Every definition of each table that the head has applied, oldest first.
+    applied: Map<TableRef, Arc<Vec<AppliedDefinition>>>,
 }
 
 impl ReadDefinitions {
+    fn over(head: &HeadState, history: Arc<DefinitionHistory>, through: Version) -> Self {
+        Self { history, through, applied: head.meta.definitions().tables.clone() }
+    }
+
     /// Every definition that `head` has applied.
     pub async fn through_head(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Self> {
-        Ok(Self { history: definition_history(head, storage, head.cut()).await?, through: head.cut().basis.version() })
+        Ok(Self::over(head, definition_history(head, storage, head.cut()).await?, head.cut().basis.version()))
     }
 
     /// These definitions as of an earlier version.
-    pub fn at(&self, version: Version) -> Self { Self { history: Arc::clone(&self.history), through: version.min(self.through) } }
+    pub fn at(&self, version: Version) -> Self { Self { through: version.min(self.through), ..self.clone() } }
+
+    /// Whether the typed table `table` has its first definition by the cut that is set by `cap`. No row of it is older than
+    /// that definition. `None` for a table without a definition and for one that anybody can write.
+    pub fn reaches_definition(&self, table: &TableRef, cap: Option<Timestamp>) -> Option<bool> {
+        if owner(&table.schema, &table.table) != Owner::Typed { return None; }
+        let first = self.applied.get(table)?.first()?.line();
+        Some(first.reached_by(self.through.0) && cap.is_none_or(|cap| first.set.is_none_or(|set| set <= cap.0)))
+    }
 
     /// The columns of `table` under the newest definition at the cut that is set by `cap`, the time a statement lowers
-    /// its read to.
+    /// its read to. A table that is dropped then has the columns of its last definition, whose rows an earlier system time
+    /// still shows.
     pub fn of(&self, table: &TableRef, cap: Option<Timestamp>) -> Result<Arc<DefinedColumns>> {
-        let shown = self.history.tables.get(table).into_iter().flatten()
-            .find(|defined| defined.version <= self.through && cap.is_none_or(|cap| defined.system_from <= cap));
-        let Some((shown, definition)) = shown.and_then(|shown| Some((shown, shown.definition.as_ref()?))) else {
-            return Ok(Arc::default());
-        };
+        let mut versions = self.history.tables.get(table).into_iter().flatten()
+            .filter(|defined| defined.version <= self.through && cap.is_none_or(|cap| defined.system_from <= cap))
+            .filter_map(|defined| Some((defined, defined.definition.as_ref()?)));
+        let Some((shown, definition)) = versions.next() else { return Ok(Arc::default()) };
         if let Some(held) = shown.columns.get() { return Ok(Arc::clone(held)); }
-        let decoded = Arc::new(columns(&decode_definition(definition)?, shown.generation)?);
-        Ok(Arc::clone(shown.columns.get_or_init(|| decoded)))
+        let mut decoded = columns(&decode_definition(definition)?, shown.generation)?;
+        for (earlier, definition) in versions.filter(|(earlier, _)| earlier.generation < shown.generation) {
+            let retyped = retyped(&decoded.types, &decode_definition(definition)?);
+            if !retyped.is_empty() { decoded.retyped.entry(earlier.generation).or_default().extend(retyped); }
+        }
+        Ok(Arc::clone(shown.columns.get_or_init(|| Arc::new(decoded))))
     }
 }
 
@@ -113,7 +133,14 @@ fn columns(defined: &Defined, generation: u64) -> Result<DefinedColumns> {
         let absent = column.nullable || defined.added.contains_key(&column.name);
         types.insert(column.name.clone(), if absent { ty.maybe() } else { ty });
     }
-    Ok(DefinedColumns { types, generation, backfills: backfills(defined)? })
+    Ok(DefinedColumns { types, generation, retyped: BTreeMap::new(), backfills: backfills(defined)? })
+}
+
+/// The columns of `earlier` whose stored cells have another type than `types` gives.
+fn retyped(types: &StructFields<LogicalType>, earlier: &Defined) -> BTreeSet<String> {
+    earlier.def.columns.iter()
+        .filter(|column| types.get(&column.name).is_some_and(|ty| ty.clone().maybe() != stored_type(&column.ty).maybe()))
+        .map(|column| column.name.clone()).collect()
 }
 
 fn backfills(defined: &Defined) -> Result<BTreeMap<String, Backfill>> {
@@ -172,7 +199,7 @@ impl Read {
         let at = if self.snapshot().reads_past_root() { Some(self.head().cut()) } else { self.cut().timed() };
         let at = at.unwrap_or_else(|| TimedCut { basis: self.cut().basis, system_time: Timestamp::MIN });
         let history = definition_history(self.head(), storage, at).await?;
-        Ok(ReadDefinitions { history, through: at.basis.version() })
+        Ok(ReadDefinitions::over(self.head(), history, at.basis.version()))
     }
 }
 
@@ -210,7 +237,7 @@ mod tests {
             version(8, None), version(6, Some(defined(5, true))), version(5, Some(defined(5, false))), version(2, Some(first)),
         ])].into() });
         let shown = |through, cap: Option<i64>| {
-            let read = ReadDefinitions { history: Arc::clone(&history), through: Version(through) };
+            let read = ReadDefinitions { history: Arc::clone(&history), through: Version(through), applied: Map::new() };
             read.of(&table, cap.map(Timestamp)).unwrap().backfills.iter()
                 .map(|(name, backfill)| (name.clone(), backfill.added, backfill.required)).collect::<Vec<_>>()
         };
@@ -221,7 +248,50 @@ mod tests {
         assert_eq!(shown(7, None), late(false));
         assert_eq!(shown(7, Some(50)), late(true), "a lowered time takes the definition of that time");
         assert_eq!(shown(7, Some(49)), []);
-        assert_eq!(shown(9, None), [], "a dropped table has none");
+        assert_eq!(shown(9, None), late(false), "a dropped table has the columns of its last definition");
+    }
+
+    #[test]
+    fn a_definition_names_the_columns_that_each_earlier_table_stored_with_another_type() {
+        let table = TableRef::new("app", "t");
+        let of_type = |ty: ColumnType| {
+            let mut defined = defined(0, true);
+            defined.def.columns[0].ty = ty;
+            defined
+        };
+        let at = |at, generation, defined| DefinedVersion { generation, ..version(at, defined) };
+        let history = Arc::new(DefinitionHistory { through: Version(9), tables: [(table.clone(), vec![
+            at(7, 6, Some(of_type(ColumnType::Int64))), at(6, 6, None), at(5, 4, Some(of_type(ColumnType::Int64))), at(4, 4, None),
+            at(2, 0, Some(of_type(ColumnType::Utf8))),
+        ])].into() });
+        let retyped = |through| {
+            ReadDefinitions { history: Arc::clone(&history), through: Version(through), applied: Map::new() }.of(&table, None).unwrap().retyped.clone()
+        };
+        let born = BTreeMap::from([(0, BTreeSet::from(["born".to_owned()]))]);
+        assert_eq!(retyped(7), born, "the table between them stored the same type");
+        assert_eq!(retyped(5), born);
+        assert_eq!(retyped(2), BTreeMap::new());
+    }
+
+    #[test]
+    fn a_cut_reaches_a_typed_table_from_its_first_definition_on() {
+        use crate::meta::BranchTable;
+        use rtdb_value::coord::Cut;
+
+        let (typed, untyped) = (TableRef::new("app", "t"), TableRef::new("public", "t"));
+        let defined = |at: u64, dropped| AppliedDefinition {
+            basis: Cut::new([7; 16], at), system_time: Some(Timestamp(at as i64 * 10)), carried: Default::default(),
+            definition: BranchTable { dropped, ..Default::default() },
+        };
+        let lines = Arc::new(vec![defined(3, false), defined(5, true), defined(8, false)]);
+        let read = |through| ReadDefinitions {
+            history: Arc::new(DefinitionHistory { through: Version(9), tables: BTreeMap::new() }), through: Version(through),
+            applied: [(typed.clone(), Arc::clone(&lines)), (untyped.clone(), Arc::clone(&lines))].into_iter().collect(),
+        };
+        assert_eq!([2, 3, 6].map(|through| read(through).reaches_definition(&typed, None)), [Some(false), Some(true), Some(true)]);
+        assert_eq!([29, 30].map(|cap| read(9).reaches_definition(&typed, Some(Timestamp(cap)))), [Some(false), Some(true)]);
+        assert_eq!(read(2).reaches_definition(&untyped, None), None, "rows can be older than the first definition");
+        assert_eq!(read(2).reaches_definition(&TableRef::new("app", "other"), None), None);
     }
 
     #[test]

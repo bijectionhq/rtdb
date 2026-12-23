@@ -5497,7 +5497,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
 
 #[tokio::test]
 async fn a_native_change_page_shows_the_backfills_that_a_read_at_its_end_shows() {
-    use rtdb_typed::{model::{ColumnDef, ColumnType, Value as Typed}, submit::Mutation};
+    use rtdb_typed::submit::Mutation;
 
     let (cell, clock, _, seat) = clocked_writer().await;
     let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -5506,11 +5506,7 @@ async fn a_native_change_page_shows_the_backfills_that_a_read_at_its_end_shows()
         clock.advance_by(10);
         submit_typed!(seat.handle(), epoch, retry, ops).basis
     };
-    let with_late = |value| {
-        let Mutation::Define(mut wider) = notes_definition() else { unreachable!() };
-        wider.columns.push(ColumnDef { name: "late".into(), ty: ColumnType::Int64, nullable: false, backfill: Some(Typed::Int64(value)) });
-        Mutation::Define(wider)
-    };
+    let with_late = |value| Mutation::Define(notes_with_late(value));
     commit(1, vec![notes_definition()]).await;
     let put = commit(2, vec![note_write(b"a", Some("first"))]).await;
     commit(3, vec![with_late(7)]).await;
@@ -5533,6 +5529,96 @@ async fn a_native_change_page_shows_the_backfills_that_a_read_at_its_end_shows()
     assert_eq!(images(ChangeOrder::Ascending, Some(put)).await, [shown("first", None)], "the page ends before the definition");
     assert_eq!(images(ChangeOrder::Ascending, None).await, [shown("first", Some(7)), shown("first", Some(7))], "it ends before the drop");
     assert_eq!(images(ChangeOrder::Descending, None).await, [shown("second", Some(8)), shown("first", Some(7)), shown("first", Some(7))]);
+}
+
+/// The definition of `notes` with a required column `late` that has the backfill `value`.
+fn notes_with_late(value: i64) -> rtdb_typed::model::TableDef {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, Value as Typed}, submit::Mutation};
+    let Mutation::Define(mut wider) = notes_definition() else { unreachable!() };
+    wider.columns.push(ColumnDef { name: "late".into(), ty: ColumnType::Int64, nullable: false, backfill: Some(Typed::Int64(value)) });
+    wider
+}
+
+#[tokio::test]
+async fn a_labelled_change_page_shows_the_backfill_of_a_definition_that_it_passed() {
+    use rtdb_typed::submit::Mutation;
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    let (_cell, clock, attachment, seat) = clocked_writer().await;
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        submit_typed!(seat.handle(), epoch, retry, ops);
+    };
+    let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } };
+    let Mutation::Define(first) = notes_definition() else { unreachable!() };
+    commit(1, vec![governed(first)]).await;
+    commit(2, vec![note_write(b"a", Some("first"))]).await;
+
+    let cancel = CancellationToken::new();
+    let late = async |label: &[u8]| {
+        let labels = LabelScope { read: BTreeSet::from([label.to_vec()]), write: BTreeSet::from([label.to_vec()]) };
+        let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
+        let request = Changes {
+            tables: BTreeSet::from([notes().table_ref()]), after: None, until: None, order: ChangeOrder::Ascending,
+            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
+        };
+        let page = attachment.feed().changes_scoped(request, &scope, &cancel).await.unwrap().page;
+        page.groups.iter().flat_map(|group| &group.rows).flat_map(|row| row.before.iter().chain(&row.after))
+            .map(|image| image.get("late").cloned()).collect::<Vec<_>>()
+    };
+    assert_eq!(late(b"public").await, [None]);
+    commit(3, vec![governed(notes_with_late(7))]).await;
+    assert_eq!(late(b"public").await, [Some(Value::I64(7))]);
+    commit(4, vec![note_write(b"a", None)]).await;
+    assert_eq!(late(b"public").await, [Some(Value::I64(7)), Some(Value::I64(7))]);
+    assert_eq!(late(b"other").await, []);
+}
+
+#[tokio::test]
+async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock, parent, seat) = clocked_writer().await;
+    let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let cancellation = CancellationToken::new();
+    let values = async |served: &Attachment, basis, sql: &str| {
+        let read = served.query().admit(ReadSelector::exact(basis), Timestamp(1_000), &cancellation).await.unwrap();
+        sql_values(read, &cell, sql).await
+    };
+    let late = "SELECT late FROM app.notes";
+    let columns = "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'late'";
+    let integers = |values: &[i64]| values.iter().copied().map(Value::I64).collect::<Vec<_>>();
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    submit_typed!(seat.handle(), epoch, 1, vec![notes_definition()]);
+    clock.advance_to(20);
+    let put = submit_typed!(seat.handle(), epoch, 2, vec![note_write(b"a", Some("first"))]);
+    clock.advance_to(30);
+    let defined = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Define(notes_with_late(7))]).basis;
+    assert_eq!(values(&parent, defined, late).await, integers(&[7]));
+
+    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+    let writer = Arc::new(cell.writer(child_id, 1).await);
+    let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
+    let inherited = child.placed().handle().applied_head().await.unwrap().cut().basis;
+    assert_eq!(values(&child, inherited, late).await, integers(&[7]), "the definition is inherited");
+    let child_epoch = writer.adapter_writer().await.unwrap().epoch;
+    clock.advance_to(40);
+    let mut wider = notes_with_late(7);
+    wider.columns.push(rtdb_typed::model::ColumnDef { name: "more".into(), ..wider.columns[1].clone() });
+    let widened = submit_typed!(&*writer, child_epoch, 4, vec![Mutation::Define(wider)]).basis;
+    assert_eq!(values(&child, widened, "SELECT late + more FROM app.notes").await, integers(&[14]));
+
+    clock.advance_to(50);
+    seat.maintenance().restore_to(put.system_time).await.unwrap();
+    let restored = seat.maintenance().applied_head().await.unwrap().cut().basis;
+    assert_eq!(values(&parent, restored, columns).await, integers(&[0]), "the restore undid the definition");
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    clock.advance_to(60);
+    let again = submit_typed!(seat.handle(), epoch, 5, vec![Mutation::Define(notes_with_late(8))]).basis;
+    assert_eq!(values(&parent, again, late).await, integers(&[8]));
+    assert_eq!(values(&child, widened, late).await, integers(&[7]), "the fork keeps its own");
 }
 
 #[tokio::test]

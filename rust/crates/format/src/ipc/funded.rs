@@ -1,10 +1,10 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use arrow_array::RecordBatch;
+use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray};
 use arrow_buffer::Buffer;
 use arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
-use arrow_schema::{DataType, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::FundedBatch;
@@ -12,6 +12,25 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid, within};
+
+/// Whether `array` has a null where `declared`, or a field of a struct or list in it, declares none. A batch without such a null
+/// costs the count of each array, which Arrow keeps. The cells are read only once a count is not zero, since a null row or a
+/// part of a list that no row shows may hold anything.
+fn breaks_declaration(declared: &Field, array: &dyn Array) -> bool {
+    if !declared.is_nullable() && array.null_count() != 0 { return true; }
+    let shows = |field: &Field, all: &dyn Array, cells: &dyn Fn(usize) -> ArrayRef| {
+        breaks_declaration(field, all) && (0..array.len()).any(|row| array.is_valid(row) && breaks_declaration(field, cells(row).as_ref()))
+    };
+    match declared.data_type() {
+        DataType::Struct(fields) => array.as_struct_opt().is_some_and(|rows| {
+            fields.iter().zip(rows.columns()).any(|(field, cells)| shows(field, cells.as_ref(), &|row| cells.slice(row, 1)))
+        }),
+        DataType::List(item) => array.as_list_opt::<i32>().is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
+        DataType::FixedSizeList(item, _) => array.as_fixed_size_list_opt()
+            .is_some_and(|rows| shows(item, rows.values().as_ref(), &|row| rows.value(row))),
+        _ => false,
+    }
+}
 
 /// The grant of work that has not shared it yet. Bytes that are charged twice, or not at all, would break the budget, so a
 /// shared grant refuses the work.
@@ -314,6 +333,26 @@ mod tests {
     }
 
     #[test]
+    fn a_null_inside_a_struct_or_list_counts_where_a_row_shows_it() {
+        use arrow_array::{Int64Array, ListArray, StructArray};
+        use arrow_buffer::{NullBuffer, OffsetBuffer};
+
+        let item = |nullable| Arc::new(Field::new("n", DataType::Int64, nullable));
+        let cells = || Arc::new(Int64Array::from(vec![Some(1), None])) as ArrayRef;
+        let rows = |valid: Vec<bool>| StructArray::new(vec![item(true)].into(), vec![cells()], Some(NullBuffer::from(valid)));
+        let declared = |ty| Field::new("c", ty, true);
+        let required = declared(DataType::Struct(vec![item(false)].into()));
+        assert!(breaks_declaration(&required, &rows(vec![true, true])));
+        assert!(!breaks_declaration(&required, &rows(vec![true, false])), "the row of the null is null itself");
+        assert!(!breaks_declaration(&declared(DataType::Struct(vec![item(true)].into())), &rows(vec![true, true])));
+
+        let lists = |ends: Vec<usize>| ListArray::new(item(true), OffsetBuffer::from_lengths(ends), cells(), None);
+        let required = declared(DataType::List(item(false)));
+        assert!(breaks_declaration(&required, &lists(vec![1, 1])));
+        assert!(!breaks_declaration(&required, &lists(vec![1, 0])), "no list shows the null");
+    }
+
+    #[test]
     fn replay_ipc_buffers_keep_the_source_allocation_and_its_charge() {
         use arrow_array::Int64Array;
         use arrow_schema::{DataType, Field};
@@ -386,8 +425,8 @@ impl Encoder {
 
     pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
-        let columns = self.schema.fields().iter().zip(batch.batch().columns());
-        if let Some((field, _)) = columns.into_iter().find(|(field, column)| !field.is_nullable() && column.null_count() != 0) {
+        let mut columns = self.schema.fields().iter().zip(batch.batch().columns());
+        if let Some((field, _)) = columns.find(|(field, column)| breaks_declaration(field, column.array().as_ref())) {
             return Err(Anomaly::from_code(crate::errors::NULL_IN_REQUIRED_COLUMN,
                 format!("The answer has a null in column {}, which its schema declares without nulls", field.name())));
         }

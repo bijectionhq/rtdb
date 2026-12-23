@@ -304,6 +304,8 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     };
+    client.update("INSERT INTO other (_id) VALUES (1)", None).await;
+    let undefined = seat.maintenance().applied_head().await.unwrap().cut();
     submit(1, vec![define(vec![column("n", false, None)])]).await;
     submit(2, vec![put(b"a", &[("n", Value::Int64(1))]), put(b"b", &[("n", Value::Int64(2))])]).await;
     let before = seat.maintenance().applied_head().await.unwrap().cut();
@@ -379,6 +381,9 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let written = chrono::DateTime::from_timestamp_micros(written).unwrap().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
     let past = |columns: &str| format!("SELECT {columns} FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}' ORDER BY n");
     assert_eq!(rows(&client.query(&past("n, late, soft")).await), filled, "no table was dropped yet");
+    let joined = |columns: &str| format!(
+        "SELECT a.n, a.late, b.late FROM app.notes a JOIN (SELECT {columns} FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}') b ON b.n = a.n - 1 ORDER BY a.n");
+    assert_eq!(rows(&client.query(&joined("n, late")).await), [[Some(2), Some(7), Some(7)], [Some(3), Some(1), Some(7)]]);
 
     submit(5, vec![define(vec![
         column("n", true, None), column("late", true, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
@@ -395,10 +400,23 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let stored = [[Some(1), None], [Some(2), None], [Some(3), Some(1)]];
     assert_eq!(rows(&client.query(&past("n, late")).await), stored, "a row of the dropped table shows what it stores");
 
+    assert_eq!(rows(&client.query(&joined("n + 3 AS n, late")).await), [[Some(5), Some(8), None]], "each scan takes the table of its own time");
+
+    let text = || define(vec![column("n", false, None), ColumnDef { name: "late".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }]);
     submit(11, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
-    submit(12, vec![define(vec![column("n", false, None), ColumnDef {
-        name: "late".into(), ty: ColumnType::Utf8, nullable: false, backfill: None,
-    }])]).await;
+    submit(12, vec![text()]).await;
+    submit(13, vec![put(b"f", &[("n", Value::Int64(6)), ("late", Value::Utf8("six".into()))])]).await;
+    let second = client.query("SELECT _system_from FROM app.notes").await;
+    let second = second[0].column(0).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap().value(0);
+    let second = chrono::DateTime::from_timestamp_micros(second).unwrap().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    submit(14, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    let info = client.info("SELECT * FROM app.notes", None).await;
+    let dropped = info.clone().try_decode_schema().unwrap();
+    assert!(dropped.field_with_name("late").is_ok() && dropped.field_with_name("soft").is_err(), "the columns of the last definition");
+    assert_eq!(client.redeem(&info).await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+    submit(15, vec![text()]).await;
+    let kept = client.query(&format!("SELECT n, late FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{second}'")).await;
+    assert_eq!(kept.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "the table of that time stored the same type");
     assert_eq!(rows(&client.query(&past("n")).await), [[Some(1)], [Some(2)], [Some(3)]]);
     let info = client.info(&past("n, late"), None).await;
     assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
@@ -414,6 +432,12 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
     assert_eq!(client.redeem(&info).await, old);
     let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT late FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
+    let request = client.request(descriptor);
+    assert!(client.client.get_flight_info(request).await.is_err());
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", undefined.version().0).parse().unwrap());
+    let listed = client.query("SELECT table_name FROM information_schema.tables WHERE table_name IN ('notes', 'other')").await;
+    assert_eq!(listed.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "a cut before the first definition has no such table");
+    let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT * FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
     let request = client.request(descriptor);
     assert!(client.client.get_flight_info(request).await.is_err());
     running.stop().await;

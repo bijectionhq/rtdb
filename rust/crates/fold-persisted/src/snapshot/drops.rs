@@ -26,8 +26,8 @@ impl ShownRows {
         Self(drops.and_then(|drops| Some((shown_definition(drops.tables.get(table)?, instant.0)?, drops.cut))))
     }
 
-    /// The version of the drop that the shown table follows, zero without one.
-    pub fn generation(&self) -> u64 { self.0.map_or(0, |(line, _)| line.generation) }
+    /// The version of the drop that the shown table follows, zero without one. `None` while the table is dropped.
+    pub fn generation(&self) -> Option<u64> { self.0.map_or(Some(0), |(line, _)| (!line.dropped).then_some(line.generation)) }
 }
 
 #[cfg(test)]
@@ -55,7 +55,7 @@ mod tests {
         assert_eq!(admits(49), [true; 4], "before the drop");
         assert_eq!(admits(50), [false; 4], "while the table is dropped");
         assert_eq!(admits(100), [false, true, false, true], "the table defined again");
-        assert_eq!([49, 50, 100].map(|instant| shown(instant).generation()), [0, 5, 5]);
+        assert_eq!([49, 50, 100].map(|instant| shown(instant).generation()), [Some(0), None, Some(5)]);
         assert!(ShownRows::at(Some(&drops), &TableRef::new("public", "other"), Timestamp(100)).admits(&row(Some(3), 30)));
     }
 }

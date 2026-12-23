@@ -592,6 +592,96 @@ async fn a_transaction_that_never_read_is_resolved_again_over_a_concurrent_write
     drop((client, other)); running.stop().await;
 }
 
+/// Mutations of the typed table `app.notes`, whose column `late` was added with a backfill where it has one.
+mod typed_notes {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Term}};
+
+    fn name() -> TableName { TableName::new("app", "notes").unwrap() }
+
+    pub fn define(late: Option<i64>) -> Mutation {
+        let column = |name: &str, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: false, backfill };
+        let mut columns = vec![column("n", None)];
+        columns.extend(late.map(|late| column("late", Some(Value::Int64(late)))));
+        Mutation::Define(TableDef {
+            table: name(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        })
+    }
+
+    pub fn put(n: i64) -> Mutation {
+        Mutation::Put { table: name(), row: PutRow {
+            bound_debits: Default::default(), id: n.to_be_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+            valid_from: None, valid_to: None, expires: None, columns: [("n".to_owned(), Term::Value(Value::Int64(n)))].into(),
+        } }
+    }
+
+    /// Drops the table and defines it again with one row, over which `late` is added.
+    pub async fn replace(running: &super::Running, retry: u8, late: i64) {
+        running.submit_typed(retry, vec![Mutation::DropTable { table: name(), permit: [7; 32] }]).await;
+        running.submit_typed(retry + 1, vec![define(None)]).await;
+        running.submit_typed(retry + 2, vec![put(1)]).await;
+        running.submit_typed(retry + 3, vec![define(Some(late))]).await;
+    }
+}
+
+#[tokio::test]
+async fn a_transaction_writes_the_backfill_of_a_later_definition_or_is_refused_40001() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let copied = |value: &str| vec![vec![Some(value.as_bytes().to_vec())]];
+    running.submit_typed(1, vec![typed_notes::define(None)]).await;
+    running.submit_typed(2, vec![typed_notes::put(1)]).await;
+    running.submit_typed(3, vec![typed_notes::define(Some(7))]).await;
+    let copy = "INSERT INTO copies (_id, late) SELECT n, late FROM app.notes";
+    assert_eq!(tags(&client.query(copy).await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT late FROM copies").await), copied("7"));
+
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(tags(&client.query(copy).await), b"CZ");
+    typed_notes::replace(&running, 4, 8).await;
+    assert_eq!(tags(&client.query("COMMIT").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT late FROM copies").await), copied("8"), "it never read, so it is resolved again");
+
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT late FROM app.notes").await), copied("8"));
+    assert_eq!(tags(&client.query(copy).await), b"CZ");
+    typed_notes::replace(&running, 8, 9).await;
+    let commit = client.query("COMMIT").await;
+    assert_eq!(tags(&commit), b"EZ");
+    assert_eq!(error_fields(&commit[0].1).0, "40001");
+    assert_eq!(rows(&client.query("SELECT late FROM copies").await), copied("8"));
+    drop(client); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_prepared_statement_shows_the_backfill_of_a_later_definition_or_is_out_of_date() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    running.submit_typed(1, vec![typed_notes::define(None)]).await;
+    running.submit_typed(2, vec![typed_notes::put(1)]).await;
+    client.parse("every", "SELECT * FROM app.notes", &[]).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"1Z");
+    running.submit_typed(3, vec![typed_notes::define(Some(7))]).await;
+    client.parse("late", "SELECT late FROM app.notes", &[]).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"1Z");
+    for (retry, late) in [(None, "7"), (Some(4), "8")] {
+        if let Some(retry) = retry { typed_notes::replace(&running, retry, 8).await; }
+        client.bind("", "late").await;
+        client.execute("", 0).await;
+        client.send(b'S', &[]).await;
+        assert_eq!(rows(&client.through(b'Z').await), vec![vec![Some(late.as_bytes().to_vec())]]);
+    }
+    client.bind("", "every").await;
+    client.execute("", 0).await;
+    client.send(b'S', &[]).await;
+    let refused = client.through(b'Z').await;
+    assert_eq!(tags(&refused), b"EZ", "the statement was described without the new column");
+    let (state, _, detail) = error_fields(&refused[0].1);
+    assert_eq!((state.as_str(), detail["code"].as_str()), ("0A000", Some("rtdb.pgwire/prepared-query-out-of-date")));
+    drop(client); running.stop().await;
+}
+
 #[tokio::test]
 async fn simple_queries_and_transaction_visibility() {
     let running = Running::start(ServerConfig::default(), None).await;

@@ -81,13 +81,22 @@ impl DatabaseSnapshot {
         Ok(self)
     }
 
+    fn time_cap(&self) -> Option<Timestamp> { self.snapshots().filter_map(Snapshot::system_time_cap).min() }
+
+    /// Whether the typed table `table` is defined for the first time after the statement's cut, so that it is no table there.
+    fn awaits_definition(&self, table: &TableRef) -> bool {
+        let cap = self.time_cap();
+        let mut reached = self.definitions.iter().flat_map(|read| read.iter()).filter_map(|read| read.reaches_definition(table, cap));
+        reached.next().is_some_and(|first| !first && !reached.any(|reached| reached))
+    }
+
     /// The columns of the typed table `table` at this database's cut, lowered to the time that the statement reads at.
     fn defined_columns(&self, table: &TableRef) -> Result<Arc<DefinedColumns>> {
         if !self.snapshots().any(|snapshot| may_define(snapshot, table)) { return Ok(Arc::default()); }
         let read = self.definitions.as_ref().ok_or_else(|| {
             Anomaly::from_code(crate::errors::DEFINITIONS_UNREAD, "A typed table was bound before its definitions were read")
         })?;
-        let cap = self.snapshots().filter_map(Snapshot::system_time_cap).min();
+        let cap = self.time_cap();
         for read in read.iter() {
             let columns = read.of(table, cap)?;
             if !columns.types.is_empty() { return Ok(columns); }
@@ -360,7 +369,7 @@ impl CatalogSnapshot {
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
         let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
-            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name))
+            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name) && !snapshot.awaits_definition(name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system_catalog = SystemCatalog::rtdb();
         let system = system_catalog.entries().iter()
@@ -463,7 +472,7 @@ impl CatalogSnapshot {
             self.require_system_relation(id)?;
             return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
-        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
+        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) || self.database(database)?.awaits_definition(table) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let oid = self.database(database)?.table_oid(table)?;
         let declarations_only = self.declared_schema_only(self.database(database)?, table);
@@ -483,14 +492,7 @@ impl CatalogSnapshot {
         if declarations_only { return Ok(Some(binding)); }
         let defined = self.database(database)?.defined_columns(table)?;
         binding.columns = columns_at(binding.columns, &defined.types);
-        let dropped = DroppedTable {
-            before: defined.generation,
-            // The columns that every typed table has begin with an underscore.
-            retyped: defined.types.iter().filter(|(name, ty)| {
-                defined.generation > 0 && !name.starts_with('_')
-                    && binding.columns.get(name.as_str()).is_some_and(|held| held.clone().maybe() != (*ty).clone().maybe())
-            }).map(|(name, _)| name.clone()).collect(),
-        };
+        let dropped = DroppedTable { before: defined.generation, retyped: defined.retyped.clone() };
         Ok(Some(binding.with_backfills(&defined.backfills).following(dropped)))
     }
 }
@@ -583,7 +585,7 @@ impl CatalogSnapshot {
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         match SystemCatalog::rtdb().lookup(table) {
             Some(spec) => self.permits_system_family(spec.family),
-            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table)
+            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table) && !snapshot.awaits_definition(table)
                 && snapshot.snapshots().any(|partition| partition.contains_table(table)),
         }
     }
