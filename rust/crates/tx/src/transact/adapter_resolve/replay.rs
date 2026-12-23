@@ -151,10 +151,6 @@ pub(in crate::transact) fn check_record(
             if manifest.is_some() && tx.staging_settlement().is_none() {
                 return Err(invalid_record());
             }
-            let page = adapter.sole().and_then(adapter::Submit::sweep_entries);
-            if let Some(entries) = page { check_sweep(entries, writes)?; }
-            let reclaimed = adapter.sole().and_then(adapter::Submit::bound_reclaim);
-            if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
             let ops = adapter.applied_ops(*branch).ok_or_else(invalid_record)?;
             frame.check_empty_order(adapter)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
@@ -178,66 +174,9 @@ pub(in crate::transact) fn check_record(
                 _ => return Err(invalid_record()),
             }
             tx.metadata.check_generation_floors(ops)?;
-            let mut ended_rows = BTreeSet::new();
-            let mut erased_versions = BTreeSet::new();
-            if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {
-                for write in writes {
-                    match write {
-                        adapter::Write::Put { table, row } => { ended_rows.insert((table, row.key())); }
-                        adapter::Write::Delete { table, key, .. } => { ended_rows.insert((table, key.clone())); }
-                        adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
-                            erased_versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
-            let asked = Asked::by(ops, adapter.condition_adds());
-            let mut unexplained = BTreeSet::new();
-            let mut admits = |table, change, named, bare| match ruling(occasion, licensed(by, owner_of(table), change, named, bare)) {
-                Ruling::Pass => true,
-                Ruling::Report => { unexplained.insert((table, change)); true }
-                Ruling::Refuse => false,
-            };
-            for write in writes {
-                let allowed = match write {
-                    adapter::Write::FoldExpired { table, events, .. } => {
-                        !events.is_empty() && events.iter().all(|event| {
-                            let row = (table, event.key.clone());
-                            let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
-                            event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
-                        })
-                    }
-                    adapter::Write::Define { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => matches!(by, By::Batch),
-                    adapter::Write::Put { table, row } =>
-                        admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
-                    adapter::Write::Drop(table) => admits(table, Change::Drop, asked.drops(table), true),
-                    adapter::Write::Erase { table, permit, units, .. } =>
-                        admits(table, Change::Erase, asked.erases(permit, units), units.is_empty()),
-                    adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, false, true),
-                    adapter::Write::Delete { table, key, valid, units } => {
-                        let (change, named) = match valid {
-                            // The deciding view chooses the all-time span for a table without valid time, and the span from the
-                            // commit for one with it. `check_binding_writes` matches each ended attachment with its adoption.
-                            adapter::DeleteValidTime::All if rtdb_typed::erase::binding::is_system_table(table) =>
-                                (Change::RemoveAlways, *table == rtdb_typed::erase::binding::attachment_table()),
-                            adapter::DeleteValidTime::All => (Change::RemoveAlways, asked.deletes(table, key, units)),
-                            adapter::DeleteValidTime::FromCommit => (Change::RemoveFromCommit, asked.deletes(table, key, units)),
-                            adapter::DeleteValidTime::Interval(valid) => (Change::RemoveInterval, ops.iter().any(|op| match op {
-                                adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
-                                    && rtdb_value::place::row_key(place, id) == *key
-                                    && adapter::Instant::retract_interval(*from, *to, receipt.system_time)
-                                        .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
-                                _ => false,
-                            })),
-                        };
-                        admits(table, change, named, units.is_empty())
-                    }
-                };
-                if !allowed { return Err(invalid_record()); }
-            }
-            check_condition_adds(adapter.condition_adds(), condition_adds, writes, receipt.system_time)?;
+            let unexplained = check_changes(
+                adapter.sole(), ops, adapter.condition_adds(), condition_adds, writes, receipt.system_time, occasion,
+            )?;
             let mut adds = added.iter();
             let mut erased = erasures.as_slice();
             let mut losses = tx.held_losses.iter();
@@ -545,6 +484,102 @@ pub(in crate::transact) fn check_record(
 
     }
     Ok(())
+}
+
+/// Checks each write of an applied arm against the operations of the arm and the rows that a page names, which needs no prior
+/// row. `sole` is the submission where nothing of it was withheld, and `condition` the adds of its condition with their
+/// `results`. It answers the changes that no operation names, which a replay reports.
+fn check_changes<'w>(
+    sole: Option<&adapter::Submit>, ops: &[adapter::Mutation], condition: &[adapter::BoundedAdd], results: &[adapter::AddResult],
+    writes: &'w [adapter::Write], time: Timestamp, occasion: Occasion,
+) -> Result<BTreeSet<(&'w TableName, Change)>> {
+    let page = sole.and_then(adapter::Submit::sweep_entries);
+    if let Some(entries) = page { check_sweep(entries, writes)?; }
+    let reclaimed = sole.and_then(adapter::Submit::bound_reclaim);
+    if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
+    let mut ended_rows = BTreeSet::new();
+    let mut erased_versions = BTreeSet::new();
+    if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {
+        for write in writes {
+            match write {
+                adapter::Write::Put { table, row } => { ended_rows.insert((table, row.key())); }
+                adapter::Write::Delete { table, key, .. } => { ended_rows.insert((table, key.clone())); }
+                adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
+                    erased_versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
+                }
+                _ => {}
+            }
+        }
+    }
+    let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
+    let asked = Asked::by(ops, condition);
+    let mut unexplained = BTreeSet::new();
+    let mut admits = |table, change, named, bare| match ruling(occasion, licensed(by, owner_of(table), change, named, bare)) {
+        Ruling::Pass => true,
+        Ruling::Report => { unexplained.insert((table, change)); true }
+        Ruling::Refuse => false,
+    };
+    for write in writes {
+        let allowed = match write {
+            adapter::Write::FoldExpired { table, events, .. } => {
+                !events.is_empty() && events.iter().all(|event| {
+                    let row = (table, event.key.clone());
+                    let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
+                    event.deadline <= time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
+                })
+            }
+            adapter::Write::Define { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => matches!(by, By::Batch),
+            adapter::Write::Put { table, row } =>
+                admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
+            adapter::Write::Drop(table) => admits(table, Change::Drop, asked.drops(table), true),
+            adapter::Write::Erase { table, permit, units, .. } =>
+                admits(table, Change::Erase, asked.erases(permit, units), units.is_empty()),
+            adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, false, true),
+            adapter::Write::Delete { table, key, valid, units } => {
+                let (change, named) = match valid {
+                    // The deciding view chooses the all-time span for a table without valid time, and the span from the
+                    // commit for one with it. `check_binding_writes` matches each ended attachment with its adoption.
+                    adapter::DeleteValidTime::All if rtdb_typed::erase::binding::is_system_table(table) =>
+                        (Change::RemoveAlways, *table == rtdb_typed::erase::binding::attachment_table()),
+                    adapter::DeleteValidTime::All => (Change::RemoveAlways, asked.deletes(table, key, units)),
+                    adapter::DeleteValidTime::FromCommit => (Change::RemoveFromCommit, asked.deletes(table, key, units)),
+                    adapter::DeleteValidTime::Interval(valid) => (Change::RemoveInterval, ops.iter().any(|op| match op {
+                        adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
+                            && rtdb_value::place::row_key(place, id) == *key
+                            && adapter::Instant::retract_interval(*from, *to, time)
+                                .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
+                        _ => false,
+                    })),
+                };
+                admits(table, change, named, units.is_empty())
+            }
+        };
+        if !allowed { return Err(invalid_record()); }
+    }
+    check_condition_adds(condition, results, writes, time)?;
+    Ok(unexplained)
+}
+
+/// The part of the check before an append that reads only `submit` and what the judge decided of it at `time`. A test of the
+/// judge over a predecessor of its own holds no head that a whole record could follow.
+#[cfg(test)]
+pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed::judge::PreparedBatch) -> Result<()> {
+    let kept = |branch| Ok::<_, Anomaly>((submit.selected_ops(branch).ok_or_else(invalid_record)?, submit.selected_adds(branch)));
+    match batch.outcome() {
+        BatchOutcome::Writes { branch, writes, condition_adds, .. } => {
+            let (ops, condition) = kept(*branch)?;
+            let sole = (submit.guards.is_empty() && submit.alternative.is_none()).then_some(submit);
+            if let Some(page) = sole.and_then(adapter::Submit::bound_seed) && !seeds_only(page, writes) { return Err(invalid_record()); }
+            check_changes(sole, ops, condition, condition_adds, writes, batch.time(), Occasion::BeforeAppend).map(drop)
+        }
+        BatchOutcome::Refused(cause) => {
+            let basis = Basis::new([0; 16], batch.position().0);
+            reclaim_effects(batch.reclaimed_bounds(), Cut { basis, system_time: batch.time() })?;
+            let Some((branch, disclosure)) = cause.bound_denial() else { return Ok(()) };
+            let (ops, condition) = kept(branch)?;
+            check_bound_crossing(ops, condition, branch, disclosure)
+        }
+    }
 }
 
 /// Frame decoding checks the contiguous result ordinals. Bind every one to

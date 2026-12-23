@@ -79,6 +79,8 @@ use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
 
 #[cfg(test)]
 use {predecessor::change_keys, replay::check_bound_put};
+#[cfg(test)]
+pub(crate) use replay::check_decision;
 
 pub(super) mod erasure;
 mod witness;

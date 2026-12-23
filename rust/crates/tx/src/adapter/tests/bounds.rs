@@ -33,7 +33,7 @@ fn total_bound(max: u64, sum: &str) -> TotalBound {
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
     let visibility = DecisionVisibility::unrestricted();
     let at = rtdb_value::timestamp::Timestamp(NOW);
-    rtdb_typed::judge::SubmitJudge::judge_at(view, &visibility, super::PRINCIPAL, submit, at, super::super::fingerprint, |_| Ok(at))
+    super::Judge::judge_at(view, &visibility, super::PRINCIPAL, submit, at, super::super::fingerprint, |_| Ok(at))
 }
 
 fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
@@ -255,7 +255,7 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
         let request = request(fit);
         let refused = decide(&closed, &request).unwrap_err();
         assert_eq!(refused.site_and_cause().1, &Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: binding.clone() });
-        let hidden = rtdb_typed::judge::SubmitJudge::judge_at(&open, &elsewhere, super::PRINCIPAL, &request, Timestamp(NOW),
+        let hidden = super::Judge::judge_at(&open, &elsewhere, super::PRINCIPAL, &request, Timestamp(NOW),
             super::super::fingerprint, |_| Ok(Timestamp(NOW)));
         assert_eq!(hidden.unwrap_err(), Refusal::ProtectedRowUnreadable);
         // Once a closure is retired, only the proposal's date tells the unit from an open one.
@@ -494,7 +494,7 @@ fn tenant_values(scope: &[&str]) -> Vec<Value> {
 
 fn judge_as(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
     let at = rtdb_value::timestamp::Timestamp(NOW);
-    rtdb_typed::judge::SubmitJudge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
+    super::Judge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
 fn scoped(label: &[u8]) -> DecisionVisibility {

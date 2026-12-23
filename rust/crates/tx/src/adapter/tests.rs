@@ -54,6 +54,35 @@ fn head() -> Head {
     Head { cut: LogCut { log: DATABASE_ID, through: Version(5) }, time: Some(Timestamp(100)) }
 }
 
+/// The judge, each of whose decisions the check before an append also takes.
+struct Judge;
+
+impl Judge {
+    fn judge_at(
+        view: &impl Predecessor, visibility: &DecisionVisibility, principal: Digest, submit: &Submit, observed: Timestamp,
+        fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>, assign: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+    ) -> Result<Resolution, Refusal> {
+        Self::judge_at_reporting(view, visibility, principal, submit, observed, fingerprint, assign, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn judge_at_reporting(
+        view: &impl Predecessor, visibility: &DecisionVisibility, principal: Digest, submit: &Submit, observed: Timestamp,
+        fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>, assign: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+        work: Option<&rtdb_typed::submit::SubmitWork>,
+    ) -> Result<Resolution, Refusal> {
+        Self::admitted(submit, SubmitJudge::judge_at_reporting(view, visibility, principal, submit, observed, fingerprint, assign, work))
+    }
+
+    /// `decided`, whose writes the check admits where the batch appends.
+    fn admitted(submit: &Submit, decided: Result<Resolution, Refusal>) -> Result<Resolution, Refusal> {
+        if let Ok(Resolution::Append(batch)) = &decided {
+            crate::transact::check_decision(submit, batch).expect("the check admits what the judge writes");
+        }
+        decided
+    }
+}
+
 impl Predecessor for View {
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
     fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { self.binding_adoption.as_ref() }
@@ -211,7 +240,7 @@ fn owner_is(owner: &str) -> Predicate {
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+    Judge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
@@ -296,7 +325,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     })] {
         let visibility = scope.for_decision();
         for batch in [&absent, &unchanged, &conditional, &add] {
-            let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
+            let result = Judge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
             assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
         }
     }
@@ -309,7 +338,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
 
     view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
     let visibility = ReaderScope::PublicOnly.for_decision();
-    let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
+    let result = Judge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
     assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
     assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
 }
@@ -508,7 +537,7 @@ fn intake_counts_both_arms_but_work_follows_the_reached_checks() {
     };
     let run = |request: &Submit| {
         let work = SubmitWork::default();
-        let result = SubmitJudge::judge_at_reporting(&view, &DecisionVisibility::unrestricted(), PRINCIPAL,
+        let result = Judge::judge_at_reporting(&view, &DecisionVisibility::unrestricted(), PRINCIPAL,
             request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
         (result, work.report())
     };
@@ -1619,7 +1648,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
 }
 
 fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+    Judge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 #[test]
@@ -1643,10 +1672,10 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     let lease = rtdb_typed::generation_floor::GenerationLease::new(
         [1; 16], 4, Timestamp(121), [GenerationUnit { protection: [8; 32], generation: 7 }],
     ).unwrap();
-    let judge = |view: &View, request: &Submit| SubmitJudge::judge_at_with_fences(
+    let judge = |view: &View, request: &Submit| Judge::admitted(request, SubmitJudge::judge_at_with_fences(
         view, &scope, rtdb_typed::client_write::admit(PRINCIPAL, request)?, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)),
         None, None, lease.at(Timestamp(120)), || Ok(()),
-    );
+    ));
     let Resolution::Append(batch) = judge(&view, &request).unwrap() else { panic!("expected bound puts") };
     let BatchOutcome::Writes { writes, bindings, .. } = batch.outcome() else { panic!("expected writes") };
     let [Write::Put { table: live, row: binding_row }, Write::Put { row: first, .. }, Write::Put { row: second, .. }] = writes.as_slice()
@@ -1763,7 +1792,7 @@ fn ordered_binding_does_not_read_an_unused_arm() {
         }] }],
     });
     let visibility = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only([b"home".to_vec()].into()));
-    let Resolution::Append(batch) = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &request,
+    let Resolution::Append(batch) = Judge::judge_at(&view, &visibility, PRINCIPAL, &request,
         Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120))).unwrap() else { panic!("expected selected put") };
     assert!(matches!(batch.outcome(), BatchOutcome::Writes { branch: Branch::Primary, writes, .. } if writes.len() == 1));
 }
@@ -1808,7 +1837,7 @@ fn scoped(read: &[u8], write: &[u8]) -> DecisionVisibility {
 }
 
 fn judge_scoped(view: &View, visibility: &DecisionVisibility, request: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, visibility, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+    Judge::judge_at(view, visibility, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 fn id_is(id: &[u8]) -> Predicate {
@@ -2097,7 +2126,7 @@ fn ordered_binding_checks_all_selected_write_labels_before_disclosing_expiry() {
     let visibility = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only(
         [b"home".to_vec(), b"allowed".to_vec()].into(),
     ));
-    let judge = |request| SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, request,
+    let judge = |request| Judge::judge_at(&view, &visibility, PRINCIPAL, request,
         Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
 
     let one_carrier = submit(vec![bound_put(b"a", vec![stale.clone(), restricted.clone()])]);
@@ -2161,7 +2190,7 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
         submit(vec![Mutation::PutBound { table, row, bindings: vec![binding] }])
     };
     let judge = |view: &View, submit: &Submit| {
-        SubmitJudge::judge_at(view, &scope, PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+        Judge::judge_at(view, &scope, PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
     };
     let resolve = request(binding.clone());
     let existing = request(exact.clone());
@@ -2268,7 +2297,7 @@ fn commit_relative_deadlines_use_the_assigned_time_and_deadline_bounds() {
         edit.edit = Edit::SetAtCommit { plus_micros };
         submit(vec![put(b"a", "ada"), Mutation::RowDeadline(edit)])
     };
-    let order = |request: &Submit| SubmitJudge::judge_at(
+    let order = |request: &Submit| Judge::judge_at(
         &view, &DecisionVisibility::unrestricted(), PRINCIPAL, request,
         Timestamp(120), super::fingerprint, |_| Ok(Timestamp(200)),
     );
@@ -2290,7 +2319,7 @@ fn mixed_deadline_minimum_uses_the_assigned_time_and_reports_the_winning_arm() {
         let Mutation::RowDeadline(mut edit) = arm(b"a", 0) else { unreachable!() };
         edit.edit = Edit::SetMinimum { at_micros, plus_micros };
         let request = submit(vec![put(b"a", "ada"), Mutation::RowDeadline(edit)]);
-        SubmitJudge::judge_at(
+        Judge::judge_at(
             &view, &DecisionVisibility::unrestricted(), PRINCIPAL, &request,
             Timestamp(120), super::fingerprint, |_| Ok(Timestamp(200)),
         )
@@ -2464,7 +2493,7 @@ fn a_sweep_decides_and_replays_alike() {
 }
 
 fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), principal, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+    Judge::judge_at(view, &DecisionVisibility::unrestricted(), principal, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 fn held(id: &[u8], role: &str, event: u128) -> (TableName, rtdb_typed::submit::HeldDeadline) {
@@ -3007,7 +3036,7 @@ fn balance_delta(delta: i64) -> Mutation {
 
 fn measured_balance(view: &View, request: &Submit) -> (Result<Resolution, Refusal>, u64) {
     let work = rtdb_typed::submit::SubmitWork::default();
-    let result = SubmitJudge::judge_at_reporting(view, &DecisionVisibility::unrestricted(), PRINCIPAL, request,
+    let result = Judge::judge_at_reporting(view, &DecisionVisibility::unrestricted(), PRINCIPAL, request,
         Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
     (result, work.report().mutation_checks)
 }
