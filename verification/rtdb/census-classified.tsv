@@ -1346,7 +1346,6 @@ rust/crates/scratch/src/lib.rs	peak_bytes	shell	one atomic load
 rust/crates/scratch/src/lib.rs	retained_bytes	shell	one atomic load
 rust/crates/seal/src/frames.rs	frame_page_count	shell	parse_counts decides what the prefix holds; open callees: parse_counts (this file)
 rust/crates/seal/src/record.rs	open	shell	passes the bytes to open_bytes, which decides
-rust/crates/session/src/analytical.rs	encode_next_batch	shell	passes the next batch, if there is one, to the caller's encoder; open callees: next_batch (this file)
 rust/crates/session/src/capture.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides
 rust/crates/session/src/connection/attached_connection.rs	authorize_attachment	shell	runs the two authority checks and hides which one refused; open callees: authorize_principal (session/src/admission.rs), authorize_provisioned (database/src/serving.rs)

@@ -4,17 +4,11 @@
 //! same cut, IFC reader scope, and erasure mask digest. Its scan reads the identities of the slice, so the slices
 //! together read each row once.
 
-use std::future::Future;
-
-use rtdb_columnar::FundedBatch;
-use rtdb_database::delivery::DeliveryGrant;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Iid,
 };
 use serde::{Deserialize, Serialize};
-
-use crate::{ResultCursor, Schema, StatementRead};
 
 /// Statement-level read parameters for admitting a cut-pinned stateless analytical query.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -196,79 +190,6 @@ impl PartitionSliceSpec {
                 erase_mask_digest,
             })
             .collect())
-    }
-}
-
-/// Passive analytical result cursor of one slice, checking the live erasure digest before releasing each batch.
-/// The caller opens `cursor` with its scan confined to the slice.
-pub struct SlicedResultCursor {
-    cursor: ResultCursor,
-    database: String,
-    slice: PartitionSliceSpec,
-}
-
-impl SlicedResultCursor {
-    /// Wraps `cursor` in a validated partition slice, verifying the pinned erasure mask immediately.
-    pub fn new(
-        cursor: ResultCursor,
-        database: impl Into<String>,
-        slice: PartitionSliceSpec,
-    ) -> Result<Self> {
-        let database = database.into();
-        slice.validate()?;
-        cursor.statement_read().require_erasure_digest(&database, slice.erase_mask_digest)?;
-        Ok(Self {
-            cursor,
-            database,
-            slice,
-        })
-    }
-
-    pub fn schema(&self) -> &Schema {
-        self.cursor.schema()
-    }
-
-    pub fn statement_read(&self) -> StatementRead {
-        self.cursor.statement_read()
-    }
-
-    pub fn slice(&self) -> PartitionSliceSpec {
-        self.slice
-    }
-
-    pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
-        self.cursor.delivery_grant()
-    }
-
-    pub fn record_consumer_error(&self) {
-        self.cursor.record_consumer_error();
-    }
-
-    pub fn cancel(&mut self) {
-        self.cursor.cancel();
-    }
-
-    /// Pulls the next non-empty sliced batch after re-verifying the erasure mask digest.
-    pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {
-        loop {
-            self.cursor
-                .statement_read()
-                .require_erasure_digest(&self.database, self.slice.erase_mask_digest)?;
-            let Some(batch) = self.cursor.next_batch().await? else {
-                return Ok(None);
-            };
-            if batch.num_rows() > 0 {
-                return Ok(Some(batch));
-            }
-        }
-    }
-
-    /// Pulls and encodes the next non-empty sliced batch.
-    pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {
-        let Some(batch) = self.next_batch().await? else {
-            return Ok(None);
-        };
-        Ok(Some(encode(&batch)))
     }
 }
 

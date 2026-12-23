@@ -11,7 +11,7 @@ pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_ad
 pub mod analytical;
 pub use analytical::{
     AnalyticalStatementSettings, IidRange, OpenedStatelessRead, PartitionSliceSpec,
-    SlicedResultCursor, StatelessAnalyticalPort, StatelessDatabaseGrant,
+    StatelessAnalyticalPort, StatelessDatabaseGrant,
 };
 
 pub mod connection;
