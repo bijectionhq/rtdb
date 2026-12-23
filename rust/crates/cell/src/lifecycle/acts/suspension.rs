@@ -4,7 +4,7 @@ use rtdb_cell_membership::outcome::Outcome;
 use rtdb_value::error::{ConflictKind, HeldSuspension, Kind, MovedHead};
 
 use super::*;
-use super::pending_resume::{Left, left};
+use super::pending_resume::{Left, Withdrawal, left, withdrawal};
 use super::verbs::{over, require_live};
 use crate::seat::SeatKind;
 
@@ -15,7 +15,7 @@ impl LifecycleActs {
     ///
     /// It freezes a serving database and a parked one. A restore or a Resume that another caller left is settled first, and the
     /// dues are those of the version that the seal replaces, because both change the head. A Resume that cannot be finished is
-    /// withdrawn, and then the suspension that it had selected stands and answers. A database that
+    /// withdrawn, and this order takes over the suspension that it had selected ([`withdrawal`]). A database that
     /// no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
     ///
     /// Control's freeze for a fence rebuild may find the suspension of another caller. It relies on that one from then on,
@@ -27,7 +27,7 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.settle_or_withdraw(db, &tenancy).await?;
+        self.settle_or_withdraw(db, &tenancy, Some(&identity)).await?;
         let (version, _, current) = self.heads.read_standing(db).await?;
         require_live(db, &current)?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
@@ -172,10 +172,10 @@ impl LifecycleActs {
 
     /// [`Self::settle_left`] for a Suspend and a Drop, after which nobody writes. A Resume that cannot be finished is
     /// withdrawn, so that a database whose writer does not open can still be frozen and ended. The refusal of the Resume
-    /// stands when nothing was withdrawn.
-    pub(super) async fn settle_or_withdraw(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+    /// stands when nothing was withdrawn. `suspend` is the order of the Suspend.
+    pub(super) async fn settle_or_withdraw(&self, db: Db, tenancy: &Tenancy, suspend: Option<&SuspensionId>) -> Result<()> {
         let Err(unfinished) = self.settle_left(db, tenancy).await else { return Ok(()) };
-        match self.withdraw_left_resume(db).await {
+        match self.withdraw_left_resume(db, suspend).await {
             Ok(true) => Ok(()),
             Ok(false) | Err(_) => Err(unfinished),
         }
@@ -183,18 +183,31 @@ impl LifecycleActs {
 
     /// Gives the suspension back that the pending Resume selected, and answers whether it did. Only a head that still stands
     /// at the selection allows it. No writer was seated under it, so nobody has read or written at the selected epoch, and a
-    /// seat that is still under way loses the compare of the head. The caller of the Resume can order it again.
-    async fn withdraw_left_resume(&self, db: Db) -> Result<bool> {
+    /// seat that is still under way loses the compare of the head.
+    ///
+    /// A Suspend under another key takes the suspension over in the same write. A late copy of the Resume names the old one, so
+    /// it does not lift what the caller of the Suspend is told. After a Drop the caller of the Resume can order it again.
+    async fn withdraw_left_resume(&self, db: Db, suspend: Option<&SuspensionId>) -> Result<bool> {
         let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
         let Some(HeadView { version, writer_epoch, standing, .. }) = self.heads.head_view(db).await? else { return Ok(false) };
-        let Standing::Live { service: Service::Resuming { selected, .. }, .. } = &standing else { return Ok(false) };
+        let Standing::Live { service: Service::Resuming { identity: held, selected, .. }, .. } = &standing else { return Ok(false) };
         let selected_at = selected.cut.head_version.checked_add(1).ok_or_else(exhausted)?;
         if !matches!(left(selected_at, selected.successor_epoch, version, writer_epoch, false), Left::Seat) { return Ok(false); }
-        let next_standing = standing.step(StandingEvent::WithdrawResume { next_head_version: version.checked_add(1).ok_or_else(exhausted)? })
-            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        let left_by = suspend.map_or(Withdrawal::GivenBack, |order| withdrawal(
+            order == held, order.began_by.freeze() == SuspensionOrder::Rebuild, order.retry_key == held.retry_key,
+            order.writer_epoch, held.writer_epoch, writer_epoch,
+        ));
+        let taken_over_by = match left_by {
+            Withdrawal::Pending => return Ok(false),
+            Withdrawal::GivenBack => None,
+            Withdrawal::TakenOver => suspend.cloned(),
+        };
+        let next_standing = standing.step(StandingEvent::WithdrawResume {
+            next_head_version: version.checked_add(1).ok_or_else(exhausted)?, taken_over_by,
+        }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         match self.heads.apply_seal(db, SealOp::WithdrawResume { expected_version: version, next_standing }).await? {
             SealOutcome::Sealed { version, .. } => {
-                tracing::warn!(%db, version, "A Resume that could not be finished was withdrawn, and its suspension stands again");
+                tracing::warn!(%db, version, "A Resume that could not be finished was withdrawn, and the database stays suspended");
                 Ok(true)
             }
             SealOutcome::Equivocated(_) => Ok(false),

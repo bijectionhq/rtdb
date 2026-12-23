@@ -29,7 +29,8 @@ Production correspondence:
 - `Database.resumed`: `Service::Serving.resumed`, the suspension that the last Resume ended, kept until the next suspension or
   restore. `answers`: `restore_step::resume_answers`, which also compares the cut and so only refuses more. A Resume that broke
   off is finished or withdrawn before the act reads the head (`LifecycleActs::settle_or_withdraw`, Verus area
-  `pending_resume`), so no pending state is modelled. A withdrawn one and an erase leave retired epochs at or above the
+  `pending_resume`), so no pending state is modelled. A Suspend that withdraws one takes its suspension over, which no
+  law here states. A withdrawn one and an erase leave retired epochs at or above the
   suspended one, and then a Suspend that names one of those is told of the suspension. The own key of a Resume is no part of `Call.resume`: the laws hold for each.
 - `lifts` and `undoes`: `restore_step::admit_resume` and `restore_step::admit_restore` (Verus area `restore_step`). The second
   also compares the fence, the database and the hold decision, which only refuse more.

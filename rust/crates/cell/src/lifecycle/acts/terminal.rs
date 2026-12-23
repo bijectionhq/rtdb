@@ -120,7 +120,7 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let hidden = match self.settle_or_withdraw(db, &tenancy).await {
+        let hidden = match self.settle_or_withdraw(db, &tenancy, None).await {
             Ok(()) => None,
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.

@@ -2056,7 +2056,7 @@ rule SuspendDatabase {
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
     -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.
     -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.
-    -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one.
+    -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one. A Suspend that withdraws a pending Resume takes the suspension over instead (ResumeDatabaseWithCas).
     -- Suspending is transient planning state and cannot be published by an annex update.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
     -- The standing keeps the exact seal of the batch holding the fence, taken before the suspension is published. For a head that parked earlier the archive has it. Every receipt and the selected Resume carry it.
@@ -2135,10 +2135,14 @@ rule ResumeDatabaseWithCas {
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
     -- A pending Resume whose caller left is finished by the next wake of the database, by its next due, and by the next Suspend, Resume, Restore or Drop before it reads the head.
     -- No act leaves a database that no act can end.
-    -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend or Drop. The suspension stands again, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
+    -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend under another key and by the next Drop. The database stays suspended, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
     -- Any failure to finish it withdraws it, also one that may pass, because the Suspend or the Drop came after the Resume.
-    -- A withdrawn Resume leaves no result: its receipt stays open, and no answer says that the database was resumed. A repeat of the order is a new try, which lifts the same suspension if that still stands. It is answered Gone under a later suspension and after the end of the database.
-    -- The answer of the Suspend does not say that it withdrew a Resume. So whoever suspends reads the standing after it and does not send an old Resume again, because a late copy of that Resume lifts the suspension.
+    -- The Suspend takes the suspension over in the write that withdraws the Resume: the suspension has its epoch, its key and its party from then on, and keeps the fence. A copy of the withdrawn Resume names the suspension before it, and is answered Gone.
+    -- So whoever is told that a Suspend holds is not undone by a Resume that was ordered for an earlier suspension.
+    -- That Suspend names the epoch of the suspension or a later one up to the head's. A repeat of the Suspend that began the suspension can be older than the Resume, so it withdraws nothing and is refused with what stops the Resume. Its caller suspends under a new key.
+    -- Control's freeze for a fence rebuild has one key for each rebuild. Its repeat gives its own suspension back, and a Resume that lifts it later moves the epoch, so the Drop of the rebuild is refused and the member is frozen again.
+    -- After a Drop the suspension stands under its own name. The withdrawn Resume has no result and its receipt stays open. If the Drop was refused, a repeat of the Resume lifts that suspension.
+    -- A Suspend that finds a suspension and no pending Resume takes nothing over. It is refused Suspended, and that suspension can be lifted by a Resume that names it, also by one that is still on its way.
     -- A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
     -- A Resume whose writer is seated is completed without opening that writer, and a Drop then ends the Hot head.
     -- The expiry of the original order's key does not matter for that, because the head holds the whole order.

@@ -409,7 +409,9 @@ pub enum StandingEvent {
     QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
     /// Give the parked suspension back from a Resume that seated no writer and cannot be finished. The caller compares the
     /// parked head that the selection stands on, so a writer that is seated at the same time wins or loses to it.
-    WithdrawResume { next_head_version: u64 },
+    /// A Suspend that ordered this under a name of its own takes the suspension over, so the withdrawn order, which names the old
+    /// one, lifts nothing when it comes again.
+    WithdrawResume { next_head_version: u64, taken_over_by: Option<SuspensionId> },
     /// Advance the verified recovery bound.
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
@@ -733,10 +735,15 @@ impl Standing {
                 })
             }
 
-            StandingEvent::WithdrawResume { next_head_version } => {
+            StandingEvent::WithdrawResume { next_head_version, taken_over_by } => {
                 let Service::Resuming { identity, retired_through, selected } = service else {
                     return Err(StandingRefusal::InvalidState { expected: "resuming" });
                 };
+                let database = identity.database_id;
+                let identity = taken_over_by.as_ref().unwrap_or(identity);
+                if identity.database_id != database {
+                    return Err(StandingRefusal::InvalidState { expected: "a suspension of this database" });
+                }
                 Ok(Self::Live {
                     service: selected.withdrawn(identity, *retired_through, next_head_version),
                     quarantine: *quarantine,
@@ -1056,7 +1063,7 @@ mod tests {
         assert_eq!(resuming.step(StandingEvent::RaiseFloor { next_head_version: 11 }), Err(busy.clone()));
         assert_eq!(resuming.step(StandingEvent::PoolMove { next_head_version: 11 }), Err(busy));
 
-        let withdrawn = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9 }).unwrap();
+        let withdrawn = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9, taken_over_by: None }).unwrap();
         assert_eq!(withdrawn, Standing::Live {
             service: Service::Suspended {
                 identity: id(), fence: parked_cut, cut: cut(10, 9), verified_through: 10, non_erase_at: None,
@@ -1065,7 +1072,13 @@ mod tests {
             quarantine: None, retired_move: None,
         });
         assert_eq!(Standing::decode(&withdrawn.encode().unwrap()).unwrap(), withdrawn);
-        assert!(withdrawn.step(StandingEvent::WithdrawResume { next_head_version: 10 }).is_err(), "nothing is left to withdraw");
+        assert!(withdrawn.step(StandingEvent::WithdrawResume { next_head_version: 10, taken_over_by: None }).is_err(), "nothing is left to withdraw");
+        let later = SuspensionId { retry_key: b"later".to_vec(), ..id() };
+        let taken = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9, taken_over_by: Some(later.clone()) }).unwrap();
+        assert!(matches!(&taken, Standing::Live {
+            service: Service::Suspended { identity, fence, retired_through: 5, relied_on: false, .. }, ..
+        } if *identity == later && *fence == parked_cut));
+        assert_eq!(Standing::decode(&taken.encode().unwrap()).unwrap(), taken);
         withdrawn.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap();
 
         let mark = Quarantine { evidence_digest: [9; 32], verified_through: None };

@@ -27,7 +27,7 @@ use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
     ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
     AdmittedRestore, MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, RestoreStatement,
-    TerminalSealEvidenceRecord,
+    SuspensionOrder, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed, LostErases};

@@ -672,7 +672,11 @@ message SealTerminalReply {
 // After that the retry is refused KeyExpired.
 // Another key under a scope that a resume retired is refused Gone.
 // A suspend of a database already suspended under another retry key or scope
-// is refused Suspended.
+// is refused Suspended. The suspension that stands can be lifted by a Resume
+// that names it, also by one that is still on its way.
+// A Resume that began and cannot be finished is withdrawn by a Suspend under
+// another key, which answers its own receipt and holds from then on. A late
+// copy of that Resume is refused Gone.
 // The scope names the current writer epoch, the parked head's epoch, or an epoch the database ran under before it parked.
 // A newer epoch is refused Fenced, and one that a resume retired is Gone.
 // Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.

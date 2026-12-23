@@ -7643,3 +7643,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   build, `cargo test --locked -p rtdb-typed recorded_answer`, `-p rtdb-typed primary`, `-p rtdb-typed-memory early_page`, `-p rtdb-database --lib adapter_read`.
 - feat(typed), 2026-12-23: a row page refused for its first row's size says how many bytes it needs (`first_row_exceeds_page`). Not run:
   build, `cargo test --locked -p rtdb-typed row_page_max_page_bytes`.
+- **A Suspend that withdraws a Resume takes its suspension over (2026-12-23, unverified).** `StandingEvent::WithdrawResume` has `taken_over_by`, and the new step `pending_resume::withdrawal` says who takes over, with one law and two controls in the area `pending_resume`. No stored form changes.
+  Owes that area with its controls, `cargo test --locked -p rtdb-cell-records --lib standing`, `cargo test --locked -p rtdb-cell --lib lifecycle::acts` and `lifecycle::pool_heads`, `python3 verification/rtdb/shell_gate.py`, a build of `RTDB.Cell.HostedSuspension` (only its text changed), and the index tables.
+  `RTDB.Cell.HostedSuspension` does not model the takeover.

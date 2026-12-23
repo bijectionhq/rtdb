@@ -2542,7 +2542,7 @@ mod tests {
                 let ResumeSeat::Installed { .. } = log.resume_seat_at(&selected).await.unwrap() else { panic!() };
             }
             let version = log.head().await.unwrap().version.0;
-            let next = resuming.step(StandingEvent::WithdrawResume { next_head_version: version + 1 }).unwrap();
+            let next = resuming.step(StandingEvent::WithdrawResume { next_head_version: version + 1, taken_over_by: None }).unwrap();
             let withdrawn = heads.resume_control(db, version, &next, ResumeWrite::Withdraw).await;
             if seated {
                 assert_eq!(withdrawn.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);

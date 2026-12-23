@@ -941,8 +941,8 @@ async fn an_act_finishes_the_resume_that_broke_off_before_it_reads_the_head() {
 }
 
 /// An entry of the erase ledger is lost between the selection of a Resume and its seat. No writer opens, and every act but a
-/// Suspend and a Drop is refused and leaves the Resume. Those two give the suspension back, so the database can be ended, and
-/// once the entry is back the same order resumes it.
+/// Suspend and a Drop is refused and leaves the Resume. A Drop ends the database. A Suspend under another key takes the
+/// suspension over, so a late copy of the withdrawn Resume lifts nothing, and a new order that names the later one does.
 #[tokio::test]
 async fn a_resume_that_no_writer_can_finish_is_withdrawn_by_a_suspend_and_a_drop() {
     let db = Db(Uuid::from_u128(2));
@@ -966,17 +966,26 @@ async fn a_resume_that_no_writer_can_finish_is_withdrawn_by_a_suspend_and_a_drop
     };
 
     let (trace, acts) = stuck().await;
-    let refused = acts.suspend(db, id(20, b"later")).await.unwrap_err();
-    assert_eq!((refused.code.name, refused.context["writer-epoch"].as_u64()), (rtdb_value::error::SUSPENDED, Some(12)));
-    assert!(matches!(&trace.standing.lock().2, Standing::Live {
+    let repeated = acts.suspend(db, id(12, b"suspension")).await.unwrap_err();
+    assert_eq!(repeated.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+    assert!(trace.standing.lock().2.is_resuming(), "a late copy of the first Suspend is older than the Resume");
+    let later = id(20, b"later");
+    let stands = || matches!(&trace.standing.lock().2, Standing::Live {
         service: Service::Suspended { identity, retired_through: 20, .. }, quarantine: None, ..
-    } if *identity == id(12, b"suspension")));
-    assert!(matches!(acts.suspend(db, id(12, b"suspension")).await.unwrap(), LifecycleOutcome::Suspended { .. }));
-    acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.unwrap_err();
-    acts.suspend(db, id(12, b"suspension")).await.unwrap();
+    } if *identity == later);
+    for _ in 0..2 {
+        let suspended = acts.suspend(db, later.clone()).await.unwrap();
+        assert!(matches!(suspended, LifecycleOutcome::Suspended { identity, .. } if identity == later));
+        assert!(stands());
+    }
     *trace.lost_erase_entry.lock() = false;
-    let resumed = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.unwrap();
-    assert!(matches!(resumed, LifecycleOutcome::Resumed { identity, .. } if identity == id(12, b"suspension")));
+    for order in [1, 2] {
+        let late = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(order)).await.unwrap_err();
+        assert!(late.is_gone(), "{late}");
+        assert!(stands(), "a Resume of the suspension before it lifts nothing");
+    }
+    let resumed = acts.resume(db, &lifts(20, b"later"), cut, test_resume_order(3)).await.unwrap();
+    assert!(matches!(resumed, LifecycleOutcome::Resumed { identity, .. } if identity == later));
 
     let (trace, acts) = stuck().await;
     let record = rtdb_cell_records::records::DropRecord {
