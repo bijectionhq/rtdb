@@ -392,17 +392,34 @@ fn tables() -> BTreeSet<BTreeSet<Feature>> {
 }
 
 #[tokio::test]
-async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_repeats() -> Result<()> {
+async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_repeats() {
+    use futures::FutureExt as _;
+
+    let mut failed = Vec::new();
     for on in tables() {
         for batch in Batch::ALL {
-            let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
-            if !pairs.batches.applies(batch) { continue; }
-            for &batch in std::iter::once(&batch).chain(followers(batch)) {
-                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}: {:?}", pairs.answered);
+            match std::panic::AssertUnwindSafe(one_batch(&on, batch)).catch_unwind().await {
+                Ok(Ok(())) => {}
+                Ok(Err(refused)) => failed.push(format!("{batch:?} over {on:?}: {refused}")),
+                Err(panic) => failed.push(format!("{batch:?} over {on:?}: {}", first_line(panic.as_ref()))),
             }
         }
     }
+    assert!(failed.is_empty(), "{} pairs failed:\n{}", failed.len(), failed.join("\n"));
+}
+
+async fn one_batch(on: &BTreeSet<Feature>, batch: Batch) -> Result<()> {
+    let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
+    if !pairs.batches.applies(batch) { return Ok(()); }
+    for &batch in std::iter::once(&batch).chain(followers(batch)) {
+        assert!(pairs.run(batch).await?, "{batch:?} applies: {:?}", pairs.answered);
+    }
     Ok(())
+}
+
+fn first_line(panic: &(dyn std::any::Any + Send)) -> &str {
+    let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+    text.and_then(|text| text.lines().next()).unwrap_or("a panic without a text")
 }
 
 /// Row 2 has text before it is bound, and the erase of its unit takes the bound version alone. The next put of the row takes back
