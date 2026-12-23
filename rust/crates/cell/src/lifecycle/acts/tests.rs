@@ -1826,6 +1826,37 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
     }
 }
 
+/// A repeated create reads the head after the database ended elsewhere, before the ending call wrote the name.
+#[tokio::test]
+async fn a_repeated_create_frees_the_name_of_a_dropped_database_only() {
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (db, successor) = (Db(Uuid::from_u128(75)), Db(Uuid::from_u128(76)));
+    let sealed = TerminalDecision::Sealed { successor: successor.0, capture_digest: [6; 32], end_position: 10, evidence_digest: [7; 32] };
+    for (end, serves) in [
+        (TerminalDecision::Lost { successor: successor.0, end_position: 10 }, Some(successor)),
+        (sealed, Some(db)),
+        (TerminalDecision::Dropped { end_position: 10 }, None),
+    ] {
+        let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+        records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+        let create = || LifecycleAct::Create {
+            statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+            name: name("orders"), db, window: Duration::from_secs(60), class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
+        };
+        acts.act(create()).await.unwrap();
+        trace.standing.lock().2 = Standing::Ended(end.clone());
+
+        assert_eq!(acts.act(create()).await.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT, "{end:?}");
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), serves, "{end:?}");
+        let other = Db(Uuid::from_u128(77));
+        assert_eq!(records.require_create_name(&cell, &pool, "orders", other).await.is_ok(), serves.is_none(), "{end:?}");
+        if serves == Some(successor) {
+            assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor);
+        }
+    }
+}
+
 #[tokio::test]
 async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     let (trace, acts, records, _) = harness((0, 0, Standing::default()));

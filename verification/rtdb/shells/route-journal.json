@@ -494,7 +494,8 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a name is bound only to a birth that has not ended": "async fn bind_born\\([^{]*\\{\\s+self\\.records\\.bind_name\\([^;]*;\\s+let live_head = self\\.heads\\.head_view\\(db\\)\\.await\\?;\\s+if live_head\\.as_ref\\(\\)\\.is_none_or\\(\\|head\\| head\\.standing\\.is_ended\\(\\)\\) \\{\\s+self\\.records\\.drop_name\\(&self\\.pool, name, db\\)\\.await\\?;\\s+return Err\\("
+        "a birth that finds its database ended frees the name only after a drop": "Some\\(Standing::Ended\\(TerminalDecision::Dropped \\{ \\.\\. \\}\\)\\) => self\\.records\\.drop_name\\(&self\\.pool, name, db\\)\\.await,\\s+Some\\(Standing::Ended\\(TerminalDecision::Lost \\{ successor, \\.\\. \\}\\)\\) => \\{[^}]*self\\.write_name\\(super::NameWrite::Succeed \\{",
+        "a name is bound only to a birth that has not ended": "async fn bind_born\\([^{]*\\{\\s+self\\.records\\.bind_name\\([^;]*;\\s+let live_head = self\\.heads\\.head_view\\(db\\)\\.await\\?;\\s+if live_head\\.as_ref\\(\\)\\.is_none_or\\(\\|head\\| head\\.standing\\.is_ended\\(\\)\\) \\{\\s+self\\.release_ended_name\\(db, name, live_head\\.map\\(\\|head\\| head\\.standing\\)\\)\\.await\\?;\\s+return Err\\("
       }
     },
     {

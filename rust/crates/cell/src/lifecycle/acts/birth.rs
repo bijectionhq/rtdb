@@ -138,12 +138,30 @@ impl LifecycleActs {
         Ok(born)
     }
 
+    /// Takes `name` from `db`, which ended before this birth or attach saw its head again. Only a drop frees the name for
+    /// another database. A declared loss passes it to its successor, and a sealed database keeps it until its drop. The caller
+    /// holds the turn of `db`.
+    async fn release_ended_name(&self, db: Db, name: &str, standing: Option<Standing>) -> Result<()> {
+        match standing {
+            // Without a head nothing was ever born under this id.
+            None | Some(Standing::Ended(TerminalDecision::Dropped { .. })) => self.records.drop_name(&self.pool, name, db).await,
+            Some(Standing::Ended(TerminalDecision::Lost { successor, .. })) => {
+                let successor = Db(successor);
+                let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
+                self.write_name(super::NameWrite::Succeed {
+                    name: DatabaseName::parse(name)?, lost: db, successor, loss_cut: Some(cut),
+                }).await
+            }
+            Some(Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) | Standing::Live { .. }) => Ok(()),
+        }
+    }
+
     /// Binds `name` to the born `db` and claims its route. Success is never reported on a database that ended meanwhile.
     async fn bind_born(&self, db: Db, name: &str) -> Result<()> {
         self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
         let live_head = self.heads.head_view(db).await?;
         if live_head.as_ref().is_none_or(|head| head.standing.is_ended()) {
-            self.records.drop_name(&self.pool, name, db).await?;
+            self.release_ended_name(db, name, live_head.map(|head| head.standing)).await?;
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
                 format!("{db}: the birth ended before its name bound; retry"),
@@ -496,7 +514,7 @@ impl LifecycleActs {
         let after = self.heads.head_for_attach(db).await?;
         if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
             if let Some(name) = name {
-                self.records.drop_name(&self.pool, name.as_str(), db).await?;
+                self.release_ended_name(db, name.as_str(), after.map(|head| head.standing)).await?;
             }
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
         }
