@@ -5228,6 +5228,7 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-log-release",
+ "rtdb-reclaim",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",

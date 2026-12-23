@@ -1916,9 +1916,10 @@ impl Reclamation<'_> {
         let disposal = disposal(store, db).await?;
         self.settle_birth_attempts(db).await?;
         settle_interrupted_births(store, db, matches!(disposal, Disposal::Disposing)).await?;
-        let children = self.prune_settled_disposing_children(db).await?;
+        // A child whose receipt fails keeps what it holds and stops nothing else of this database. Its error is told at the end.
+        let children = self.prune_settled_disposing_children(db).await;
         let mut collected = self.collect_after_children(db, lost, head, log, disposal).await?;
-        collected.pending += children;
+        collected.pending += children?;
         Ok(collected)
     }
 
@@ -1965,7 +1966,7 @@ impl Reclamation<'_> {
         let mut failure = None;
         for child in lineage::disposing_children(store, parent).await? {
             let result = async {
-                if !records.release_disposed_child(parent, child).await? { pending += 1; }
+                if !records.release_disposed_child(parent, child, self.storage.object_retirement()).await? { pending += 1; }
                 Ok(())
             }.await;
             if let Err(error) = result {
@@ -3061,7 +3062,7 @@ impl Reclamation<'_> {
 
     pub(super) async fn disposal_progress(&self, db_id: Uuid) -> Result<DisposalProgress> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let Some(settled) = collection.finish_disposal(db_id).await? else {
+        let Some(settled) = collection.finish_disposal(db_id, self.storage.object_retirement()).await? else {
             return Ok(DisposalProgress::Remaining { until: self.next_disposal_pass() });
         };
         let now = self.time.witness_scope().await?;
@@ -3730,7 +3731,7 @@ impl Reclamation<'_> {
             collection.forget_tombstones(tombstones).await?;
         }
         let progress = self.disposal_progress(db_id).await?;
-        if let Some(parent) = parent && collection.release_disposed_child(parent, db_id).await? {
+        if let Some(parent) = parent && collection.release_disposed_child(parent, db_id, self.storage.object_retirement()).await? {
             if lost_predecessor != Some(parent)
                 && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?)
             {

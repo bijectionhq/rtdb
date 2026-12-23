@@ -296,7 +296,7 @@
 -- The child's manifest keeps the refusal of an unlink that found it held, so every helper of that unlink finishes it alike.
 -- A link or unlink that stopped halfway is finished by whoever touches the parent next, and a link whose child ended meanwhile is withdrawn, so no stopped attempt holds a parent for ever.
 -- A helper of a link that stopped after it wrote the index entry can leave one for a child that has ended. No count holds it, and the parent's next collection removes it.
--- A birth attempt reads its own manifest again after its last write. If the id was spent and disposed meanwhile, the attempt removes its birth record and birth root and is refused.
+-- A birth attempt reads its own manifest again after its last write. If the id was spent and disposed meanwhile, the attempt removes its birth record and is refused. It cannot delete an object, so its birth root goes with the disposal or with the timer it armed.
 -- One attempt writes for at most four minutes. The timer it armed fires at seven and removes both for an id whose disposal has finished, so an attempt that crashed after its last write leaves neither.
 -- The three minutes between are for the request it sent last: the store does not stop a request whose caller gave up, and ends one after at most two minutes on Google Cloud Storage and Azure.
 -- A regional import arms no such timer, because a lost source can be imported into one replacement only and ending an unfinished one would lose it. Its import record stays claimed until a retry installs it.

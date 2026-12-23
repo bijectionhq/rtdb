@@ -17,7 +17,6 @@ use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
 use rtdb_lineage::lineage_secrets::inherit_birth;
-use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::Pool;
@@ -122,7 +121,7 @@ impl ReplacementRoot for ImportedRoots {
             None => {
                 if storage.disposal_admitted(*replacement).await? {
                     // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
-                    CollectionRecords::new(storage.store().as_ref()).withdraw_late_birth(*replacement).await?;
+                    self.databases.collection().withdraw_late_birth(*replacement).await?;
                     return Err(disposed(*replacement));
                 }
                 let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
@@ -180,7 +179,7 @@ pub(in crate::lifecycle) mod tests {
     };
     use rtdb_keys::family_head::recovery::replaced::ReplacedRegion;
     use rtdb_keys::keyrings::LineageKey;
-    use rtdb_reclaim_ledger::collection::DisposalEnd;
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
     use rtdb_value::timestamp::Timestamp;
     use rtdb_writer::{DatabaseOpener, WriterHandle};
     use rtdb_tx::transact::{Cell, Effects, GuardedWrite, Row, RowEffect, Window};

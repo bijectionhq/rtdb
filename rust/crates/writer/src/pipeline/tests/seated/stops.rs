@@ -420,7 +420,7 @@ async fn a_disposal_that_stops_between_any_two_key_series_is_finished_by_the_nex
             assert_eq!(keys.state(generation).await.unwrap(), expected, "{case}: key {generation}");
         }
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-        assert!(step == SERIES || records.finish_disposal(DATABASE).await.unwrap().is_none(), "{case}: told as the end");
+        assert!(step == SERIES || records.finish_disposal(DATABASE, cell.passes.object_retirement()).await.unwrap().is_none(), "{case}: told as the end");
 
         let mut gone = false;
         for _ in 0..8 {

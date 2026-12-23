@@ -192,6 +192,12 @@ impl DomainCollection {
         self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt, lower).await
     }
 
+    /// Takes back what a birth attempt of the disposed `db` wrote after the sweep
+    /// ([`rtdb_reclaim_ledger::collection::CollectionRecords::withdraw_late_birth`]).
+    pub async fn withdraw_late_birth(&self, db: Uuid) -> Result<bool> {
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).withdraw_late_birth(db, &self.objects).await
+    }
+
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
         self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
     }

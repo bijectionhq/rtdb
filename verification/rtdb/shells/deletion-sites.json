@@ -14,6 +14,7 @@
         "rust/crates/unit-store/src/retirement.rs",
         "rust/crates/unit-store/src/memory.rs",
         "rust/crates/erasure/src/passes/collection.rs",
+        "rust/crates/reclaim-ledger/src/collection.rs",
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "forbid": {
@@ -210,7 +211,9 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "a late copy of a birth root leaves with the birth root": "async fn withdraw_late_birth\\(&self, database: Uuid\\)[\\s\\S]*?for object in self\\.store\\.list\\(Some\\(&Passthrough::roots\\(database\\)\\?\\)\\)\\.await\\? \\{[^}]*?if object\\.key == \\*birth\\.key\\(\\) \\|\\| Passthrough::is_birth_copy\\(&object\\.key\\) \\{ delete_missing_ok\\(self\\.store, &object\\.key\\)\\.await\\?; \\}\\s*\\}"
+        "a late copy of a birth root leaves with the birth root": "async fn withdraw_late_birth\\(&self, database: Uuid, retirement: &ObjectRetirement\\)[\\s\\S]*?\\.list\\(Some\\(&Passthrough::roots\\(database\\)\\?\\)\\)\\.await\\?\\s*\\.into_iter\\(\\)\\.map\\(\\|object\\| object\\.key\\)\\s*\\.filter\\(\\|object\\| object == birth\\.key\\(\\) \\|\\| Passthrough::is_birth_copy\\(object\\)\\)\\.collect\\(\\);",
+        "a late birth root is deleted through the retirement, on a completion read after its probe, and its name is closed though none is listed": "let listed = !late\\.insert\\(birth\\.key\\(\\)\\.clone\\(\\)\\);\\s*for object in &late \\{\\s*let probe = RetirementProbe::begin\\(self\\.store, object\\)\\.await\\?;\\s*let completed = Dated::read\\(self\\.disposal_completed\\(database\\)\\)\\.await\\?;\\s*let unneeded = decide_late_birth\\(database, object, &completed\\)\\.ok_or_else\\(malformed_disposal\\)\\?;\\s*if probe\\.close_after\\(self\\.store, unneeded\\)\\.await\\? \\{\\s*retirement\\.retire\\(self\\.store, object\\)\\.await\\?;\\s*\\} else if listed \\|\\| object != birth\\.key\\(\\) \\{\\s*return Err\\(",
+        "a birth is taken back only once completion is prepared and no tombstone is left": "async fn disposal_completed\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*Ok\\(!self\\.is_disposed\\(database\\)\\.await\\?\\s*&& self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\?\\.is_some\\(\\)\\)\\s*\\}"
       }
     }
   ]

@@ -329,4 +329,4 @@ A row can name several functions that ask one question.
 | `reclaim-ledger/src/root_history/coverage.rs`, `collection/boundary.rs` | the ordered lookups | `Err(position)` | Where does it belong? | cannot fail | The error is the insert position. |
 | `lineage/src/lineage_secrets.rs` | `decode` | `.ok()?` | What does the birth record say? | safe | Its one caller refuses a malformed record. |
 | `lineage/src/lineage.rs` | `forks_of_closed` | `let Ok else UnderWay` | Is every fork of a closed database named? | safe | An unreadable name counts as a fork under way, so nothing is deleted. |
-| `reclaim/src/removal.rs` | `decide_swap_discard`, `decide_retired_erase`, `Superseded::unneeded` | `.ok()` | Is this object needed? | safe | `None` keeps the object. |
+| `reclaim/src/removal.rs` | `decide_swap_discard`, `decide_retired_erase`, `decide_late_birth`, `Superseded::unneeded` | `.ok()` | Is this object needed? | safe | `None` keeps the object. |

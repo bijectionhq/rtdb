@@ -54,7 +54,7 @@ pub use reading_order::{Again, Reading, Word};
 pub use readings::{MAX_ROUNDS, Readings, Relatives, StillChanging};
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
-    decide_abandoned, decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
+    decide_abandoned, decide_late_birth, decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
     superseded_damaged, superseded_roots,
 };
 pub use unneeded::{Abandoned, Unneeded};

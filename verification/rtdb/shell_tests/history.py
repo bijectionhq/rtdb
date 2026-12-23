@@ -83,7 +83,11 @@ class HistoryShellTests(ShellCase):
             ("a review trims the checkpoints at the oldest kept root",
              "index.trim_reaction_cuts_below(roots, kept.oldest)", "index.trim_reaction_cuts_below(roots, kept.erased)"),
             ("a late copy of a birth root leaves with the birth root",
-             "if object.key == *birth.key() || Passthrough::is_birth_copy(&object.key) {", "if object.key == *birth.key() {"),
+             ".filter(|object| object == birth.key() || Passthrough::is_birth_copy(object))", ".filter(|object| object == birth.key())"),
+            ("a late birth root is deleted through the retirement, on a completion read after its probe, and its name is closed though none is listed",
+             "retirement.retire(self.store, object).await?;", "delete_missing_ok(self.store, object).await?;"),
+            ("a birth is taken back only once completion is prepared and no tombstone is left",
+             "Ok(!self.is_disposed(database).await?\n            && self.read_disposal_completion", "Ok(self.read_disposal_completion"),
             ("the listing comes before the head whose version the round remembers",
              "let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;", "let seen = head.version;"),
             ("a round deletes only below a head that moved after its listing, by what that head names",
@@ -482,7 +486,7 @@ class HistoryShellTests(ShellCase):
             ("disposal keeps its retirement membership from unlink through the settled receipt",
              "lineage::hold_disposing_child(store, parent, db_id).await?;", ""),
             ("disposal keeps its retirement membership from unlink through the settled receipt",
-             "if let Some(parent) = parent && collection.release_disposed_child(parent, db_id).await? {",
+             "if let Some(parent) = parent && collection.release_disposed_child(parent, db_id, self.storage.object_retirement()).await? {",
              "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))

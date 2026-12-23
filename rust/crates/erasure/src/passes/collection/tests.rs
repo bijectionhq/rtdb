@@ -330,7 +330,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         let records = CollectionRecords::new(&store);
         lineage_secrets::write_birth(&store, CHILD, CHILD).await.unwrap();
         records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
-        let settled = records.finish_disposal(CHILD).await.unwrap().unwrap();
+        let settled = records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().unwrap();
 
         let family = LineageId(CHILD.into_bytes());
         let tag = UploadTag::writer(Arc::clone(&store), CHILD, WriterEpoch(1));
@@ -2629,7 +2629,7 @@ async fn parent_retries_prepared_children_past_a_held_prefix_and_survives_lost_r
         assert_eq!(lineage::disposing_children(store, DATABASE).await.unwrap(), [CHILD].into());
     }
     records.forget_tombstones(records.tombstones(CHILD).await.unwrap()).await.unwrap();
-    assert!(records.finish_disposal(CHILD).await.unwrap().is_some());
+    assert!(records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().is_some());
     reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
     assert!(lineage::disposing_children(store, DATABASE).await.unwrap().is_empty());
     assert_eq!(lineage::descendants(store, DATABASE).await.unwrap(), [CHILD, later]);
@@ -2684,7 +2684,7 @@ mod erase_retirement {
     async fn settle_disposal(cell: &Fixture, member: Uuid, end: u64) {
         let records = CollectionRecords::new(&cell.store);
         records.prepare_declared_loss_completion(member, end, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
-        assert_eq!(records.finish_disposal(member).await.unwrap().unwrap().end, end);
+        assert_eq!(records.finish_disposal(member, cell.erasure.object_retirement()).await.unwrap().unwrap().end, end);
     }
 
     async fn publish_erase(ledger: &EraseLedger, writer: &UnitStore, position: u64, units: &[[u8; 32]], generations: PurgedGenerations) {
@@ -3349,12 +3349,12 @@ mod erase_retirement {
         let deadline = rtdb_log::WitnessedDeadline::from_micros(20);
         cell.world.lock().unwrap().set_time(EXPIRED);
         records.prepare_declared_loss_completion(CHILD, 7, deadline).await.unwrap();
-        assert!(records.finish_disposal(CHILD).await.unwrap().is_some());
+        assert!(records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().is_some());
         assert!(collector.review_frames(&log, DATABASE, 4).await.is_err());
         let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
         records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
         assert!(collector.review_images(&log, DATABASE, 4).await.is_err());
-        assert!(records.finish_disposal(DATABASE).await.unwrap().is_some());
+        assert!(records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().is_some());
         assert!(collector.review_frames(&log, DATABASE, 4).await.is_err());
         cell.world.lock().unwrap().set_time(EXPIRED * 3);
         assert_eq!(collector.review_frames(&log, DATABASE, 4).await.unwrap(), crate::Standing::Settled);
@@ -3373,7 +3373,7 @@ mod erase_retirement {
         let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
         records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
         assert!(run().run_erasures(DATABASE).await.is_err());
-        assert!(records.finish_disposal(DATABASE).await.unwrap().is_some());
+        assert!(records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().is_some());
         assert!(run().run_erasures(DATABASE).await.is_err());
         cell.world.lock().unwrap().set_time(EXPIRED * 3);
         assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());

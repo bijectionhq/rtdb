@@ -17,6 +17,7 @@ use crate::{
     StoredUnit,
     keyrings::UnitKeyrings,
     publication::UploadTag,
+    retirement::ObjectRetirement,
     unit_name::{KeyFamily, UnitName},
     unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
 };
@@ -24,6 +25,16 @@ use crate::{
 /// The units of a fresh memory leaf, under keyrings in memory on the boot clock, with no plaintext tier.
 pub fn units() -> UnitStore {
     units_of(&MemoryBlobStore::new("memory-units"), rtdb_keys::memory::boot_clock_keyrings())
+}
+
+/// [`units`] with the right to delete what they hold.
+#[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
+pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
+    let (opened, retirement) = MemoryBlobStore::new("memory-units").open_with_retirement(&StorageRoot::root())
+        .expect("a memory leaf opens at its root");
+    let (units, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off)
+        .expect("a unit store opens over a memory leaf");
+    (units, ObjectRetirement::new(Arc::new(retirement)))
 }
 
 /// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.

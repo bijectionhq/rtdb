@@ -1016,10 +1016,10 @@ class ReclamationShellTests(ShellCase):
     def test_absence_cannot_end_erasure_work(self):
         for law, original, changed in (
             ("a parent drops a child hold only on that child's settled receipt",
-             "if !records.release_disposed_child(parent, child).await? { pending += 1; }",
+             "if !records.release_disposed_child(parent, child, self.storage.object_retirement()).await? { pending += 1; }",
              "lineage::release_disposing_child(store, parent, child).await?;"),
             ("a disposing child leaves the family only on its settled receipt",
-             "        if self.finish_disposal(child).await?.is_none() { return Ok(false); }\n", ""),
+             "        if self.finish_disposal(child, retirement).await?.is_none() { return Ok(false); }\n", ""),
             ("a rootless issuer needs its own settled disposal past the lease",
              "disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past", "true"),
             ("a missing entry alone cannot settle a member review",
@@ -1356,7 +1356,7 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         self.check_rejected_replacements(
             "reverse-birth", "an attempt is born only once the register of its child says so after the put",
-            "if !settled { object.write(store, bytes).await?; }", ("",),
+            "        return Err(refused);\n    }\n    if parent.is_some() {", ("    }\n    if parent.is_some() {",),
         )
         literal = "no production erasure code constructs Known coverage from a literal"
         for original, replacement in (

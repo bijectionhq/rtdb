@@ -767,7 +767,7 @@ impl PoolDueWork for NodePoolDueWork {
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref());
         // Read first: a disposal admitted after this sweeps the records itself, since the attempt writes no more.
         if records.is_disposed(db.0).await? { return Ok(false); }
-        records.withdraw_late_birth(db.0).await?;
+        self.databases.collection().withdraw_late_birth(db.0).await?;
         Ok(true)
     }
 
