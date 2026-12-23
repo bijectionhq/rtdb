@@ -9,8 +9,12 @@ use super::submission_time::{BurstTime, FrontierEvent};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod burst_step;
+mod burst_stage;
 mod receipt_span;
-use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, write_state};
+use burst_stage::BurstStage;
+use burst_step::{Ended, holds_none, sends_again, write_state};
+#[cfg(test)]
+use burst_step::SendGate;
 use receipt_span::Examined;
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -76,75 +80,7 @@ fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
     flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }
 
-/// Sealed pipeline state owning `Authority` across open sends, off-actor preparation,
-/// send gating (`Busy` / `Drain`), and terminal pre-claim stop.
-/// Illegal combinations (holding `Authority` while preparing, preparing while stopped,
-/// or sending without `Authority`) are unrepresentable at compile time.
-enum BurstStage<A, P, W, E> {
-    /// No authority acquired yet, or cleared after refresh failure or wall-ahead rewind.
-    Idle,
-    /// Owns the append authority locally with its current send gate.
-    Ready { authority: A, gate: SendGate },
-    /// Authority is lent to an off-actor preparation task while earlier batches are in flight.
-    Preparing { preparing: P, gate: SendGate },
-    /// A failure occurred before claim; no further preparation or sends start until `flight` drains.
-    Stopped { waiters: Vec<W>, error: E },
-}
-
 impl<A, P, W, E> BurstStage<A, P, W, E> {
-    fn can_dispatch(&self, flight_len: usize, pipeline_depth: usize, back_holds: bool) -> bool {
-        let gate = match self {
-            Self::Idle => None,
-            Self::Ready { gate, .. } => Some(*gate),
-            Self::Preparing { .. } | Self::Stopped { .. } => return false,
-        };
-        may_send(gate, flight_len, pipeline_depth, back_holds)
-    }
-
-    fn allows_intake(&self) -> bool {
-        matches!(
-            self,
-            Self::Idle
-                | Self::Ready { gate: SendGate::Open | SendGate::Busy, .. }
-                | Self::Preparing { gate: SendGate::Open | SendGate::Busy, .. }
-        )
-    }
-
-    fn is_idle(&self) -> bool { matches!(self, Self::Idle) }
-
-    fn is_preparing(&self) -> bool { matches!(self, Self::Preparing { .. }) }
-
-    fn is_stopped(&self) -> bool { matches!(self, Self::Stopped { .. }) }
-
-    fn assert_invariants(&self, flight_len: usize, unclaimed_len: usize) {
-        match self {
-            Self::Idle => debug_assert!(flight_len == 0 && unclaimed_len == 0, "Idle stage requires empty flight and unclaimed"),
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
-                if flight_len == 0 {
-                    debug_assert_eq!(*gate, SendGate::Open, "empty flight requires Open send gate");
-                }
-            }
-            Self::Stopped { .. } => {}
-        }
-    }
-
-    fn acquire(&mut self, authority: A) {
-        debug_assert!(matches!(self, Self::Idle));
-        *self = Self::Ready { authority, gate: SendGate::Open };
-    }
-
-    fn stop(&mut self, waiters: Vec<W>, error: E) {
-        debug_assert!(!matches!(self, Self::Preparing { .. } | Self::Stopped { .. }));
-        *self = Self::Stopped { waiters, error };
-    }
-
-    fn authority(&self) -> Option<&A> {
-        match self {
-            Self::Ready { authority, .. } => Some(authority),
-            Self::Idle | Self::Preparing { .. } | Self::Stopped { .. } => None,
-        }
-    }
-
     fn authority_mut(&mut self) -> Option<&mut A> {
         match self {
             Self::Ready { authority, .. } => Some(authority),
@@ -152,118 +88,10 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         }
     }
 
-    #[allow(clippy::unreachable, reason = "The caller holds the authority of a ready stage. Without it nothing says what may be sent, so the writer must stop.")]
-    fn start_preparing(&mut self, build: impl FnOnce(A) -> P) {
-        let Self::Ready { authority, gate } = std::mem::replace(self, Self::Idle) else {
-            unreachable!("start_preparing requires Ready stage");
-        };
-        debug_assert_eq!(gate, SendGate::Open);
-        *self = Self::Preparing { preparing: build(authority), gate };
-    }
-
     fn preparing_mut(&mut self) -> Option<&mut P> {
         match self {
             Self::Preparing { preparing, .. } => Some(preparing),
             Self::Idle | Self::Ready { .. } | Self::Stopped { .. } => None,
-        }
-    }
-
-    fn take_preparing(&mut self) -> Option<(P, SendGate)> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Preparing { preparing, gate } => Some((preparing, gate)),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
-
-    fn finish_preparing<B>(
-        &mut self,
-        gate: SendGate,
-        waiters: Vec<W>,
-        outcome: std::result::Result<(A, std::result::Result<B, E>), E>,
-        unclaimed: &mut VecDeque<(Vec<W>, B)>,
-    ) {
-        debug_assert!(matches!(self, Self::Idle));
-        match outcome {
-            Ok((authority, Ok(batch))) => {
-                unclaimed.push_back((waiters, batch));
-                *self = Self::Ready { authority, gate };
-            }
-            Ok((_, Err(error))) | Err(error) => {
-                *self = Self::Stopped { waiters, error };
-            }
-        }
-    }
-
-    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
-    fn on_send_busy<B>(&mut self, waiters: Vec<W>, batch: B, flight_non_empty: bool, unclaimed: &mut VecDeque<(Vec<W>, B)>) {
-        let Self::Ready { gate, .. } = self else {
-            unreachable!("on_send_busy requires Ready stage");
-        };
-        if flight_non_empty {
-            *gate = SendGate::Busy;
-        }
-        unclaimed.push_front((waiters, batch));
-    }
-
-    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
-    fn on_send_refused<B>(
-        &mut self,
-        waiters: Vec<W>,
-        batch: B,
-        error: E,
-        flight_non_empty: bool,
-        unclaimed: &mut VecDeque<(Vec<W>, B)>,
-    ) {
-        if flight_non_empty {
-            let Self::Ready { gate, .. } = self else {
-                unreachable!("on_send_refused requires Ready stage");
-            };
-            *gate = SendGate::Drain;
-            unclaimed.push_front((waiters, batch));
-        } else {
-            *self = Self::Stopped { waiters, error };
-        }
-    }
-
-    fn on_landing(&mut self, remaining_flight: usize) {
-        match self {
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
-                *gate = gate.after_landing(remaining_flight);
-            }
-            Self::Idle | Self::Stopped { .. } => {}
-        }
-    }
-
-    fn reopen_gate(&mut self) {
-        match self {
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => *gate = SendGate::Open,
-            Self::Idle | Self::Stopped { .. } => {}
-        }
-    }
-
-    fn clear_to_idle(&mut self) {
-        debug_assert!(matches!(self, Self::Ready { .. }));
-        *self = Self::Idle;
-    }
-
-    fn take_stopped(&mut self) -> Option<(Vec<W>, E)> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Stopped { waiters, error } => Some((waiters, error)),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
-
-    fn drain_pending_waiters(&mut self, preparing_waiters: impl FnOnce(P) -> Vec<W>) -> Vec<W> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Idle | Self::Ready { .. } => Vec::new(),
-            Self::Preparing { preparing, .. } => preparing_waiters(preparing),
-            Self::Stopped { waiters, .. } => waiters,
         }
     }
 
@@ -521,13 +349,15 @@ async fn drive(
                     };
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
-                        stage.start_preparing(|mut auth| {
+                        let lent = stage.start_preparing(|mut auth| {
                             let task = AbortOnDropHandle::new(tokio::spawn(async move {
                                 let prepared = auth.prepare(writes).await;
                                 (auth, prepared)
                             }));
                             Preparing { waiters, through, started: preparing_at, task }
                         });
+                        #[allow(clippy::unreachable, reason = "The burst holds an authority here. Without it nothing says what may be sent, so the writer must stop.")]
+                        if !lent { unreachable!("a group is prepared under an authority"); }
                         break;
                     }
                     let Some(auth) = stage.authority_mut() else {
@@ -604,7 +434,7 @@ async fn drive(
                 }
             }
         }
-        stage.assert_invariants(flight.len(), unclaimed.len());
+        debug_assert!(stage.agrees(flight.len(), unclaimed.len()), "the stage of a burst agrees with what is in flight");
         if flight.is_empty() {
             if let Some((waiters, error)) = stage.take_stopped() {
                 status.snapshot.send_replace(None);
@@ -3229,7 +3059,7 @@ mod tests {
             settled_ok: &[(usize, u64)],
             settled_err: &[usize],
         ) {
-            stage.assert_invariants(flight.len(), unclaimed.len());
+            assert!(stage.agrees(flight.len(), unclaimed.len()));
             let mut seen = BTreeSet::new();
             let mut record = |id: usize| {
                 assert!(id < total_admitted, "waiter id {id} out of range {total_admitted}");
@@ -3328,7 +3158,7 @@ mod tests {
                                 row_deadlines: rng.chance(1, 10),
                             };
                             if !flight.is_empty() {
-                                stage.start_preparing(|_auth| SimPrep { waiters, batch });
+                                assert!(stage.start_preparing(|_auth| SimPrep { waiters, batch }));
                                 break;
                             }
                             if rng.chance(1, 20) {
