@@ -173,6 +173,14 @@ pub fn a_number_names_one_code(a: Told, b: Told)
     assert(x != y);
 }
 
+/// A session ends with the writer that it is bound to, whatever became of the submit.
+pub fn a_session_ends_with_its_writer(class: Class, open: bool)
+    requires class is Lost || class is EpochOver || class is DatabaseLeft || class is NotTheWriter,
+{
+    let ends = ends_session(unbinds(class), open, retry_is_final(class));
+    assert(ends);
+}
+
 /// Whatever the class, a session never goes on over a submit whose retry can still apply.
 pub fn a_session_never_passes_an_open_submit(class: Class) {
     let unknown = outcome_unknown(class);

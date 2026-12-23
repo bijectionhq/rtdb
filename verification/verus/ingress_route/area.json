@@ -163,6 +163,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_read_of_fences_has_the_verb_of_a_swap": {
+      "defect": "A read of fences leaves as a call that changes them, without the witness that a read needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "WriterRead::ReadFences => Verb::ReadFences,",
+          "replace": "WriterRead::ReadFences => Verb::SwapFenceLineage,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_read_needs_a_witness",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_read_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

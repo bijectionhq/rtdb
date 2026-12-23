@@ -46,6 +46,7 @@
     "proof::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::laws::an_open_outcome_is_never_told_as_a_fault_of_the_request": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_final_reason_does_not_invite_a_retry": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_session_ends_with_its_writer": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_session_never_passes_an_open_submit": "verification/verus/refusal_effect/laws.rs",
     "proof::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::laws::no_refusal_is_told_as_success": "verification/verus/refusal_effect/laws.rs",
@@ -380,6 +381,57 @@
           "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
           "function": "detail_leaves_key_open",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_outlives_the_epoch_of_its_writer": {
+      "defect": "A submit session goes on after the epoch of its writer is over, so each later submit is sent to a writer that serves nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "Class::Lost | Class::EpochOver | Class::DatabaseLeft | Class::NotTheWriter => true,",
+          "replace": "Class::Lost | Class::DatabaseLeft | Class::NotTheWriter => true,\n        Class::EpochOver => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_session_ends_with_its_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bad_request_leaves_the_outcome_open": {
+      "defect": "A request at fault is taken for one with an unknown outcome, while its code tells the client that nothing happened.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "| Class::KeyUnanswered | Class::KeyClosed => true,\n        Class::EpochOver",
+          "replace": "| Class::KeyUnanswered | Class::KeyClosed | Class::BadRequest => true,\n        Class::EpochOver"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_open_outcome_is_never_told_as_a_fault_of_the_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_call_is_final_for_its_key": {
+      "defect": "A lost call is told as final for its key, although its code invites the client to send it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "Class::KeyClosed | Class::TooLarge => true,",
+          "replace": "Class::KeyClosed | Class::TooLarge | Class::Lost => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_final_reason_does_not_invite_a_retry",
+          "category": "assertion failed"
         }
       ]
     }

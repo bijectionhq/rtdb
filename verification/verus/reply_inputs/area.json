@@ -264,6 +264,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_digest_of_an_actor_leaves_it_out": {
+      "defect": "The digest of an actor covers only its domain, so all actors share one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "    put_identity(&mut input, actor);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "of_actor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_label_is_written_as_the_first": {
+      "defect": "Every label of a set is hashed as the first one, so grants over different labels share a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "find": "to.bytes(items[i]);",
+          "replace": "to.bytes(items[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/actor/layout.rs",
+          "function": "put_label_set",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

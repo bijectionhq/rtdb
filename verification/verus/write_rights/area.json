@@ -192,6 +192,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rightset_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn bits(self) -> u16 { self.0 }",
+          "replace": "pub const fn bits(self) -> u16 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rightset_is_empty_inverts_0_0": {
+      "defect": "`is_empty` compares `self.0 == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn is_empty(self) -> bool { self.0 == 0 }",
+          "replace": "pub const fn is_empty(self) -> bool { self.0 != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rightset_contains_always_true": {
+      "defect": "`contains` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn contains(self, right: Right) -> bool { Self::only(right).is_subset_of(self) }",
+          "replace": "pub const fn contains(self, right: Right) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
