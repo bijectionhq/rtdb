@@ -4035,6 +4035,14 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/suspension.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+rust/crates/writer/src/pipeline/suspension/read_frontier.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/area.json	-	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/area.json	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/laws.rs	-	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/laws.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/proof.rs	-	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
+verification/verus/suspended_drop/proof.rs	suspended_drop	verus	keep	r-w1-core	Which rolled segments a suspended writer lets go (suspended_drop)	design	active
 rust/crates/catalog/src/cold_manifest/recorded_sections.rs	section_status	verus	keep	r-w2-fold	the summary of a cold manifest answers for an index section only where each of its runs does	design	active
 rust/crates/catalog/src/cold_manifest/span.rs	cold_skip	verus	keep	r-w2-fold	the bounds of a cold manifest hold for each of its runs, so a skipped manifest hides no run	design	active
 rust/crates/typed/src/submit/disclosure.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active

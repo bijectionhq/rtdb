@@ -1,0 +1,45 @@
+// What a suspended writer drops: only records that were read as erasure, and records at or below the fence.
+use crate::read_frontier::{drop_limit, read_after, reads_all, released};
+use vstd::prelude::*;
+
+verus! {
+
+/// Every record above the fence that the log still holds, through `limit`, is erasure.
+spec fn settled(erasure: spec_fn(u64) -> bool, fence: u64, log_floor: u64, limit: u64) -> bool {
+    forall|at: u64| fence < at && log_floor <= at && at <= limit ==> #[trigger] erasure(at)
+}
+
+/// One turn of a suspended writer. It reads its rolled segments through `through` from where the last reading ended, and
+/// `found` is how far that reading saw nothing but erasure. Whatever the log answered, every record that it may drop after
+/// that, and that the log still holds, is erasure or lies at or below the fence.
+fn a_suspended_writer_drops_only_what_it_read_as_erasure(
+    erasure: Ghost<spec_fn(u64) -> bool>, fence: u64, log_floor: u64, read: u64, through: u64, found: Option<u64>,
+) -> (limit: u64)
+    requires
+        settled(erasure@, fence, log_floor, read),
+        found matches Some(seen) ==> forall|at: u64|
+            read < at && log_floor <= at && fence < at && at <= seen && at <= through ==> #[trigger] erasure@(at),
+    ensures
+        settled(erasure@, fence, log_floor, limit),
+        limit >= read,
+{
+    let before = drop_limit(read, log_floor);
+    let from = read_after(before, fence);
+    if through <= from { return before; }
+    match found {
+        Some(seen) => {
+            if reads_all(seen, through) { drop_limit(released(read, through), log_floor) } else { before }
+        }
+        None => before,
+    }
+}
+
+/// A reading starts right after what was read or the fence, so it leaves no record out.
+fn a_reading_leaves_no_gap(erasure: Ghost<spec_fn(u64) -> bool>, fence: u64, log_floor: u64, read: u64) -> (from: u64)
+    requires settled(erasure@, fence, log_floor, read),
+    ensures settled(erasure@, fence, log_floor, from), from >= fence,
+{
+    read_after(drop_limit(read, log_floor), fence)
+}
+
+}

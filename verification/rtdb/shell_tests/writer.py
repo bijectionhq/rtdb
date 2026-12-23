@@ -3351,7 +3351,7 @@ class WriterShellTests(ShellCase):
              "ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
-             "released.max(fence.position)", "released"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
             ("dropping segments checks both root coverage and the release limit",
              "drop_step::droppable(next.0, coverage.through.0, through.0)", "drop_step::droppable(next.0, coverage.through.0, u64::MAX)"),
             ("the first non erase remains sticky and prevents resume",
@@ -3380,11 +3380,11 @@ class WriterShellTests(ShellCase):
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
             ("a suspended scan starts at or above the fence",
-             "released.max(fence.position)", "released"),
+             "read_frontier::read_after(self.database.drop_limit()?.0, fence.position)", "self.database.drop_limit()?.0"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         for law, original, replacement in (
-            ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) if read >= end =>", "Ok(_) =>"),
+            ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) if read_frontier::reads_all(read, end) =>", "Ok(_) =>"),
             ("a rolled segment is released only when its reading found erasure",
              "Some(SuspendedReading::Erasure) => {\n", "Some(_) => {\n"),
             ("a rolled segment that a suspended writer keeps is judged against the deadline of an open erase",

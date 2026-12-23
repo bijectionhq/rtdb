@@ -1,0 +1,42 @@
+//! How far a suspended writer has read its log, and what it may drop for that.
+//!
+//! `verification/verus/suspended_drop` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The end of the newest segment that a suspended writer may drop. It read its log through `read`, and what lies below
+/// `log_floor`, the first position that the log still holds, was read before it was dropped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= read,
+    out + 1 >= log_floor,
+    out == read || out + 1 == log_floor,
+))]
+pub(super) fn drop_limit(read: u64, log_floor: u64) -> u64 {
+    if log_floor > read { log_floor - 1 } else { read }
+}
+
+/// The position after which the next reading starts: nothing at or below the fence has to be erasure, and nothing at or below
+/// `limit` is read again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= limit && out >= fence,
+    out == limit || out == fence,
+))]
+pub(super) fn read_after(limit: u64, fence: u64) -> u64 {
+    if limit < fence { fence } else { limit }
+}
+
+/// Whether a reading that found only erasure through `read` answers for every record through `end`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read >= end)))]
+pub(super) fn reads_all(read: u64, end: u64) -> bool { read >= end }
+
+/// How far the writer has read after a reading through `through` that found only erasure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= read && out >= through,
+    out == read || out == through,
+))]
+pub(super) fn released(read: u64, through: u64) -> u64 {
+    if read < through { through } else { read }
+}

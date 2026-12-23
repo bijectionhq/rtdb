@@ -10,6 +10,8 @@ use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
 
+mod read_frontier;
+
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
 /// Whether every server that can seat a database here counts the lapse of a turn and the expiry of staging releases as erasure.
@@ -100,7 +102,7 @@ impl WriterCore {
     pub(super) fn drop_limit(&self) -> Result<Lsn> {
         Ok(match self.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(_), .. } => {
-                Lsn(self.seat.segments_read.max(self.require_prefix()?.log_floor.0.saturating_sub(1)))
+                Lsn(read_frontier::drop_limit(self.seat.segments_read, self.require_prefix()?.log_floor.0))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => Lsn(u64::MAX),
         })
@@ -125,8 +127,7 @@ impl SeatLifecycle<'_> {
         let reading = self.database.write_view().read_suspended(through).await?;
         match reading {
             Some(SuspendedReading::Erasure) => {
-                let through = through.0;
-                self.database.seat.segments_read = self.database.seat.segments_read.max(through);
+                self.database.seat.segments_read = read_frontier::released(self.database.seat.segments_read, through.0);
                 Ok(())
             }
             Some(SuspendedReading::NonErase { .. } | SuspendedReading::Unread) => {
@@ -154,8 +155,7 @@ impl WriteView<'_> {
     async fn read_suspended(&self, through: Lsn) -> Result<Option<SuspendedReading>> {
         let from = match self.database.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(fence), .. } => {
-                let released = self.database.drop_limit()?.0;
-                Lsn(released.max(fence.position))
+                Lsn(read_frontier::read_after(self.database.drop_limit()?.0, fence.position))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
@@ -163,7 +163,7 @@ impl WriteView<'_> {
         let stream = &self.database.require_prefix()?.stream;
         let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
         Ok(Some(match self.erasures_only_between(after, end).await {
-            Ok(Some(read)) if read >= end => SuspendedReading::Erasure,
+            Ok(Some(read)) if read_frontier::reads_all(read, end) => SuspendedReading::Erasure,
             Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => SuspendedReading::NonErase {
                 position: error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(through.0),
             },
