@@ -1540,8 +1540,8 @@ fn partial_restore(
         if end >= 73 {
             assert(raw@[20] == bytes@[20]);
             assert(raw@.skip(69).take(4) =~= bytes@.skip(69).take(4));
-            assert(evidence::length(raw@.skip(69)) == evidence::length(bytes@.skip(69)));
-            assert(restore::original(bytes@).len() == evidence::length(bytes@.skip(69)));
+            assert(head_word::value32(raw@.skip(69)) == head_word::value32(bytes@.skip(69)));
+            assert(restore::original(bytes@).len() == head_word::value32(bytes@.skip(69)));
         }
         if end == bytes.len() { assert(raw@ =~= bytes@); }
     }
@@ -1582,8 +1582,8 @@ proof fn claim_boundary(
     assert(short.skip(21) =~= claim.skip(21));
     assert(short[20] != claim[20]);
     assert(short.skip(69).take(4) =~= edit.skip(69).take(4));
-    assert(evidence::length(short.skip(69)) == evidence::length(edit.skip(69)));
-    assert(restore::original(edit).len() == evidence::length(edit.skip(69)));
+    assert(head_word::value32(short.skip(69)) == head_word::value32(edit.skip(69)));
+    assert(restore::original(edit).len() == head_word::value32(edit.skip(69)));
 }
 
 /// The private frame and a checked empty fence must name one turn and

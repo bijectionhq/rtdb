@@ -75,12 +75,12 @@ pub(crate) fn entry_round_trip<F: Fn(&[u8], usize) -> Option<Vec<u8>>>(
     }
     proof {
         if entry::smaller(raw@, candidate) {
-            assert(body.take(4) =~= entry::word(raw@.len() as u32));
+            assert(body.take(4) =~= big_endian::bytes32(raw@.len() as u32));
             assert(body.skip(4) =~= (candidate->Some_0)@);
-            entry::number_word(raw@.len() as u32);
-            entry::word_number(body);
-            entry::number_word(entry::number(body));
-            assert(entry::number(body) == raw@.len());
+            big_endian::value_bytes32(raw@.len() as u32);
+            big_endian::bytes_value32(body);
+            big_endian::value_bytes32(big_endian::value32(body));
+            assert(big_endian::value32(body) == raw@.len());
         }
     }
     let decoded = #[verus_spec(with Ghost(restore), Ghost(expand))]
@@ -117,8 +117,8 @@ fn charged_roundtrip(stored: usize, body: &[u8])
     record.extend_from_slice(body);
     proof {
         assert(record@.take(12) =~= charge::OPENED@);
-        assert(record@.subrange(12, 16) =~= entry::word(stored as u32));
-        entry::number_word(stored as u32);
+        assert(record@.subrange(12, 16) =~= big_endian::bytes32(stored as u32));
+        big_endian::value_bytes32(stored as u32);
         assert(record@.skip(16) =~= body@);
     }
     let (retained, remaining) = charge::opened(record.as_slice()).unwrap();
@@ -135,10 +135,10 @@ fn charged_lengths(a: u32, b: u32) {
     proof {
         assert(first@.take(12) =~= charge::OPENED@);
         assert(second@.take(12) =~= charge::OPENED@);
-        assert(first@.subrange(12, 16) =~= entry::word(a));
-        assert(second@.subrange(12, 16) =~= entry::word(b));
-        entry::number_word(a);
-        entry::number_word(b);
+        assert(first@.subrange(12, 16) =~= big_endian::bytes32(a));
+        assert(second@.subrange(12, 16) =~= big_endian::bytes32(b));
+        big_endian::value_bytes32(a);
+        big_endian::value_bytes32(b);
     }
     let (x, _) = charge::opened(&first).unwrap();
     let (y, _) = charge::opened(&second).unwrap();
@@ -153,17 +153,17 @@ verus! {
 proof fn split_exact(rest: Seq<u8>, opening: Seq<u8>, payload: Seq<u8>)
     requires
         opening.len() <= u32::MAX,
-        rest == entry::word(opening.len() as u32) + opening + payload,
+        rest == big_endian::bytes32(opening.len() as u32) + opening + payload,
     ensures
         charge::well_framed(rest),
         forall|a: Seq<u8>, b: Seq<u8>| #[trigger] charge::parts(rest, a, b) ==>
             a == opening && b == payload,
 {
-    assert(rest.take(4) =~= entry::word(opening.len() as u32));
-    entry::word_number(rest);
-    entry::number_word(opening.len() as u32);
-    entry::number_word(entry::number(rest));
-    assert(entry::number(rest) == opening.len());
+    assert(rest.take(4) =~= big_endian::bytes32(opening.len() as u32));
+    big_endian::bytes_value32(rest);
+    big_endian::value_bytes32(opening.len() as u32);
+    big_endian::value_bytes32(big_endian::value32(rest));
+    assert(big_endian::value32(rest) == opening.len());
     assert forall|a: Seq<u8>, b: Seq<u8>| #[trigger] charge::parts(rest, a, b)
         implies a == opening && b == payload by {
         assert(a =~= rest.subrange(4, 4 + opening.len() as int));
@@ -189,7 +189,7 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
     assert(record@.len() == 16 + opening@.len() + sealed@.len());
     proof {
         assert(record@.take(12) =~= charge::RECORD@);
-        assert(record@.skip(12) =~= entry::word(opening@.len() as u32) + opening@ + sealed@);
+        assert(record@.skip(12) =~= big_endian::bytes32(opening@.len() as u32) + opening@ + sealed@);
         split_exact(record@.skip(12), opening@, sealed@);
     }
     let (a, cipher) = charge::stored(record.as_slice()).unwrap();
@@ -199,16 +199,16 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
     let admitted = charge::retained_charge(record.len());
     proof {
         let rest = record@.skip(12);
-        assert(a@ =~= rest.subrange(4, 4 + entry::number(rest) as int));
+        assert(a@ =~= rest.subrange(4, 4 + big_endian::value32(rest) as int));
     }
     let replay = charge::reopen(record.as_slice(), a, plain, budget).unwrap();
     assert(replay@ =~= delivery@);
     assert(replay@.len() == 20 + opening@.len() + plain@.len());
     proof {
         assert(replay@.take(12) =~= charge::OPENED@);
-        assert(replay@.subrange(12, 16) =~= entry::word(record@.len() as u32));
-        entry::number_word(record@.len() as u32);
-        assert(replay@.skip(16) =~= entry::word(opening@.len() as u32) + opening@ + plain@);
+        assert(replay@.subrange(12, 16) =~= big_endian::bytes32(record@.len() as u32));
+        big_endian::value_bytes32(record@.len() as u32);
+        assert(replay@.skip(16) =~= big_endian::bytes32(opening@.len() as u32) + opening@ + plain@);
         split_exact(replay@.skip(16), opening@, plain@);
     }
     let (held, b, body) = charge::accepted(replay.as_slice()).unwrap();
@@ -241,7 +241,7 @@ fn a_sealed_record_opens_as_its_frame<T, D: Fn(&[u8]) -> Option<T> + Copy, S: Fn
     let Some((stored, _)) = charge::pair(opening, sealed, plain, limit) else { return };
     proof {
         assert(stored@.take(12) =~= charge::RECORD@);
-        assert(stored@.skip(12) =~= entry::word(opening@.len() as u32) + opening@ + sealed@);
+        assert(stored@.skip(12) =~= big_endian::bytes32(opening@.len() as u32) + opening@ + sealed@);
         split_exact(stored@.skip(12), opening@, sealed@);
     }
     let read = charge::stored(stored.as_slice());
@@ -286,13 +286,13 @@ fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<V
     proof {
         assert(stored@.len() == 16 + header@.len() + sealed@.len());
         assert(stored@.take(12) =~= charge::RECORD@);
-        assert(stored@.skip(12) =~= entry::word(header@.len() as u32) + header@ + sealed@);
+        assert(stored@.skip(12) =~= big_endian::bytes32(header@.len() as u32) + header@ + sealed@);
         split_exact(stored@.skip(12), header@, sealed@);
         assert(opened@.len() == 20 + header@.len() + plain@.len());
         assert(opened@.take(12) =~= charge::OPENED@);
-        assert(opened@.subrange(12, 16) =~= entry::word(stored@.len() as u32));
-        entry::number_word(stored@.len() as u32);
-        assert(opened@.skip(16) =~= entry::word(header@.len() as u32) + header@ + plain@);
+        assert(opened@.subrange(12, 16) =~= big_endian::bytes32(stored@.len() as u32));
+        big_endian::value_bytes32(stored@.len() as u32);
+        assert(opened@.skip(16) =~= big_endian::bytes32(header@.len() as u32) + header@ + plain@);
         split_exact(opened@.skip(16), header@, plain@);
     }
     let from_keeper = charge::stored(stored.as_slice());
@@ -300,7 +300,7 @@ fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<V
     let price = charge::retained_charge(stored.len());
     proof {
         let rest = stored@.skip(12);
-        assert(header@ =~= rest.subrange(4, 4 + entry::number(rest) as int));
+        assert(header@ =~= rest.subrange(4, 4 + big_endian::value32(rest) as int));
     }
     let readback = charge::reopen(stored.as_slice(), header, plain, limit)?;
     assert(readback@ =~= opened@);

@@ -21,9 +21,7 @@ impl Framing {
 pub open spec fn word(n: u64) -> Seq<u8> { big_endian::bytes(n) }
 
 /// Four bytes, big-endian.
-pub open spec fn half(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
+pub open spec fn half(n: u32) -> Seq<u8> { big_endian::bytes32(n) }
 
 /// Lean `bigEndian 8`.
 // lean-link: decision_encoding = RTDB.Core.Values.bigEndian
@@ -139,12 +137,8 @@ pub proof fn half_binds(a: u32, b: u32)
     requires half(a) == half(b),
     ensures a == b,
 {
-    let (x, y) = (half(a), half(b));
-    assert(x[0] == y[0] && x[1] == y[1] && x[2] == y[2] && x[3] == y[3]);
-    assert(a == b) by(bit_vector)
-        requires
-            (a >> 24u32) as u8 == (b >> 24u32) as u8, (a >> 16u32) as u8 == (b >> 16u32) as u8,
-            (a >> 8u32) as u8 == (b >> 8u32) as u8, a as u8 == b as u8;
+    big_endian::value_bytes32(a);
+    big_endian::value_bytes32(b);
 }
 
 /// Whatever follows a framed string, its end is known.

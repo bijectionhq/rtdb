@@ -108,17 +108,6 @@ pub trait Coded: Sized {
         ensures a.same(b), x == y;
 }
 
-proof fn a_word_ends(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
-    requires word(a) + x == word(b) + y,
-    ensures a == b, x == y,
-{
-    let (left, right) = (word(a) + x, word(b) + y);
-    assert(left.take(8) =~= word(a) && right.take(8) =~= word(b));
-    big_endian::value_bytes(a);
-    big_endian::value_bytes(b);
-    assert(left.skip(8) =~= x && right.skip(8) =~= y);
-}
-
 proof fn a_tag_ends(a: u8, b: u8, rest: Seq<u8>, other: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
     requires (seq![a] + rest) + x == (seq![b] + other) + y,
     ensures a == b, rest + x == other + y,
@@ -164,13 +153,13 @@ impl Coded for u32 {
 impl Coded for u64 {
     open spec fn code(self) -> Seq<u8> { word(self) }
     open spec fn same(self, other: Self) -> bool { self == other }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(a, b, x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(a, b, x, y); }
 }
 
 impl Coded for usize {
     open spec fn code(self) -> Seq<u8> { word(self as u64) }
     open spec fn same(self, other: Self) -> bool { self == other }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(a as u64, b as u64, x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(a as u64, b as u64, x, y); }
 }
 
 impl Coded for i128 {
@@ -181,8 +170,8 @@ impl Coded for i128 {
         let (other_high, other_low) = (((b as u128) >> 64u128) as u64, b as u64);
         assert(a.code() + x =~= word(high) + (word(low) + x));
         assert(b.code() + y =~= word(other_high) + (word(other_low) + y));
-        a_word_ends(high, other_high, word(low) + x, word(other_low) + y);
-        a_word_ends(low, other_low, x, y);
+        big_endian::ends(high, other_high, word(low) + x, word(other_low) + y);
+        big_endian::ends(low, other_low, x, y);
         assert(a == b) by (bit_vector)
             requires ((a as u128) >> 64u128) as u64 == ((b as u128) >> 64u128) as u64, a as u64 == b as u64;
     }
@@ -191,7 +180,7 @@ impl Coded for i128 {
 impl Coded for F64 {
     open spec fn code(self) -> Seq<u8> { word(leaf::one_nan(self)) }
     open spec fn same(self, other: Self) -> bool { leaf::one_nan(self) == leaf::one_nan(other) }
-    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { a_word_ends(leaf::one_nan(a), leaf::one_nan(b), x, y); }
+    proof fn ends(a: Self, b: Self, x: Seq<u8>, y: Seq<u8>) { big_endian::ends(leaf::one_nan(a), leaf::one_nan(b), x, y); }
 }
 
 impl Coded for leaf::Text {
@@ -282,7 +271,7 @@ impl<T: Coded> Coded for Vec<T> {
         count_word(b.len() as u64);
         assert(a.code() + x =~= word(a.len() as u64) + (tail + x));
         assert(b.code() + y =~= word(b.len() as u64) + (other + y));
-        a_word_ends(a.len() as u64, b.len() as u64, tail + x, other + y);
+        big_endian::ends(a.len() as u64, b.len() as u64, tail + x, other + y);
         items_end(a@, b@, x, y);
     }
 }

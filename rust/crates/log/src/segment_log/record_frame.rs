@@ -29,42 +29,8 @@ pub(super) enum Issue {
 verus! {
 pub(super) type Project<T> = spec_fn(T) -> Witness;
 
-pub(super) open spec fn word(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
-
-pub(super) open spec fn number(data: Seq<u8>) -> u32 {
-    ((data[0] as u32) << 24u32) | ((data[1] as u32) << 16u32)
-        | ((data[2] as u32) << 8u32) | data[3] as u32
-}
-
-pub(super) proof fn number_word(n: u32)
-    ensures number(word(n)) == n,
-{
-    assert(((((n >> 24u32) as u8 as u32) << 24u32)
-        | (((n >> 16u32) as u8 as u32) << 16u32)
-        | (((n >> 8u32) as u8 as u32) << 8u32)
-        | (n as u8 as u32)) == n) by (bit_vector);
-}
-
-pub(super) proof fn word_number(data: Seq<u8>)
-    requires data.len() >= 4,
-    ensures word(number(data)) == data.take(4),
-{
-    let a = data[0];
-    let b = data[1];
-    let c = data[2];
-    let d = data[3];
-    let n = number(data);
-    assert((n >> 24u32) as u8 == a && (n >> 16u32) as u8 == b
-        && (n >> 8u32) as u8 == c && n as u8 == d)
-        by (bit_vector) requires n == (((a as u32) << 24u32)
-            | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
-    assert(word(n) =~= data.take(4));
-}
-
 pub(super) open spec fn count(data: Seq<u8>) -> int {
-    number(data.subrange(12, 16)) as int
+    big_endian::value32(data.subrange(12, 16)) as int
 }
 
 pub(super) open spec fn start(n: int) -> int { 16 + 24 * n }
@@ -87,7 +53,7 @@ pub(super) open spec fn smaller(raw: Seq<u8>, candidate: Option<&[u8]>) -> bool 
 }
 
 pub(super) open spec fn payload(raw: Seq<u8>, candidate: Option<&[u8]>) -> Seq<u8> {
-    if smaller(raw, candidate) { word(raw.len() as u32) + (candidate->Some_0)@ } else { raw }
+    if smaller(raw, candidate) { big_endian::bytes32(raw.len() as u32) + (candidate->Some_0)@ } else { raw }
 }
 
 pub(super) open spec fn fits(n: int, raw: Seq<u8>, candidate: Option<&[u8]>) -> bool {
@@ -96,25 +62,25 @@ pub(super) open spec fn fits(n: int, raw: Seq<u8>, candidate: Option<&[u8]>) -> 
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == word(n)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == big_endian::bytes32(n)))]
 pub(super) fn length(n: u32) -> [u8; 4] {
     let bytes = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@ =~= word(n)); };
+    proof! { assert(bytes@ =~= big_endian::bytes32(n)); };
     bytes
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (data@.len() >= 4),
-    out matches Some((n, rest)) ==> n == number(data@) && rest@ == data@.skip(4)
-        && data@ == word(n) + rest@,
+    out matches Some((n, rest)) ==> n == big_endian::value32(data@) && rest@ == data@.skip(4)
+        && data@ == big_endian::bytes32(n) + rest@,
 ))]
 pub(super) fn split_length(data: &[u8]) -> Option<(u32, &[u8])> {
     if data.len() < 4 { return None; }
     let n = ((data[0] as u32) << 24) | ((data[1] as u32) << 16)
         | ((data[2] as u32) << 8) | data[3] as u32;
     #[cfg(verus_keep_ghost)]
-    proof! { word_number(data@); };
+    proof! { big_endian::bytes_value32(data@); };
     Some((n, &data[4..]))
 }
 
@@ -192,7 +158,7 @@ pub(super) fn encode<T, F: Fn(&T) -> Witness>(
     #[cfg(verus_keep_ghost)]
     proof! {
         big_endian::value_bytes(epoch);
-        number_word(n as u32);
+        big_endian::value_bytes32(n as u32);
     };
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -255,7 +221,7 @@ pub(super) open spec fn readable<T>(data: Seq<u8>, restore: Restore<T>) -> bool 
 
 pub(super) open spec fn bounded(data: Seq<u8>) -> bool {
     let payload = data.skip(start(count(data)));
-    data.take(4) == RAW@ || (payload.len() >= 4 && 0 < number(payload) <= MAX_DECODED_RECORD_BYTES)
+    data.take(4) == RAW@ || (payload.len() >= 4 && 0 < big_endian::value32(payload) <= MAX_DECODED_RECORD_BYTES)
 }
 
 spec fn describes(data: Seq<u8>, frame: Frame) -> bool {
@@ -263,7 +229,7 @@ spec fn describes(data: Seq<u8>, frame: Frame) -> bool {
     match frame {
         Frame::Plain(body) => data.take(4) == RAW@ && body@ == payload,
         Frame::Compressed { bytes, length } => data.take(4) == PACKED@
-            && length == number(payload) && bytes@ == payload.skip(4),
+            && length == big_endian::value32(payload) && bytes@ == payload.skip(4),
     }
 }
 
@@ -281,10 +247,10 @@ proof fn field(data: Seq<u8>, p: int, n: u64)
 /// is meaningful only on the compressed branch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (plain || (rest@.len() >= 4 &&
-        0 < number(rest@) <= MAX_DECODED_RECORD_BYTES)),
+        0 < big_endian::value32(rest@) <= MAX_DECODED_RECORD_BYTES)),
     out matches Some(Frame::Plain(bytes)) ==> plain && bytes@ == rest@,
     out matches Some(Frame::Compressed { bytes, length }) ==>
-        !plain && length == number(rest@) && bytes@ == rest@.skip(4),
+        !plain && length == big_endian::value32(rest@) && bytes@ == rest@.skip(4),
 ))]
 fn select_frame(plain: bool, rest: &[u8]) -> Option<Frame<'_>> {
     if plain { return Some(Frame::Plain(rest)); }
@@ -323,8 +289,8 @@ fn split<'a, T, F: Fn(Witness) -> Option<T>>(
     #[cfg(verus_keep_ghost)]
     proof! {
         field(data@, 4, epoch);
-        word_number(data@.skip(12));
-        number_word(declared);
+        big_endian::bytes_value32(data@.skip(12));
+        big_endian::value_bytes32(declared);
         assert(data@.skip(12).take(4) =~= data@.subrange(12, 16));
         assert(rest@ =~= data@.skip(16));
         if plain { assert(data@.take(4) =~= RAW@); }
@@ -419,7 +385,7 @@ pub(super) open spec fn record(data: Seq<u8>, expand: Inflate) -> Option<Seq<u8>
     if data.take(4) == RAW@ {
         Some(payload)
     } else if bounded(data) {
-        let n = number(payload) as usize;
+        let n = big_endian::value32(payload) as usize;
         match expand(payload.skip(4), n) {
             Some(bytes) => if bytes@.len() == n { Some(bytes@) } else { None },
             None => None,

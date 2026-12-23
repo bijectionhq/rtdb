@@ -9,8 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::key::number_of_word": "rust/crates/typed/src/submit/reaction/key.rs",
-    "proof::key::word_of_number": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::key::a_key_reads_back": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::key::a_key_that_reads_is_the_key": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::key::start_of": "rust/crates/typed/src/submit/reaction/key.rs",

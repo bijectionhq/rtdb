@@ -78,31 +78,12 @@ spec fn separates<T>(item: spec_fn(T) -> Seq<u8>) -> bool {
         ==> a == b && x == y
 }
 
-proof fn heads(a: Seq<u8>, b: Seq<u8>, x: Seq<u8>, y: Seq<u8>)
-    requires a + x == b + y, a.len() == b.len(),
-    ensures a == b, x == y,
-{
-    assert(a =~= (a + x).take(a.len() as int));
-    assert(b =~= (b + y).take(b.len() as int));
-    assert(x =~= (a + x).skip(a.len() as int));
-    assert(y =~= (b + y).skip(b.len() as int));
-}
-
-proof fn words(a: u64, b: u64, x: Seq<u8>, y: Seq<u8>)
-    requires word::bytes(a) + x == word::bytes(b) + y,
-    ensures a == b, x == y,
-{
-    heads(word::bytes(a), word::bytes(b), x, y);
-    word::value_bytes(a);
-    word::value_bytes(b);
-}
-
 proof fn root_ends(a: RegisteredRoot, b: RegisteredRoot, x: Seq<u8>, y: Seq<u8>)
     requires root(a) + x == root(b) + y,
     ensures a == b, x == y,
 {
-    heads(root(a), root(b), x, y);
-    words(a.0, b.0, a.1@, b.1@);
+    word::heads(root(a), root(b), x, y);
+    word::ends(a.0, b.0, a.1@, b.1@);
     assert(a.1 =~= b.1);
 }
 
@@ -119,10 +100,10 @@ proof fn entry_ends(a: RegisteredEntry, b: RegisteredEntry, x: Seq<u8>, y: Seq<u
     root_ends(a.root, b.root, tail(a) + x, tail(b) + y);
     assert((tail(a) + x)[0] == tail(a)[0]);
     assert((tail(b) + y)[0] == tail(b)[0]);
-    heads(tail(a), tail(b), x, y);
+    word::heads(tail(a), tail(b), x, y);
     match (a.evidence, b.evidence) {
         (ImageConstraint::Seal { object: l }, ImageConstraint::Seal { object: r }) => {
-            heads(seq![1u8], seq![1u8], l@, r@);
+            word::heads(seq![1u8], seq![1u8], l@, r@);
             assert(l =~= r);
         },
         _ => {},
@@ -174,7 +155,7 @@ proof fn list_ends<T>(s: Seq<T>, t: Seq<T>, item: spec_fn(T) -> Seq<u8>, x: Seq<
     reveal(list);
     assert(list(s, item) + x =~= word::bytes(s.len() as u64) + (run(s, item) + x));
     assert(list(t, item) + y =~= word::bytes(t.len() as u64) + (run(t, item) + y));
-    words(s.len() as u64, t.len() as u64, run(s, item) + x, run(t, item) + y);
+    word::ends(s.len() as u64, t.len() as u64, run(s, item) + x, run(t, item) + y);
     run_ends(s, t, item, x, y);
 }
 
@@ -218,7 +199,7 @@ proof fn continues<T>(
     reveal(list);
     let n = read.len() as int;
     assert(list(items, item) + x =~= word::bytes(items.len() as u64) + (run(items, item) + x));
-    words(items.len() as u64, count, run(items, item) + x, run(read, item) + rest);
+    word::ends(items.len() as u64, count, run(items, item) + x, run(read, item) + rest);
     let tail = items.skip(n);
     assert(items =~= items.take(n) + tail);
     run_joins(items.take(n), tail, item);
@@ -283,10 +264,10 @@ impl RootRegister {
             let none = Seq::<u8>::empty();
             let (p, q) = (list(self.pending@, roots()), list(other.pending@, roots()));
             let (e, f) = (word::bytes(self.epoch) + self.fields(), word::bytes(other.epoch) + other.fields());
-            heads(seq![FORMAT], seq![FORMAT], write@ + e, peer@ + f);
-            heads(write@, peer@, e, f);
+            word::heads(seq![FORMAT], seq![FORMAT], write@ + e, peer@ + f);
+            word::heads(write@, peer@, e, f);
             assert(write =~= peer);
-            words(self.epoch, other.epoch, self.fields(), other.fields());
+            word::ends(self.epoch, other.epoch, self.fields(), other.fields());
             list_ends(self.covered@, other.covered@, entries(), p, q);
             assert(p + none =~= q + none);
             list_ends(self.pending@, other.pending@, roots(), none, none);
@@ -619,7 +600,7 @@ impl RootRegister {
             assert forall|r: RootRegister, w: [u8; 16]| #[trigger] r.encoded(w) == data@ implies
                 body@.len() >= 24 && body@.skip(24) == r.fields() by {
                 let framed = w@ + (word::bytes(r.epoch) + r.fields());
-                heads(seq![FORMAT], seq![FORMAT], framed, body@);
+                word::heads(seq![FORMAT], seq![FORMAT], framed, body@);
                 assert(framed.skip(24) =~= r.fields());
             }
         }

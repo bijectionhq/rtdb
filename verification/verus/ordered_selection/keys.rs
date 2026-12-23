@@ -18,13 +18,7 @@ pub proof fn a_number_is_read_back(number: i64, rest: Seq<u8>, read: i64, left: 
     requires big_endian::bytes(signed_spec(number)) + rest == big_endian::bytes(signed_spec(read)) + left,
     ensures read == number, left == rest,
 {
-    let (one, other) = (big_endian::bytes(signed_spec(number)), big_endian::bytes(signed_spec(read)));
-    assert((one + rest).take(8) =~= one);
-    assert((other + left).take(8) =~= other);
-    assert((one + rest).skip(8) =~= rest);
-    assert((other + left).skip(8) =~= left);
-    big_endian::value_bytes(signed_spec(number));
-    big_endian::value_bytes(signed_spec(read));
+    big_endian::ends(signed_spec(number), signed_spec(read), rest, left);
     signed_words(number, read);
 }
 

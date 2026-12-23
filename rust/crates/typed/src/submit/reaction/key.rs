@@ -35,16 +35,10 @@ pub ghost struct Parts {
 
 pub open spec fn head(id: Seq<u8>, keyed: bool) -> Seq<u8> { seq![0xffu8, if keyed { 0xfdu8 } else { 0xffu8 }] + id }
 
-pub open spec fn word(n: u32) -> Seq<u8> { seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8] }
-
-pub open spec fn number(data: Seq<u8>) -> u32 {
-    ((data[0] as u32) << 24u32) | ((data[1] as u32) << 16u32) | ((data[2] as u32) << 8u32) | data[3] as u32
-}
-
 /// The bytes of a key.
 pub open spec fn spelled(key: Parts) -> Seq<u8> {
     match key.lane {
-        Some((generation, start)) => head(key.id, true) + big_endian::bytes(generation) + word(start) + key.place,
+        Some((generation, start)) => head(key.id, true) + big_endian::bytes(generation) + big_endian::bytes32(start) + key.place,
         None => head(key.id, false) + key.place,
     }
 }
@@ -66,7 +60,7 @@ pub open spec fn parts(data: Seq<u8>) -> Option<Parts> {
     } else if data[1] == 0xfd && data.len() >= 30 {
         Some(Parts {
             id: data.subrange(2, 18),
-            lane: Some((big_endian::value(data.skip(18)), number(data.skip(26)))),
+            lane: Some((big_endian::value(data.skip(18)), big_endian::value32(data.skip(26)))),
             place: data.skip(30),
         })
     } else {
@@ -82,24 +76,6 @@ pub open spec fn named(data: Seq<u8>, most: int) -> Option<Parts> {
     }
 }
 
-proof fn number_of_word(n: u32)
-    ensures number(word(n)) == n,
-{
-    assert(((((n >> 24u32) as u8 as u32) << 24u32) | (((n >> 16u32) as u8 as u32) << 16u32)
-        | (((n >> 8u32) as u8 as u32) << 8u32) | (n as u8 as u32)) == n) by (bit_vector);
-}
-
-proof fn word_of_number(data: Seq<u8>)
-    requires data.len() >= 4,
-    ensures word(number(data)) == data.take(4),
-{
-    let (a, b, c, d) = (data[0], data[1], data[2], data[3]);
-    let n = number(data);
-    assert((n >> 24u32) as u8 == a && (n >> 16u32) as u8 == b && (n >> 8u32) as u8 == c && n as u8 == d) by (bit_vector)
-        requires n == (((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
-    assert(word(n) =~= data.take(4));
-}
-
 /// Law REACTION-KEY-1. A key reads back as the reaction, the lane and the place that it was made of. So two of them never
 /// share a key.
 pub proof fn a_key_reads_back(key: Parts, most: int)
@@ -111,13 +87,13 @@ pub proof fn a_key_reads_back(key: Parts, most: int)
     if let Some((generation, start)) = key.lane {
         assert(data.skip(30) =~= key.place);
         let (first, second) = (data.skip(18), data.skip(26));
-        let (long, short) = (big_endian::bytes(generation), word(start));
+        let (long, short) = (big_endian::bytes(generation), big_endian::bytes32(start));
         assert(forall|i: int| 0 <= i < 8 ==> #[trigger] first[i] == long[i]);
         assert(forall|i: int| 0 <= i < 4 ==> #[trigger] second[i] == short[i]);
         assert(big_endian::value(first) == big_endian::value(long));
-        assert(number(second) == number(short));
+        assert(big_endian::value32(second) == big_endian::value32(short));
         big_endian::value_bytes(generation);
-        number_of_word(start);
+        big_endian::value_bytes32(start);
     } else {
         assert(data.skip(18) =~= key.place);
     }
@@ -131,7 +107,7 @@ pub proof fn a_key_that_reads_is_the_key(data: Seq<u8>, most: int)
     let key = named(data, most)->Some_0;
     if key.lane is Some {
         big_endian::bytes_value(data.skip(18));
-        word_of_number(data.skip(26));
+        big_endian::bytes_value32(data.skip(26));
     }
     assert(spelled(key) =~= data);
 }
@@ -168,7 +144,7 @@ pub(super) fn write(id: &[u8; 16], lane: Option<(u64, u32)>, place: &[u8]) -> Ve
             let mut out = start_of_layout(id, generation);
             out.extend_from_slice(&[(start >> 24) as u8, (start >> 16) as u8, (start >> 8) as u8, start as u8]);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation) + word(start)); }
+            proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation) + big_endian::bytes32(start)); }
             out
         }
         None => start_of(id, false),

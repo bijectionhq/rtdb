@@ -9,8 +9,8 @@
   "required_functions": {
     "proof::unit_set::encode": "rust/crates/format/src/event/unit_set.rs",
     "proof::unit_set::admits": "rust/crates/format/src/event/unit_set.rs",
-    "proof::unit_set::a_length_reads_back": "rust/crates/format/src/event/unit_set.rs",
-    "proof::unit_set::a_length_has_one_field": "rust/crates/format/src/event/unit_set.rs",
+    "proof::big_endian::value_bytes32": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
     "proof::unit_set::a_unit_reads_back": "rust/crates/format/src/event/unit_set.rs",
     "proof::unit_set::units_read_back": "rust/crates/format/src/event/unit_set.rs",
     "proof::unit_set::one_encoding": "rust/crates/format/src/event/unit_set.rs",

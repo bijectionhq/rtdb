@@ -9,6 +9,8 @@ mod unit_set;
 
 mod laws;
 
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/value/src/lex_native.rs"]

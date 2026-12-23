@@ -1,6 +1,7 @@
 // What a decoder built from the shipped readers may rely on: a field that was written is read back with the bytes after
 // it untouched, and fields split the input without a gap or an overlap.
 
+use crate::big_endian;
 use crate::field::{a_part_is_taken, be_number, prefixed, bytes32, numbers_have_one_form, prefixed_field, put_u32, put_u64, taken, u32_le, u64_le};
 use vstd::bytes::*;
 use vstd::prelude::*;
@@ -34,20 +35,15 @@ fn written_numbers_are_read(first: u32, second: u64) {
     numbers_read_back(out.as_slice(), Ghost(first), Ghost(second), Ghost(Seq::empty()));
 }
 
-pub open spec fn be_bytes(n: u32) -> Seq<u8> {
-    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
-}
-
 /// A field written behind its length is read back, and the next one starts right after it.
 pub proof fn a_prefixed_field_reads_back(length: u32, field: Seq<u8>, rest: Seq<u8>)
     requires length == field.len(),
-    ensures prefixed_field(be_bytes(length) + field + rest) == Some((field, rest)),
+    ensures prefixed_field(big_endian::bytes32(length) + field + rest) == Some((field, rest)),
 {
-    assert((((length >> 24u32) as u8 as u32) << 24u32) | (((length >> 16u32) as u8 as u32) << 16u32)
-        | (((length >> 8u32) as u8 as u32) << 8u32) | (length as u8 as u32) == length) by (bit_vector);
-    assert(be_number(be_bytes(length)) == length);
-    assert(be_bytes(length) + field + rest =~= be_bytes(length) + (field + rest));
-    a_part_is_taken(be_bytes(length), field + rest);
+    big_endian::value_bytes32(length);
+    assert(be_number(big_endian::bytes32(length)) == length);
+    assert(big_endian::bytes32(length) + field + rest =~= big_endian::bytes32(length) + (field + rest));
+    a_part_is_taken(big_endian::bytes32(length), field + rest);
     a_part_is_taken(field, rest);
 }
 

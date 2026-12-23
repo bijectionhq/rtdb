@@ -11,8 +11,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use rtdb_value::big_endian;
-#[cfg(verus_keep_ghost)]
-use super::object_frame::{number, number_of_word, word, word_of_number};
 
 pub(super) const FORMAT: u8 = 23;
 pub(super) const STAMPED_BIRTH: u8 = 4;
@@ -56,7 +54,7 @@ pub(super) open spec fn marked(marks: Marks, root: Seq<u8>) -> Seq<u8> {
 }
 
 pub(super) open spec fn position_bytes(at: Position) -> Seq<u8> {
-    big_endian::bytes(at.through) + (big_endian::bytes(at.last_masking) + word(at.depth))
+    big_endian::bytes(at.through) + (big_endian::bytes(at.last_masking) + big_endian::bytes32(at.depth))
 }
 
 proof fn one_mark(tag: u8, left: Option<u64>, root: Seq<u8>, right: Option<u64>, other: Seq<u8>)
@@ -110,16 +108,14 @@ pub(super) proof fn one_position(at: Position, rest: Seq<u8>, other: Position, b
     assert(b.subrange(0, 8) =~= big_endian::bytes(other.through));
     assert(a.subrange(8, 16) =~= big_endian::bytes(at.last_masking));
     assert(b.subrange(8, 16) =~= big_endian::bytes(other.last_masking));
-    assert(a.subrange(16, 20) =~= word(at.depth));
-    assert(b.subrange(16, 20) =~= word(other.depth));
+    assert(a.subrange(16, 20) =~= big_endian::bytes32(at.depth));
+    assert(b.subrange(16, 20) =~= big_endian::bytes32(other.depth));
     big_endian::value_bytes(at.through);
     big_endian::value_bytes(other.through);
     big_endian::value_bytes(at.last_masking);
     big_endian::value_bytes(other.last_masking);
-    number_of_word(at.depth);
-    number_of_word(other.depth);
-    let (n, m) = (word(at.depth), word(other.depth));
-    assert(n[0] == m[0] && n[1] == m[1] && n[2] == m[2] && n[3] == m[3]);
+    big_endian::value_bytes32(at.depth);
+    big_endian::value_bytes32(other.depth);
     assert(a.skip(20) =~= rest);
     assert(b.skip(20) =~= beside);
 }
@@ -256,9 +252,9 @@ pub(super) fn split_position(bytes: &[u8]) -> Option<(Position, &[u8])> {
     let at = Position { through, last_masking, depth };
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(depth == number(tail@[0], tail@[1], tail@[2], tail@[3]));
-        word_of_number(tail@[0], tail@[1], tail@[2], tail@[3]);
-        assert(tail@ =~= word(depth) + rest@);
+        assert(depth == big_endian::value32(tail@));
+        big_endian::bytes_value32(tail@);
+        assert(tail@ =~= big_endian::bytes32(depth) + rest@);
         assert(bytes@ =~= position_bytes(at) + rest@);
     }
     Some((at, rest))

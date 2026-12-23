@@ -33,7 +33,7 @@
     "proof::framing::Framing::count": "rust/crates/value/src/framing.rs",
     "proof::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
     "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
-    "proof::layout::a_word_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::big_endian::ends": "rust/crates/value/src/big_endian.rs",
     "proof::layout::a_tag_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::items_end": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "proof::layout::an_answer_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",

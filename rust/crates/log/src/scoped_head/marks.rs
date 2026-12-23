@@ -3,6 +3,8 @@
 #![allow(unexpected_cfgs)]
 
 use super::evidence;
+#[cfg(verus_keep_ghost)]
+use crate::head_word as big_endian;
 use rtdb_history::basis::marker_bytes::{append, split};
 #[cfg(verus_keep_ghost)]
 use rtdb_history::basis::marker_bytes::{canonical, first, frame, recover};
@@ -400,7 +402,7 @@ pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Optio
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn framed(seal: Seq<u8>, rows: Seq<RestoreMark>) -> Seq<u8> {
-    evidence::field(seal) + (evidence::width(rows.len() as u32) + image(rows))
+    evidence::field(seal) + (big_endian::bytes32(rows.len() as u32) + image(rows))
 }
 
 pub(super) open spec fn payload(rest: Seq<u8>) -> Seq<u8> {
@@ -414,16 +416,16 @@ pub(super) proof fn recover_history(seal: Seq<u8>, rows: Seq<RestoreMark>)
         &&& evidence::complete(bytes)
         &&& evidence::content(bytes) == seal
         &&& evidence::remaining(bytes).len() >= 4
-        &&& evidence::length(evidence::remaining(bytes)) == rows.len()
+        &&& big_endian::value32(evidence::remaining(bytes)) == rows.len()
         &&& payload(bytes) == image(rows)
         &&& bytes.len() == 8 + seal.len() + image(rows).len()
     }),
 {
     let count = rows.len() as u32;
-    let suffix = evidence::width(count) + image(rows);
+    let suffix = big_endian::bytes32(count) + image(rows);
     evidence::field_inverse(seal, suffix);
-    evidence::length_width(count);
-    assert(suffix.take(4) =~= evidence::width(count));
+    big_endian::value_bytes32(count);
+    assert(suffix.take(4) =~= big_endian::bytes32(count));
     assert(suffix.skip(4) =~= image(rows));
 }
 }
@@ -436,9 +438,9 @@ pub(super) proof fn recover_history(seal: Seq<u8>, rows: Seq<RestoreMark>)
         out is Some <==> evidence::complete(raw@) && evidence::remaining(raw@).len() >= 4,
         out matches Some((seal, count, body)) ==> {
             &&& seal@ == evidence::content(raw@)
-            &&& count == evidence::length(evidence::remaining(raw@))
+            &&& count == big_endian::value32(evidence::remaining(raw@))
             &&& body@ == payload(raw@)
-            &&& raw@ == evidence::field(seal@) + (evidence::width(count as u32) + body@)
+            &&& raw@ == evidence::field(seal@) + (big_endian::bytes32(count as u32) + body@)
         },
 ))]
 pub(super) fn unpack(raw: &[u8]) -> Option<(&[u8], usize, &[u8])> {
@@ -465,7 +467,7 @@ pub(super) fn pack(seal: &[u8], rows: &[RestoreMark], previous: u64, cap: u64) -
         cost(rows@);
         recover_history(seal@, rows@);
         vstd::seq_lib::lemma_concat_associative(
-            evidence::field(seal@), evidence::width(rows@.len() as u32), image(rows@),
+            evidence::field(seal@), big_endian::bytes32(rows@.len() as u32), image(rows@),
         );
         assert(bytes@ =~= framed(seal@, rows@));
     }
