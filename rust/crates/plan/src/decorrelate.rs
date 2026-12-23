@@ -1300,7 +1300,7 @@ fn mark_apply_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     } else if negated {
         Some(Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, comparison)))
     } else {
-        Some(comparison)
+        Some(after_filters(comparison, &lifted.filters, correlation))
     };
     let conditions: Vec<Expr> = lifted.filters.into_iter().chain(test).flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, if negated { JoinKind::Anti } else { JoinKind::Semi }, conjunction(conditions))?);
@@ -1345,7 +1345,9 @@ fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
         Some(named) => named.expr.clone(),
         None => match lifted.base.schema().get(comparison) { Some(field) => field.expression(), None => return Ok(None) },
     };
-    let test = if negated { Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, comparison)) } else { comparison };
+    let test = if negated { Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, comparison)) } else {
+        after_filters(comparison, &lifted.filters, correlation)
+    };
     let conditions: Vec<Expr> = lifted.filters.into_iter().chain([test]).flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, if negated { JoinKind::Anti } else { JoinKind::Semi }, conjunction(conditions))?);
     // The comparison's column is nullable, as the apply's was.
@@ -1471,11 +1473,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             if correlation.in_expression(expr) { return Ok(None); }
             let Some(lifted) = lift(input, correlation, Needed::Rows)? else { return Ok(None) };
             // Staging the list above a correlated filter can evaluate it on rows the filter used to exclude.
-            if lifted.filters.iter().any(|filter| correlation.in_expression(filter))
-                && (!infallible(expr) || lifted.computed.iter().any(|named| !infallible(&named.expr)))
-            {
-                return Ok(None);
-            }
+            if lifted.filters.iter().any(|filter| correlation.in_expression(filter)) && !infallible(expr) { return Ok(None); }
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };
             let fields = base.schema().fields().iter().cloned().chain([element.clone()]).chain(ordinality.clone()).collect();
             let unnested = Relation::new(Schema::new(fields)?, RelationNode::Unnest {
@@ -1491,6 +1489,10 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
                 return Ok(None);
             }
             let Some(lifted) = lift(input, correlation, Needed::Rows)? else { return Ok(None) };
+            // The groups of rows that a correlated filter used to exclude are formed too.
+            if lifted.filters.iter().any(|filter| correlation.in_expression(filter)) && !relation.expressions().into_iter().all(infallible) {
+                return Ok(None);
+            }
             let keys: Vec<(ColumnId, Expr)> = groups.iter().filter_map(|group| match inline(group.expr.clone(), &lifted.computed)? {
                 Expr::Column { id, .. } => Some((id, group.field.expression())),
                 _ => None,
@@ -1561,18 +1563,38 @@ fn infallible(expression: &Expr) -> bool {
         Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) => true,
         Expr::List(items) => items.iter().all(infallible),
         Expr::Struct(fields) => fields.iter().all(|(_, value)| infallible(value)),
+        Expr::Coalesce(items) => items.iter().all(infallible),
+        Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } => infallible(expr),
+        Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } => {
+            let (first, second) = (left.data_type(), right.data_type());
+            equal_is_identical(&first) && plain_type(&first) == plain_type(&second) && infallible(left) && infallible(right)
+        }
         _ => false,
     }
 }
 
 /// The lifted plan with its computed columns and uncorrelated selections evaluated over its base, to go beneath an
 /// operator only its correlated selections, returned beside it, move above; `None` where a computed column reads a
-/// bound parameter.
+/// bound parameter, or can fail on a row that a correlated selection excludes.
+/// The selections read only the base, so they run first and the columns are computed over the rows they keep.
 fn settle(lifted: Lifted, correlation: &Correlation<'_>) -> Result<Option<(Arc<Relation>, Vec<Expr>)>> {
     if lifted.computed.iter().any(|named| correlation.in_expression(&named.expr)) { return Ok(None); }
-    let base = if lifted.computed.is_empty() { lifted.base } else { Arc::new(lifted.base.extend(lifted.computed)?) };
     let (correlated, uncorrelated): (Vec<Expr>, Vec<Expr>) = lifted.filters.into_iter().partition(|filter| correlation.in_expression(filter));
-    Ok(Some((finish(base, uncorrelated)?, correlated)))
+    if !correlated.is_empty() && lifted.computed.iter().any(|named| !infallible(&named.expr)) { return Ok(None); }
+    let rows = finish(lifted.base, uncorrelated)?;
+    let base = if lifted.computed.is_empty() { rows } else { Arc::new(rows.extend(lifted.computed)?) };
+    Ok(Some((base, correlated)))
+}
+
+/// `comparison` as a conjunct after `filters`. An equality is a join key, computed for every row of its side. Where that
+/// can fail on a row that a correlated filter excludes, the conjunct tests the comparison instead, over the matches of the
+/// other conjuncts alone.
+fn after_filters(comparison: Expr, filters: &[Expr], correlation: &Correlation<'_>) -> Expr {
+    let total = match &comparison {
+        Expr::Binary { op: BinaryOp::Eq, left, right } => infallible(left) && infallible(right),
+        _ => true,
+    };
+    if total || !filters.iter().any(|filter| correlation.in_expression(filter)) { comparison } else { Expr::unary(UnaryOp::IsTrue, comparison) }
 }
 
 fn positive(fetch: &Expr) -> bool {

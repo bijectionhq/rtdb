@@ -91,6 +91,7 @@
 -- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
 -- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
 -- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.
+-- A correlated subquery that runs as a join computes its outputs, group keys and aggregate arguments only over rows that its own selections keep, so a value that would fail on an excluded row raises nothing.
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
 -- A PostgreSQL prepared numeric parameter describes the numeric family and binds with the precision and scale of its supplied value.
 

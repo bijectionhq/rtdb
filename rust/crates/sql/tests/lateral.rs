@@ -276,6 +276,23 @@ async fn left_unnest_filters_nullable_boolean_elements_without_ordinality() {
 }
 
 #[tokio::test]
+async fn a_correlated_subquery_computes_nothing_over_the_rows_that_its_filters_exclude() {
+    let outer = "(VALUES (1), (2)) AS o(k)";
+    // The row with v = 0 belongs to no outer row, or to one that the second selection excludes.
+    let rows = "(VALUES (1, 5), (2, 10), (9, 0)) AS r(k, v)";
+    let guarded = "(VALUES (1, 5), (2, 10), (2, 0)) AS r(k, v)";
+    for (table, filter) in [(rows, "r.k = o.k"), (guarded, "r.v <> 0 AND r.k = o.k")] {
+        for join in ["CROSS JOIN LATERAL", "LEFT JOIN LATERAL"] {
+            let on = if join.starts_with("LEFT") { "ON TRUE" } else { "" };
+            let sql = format!("SELECT o.k, g.n FROM {outer} {join} (SELECT r.k, SUM(10 / r.v) AS n FROM {table} WHERE {filter} GROUP BY r.k) g {on} ORDER BY o.k");
+            assert_eq!(query(&sql, vec![]).await.unwrap(), [[1, 2], [2, 1]].map(|row| row.map(Value::I64).to_vec()), "{sql}");
+        }
+        let sql = format!("SELECT o.k FROM {outer} WHERE o.k + 1 IN (SELECT 10 / r.v FROM {table} WHERE {filter}) ORDER BY o.k");
+        assert_eq!(query(&sql, vec![]).await.unwrap(), [vec![Value::I64(1)]], "{sql}");
+    }
+}
+
+#[tokio::test]
 async fn captured_unnest_reads_a_staged_column_and_preserves_external_parameter_ids() {
     let sql = "SELECT v, n FROM (VALUES (?)) AS t(k), UNNEST(ARRAY[k, k+?]) WITH ORDINALITY AS u(v,n)";
     let context = context();
