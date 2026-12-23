@@ -70,7 +70,7 @@ theorem the_first_are_the_nearest (distance : H → Nat) (ranks : ∀ a b, befor
 theorem a_tie_has_one_answer (asymmetric : ∀ a b, before a b → ¬ before b a) (per : Nat) {left right : List H}
     (first : left.Pairwise before) (second : right.Pairwise before) (same : ∀ h, h ∈ left ↔ h ∈ right) :
     left.take per = right.take per := by
-  rw [one_order asymmetric left right first second same]
+  rw [Logkeeper.PageCursor.same_rows asymmetric left right first second same]
 
 /-- A list that names what follows only when it is full is the first `per` hits. Rust `request_limit::is_whole_list`. -/
 theorem a_whole_list_or_a_full_one {rows rest : List H} {per : Nat} (within : rows.length ≤ per)

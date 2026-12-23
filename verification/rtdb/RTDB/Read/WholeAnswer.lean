@@ -1,3 +1,4 @@
+import Logkeeper.PageCursor
 import RTDB.Query.LimitOpen
 import RTDB.Read.ServedPage
 
@@ -22,8 +23,7 @@ pages give the premises:
 omit a row that an earlier page would have shown. No row is shown twice for it, and no other row is lost.
 
 `pages_join` is `Logkeeper.PageCursor.pages_join` for a cursor that is a stop, whose unbounded read is the rows not yet at
-or before it. The pinned Logkeeper does not have that module yet. Once it does, `Reads` with nothing erased is a
-`PageCursor.Chain`, and the induction here goes.
+or before it. `reads_are_a_chain` shows that `Reads` with nothing erased is a `PageCursor.Chain`.
 -/
 
 namespace RTDB.Read.WholeAnswer
@@ -132,21 +132,51 @@ theorem pages_are_the_rows_between {whole : List R} {start last : R → Bool} {p
     rw [given_cons, shown, joined fun q member => kept q (List.mem_cons_of_mem _ member)]
     exact between_joins divides onward (reads_go_on later)
 
+/-- A page as `Logkeeper.PageCursor` has it: the next cursor is the stop. -/
+def asked (p : Page R) : Logkeeper.PageCursor.Page R (R → Bool) := ⟨p.rows, some p.stop⟩
+
+theorem given_asked : ∀ pages : List (Page R), Logkeeper.PageCursor.given (pages.map asked) = given pages
+  | [] => rfl
+  | p :: rest => by
+    rw [given_cons, ← given_asked rest]
+    exact Logkeeper.PageCursor.given_cons (asked p) (rest.map asked)
+
+/-- While nothing is erased, the pages are a chain over the rows not yet at or before a stop. -/
+theorem reads_are_a_chain {whole : List R} {start last : R → Bool} {pages : List (Page R)}
+    (reads : Reads whole start pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
+    Logkeeper.PageCursor.Chain (fun stop : R → Bool => whole.filter fun r => !stop r) (some start) (pages.map asked)
+      (some last) := by
+  induction reads with
+  | none => exact Logkeeper.PageCursor.Chain.stay _
+  | @page start _ p _ rows divides onward _ joined =>
+    have here := kept p List.mem_cons_self
+    have shown : p.rows = whole.filter fun r => !start r && p.stop r :=
+      rows.trans (List.filter_congr fun r _ => by simp [here r])
+    have beyond : whole.Pairwise fun a b => (!p.stop a) = true → (!p.stop b) = true := by
+      refine List.Pairwise.imp ?_ divides
+      intro a b back ahead
+      cases held : p.stop b with
+      | false => rfl
+      | true => simp [back held] at ahead
+    have unread : ∀ r, r ∈ whole → (!p.stop r) = true → (!start r) = true := by
+      intro r member ahead
+      cases held : start r with
+      | false => rfl
+      | true => simp [onward r member held] at ahead
+    have parted := Logkeeper.PageCursor.filter_splits (p := fun r => !start r) (q := fun r => !p.stop r) beyond unread
+    refine Logkeeper.PageCursor.Chain.turn (p := asked p) ?_ (joined fun q member => kept q (List.mem_cons_of_mem _ member))
+    show (p.rows ++ whole.filter fun r => !p.stop r) = whole.filter fun r => !start r
+    rw [shown]
+    simpa only [Bool.not_not] using parted
+
 /-- The rows given, followed by what lies past the last stop, are what lay past the first. Wherever a cursor stops, it
 has skipped nothing and repeated nothing. -/
 theorem pages_join {whole : List R} {start last : R → Bool} {pages : List (Page R)}
     (reads : Reads whole start pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
     (given pages ++ whole.filter fun r => !last r) = whole.filter fun r => !start r := by
-  induction reads with
-  | none => rfl
-  | @page start _ p _ rows divides onward _ joined =>
-    have here := kept p List.mem_cons_self
-    have shown : p.rows = whole.filter fun r => !start r && p.stop r :=
-      rows.trans (List.filter_congr fun r _ => by simp [here r])
-    have parted := between_joins (a := start) (b := p.stop) (c := fun _ => true) divides onward (fun _ _ _ => rfl)
-    simp only [Bool.and_true] at parted
-    rw [given_cons, List.append_assoc, joined fun q member => kept q (List.mem_cons_of_mem _ member), shown]
-    exact parted
+  have joined := Logkeeper.PageCursor.pages_join (reads_are_a_chain reads kept)
+  rw [given_asked] at joined
+  exact joined
 
 /-- A finished cursor answers the whole answer. The first page starts before every row and the last one names no stop. -/
 theorem a_finished_cursor_is_the_whole_answer {whole : List R} {pages : List (Page R)}
@@ -275,36 +305,6 @@ end Pages
 
 section Nodes
 
-/-- Two strictly ordered lists of the same rows are one list. -/
-theorem one_order {R : Type} {before : R → R → Prop} (asymmetric : ∀ a b, before a b → ¬ before b a) :
-    ∀ (l m : List R), l.Pairwise before → m.Pairwise before → (∀ r, r ∈ l ↔ r ∈ m) → l = m
-  | [], [], _, _, _ => rfl
-  | [], y :: _, _, _, same => absurd ((same y).mpr List.mem_cons_self) List.not_mem_nil
-  | x :: _, [], _, _, same => absurd ((same x).mp List.mem_cons_self) List.not_mem_nil
-  | x :: xs, y :: ys, left, right, same => by
-    have ls := List.pairwise_cons.mp left
-    have rs := List.pairwise_cons.mp right
-    have heads : x = y := by
-      rcases List.mem_cons.mp ((same x).mp List.mem_cons_self) with equal | later
-      · exact equal
-      · rcases List.mem_cons.mp ((same y).mpr List.mem_cons_self) with equal | after
-        · exact equal.symm
-        · exact absurd (ls.1 y after) (asymmetric y x (rs.1 x later))
-    subst heads
-    have tails : xs = ys := one_order asymmetric xs ys ls.2 rs.2 fun r => by
-      constructor
-      · intro member
-        rcases List.mem_cons.mp ((same r).mp (List.mem_cons_of_mem _ member)) with equal | later
-        · subst equal
-          exact absurd (ls.1 _ member) (asymmetric _ _ (ls.1 _ member))
-        · exact later
-      · intro member
-        rcases List.mem_cons.mp ((same r).mpr (List.mem_cons_of_mem _ member)) with equal | later
-        · subst equal
-          exact absurd (rs.1 _ member) (asymmetric _ _ (rs.1 _ member))
-        · exact later
-    rw [tails]
-
 variable {K V : Type}
 
 /-- A row of an answer: its key, where its slice of valid time starts, and the version it shows. -/
@@ -333,7 +333,7 @@ theorem a_page_from_any_node [DecidableEq K] {log : K → List (Version V)} {vis
       page.answer visible r.key r.start = some r.shown)
     (asymmetric : ∀ a b, before a b → ¬ before b a) (ordered : whole.Pairwise before) (sorted : rows.Pairwise before) :
     rows = whole.filter fun r => (!start r && stop r) && !gone r := by
-  refine one_order asymmetric _ _ sorted (List.Pairwise.filter _ ordered) fun r => ?_
+  refine Logkeeper.PageCursor.same_rows asymmetric _ _ sorted (List.Pairwise.filter _ ordered) fun r => ?_
   have agree : matching r.key r.start → ((!start r && stop r) && !gone r) = true →
       page.answer visible r.key r.start = reference log visible cut r.key r.start := by
     intro matched between
