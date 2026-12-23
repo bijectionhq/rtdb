@@ -96,7 +96,8 @@ impl KeyTracker {
         }
     }
 
-    fn distinct_keys(&self) -> Option<u64> {
+    /// About how many keys the tracker holds. An estimate stays between one and `live_rows`, as each live row has one key.
+    fn distinct_keys(&self, live_rows: u64) -> Option<u64> {
         match self {
             Self::Exact { counts, .. } => Some(counts.len() as u64),
             Self::Hll { sketch, stale_after_delete } => {
@@ -107,7 +108,7 @@ impl KeyTracker {
                     if !est.is_finite() || est < 0.0 {
                         None
                     } else {
-                        Some((est as u64).max(1))
+                        Some((est as u64).max(1).min(live_rows))
                     }
                 }
             }
@@ -496,7 +497,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
                         .stats
                         .columns
                         .get(col)
-                        .map_or((None, None), |tracker| (tracker.distinct_keys(), tracker.max_key_fanout()))
+                        .map_or((None, None), |tracker| (tracker.distinct_keys(rows), tracker.max_key_fanout()))
                 }
             }
             cols => {
@@ -507,7 +508,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
                         .stats
                         .composite_keys
                         .get(cols)
-                        .map_or((None, None), |tracker| (tracker.distinct_keys(), tracker.max_key_fanout()))
+                        .map_or((None, None), |tracker| (tracker.distinct_keys(rows), tracker.max_key_fanout()))
                 }
             }
         };
@@ -557,6 +558,22 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         if table.stats.live_rows == 0 {
             return Some(0);
         }
-        table.stats.columns.get(column)?.distinct_keys()
+        table.stats.columns.get(column)?.distinct_keys(table.stats.live_rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_estimate_of_distinct_keys_is_at_most_the_live_rows() {
+        let mut tracker = KeyTracker::default();
+        for key in 0..5_000 {
+            tracker.insert(hash_scalar_value(&Value::Int64(key)).unwrap());
+        }
+        assert!(matches!(tracker, KeyTracker::Hll { .. }));
+        assert!((4_500..5_500).contains(&tracker.distinct_keys(u64::MAX).unwrap()));
+        assert_eq!(tracker.distinct_keys(4_100), Some(4_100));
     }
 }
