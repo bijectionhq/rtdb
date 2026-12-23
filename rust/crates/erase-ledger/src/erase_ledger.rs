@@ -530,15 +530,20 @@ pub async fn record_punctured(store: &UnitStore, domain: &str, issuer: Uuid, pos
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}", punctured_prefix(domain, issuer)))?).await
 }
 
+/// The database whose log carries, or owes, a `Punctured`. The record's name also holds the erase's issuer, a database too,
+/// so the two are not of one type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoggingDatabase(pub Uuid);
+
 /// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
-pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
-    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
+pub async fn record_logged_puncture(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: LoggingDatabase) -> Result<()> {
+    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.0.simple()))?).await
 }
 
 /// A swept puncture independently establishes the obligation even if its base is absent.
 /// The base also catches interruption after recording the puncture but before recording work.
 pub async fn puncture_logged(
-    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, swept: u64,
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, database: LoggingDatabase, swept: u64,
 ) -> Result<bool> {
     async fn present(store: &UnitStore, key: ObjectKey) -> Result<bool> {
         match store.read_object(&key, ObjectRead::Fresh).await {
@@ -550,7 +555,7 @@ pub async fn puncture_logged(
     }
     let base = format!("{}/{position:016x}", punctured_prefix(domain, issuer));
     if !present(store, ObjectKey::new(base.clone())?).await? && swept == 0 { return Ok(true); }
-    present(store, ObjectKey::new(format!("{base}/{}", database.simple()))?).await
+    present(store, ObjectKey::new(format!("{base}/{}", database.0.simple()))?).await
 }
 
 /// The positions an issuer's erase pass punctured that the asking database's log does not yet carry,
@@ -599,7 +604,7 @@ impl PunctureKey {
 /// Lists `punctured/<issuer>/` only to nominate keys, decodes every key through the typed codec (aborting on any
 /// malformed or extra-segment key), opens every base unit and every sibling unit naming `database` through the store's
 /// opening read, passes over other databases' siblings unopened, and fails closed on any decode or opening error.
-pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<UnloggedPunctures> {
+pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, database: LoggingDatabase) -> Result<UnloggedPunctures> {
     let prefix = punctured_prefix(domain, issuer);
     let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -614,7 +619,7 @@ pub async fn unlogged_punctures(store: &UnitStore, domain: &str, issuer: Uuid, d
                 Err(rtdb_blob::error::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             },
-            PunctureKey::Logged { position, database: logged_by } if logged_by == database => {
+            PunctureKey::Logged { position, database: logged_by } if logged_by == database.0 => {
                 match store.read_object(&object.key, ObjectRead::Whole).await {
                     Ok(bytes) => {
                         if !bytes.is_empty() {
@@ -2450,7 +2455,7 @@ mod tests {
         let sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 7u64, asking.simple())).unwrap();
         raw.plant(&sibling, Bytes::new()).await;
 
-        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap_err();
         assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
@@ -2460,7 +2465,7 @@ mod tests {
         let (issuer, other, asking) = (Uuid::from_u128(20), Uuid::from_u128(21), Uuid::from_u128(22));
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         record_punctured(sealing.as_ref(), "test", issuer, 9).await.unwrap();
-        record_logged_puncture(sealing.as_ref(), "test", issuer, 9, other).await.unwrap();
+        record_logged_puncture(sealing.as_ref(), "test", issuer, 9, LoggingDatabase(other)).await.unwrap();
         keys.publish().await.unwrap();
 
         let src = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 9u64, other.simple())).unwrap();
@@ -2468,7 +2473,7 @@ mod tests {
         let ciphertext = raw.read(&src).await;
         raw.plant(&dst, ciphertext).await;
 
-        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap_err();
         assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
@@ -2483,7 +2488,7 @@ mod tests {
         let other_sibling = ObjectKey::new(format!("{}/{:016x}/{}", punctured_prefix("test", issuer), 12u64, other.simple())).unwrap();
         raw.plant(&other_sibling, Bytes::from_static(b"unopenable plant for another db")).await;
 
-        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
+        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap();
         assert_eq!(unlogged.iter().collect::<Vec<_>>(), vec![12]);
     }
 
@@ -2496,16 +2501,16 @@ mod tests {
         keys.publish().await.unwrap();
 
         let base = ObjectKey::new(format!("{}/{:016x}", punctured_prefix("test", issuer), 15u64)).unwrap();
-        assert!(!puncture_logged(&units, "test", issuer, 15, asking, 0).await.unwrap());
+        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 0).await.unwrap());
         raw.remove(&base).await;
-        assert!(!puncture_logged(&units, "test", issuer, 15, asking, 1).await.unwrap());
+        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 1).await.unwrap());
         let (keys, sealing) = sealing_handle(&units, issuer).await;
-        record_logged_puncture(&sealing, "test", issuer, 15, asking).await.unwrap();
+        record_logged_puncture(&sealing, "test", issuer, 15, LoggingDatabase(asking)).await.unwrap();
         keys.publish().await.unwrap();
-        assert!(puncture_logged(&units, "test", issuer, 15, asking, 1).await.unwrap());
-        assert!(!puncture_logged(&units, "test", issuer, 15, issuer, 1).await.unwrap());
+        assert!(puncture_logged(&units, "test", issuer, 15, LoggingDatabase(asking), 1).await.unwrap());
+        assert!(!puncture_logged(&units, "test", issuer, 15, LoggingDatabase(issuer), 1).await.unwrap());
 
-        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap();
+        let unlogged = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap();
         assert!(unlogged.is_empty());
     }
 
@@ -2516,7 +2521,7 @@ mod tests {
         let extra = ObjectKey::new(format!("{}/{:016x}/{}/extra", punctured_prefix("test", issuer), 1u64, asking.simple())).unwrap();
         raw.plant(&extra, Bytes::new()).await;
 
-        let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
+        let err = unlogged_punctures(units.as_ref(), "test", issuer, LoggingDatabase(asking)).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.multi/erase-ledger");
     }
 

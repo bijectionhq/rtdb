@@ -1419,14 +1419,15 @@ impl FlushWriter<'_> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
+        let logging = rtdb_erase_ledger::erase_ledger::LoggingDatabase(database);
         for issuer in chain {
-            for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+            for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, logging).await? {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
                 })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 let publication = self.database.flush_read().publications()?.publication();
-                rtdb_erase_ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                rtdb_erase_ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, logging).await?;
                 publication.keys.publish().await?;
             }
         }

@@ -535,7 +535,7 @@ impl MemberPurge {
         let mut logs = BTreeMap::new();
         for &database in progress.covered.keys() {
             let logged = erase_ledger::puncture_logged(
-                records.store, records.domain, records.issuer, position, database, progress.punctured,
+                records.store, records.domain, records.issuer, position, erase_ledger::LoggingDatabase(database), progress.punctured,
             ).await?;
             logs.insert(database, MemberLog::read(&progress, database, logged));
         }

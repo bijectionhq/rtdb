@@ -3247,7 +3247,7 @@ impl Writes<'_> {
         let domain = &self.database.options.domain;
         let store = self.database.store.as_ref();
         let (_, subjects) = erase_ledger::subjects(store, domain, database, erased_at.0).await?;
-        let unlogged = erase_ledger::unlogged_punctures(store, domain, database, database).await?;
+        let unlogged = erase_ledger::unlogged_punctures(store, domain, database, erase_ledger::LoggingDatabase(database)).await?;
         if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
             || unlogged.contains(erased_at.0)
         {
