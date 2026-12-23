@@ -20,67 +20,46 @@ use rtdb_value::{error::{Anomaly, Result}, varint};
 
 use crate::field;
 
+use chunks::{Chunk, Chunks, WORDS};
+
+mod chunks;
+
 const MAGIC: &[u8; 4] = b"RSB1";
-/// The number of 64-bit words the identifier space spans.
-const WORDS: u64 = 1 << 58;
 const SINGLE: u64 = 0;
 const LITERAL: u64 = 1;
 const FILL: u64 = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Chunk {
-    /// The word `word`, holding the identifiers of `bits`: neither none nor all of them.
-    Word { word: u64, bits: u64 },
-    /// `words` consecutive full words starting at `word`.
-    Fill { word: u64, words: u64 },
-}
-
-impl Chunk {
-    const fn start(self) -> u64 {
-        match self {
-            Self::Word { word, .. } | Self::Fill { word, .. } => word,
-        }
-    }
-
-    /// The word after the chunk's last.
-    const fn end(self) -> u64 {
-        match self {
-            Self::Word { word, .. } => word + 1,
-            Self::Fill { word, words } => word + words,
-        }
-    }
-}
-
 /// The compressed, canonical set of the segment identifiers one unit is stored in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitSegmentBitmap {
-    chunks: Vec<Chunk>,
+    chunks: Chunks,
 }
 
 impl UnitSegmentBitmap {
-    pub const fn new() -> Self { Self { chunks: Vec::new() } }
+    pub fn new() -> Self { Self::default() }
 
-    pub fn is_empty(&self) -> bool { self.chunks.is_empty() }
+    pub fn is_empty(&self) -> bool { self.chunks.as_slice().is_empty() }
 
     /// The number of identifiers in the set; the whole identifier space holds 2^64 of them.
     pub fn len(&self) -> u128 {
-        self.chunks.iter().map(|chunk| match *chunk {
+        self.chunks.as_slice().iter().map(|chunk| match *chunk {
             Chunk::Word { bits, .. } => u128::from(bits.count_ones()),
             Chunk::Fill { words, .. } => u128::from(words) * 64,
         }).sum()
     }
 
     /// The number of chunks the set is stored as, which bounds the cost of every set operation.
-    pub fn chunk_count(&self) -> usize { self.chunks.len() }
+    pub fn chunk_count(&self) -> usize { self.chunks.as_slice().len() }
 
     /// The chunk holding word `word`, by its index.
     fn chunk_of(&self, word: u64) -> Option<usize> {
-        let after = self.chunks.partition_point(|chunk| chunk.start() <= word);
-        after.checked_sub(1).filter(|&index| self.chunks[index].end() > word)
+        let chunks = self.chunks.as_slice();
+        let after = chunks.partition_point(|chunk| chunk.start() <= word);
+        after.checked_sub(1).filter(|&index| chunks[index].end() > word)
     }
 
     fn word_bits(&self, word: u64) -> u64 {
-        match self.chunk_of(word).map(|index| self.chunks[index]) {
+        match self.chunk_of(word).map(|index| self.chunks.as_slice()[index]) {
             None => 0,
             Some(Chunk::Word { bits, .. }) => bits,
             Some(Chunk::Fill { .. }) => !0,
@@ -110,12 +89,14 @@ impl UnitSegmentBitmap {
     /// Replaces word `word` by `bits`, restoring the canonical form around it: a cost of the chunks it moves, and constant
     /// where the word is at or past the last chunk, as identifiers registered in ascending order are.
     fn set_word(&mut self, word: u64, bits: u64) {
-        let after = self.chunks.partition_point(|chunk| chunk.start() <= word);
+        if self.chunk_of(word).is_some_and(|index| self.chunks.rewrite(index, bits)) { return; }
+        let chunks = self.chunks.as_slice();
+        let after = chunks.partition_point(|chunk| chunk.start() <= word);
         let (mut low, mut high) = (after, after);
         let mut pieces = Vec::with_capacity(5);
-        if let Some(index) = after.checked_sub(1) && self.chunks[index].end() > word {
+        if let Some(index) = after.checked_sub(1) && chunks[index].end() > word {
             low = index;
-            if let Chunk::Fill { word: start, words } = self.chunks[index] {
+            if let Chunk::Fill { word: start, words } = chunks[index] {
                 if start < word { pieces.push(Chunk::Fill { word: start, words: word - start }); }
                 pieces.push(piece(word, bits));
                 if start + words > word + 1 { pieces.push(Chunk::Fill { word: word + 1, words: start + words - word - 1 }); }
@@ -127,25 +108,26 @@ impl UnitSegmentBitmap {
         }
         if let Some(before) = low.checked_sub(1) {
             low = before;
-            pieces.insert(0, self.chunks[before]);
+            pieces.insert(0, chunks[before]);
         }
-        if let Some(&next) = self.chunks.get(high) {
+        if let Some(&next) = chunks.get(high) {
             high += 1;
             pieces.push(next);
         }
-        let mut builder = Builder::default();
+        let mut middle = Chunks::default();
         for chunk in pieces {
-            match chunk {
-                Chunk::Word { word, bits } => builder.push(word, 1, bits),
-                Chunk::Fill { word, words } => builder.push(word, words, !0),
-            }
+            let (words, bits) = match chunk {
+                Chunk::Word { bits, .. } => (1, bits),
+                Chunk::Fill { words, .. } => (words, !0),
+            };
+            assert!(middle.append(chunk.start(), words, bits), "the pieces around a word ascend");
         }
-        self.chunks.splice(low..high, builder.chunks);
+        assert!(self.chunks.replace(low, high, middle), "a word's pieces take the place of the chunks they came from");
     }
 
     /// The identifiers, ascending.
     pub fn iter(&self) -> impl Iterator<Item = u64> + '_ {
-        self.chunks.iter().flat_map(|chunk| {
+        self.chunks.as_slice().iter().flat_map(|chunk| {
             let (start, words, bits) = match *chunk {
                 Chunk::Word { word, bits } => (word, 1, bits),
                 Chunk::Fill { word, words } => (word, words, !0),
@@ -180,9 +162,9 @@ impl UnitSegmentBitmap {
 
     /// Appends the set's wire form, without its magic, to `out`: the form a containing encoding embeds.
     pub fn encode_into(&self, out: &mut Vec<u8>) {
-        varint::append(out, self.chunks.len() as u64);
+        varint::append(out, self.chunks.as_slice().len() as u64);
         let mut end = 0;
-        for chunk in &self.chunks {
+        for chunk in self.chunks.as_slice() {
             varint::append(out, chunk.start() - end);
             match *chunk {
                 Chunk::Word { bits, .. } if bits.count_ones() == 1 => varint::append(out, u64::from(bits.trailing_zeros()) << 2 | SINGLE),
@@ -203,11 +185,10 @@ impl UnitSegmentBitmap {
         let count = varint::read(&mut input, corrupt)?;
         // Every chunk takes at least two bytes, so a count the bytes cannot carry is refused before it is allocated.
         if count > input.len() as u64 / 2 { return Err(corrupt("its chunk count exceeds its bytes")); }
-        let mut chunks = Vec::with_capacity(count as usize);
-        let mut end = 0u64;
+        let mut chunks = Chunks::with_capacity(count as usize);
         for _ in 0..count {
             let gap = varint::read(&mut input, corrupt)?;
-            let word = end.checked_add(gap).filter(|&word| word < WORDS).ok_or_else(|| corrupt("a chunk starts past the identifier space"))?;
+            let word = chunks.end().checked_add(gap).ok_or_else(|| corrupt("a chunk starts past the identifier space"))?;
             let header = varint::read(&mut input, corrupt)?;
             let (kind, payload) = (header & 3, header >> 2);
             let chunk = match kind {
@@ -215,20 +196,15 @@ impl UnitSegmentBitmap {
                 SINGLE => return Err(corrupt("a single identifier's bit is past its word")),
                 LITERAL if payload == 0 => {
                     let bits = field::u64_le(&mut input).ok_or_else(|| corrupt("a literal word is truncated"))?;
-                    if !(2..64).contains(&bits.count_ones()) { return Err(corrupt("a literal word is empty, single or full")); }
+                    if bits.count_ones() == 1 { return Err(corrupt("a literal word holds a single identifier")); }
                     Chunk::Word { word, bits }
                 }
-                FILL if payload > 0 && payload <= WORDS - word => {
-                    if gap == 0 && matches!(chunks.last(), Some(Chunk::Fill { .. })) {
-                        return Err(corrupt("two fills touch"));
-                    }
-                    Chunk::Fill { word, words: payload }
-                }
-                FILL => return Err(corrupt("a fill is empty or runs past the identifier space")),
+                FILL => Chunk::Fill { word, words: payload },
                 _ => return Err(corrupt("a chunk's kind is unknown")),
             };
-            end = chunk.end();
-            chunks.push(chunk);
+            if !chunks.accept(chunk) {
+                return Err(corrupt("a chunk is empty, is a full literal, touches a fill it belongs to or runs past the identifier space"));
+            }
         }
         *cursor = input;
         Ok(Self { chunks })
@@ -264,32 +240,10 @@ impl Extend<u64> for UnitSegmentBitmap {
     }
 }
 
-/// The canonical chunk of one word holding `bits`, a fill of one where it is full; an empty word is a zero-bit literal the
-/// builder drops.
+/// The canonical chunk of one word holding `bits`, a fill of one where it is full; an empty word is a zero-bit literal that
+/// [`Chunks::append`] drops.
 const fn piece(word: u64, bits: u64) -> Chunk {
     if bits == !0 { Chunk::Fill { word, words: 1 } } else { Chunk::Word { word, bits } }
-}
-
-/// Collects words in ascending order into canonical chunks.
-#[derive(Default)]
-struct Builder {
-    chunks: Vec<Chunk>,
-}
-
-impl Builder {
-    /// Appends `words` words from `word` on, each holding `bits`; a run of more than one word is empty or full.
-    fn push(&mut self, word: u64, words: u64, bits: u64) {
-        debug_assert!(words == 1 || bits == 0 || bits == !0, "only a uniform stretch spans words");
-        if bits == 0 { return; }
-        if bits != !0 {
-            self.chunks.push(Chunk::Word { word, bits });
-            return;
-        }
-        match self.chunks.last_mut() {
-            Some(Chunk::Fill { word: start, words: held }) if *start + *held == word => *held += words,
-            _ => self.chunks.push(Chunk::Fill { word, words }),
-        }
-    }
 }
 
 /// A walk over one set's words that reports, at a word, its bits and how many words from it on hold the same.
@@ -320,18 +274,18 @@ impl Cursor<'_> {
 
 /// The set whose every word is `op` of the two sets' words, in one pass over both sets' chunks: a fill is never expanded.
 fn merge(a: &UnitSegmentBitmap, b: &UnitSegmentBitmap, op: impl Fn(u64, u64) -> u64) -> UnitSegmentBitmap {
-    let (mut a, mut b) = (Cursor { chunks: &a.chunks, next: 0 }, Cursor { chunks: &b.chunks, next: 0 });
-    let mut builder = Builder::default();
+    let (mut a, mut b) = (Cursor { chunks: a.chunks.as_slice(), next: 0 }, Cursor { chunks: b.chunks.as_slice(), next: 0 });
+    let mut chunks = Chunks::default();
     let Some(mut at) = a.start().into_iter().chain(b.start()).min() else { return UnitSegmentBitmap::new() };
     while !(a.done() && b.done()) {
         let ((bits_a, run_a), (bits_b, run_b)) = (a.at(at), b.at(at));
         let run = run_a.min(run_b);
-        builder.push(at, run, op(bits_a, bits_b));
+        assert!(chunks.append(at, run, op(bits_a, bits_b)), "two sets are merged in ascending words");
         at += run;
         a.advance_to(at);
         b.advance_to(at);
     }
-    UnitSegmentBitmap { chunks: builder.chunks }
+    UnitSegmentBitmap { chunks }
 }
 
 /// The set bits of a word, ascending.
@@ -381,11 +335,11 @@ mod tests {
     fn of(ids: &BTreeSet<u64>) -> UnitSegmentBitmap { ids.iter().copied().collect() }
 
     fn assert_canonical(set: &UnitSegmentBitmap) {
-        for pair in set.chunks.windows(2) {
+        for pair in set.chunks.as_slice().windows(2) {
             assert!(pair[0].end() <= pair[1].start(), "chunks ascend without overlap: {pair:?}");
             assert!(!matches!(pair, [Chunk::Fill { .. }, Chunk::Fill { .. }] if pair[0].end() == pair[1].start()), "fills touch: {pair:?}");
         }
-        for chunk in &set.chunks {
+        for chunk in set.chunks.as_slice() {
             if let Chunk::Word { bits, .. } = chunk { assert!(*bits != 0 && *bits != !0, "a literal is empty or full: {chunk:?}"); }
             if let Chunk::Fill { words, .. } = chunk { assert!(*words > 0); }
         }

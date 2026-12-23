@@ -1,0 +1,80 @@
+{
+  "summary": "A segment bitmap's chunks are kept in one canonical form by every change to them, an appended stretch changes exactly its own words, and canonical chunks that hold the same identifiers are the same chunks.",
+  "caller_sources": [
+    "rust/crates/format/src/segment_bitmap.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::chunks::sound": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::fits": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunk::start": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunk::end": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::with_capacity": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::as_slice": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::last": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::end": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::accept": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::append": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::rewrite": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::replace": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::laws::a_prefix_is_canonical": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::clear_past_the_end": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::a_fill_is_whole": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::equal_sets_have_equal_chunks": "verification/verus/segment_chunks/laws.rs"
+  },
+  "controls": {
+    "a_full_literal_is_kept": {
+      "defect": "A literal word that is full is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "word < WORDS && bits != 0 && bits != u64::MAX,",
+          "replace": "word < WORDS && bits != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "touching_fills_are_kept": {
+      "defect": "Two fills that touch are accepted side by side.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "(end == start && !both_full)",
+          "replace": "end == start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_becomes_empty_in_place": {
+      "defect": "A literal word may lose its last identifier in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "|| bits == 0 || bits == u64::MAX { return false; }",
+          "replace": "|| bits == u64::MAX { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "rewrite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
