@@ -74,6 +74,9 @@ impl Op {
     }
 }
 
+/// The series of an edit that an erase left without one. No submission names it.
+const ERASED_SERIES: &[u8] = b"\0rtdb/erased-series";
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Edit {
     pub table: TableName,
@@ -97,6 +100,23 @@ impl Edit {
 
     /// The address that the change feed names the edited series by, in the form of a row key.
     pub fn row_key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.series_id) }
+
+    /// Whether an erase took the series of this edit, which then names its commit and its place alone.
+    pub fn names_no_series(&self) -> bool { self.series_id == ERASED_SERIES }
+
+    /// Takes the key from an edit whose sample an erase removed. A put becomes the removal that it began with. The series and
+    /// the instant stay, because a sample that stands needs them.
+    pub fn forget_key(&mut self) {
+        if let Op::Put(sample) = &self.op { self.op = Op::Point(sample.at_micros); }
+        self.key_payload.clear();
+    }
+
+    /// Takes everything that says which sample the edit was about. The id of a series can spell out its key.
+    pub fn forget_series(&mut self) {
+        self.series_id = ERASED_SERIES.to_vec();
+        self.op = Op::Point(0);
+        self.key_payload.clear();
+    }
 
     pub fn valid(&self) -> bool {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;

@@ -2040,6 +2040,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A physical rewrite keeps the original creation version and projects the compacted base and every later retraction through the same surviving slot order.
 -- The same closure removes payloads from retained change delivery and from every embedded snapshot.
 -- No change tells of a sample that a closure removed.
+-- The same rewrite takes the key payload from the retained edit that put the sample and from each one that removed it. The edit keeps its commit and place. It keeps its series and extent only where a sample that stands lies in the extent.
+-- A series id can spell out the key, so an edit that no standing sample needs names a reserved id instead, which no submission may use.
 -- The closure marks each place that lost a sample with its version, and there the feed of a reader who may hold the sample ends with a rebuild.
 -- A restore keeps the marks above its cap, and a raise of the history floor drops those below it.
 -- A failed rewrite publishes no partially rewritten head.

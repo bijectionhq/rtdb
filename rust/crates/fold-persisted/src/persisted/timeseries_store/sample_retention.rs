@@ -3,7 +3,7 @@
 
 use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
-use rtdb_typed::instant::Sample;
+use rtdb_typed::instant::{Edit, Op, Sample};
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -108,7 +108,6 @@ impl InstantSeriesManifest {
     pub fn retained_samples(
         &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&UnitDigest) -> bool, admission: &mut rtdb_catalog::Admission,
     ) -> Result<Vec<(Version, InstantSeriesKey, u64, Sample)>> {
-        use rtdb_typed::instant::Op;
         let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
         let mut found = Vec::new();
         for (key, store) in &self.series {
@@ -164,7 +163,7 @@ impl InstantSeriesManifest {
 
     /// Apply exact marker and family closures after the transaction's series edits. Each place that loses a sample here is
     /// marked with `version`, where the feed of a reader who may hold the sample ends. A sample that a later edit displaced
-    /// counts too: a reader at the cap of a restore below that edit holds it again.
+    /// counts too: a reader at the cap of a restore below that edit holds it again. So does an edit that loses its key.
     pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
         self.close_naming(version, closed, |_| {})
     }
@@ -173,9 +172,9 @@ impl InstantSeriesManifest {
     pub fn close_naming(&self, version: Version, closed: &BTreeSet<UnitDigest>, mut ended: impl FnMut(&[u8])) -> Result<Self> {
         self.require_transaction_version(version)?;
         let mut lost = BTreeSet::new();
-        let mut next = self.excluding(closed, |key, sample| {
+        let mut next = self.excluding(closed, |key, label| {
             lost.insert((key.table.clone(), key.place.clone()));
-            ended(&sample.label);
+            ended(label);
         })?;
         for (table, place) in lost {
             next.erased.entry(table).or_default().insert(place, version);
@@ -189,19 +188,54 @@ impl InstantSeriesManifest {
         self.excluding(closed, |_, _| {})
     }
 
-    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey, &Sample)) -> Result<Self> {
+    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey, &[u8])) -> Result<Self> {
         if closed.is_empty() { return Ok(self.clone()); }
+        let is_closed = |sample: &Sample| sample.is_erased(|unit| closed.contains(unit));
+        let mut gone = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
         let mut next = self.retain_samples(|key, sample, end| {
-            let erased = sample.is_erased(|unit| closed.contains(unit));
-            if erased && !end.is_sealed() { lost(key, sample); }
+            let erased = is_closed(sample);
+            if erased {
+                if !end.is_sealed() { lost(key, &sample.label); }
+                gone.entry(key.clone()).or_default().insert(sample.at_micros);
+            }
             !erased
         })?;
-        next.purge_events(|unit| closed.contains(unit));
+        next.forget_edits(gone, is_closed, lost);
         Ok(next)
     }
 
+    /// Takes the key of each erased sample out of the retained edits: of its put, and of every edit that removed it. An edit
+    /// stays in its place and names its commit. It keeps its series and its extent only where a sample that stands lies in
+    /// that extent, whose own end the edit can be. `gone` holds the erased samples of the blocks by series and instant. A
+    /// put that a later edit of its commit replaced has no slot there and is found here.
+    /// `lost` is told of each such edit, because the feed can no longer say it.
+    fn forget_edits(
+        &mut self, mut gone: BTreeMap<InstantSeriesKey, BTreeSet<i64>>, is_closed: impl Fn(&Sample) -> bool,
+        mut lost: impl FnMut(&InstantSeriesKey, &[u8]),
+    ) {
+        let address = |edit: &Edit| InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let mut standing = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
+        for (_, edit) in self.events.values().flatten() {
+            let Op::Put(sample) = &edit.op else { continue };
+            let side = if is_closed(sample) { &mut gone } else { &mut standing };
+            side.entry(address(edit)).or_default().insert(sample.at_micros);
+        }
+        if gone.is_empty() { return; }
+        let Self { events, series, .. } = self;
+        for (_, edit) in events.values_mut().flatten() {
+            if matches!(&edit.op, Op::Put(sample) if !is_closed(sample)) { continue; }
+            let Some((first, last)) = edit.op.extent() else { continue };
+            let key = address(edit);
+            let within = |instants: &BTreeSet<i64>| instants.range(first..=last).next().is_some();
+            if !gone.get(&key).is_some_and(within) { continue; }
+            let needed = standing.get(&key).is_some_and(within)
+                || series.get(&key).is_some_and(|store| store.slots.range(first..=last).next().is_some());
+            lost(&key, &edit.label);
+            if needed { edit.forget_key(); } else { edit.forget_series(); }
+        }
+    }
+
     pub(crate) fn capped_valid_time(&self, limit: i64) -> Result<Self> {
-        use rtdb_typed::instant::Op;
         let mut next = self.retain_samples(|_, sample, _| sample.at_micros <= limit)?;
         next.events.retain(|_, edits| {
             edits.retain_mut(|(_, edit)| match &mut edit.op {
@@ -630,6 +664,40 @@ mod tests {
         assert_eq!(child.live_samples(&key, Version(2), |_| false)?, visible);
         assert_eq!(child.series[&key].blocks().len(), 1);
         Ok(())
+    }
+
+    /// Unrun.
+    #[test]
+    fn an_erased_sample_leaves_no_key_in_a_retained_edit() -> Result<()> {
+        let of = |id: u8, key: &[u8], edit: Edit| Edit { series_id: vec![id], key_payload: key.to_vec(), ..edit };
+        let first = of(7, b"first", put(1, 1));
+        let table = first.table.table_ref();
+        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let manifest = InstantSeriesManifest::replay(&[
+            // Of series 7 only samples of unit 1 are ever stored, and a later edit of the same commit replaced one of unit 6.
+            tx(1, vec![first.clone(), of(7, b"replaced", put(2, 6)), of(7, b"second", put(2, 1))]),
+            tx(2, vec![of(8, b"stands", put(5, 2)), of(8, b"erased", put(9, 1))]),
+            tx(3, vec![Edit { op: Op::Point(1), key_payload: b"point".to_vec(), ..first.clone() }]),
+            tx(4, vec![of(8, b"over", put(5, 1)), Edit { op: Op::Span { from: 4, to: None }, ..of(8, b"span", first.clone()) }]),
+            tx(5, vec![Edit { op: Op::Point(77), key_payload: b"other".to_vec(), ..first.clone() }]),
+        ])?;
+        let closed = [UnitDigest::of(&[1; 8])].into();
+        let clean = manifest.close_at(Version(6), &closed)?;
+        let left = |v: u64| clean.events[&Version(v)].iter()
+            .map(|(_, edit)| (edit.names_no_series(), edit.key_payload.clone(), edit.op.extent().unwrap())).collect::<Vec<_>>();
+        let blank = (true, vec![], (0, 0));
+        assert_eq!(left(1), [blank.clone(), (false, b"replaced".to_vec(), (2, 2)), (false, vec![], (2, 2))]);
+        assert_eq!(left(2), [(false, b"stands".to_vec(), (5, 5)), blank.clone()]);
+        assert_eq!(left(3), [blank], "the edit that removed the sample carried its key too");
+        assert_eq!(left(4), [(false, vec![], (5, 5)), (false, vec![], (4, i64::MAX))], "both can end the sample that stands");
+        assert_eq!(left(5), [(false, b"other".to_vec(), (77, 77))]);
+        clean.require_history(Version(6), 0, std::iter::empty())?;
+        assert_eq!(InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?, clean);
+        assert_eq!(clean.rewrite_excluding(&closed)?, clean);
+        // The replaced put is erased by its own unit, although no block ever held it.
+        let clean = clean.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        assert!(clean.events[&Version(1)].iter().all(|(_, edit)| edit.names_no_series() && edit.key_payload.is_empty()));
+        clean.require_history(Version(6), 0, std::iter::empty())
     }
 
     #[test]

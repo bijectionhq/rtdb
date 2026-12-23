@@ -357,7 +357,8 @@ fn changed_commits(
 }
 
 /// The commits in `(after, through]` that edited a series of `place` in `range`, in order, at most `limit` of them. An erase
-/// blanks a retained edit and keeps it in its place, so it still names its commit. This reads every edit that the head
+/// blanks a retained edit and keeps it in its place, so it still names its commit. One that lost its series counts in every
+/// range of the place, as the erase itself does. This reads every edit that the head
 /// retains in the range, as the feed of the table does.
 fn changed_series(
     series: &InstantSeriesManifest, keys: &LineageKeys, table: &TableRef, place: &[u8], range: Option<KeyHashRange>,
@@ -365,7 +366,7 @@ fn changed_series(
 ) -> Result<Vec<Version>> {
     if after >= through { return Ok(Vec::new()); }
     let names = |edit: &Edit| edit.place == place && edit.table.table_ref() == *table
-        && range.is_none_or(|range| range.contains(keys.row_coordinate(table, &edit.row_key())));
+        && range.is_none_or(|range| edit.names_no_series() || range.contains(keys.row_coordinate(table, &edit.row_key())));
     let mut commits = series.events.range((Bound::Excluded(after), Bound::Included(through)))
         .filter(|(_, edits)| edits.iter().any(|(_, edit)| names(edit))).map(|(&version, _)| version);
     let taken = commits.by_ref().take(limit).collect();
@@ -629,8 +630,9 @@ mod tests {
         let only_a = keys.row_coordinate(&table(), &edit(b"p", b"a", Op::Point(0)).row_key());
         assert_eq!(commits(&series, KeyHashRange::new(only_a, u64::from(only_a) + 1), 0, 9, 2).unwrap(), [2]);
 
-        series.purge_events(|_| true);
+        let series = series.rewrite_excluding(&[rtdb_value::unit_digest::UnitDigest::of(b"unit")].into()).unwrap();
         assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "an erased sample leaves its commit named");
+        assert_eq!(commits(&series, range, 0, 9, 2).unwrap(), [2, 6], "in each range of its place");
     }
 
     #[test]

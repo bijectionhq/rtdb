@@ -101,6 +101,7 @@ A purge receipt that an earlier build issued for an erase by unit proves nothing
 * rows of a table that was dropped, or of an earlier table of the same name,
 * versions that a restore in place had undone,
 * rows of a table outside `app` and `sys`,
+* the key payload, the series id and the instant of an erased sample of an instant series, which the head kept in its retained edits for the history window. An erase after the upgrade takes them. Of a sample that an earlier build erased they leave with the history window alone, and a repeated erase does not find them,
 * the index entry with which a row ended, where a restore had undone the row or its table was dropped. Its key holds the indexed values, and it could stay after the row itself was gone.
 
 No old receipt can be made good.

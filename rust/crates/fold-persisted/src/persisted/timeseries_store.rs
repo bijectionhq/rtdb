@@ -1159,12 +1159,6 @@ impl InstantSeriesManifest {
         self.events.insert(version, edits.iter().cloned().enumerate().map(|(i, edit)| (i as u64, edit)).collect());
     }
 
-    pub fn purge_events(&mut self, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool) {
-        for (_, edit) in self.events.values_mut().flatten() {
-            rtdb_typed::changes::purge_series_event(edit, &closed);
-        }
-    }
-
     pub fn select_samples(
         &self, query: &rtdb_typed::query::Query, at: Version, time: rtdb_value::timestamp::Timestamp,
         access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,

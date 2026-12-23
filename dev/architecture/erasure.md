@@ -1152,7 +1152,13 @@ Retrying a retained preparation consults its original witness revision, and reco
 The transaction fold applies closure to inline blocks and their retained changes before the head becomes publishable.
 The closure comes from the ordered record so replicas rebuild identical slot positions.
 A read additionally applies the current family ledger, including closures newer than its selected cut.
-The change feed carries no event for an erased sample, because the event would need the key payload of a sample that the feed no longer holds.
+The retained edits lose the key of an erased sample in the same rewrite: its put, and each edit that removed it (`InstantSeriesManifest::forget_edits`).
+Such an edit stays in its place, so its commit is still named.
+It keeps its series and its extent only where a sample that stands lies in that extent, because the history check holds the end of that sample against the edit.
+Otherwise it names its place alone, under a reserved series id, since the id that a client gives a series can spell out the key.
+The units of a removal need no field of their own: a block keeps a removed sample with its units until an erase takes it, so the erase finds the removal through the sample.
+An image is clean only when this rewrite changes nothing in it (`images::resolved`), so no receipt settles over a retained key that an erased sample still leads to.
+The feed has no key to tell such a change with.
 `InstantSeriesManifest::erased` marks each place that lost a sample with the version of the newest erase instead.
 A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
 The marks name places in the clear, as the retained series edits do, and leave with the history floor.

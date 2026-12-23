@@ -1726,7 +1726,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::InstantSeries(edit) => {
                 let def = overlay.defined(&edit.table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
-                if !def.instant_series() { return Err(invalid()); }
+                if !def.instant_series() || edit.names_no_series() { return Err(invalid()); }
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
                 if column == Some(crate::model::PLACE) && edit.label != edit.place { return Err(invalid()); }
