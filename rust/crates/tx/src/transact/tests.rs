@@ -854,7 +854,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
 }
 
 #[test]
-fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest() {
+fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_exact_manifest() {
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let ordinary = GuardedWrite::adapter(adapter.principal, adapter.submit.clone());
     let make = |manifest| GuardedWrite::publication_admitted(
@@ -862,7 +862,7 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
     );
     let first = make([1; 32]);
     let changed = make([2; 32]);
-    assert_ne!(ordinary.key, first.key);
+    assert_eq!(ordinary.key, first.key);
     assert_eq!(first.key, changed.key);
     for (write, manifest) in [(first, [1; 32]), (changed, [2; 32])] {
         let decoded = write.canonical_request().unwrap().decode().unwrap();
@@ -1499,7 +1499,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
 /// puts a row that only that placement keys, and the third adds a column to the definition. Checked against the head before
 /// the group, the second and the third would be refused although the writer decided them and the log acknowledged them.
 #[tokio::test]
-async fn a_group_whose_frames_use_what_an_earlier_one_defined_leaves_what_its_replay_leaves() -> Result<()> {
+async fn a_group_that_holds_a_definition_is_left_whole_for_the_ordinary_replay() -> Result<()> {
     use crate::replay::{Committed, StagedBatch, StagedFrame};
     use logkeeper_contract::{Lsn, Replication};
     use rtdb_catalog::publish::RootPublish;
@@ -1564,8 +1564,10 @@ async fn a_group_whose_frames_use_what_an_earlier_one_defined_leaves_what_its_re
     let log = SegmentLog::aligned(db, Replication::Standard);
     let mut frames: Vec<_> = decided.iter_mut()
         .map(|(at, entry, batch, meta)| StagedFrame { at: *at, entry, charge: 0, batch, meta }).collect();
-    let receipts = grouped.apply_staged_group(&log, &mut frames)?.expect("the group is promoted");
-    assert_eq!(receipts.len(), 3);
+    assert!(grouped.apply_staged_group(&log, &mut frames)?.is_none(), "the binding of a staged batch takes no definition");
+    for (at, entry, ..) in decided {
+        grouped.apply(at, entry, 0).await?.expect("a frame of the group keeps its sections");
+    }
     let (left, right) = (grouped.transactions.head(), replayed.transactions.head());
     let stored = table.table_ref();
     assert_eq!(left.cut(), right.cut());

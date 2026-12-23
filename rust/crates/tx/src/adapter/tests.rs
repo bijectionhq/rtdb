@@ -835,9 +835,9 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None, requested_at: None });
     let invalid: BTreeSet<_> = [Vec::new()].into();
     for id in [b"a".as_slice(), b"gone"] {
-        assert!(matches!(outcome(&view, &submit(vec![delete(id, &units), erase()])),
-            BatchOutcome::Refused(Refusal::Erased { mutation: 0, .. })), "a unit this batch closes");
-        assert!(matches!(outcome(&view, &submit(vec![delete(id, &invalid)])), BatchOutcome::Refused(_)));
+        assert_eq!(decide(&view, &submit(vec![delete(id, &units), erase()])).unwrap_err(),
+            Refusal::Erased { mutation: 0, unit: b"unit/read".to_vec() }, "a unit this batch closes");
+        assert!(decide(&view, &submit(vec![delete(id, &invalid)])).is_err());
     }
 }
 

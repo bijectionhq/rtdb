@@ -364,6 +364,7 @@ mod tests {
         let sql_cells = StructFields::from([
             ("_id".into(), Stored::I64(1)),
             ("body".into(), Stored::Utf8("gamma delta".into())),
+            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Stored::Binary(now.basis.to_bytes().to_vec())),
         ]);
         buffer.put(sql_table, sql_cells, Interval::ALL)?;
         let write = buffer.stage()?;

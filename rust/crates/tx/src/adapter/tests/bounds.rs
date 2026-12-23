@@ -943,14 +943,14 @@ fn the_first_crossing_counts_every_blocks_spend_and_follows_the_submitted_ordina
     );
 }
 
-/// `seats` bounded at `max` by a count that keeps erased rows, holding one row that carries `unit/a` and is charged.
+/// `seats` bounded at `max` by a count that keeps erased rows, holding one row that carries `unit/subject` and is charged.
 fn kept_count(max: u64) -> View {
     let mut def = bounded(max, "");
     def.indexes[0].kind = IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: true,
         overflow: Default::default(), on_expire: Default::default(), bound: Some(TotalBound::new(String::new(), max, Vec::new())),
     };
-    let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 1) };
+    let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 1) };
     let mut view = View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
     view.rows.insert((seats(), row.key()), vec![row.clone()]);
     view.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row.clone(), 50) }];
@@ -971,7 +971,7 @@ fn put_kept(id: &[u8]) -> Mutation {
 /// the erased row a kept count still holds.
 #[test]
 fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
-    let erase = super::erase_of(b"unit/a");
+    let erase = super::erase_of(b"unit/subject");
     let (_, blocks) = moved(&writes(&kept_count(5), vec![erase.clone(), put_kept(b"a")]));
     assert_eq!(blocks[&0].spent, 2, "the erased row and the new one");
     assert_eq!(
@@ -997,7 +997,7 @@ impl rtdb_typed::judge::StoredRows for Stored<'_> {
 #[test]
 fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
     let kept = kept_count(5);
-    let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 1) };
+    let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 1) };
     let def = &kept.definitions[&seats()];
     assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row)]), Ok(Vec::new()));
 
@@ -1284,7 +1284,7 @@ fn every_ledger_row_names_the_end_of_its_generation_and_lies_in_its_range() {
 fn an_account_that_holds_nothing_is_deleted_once_no_lease_counts_on_it() {
     let group = key(10, "amount");
     let held = |spent, headroom, lease_until| {
-        let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 4) };
+        let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 4) };
         let mut held = view(10, "amount", std::slice::from_ref(&row));
         held.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row, 50) }];
         let granted = spent + headroom;
@@ -1295,7 +1295,7 @@ fn an_account_that_holds_nothing_is_deleted_once_no_lease_counts_on_it() {
     let within = writes(&held(4, 3, ALIVE), vec![delete_seat(b"a")]);
     assert!(deleted(&within).is_empty(), "a live lease keeps the account");
     assert_eq!((moved(&within).0, moved(&within).1[&0].headroom), (None, 7), "and the refund moves the block alone");
-    let erase = super::erase_of(b"unit/a");
+    let erase = super::erase_of(b"unit/subject");
     for (view, op) in [(held(4, 3, NOW), delete_seat(b"a")), (held(4, 3, ALIVE), erase)] {
         let writes = writes(&view, vec![op]);
         assert_eq!((moved(&writes), deleted(&writes)), ((None, BTreeMap::new()), account(&group)));

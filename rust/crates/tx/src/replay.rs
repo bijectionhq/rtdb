@@ -3556,9 +3556,11 @@ mod stream_index_tests {
             db, through, chain: batch_seal.chain, root: root_digest(&parent_root), last_masking,
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
         };
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
+        let (author, registered) = (rtdb_log::AppendAuthority::fixture(1), (root_lsn.0, root.digest));
+        records.stage_boundary(parent, author, registered).await.unwrap();
         publication::put_unstaged_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
-            .write_root_register(parent, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
+        assert_eq!(records.cover_boundary(parent, author, registered, &checkpoint).await.unwrap(), Some(registered));
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),

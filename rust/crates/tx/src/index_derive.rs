@@ -547,6 +547,8 @@ mod tests {
                 ("_id".into(), Value::I64(i64::from(id))),
                 ("region".into(), Value::Utf8(region.into())),
                 ("body".into(), Value::Utf8(body.into())),
+                (rtdb_format::SystemColumn::WrittenBasis.name().into(),
+                    Value::Binary(rtdb_value::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
     }
