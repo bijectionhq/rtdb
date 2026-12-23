@@ -4,7 +4,7 @@ pub mod reactions;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, HeadVersion, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
-use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
+use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, ExpiryDeadline, LaneCursors, LaneHistory, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_budget::memory::MemoryBudget;
@@ -21,7 +21,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
-use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, MemberProgress}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
+use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneWork, MemberProgress}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
 use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, hash::Digest, id::{Iid, TableRef}};
 use uuid::Uuid;
 
@@ -61,6 +61,45 @@ pub struct OwnerLaneEdit {
     pub place_digest: Iid,
     pub receipts: Arc<rtdb_fold_persisted::history::IndexHead>,
     pub predecessor: Arc<rtdb_fold_persisted::history::DbHead>,
+}
+
+#[async_trait::async_trait]
+impl LaneHistory for OwnerLaneEdit {
+    async fn newest_work(
+        &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
+    ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
+        self.receipts.newest_lane_work(&self.address.row().table, self.place_digest, key, lane, observed, self.at)
+    }
+}
+
+#[async_trait::async_trait]
+impl LaneCursors for OwnerLaneEdit {
+    async fn require_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
+        let through_version = through.version();
+        self.predecessor.check_not_undone(through_version.0)?;
+        // The firing gate judged the statement, so an advance that gives up its whole range names no change.
+        if self.commit.lost().is_none_or(|lost| lost.through < through_version) {
+            self.predecessor.check_retained_version(through_version)?;
+        }
+        let table = &self.address.row().table;
+        if matches!(self.commit, LaneCommit::CheckFiring { .. }) {
+            let oldest = lane.retained_after().version();
+            self.predecessor.check_not_undone(oldest.0)?;
+            self.predecessor.check_retained_version(oldest)?;
+            if lane.is_retired(through)
+                || !self.receipts.contains_keyed_firing_cursor(table, self.place_digest, key, lane, through)
+            {
+                return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
+            }
+        } else if let Some(receipt) = through.receipt()
+            && !self.receipts.keyed_row_addresses(
+                table, self.place_digest, lane.range(), key, std::ops::Bound::Included((through_version, receipt)), through_version,
+            ).any(|(at, posting)| at == through_version && posting.writer_receipt == receipt)
+        {
+            return Err(reaction_edit_refused("The cursor does not name a retained receipt in this reaction lane"));
+        }
+        Ok(())
+    }
 }
 
 impl DeadlineEdits {
@@ -880,35 +919,7 @@ impl DeadlineEdits {
         }
         for lane in &self.lanes {
             let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
-                lane.commit, lane.at, self.target, |key, current, through| {
-                    let through_version = through.version();
-                    lane.predecessor.check_not_undone(through_version.0)?;
-                    // The firing gate judged the statement, so an advance that gives up its whole range names no change.
-                    if lane.commit.lost().is_none_or(|lost| lost.through < through_version) {
-                        lane.predecessor.check_retained_version(through_version)?;
-                    }
-                    if matches!(lane.commit, LaneCommit::CheckFiring { .. }) {
-                        let oldest = current.retained_after().version();
-                        lane.predecessor.check_not_undone(oldest.0)?;
-                        lane.predecessor.check_retained_version(oldest)?;
-                        if current.is_retired(through)
-                            || !lane.receipts.contains_keyed_firing_cursor(&lane.address.row().table, lane.place_digest, key, current, through)
-                        {
-                            return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
-                        }
-                    } else if let Some(receipt) = through.receipt()
-                        && !lane.receipts.keyed_row_addresses(
-                            &lane.address.row().table, lane.place_digest, current.range(), key,
-                            std::ops::Bound::Included((through_version, receipt)), through_version,
-                        ).any(|(at, posting)| at == through_version && posting.writer_receipt == receipt)
-                    {
-                        return Err(reaction_edit_refused("The cursor does not name a retained receipt in this reaction lane"));
-                    }
-                    Ok(())
-                }, |key, successor, observed| {
-                    lane.receipts.newest_lane_work(&lane.address.row().table, lane.place_digest, key, successor, observed, lane.at)
-                },
-            ).await?;
+                lane.commit, lane.at, self.target, lane).await?;
             for timer in staged.ended {
                 let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
                 if timers.remove(&(row, timer.role.clone())).is_none() {

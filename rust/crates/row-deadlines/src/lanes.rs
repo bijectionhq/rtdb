@@ -27,6 +27,22 @@ pub struct StagedReactionLanes {
     pub ended: Vec<RowDeadlineTimer>,
 }
 
+/// The signed history that says what a lane owes.
+#[async_trait::async_trait]
+pub trait LaneHistory: Send + Sync {
+    /// The newest work after the frontier of `lane`, whose wake has observed the commit `observed`.
+    async fn newest_work(
+        &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
+    ) -> Result<Option<LaneWork<WriterChangeCursor>>>;
+}
+
+/// The history that a lane edit is checked against.
+#[async_trait::async_trait]
+pub trait LaneCursors: LaneHistory {
+    /// Refuses a cursor that names no owed prefix of `lane`.
+    async fn require_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()>;
+}
+
 impl RowDeadlineIndex<'_> {
     pub(super) async fn stored_reaction_progress(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, at: Version,
@@ -134,8 +150,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn stage_reaction_lane(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest,
         commit: LaneCommit<WriterChangeCursor>, at: Version, target: DueTarget,
-        validate_cursor: impl FnOnce(&KeySelector, &Lane<WriterChangeCursor>, WriterChangeCursor) -> Result<()>,
-        newest: impl FnOnce(&KeySelector, &Lane<WriterChangeCursor>, Version) -> Result<Option<LaneWork<WriterChangeCursor>>>,
+        history: &dyn LaneCursors,
     ) -> Result<StagedReactionLanes> {
         let predecessor = at.previous().ok_or_else(|| invalid("Invalid reaction lane version"))?;
         let (entry, key, layout) = self.keyed_at(roots, address, Some(principal), predecessor).await?;
@@ -149,10 +164,13 @@ impl RowDeadlineIndex<'_> {
             None if slot.is_none() => self.initial_progress(roots, &entry).await?,
             None => return Err(invalid("A keyed reaction wake has no place progress")),
         };
-        let Some(decision) = LanePublication::stage(layout, &prior, commit, at, &pending,
-            |lane, through| validate_cursor(&key, lane, through), |lane, observed| newest(&key, lane, observed))? else {
+        let (lane, moved) = LanePublication::judge(layout, &prior, commit, at, &pending)?;
+        history.require_cursor(&key, &lane, commit.through()).await?;
+        let Some(moved) = moved else {
             return Ok(StagedReactionLanes { roots, armed: Vec::new(), ended: Vec::new() });
         };
+        let newest = history.newest_work(&key, moved.lane(), moved.observed()).await?;
+        let decision = moved.publish(newest)?;
         let armed = decision.successor.get(REACTION_PURPOSE)
             .map(|slot| timer(target, lane_address.row(), slot)).into_iter().collect();
         let ended = slot.map(|slot| timer(target, lane_address.row(), slot)).into_iter().collect();
@@ -184,7 +202,7 @@ impl RowDeadlineIndex<'_> {
     /// The caller publishes this root by CAS and retries from the winning head on displacement.
     pub async fn stage_reaction_conversion(
         &self, roots: RowDeadlineRoots, firing: &ReactionFiring, at: Version, target: DueTarget,
-        mut newest: impl FnMut(&KeySelector, &Lane<WriterChangeCursor>, Version) -> Result<Option<LaneWork<WriterChangeCursor>>>,
+        history: &dyn LaneHistory,
     ) -> Result<Option<StagedReactionLanes>> {
         let old_address = firing.lane_address();
         let pending = self.slots(roots, old_address.row()).await?;
@@ -196,8 +214,9 @@ impl RowDeadlineIndex<'_> {
             .ok_or_else(|| invalid("A superseded reaction wake has no place progress"))?;
         let mut rows = BTreeMap::from([(old_address.row().clone(), Slots::default())]);
         let mut armed = Vec::new();
-        for wake in firing.conversion_wakes(layout, &progress, at, |lane| newest(&key, lane, observed_through(&pending))) {
-            let wake = wake?;
+        for lane in ReactionFiring::conversion_lanes(layout, &progress) {
+            let Some(work) = history.newest_work(&key, &lane, observed_through(&pending)).await? else { continue; };
+            let wake = firing.conversion_wake(layout, &lane, work, at)?;
             let mut slots = self.slots(roots, &wake.row).await?;
             if let Some(next) = wake.observe(&mut slots)? {
                 armed.push(timer(target, &wake.row, Slot::Armed(next)));
@@ -447,6 +466,23 @@ mod tests {
         interest: ReactionInterest,
     }
 
+    /// A history that owes this one change.
+    struct Owes(Option<(u32, WriterChangeCursor)>);
+
+    #[async_trait::async_trait]
+    impl LaneHistory for Owes {
+        async fn newest_work(
+            &self, _: &KeySelector, lane: &Lane<WriterChangeCursor>, _: Version,
+        ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
+            Ok(self.0.filter(|(hash, receipt)| lane.owes_receipt(*hash, *receipt)).map(|(hash, receipt)| LaneWork::Change(hash, receipt)))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl LaneCursors for Owes {
+        async fn require_cursor(&self, _: &KeySelector, _: &Lane<WriterChangeCursor>, _: WriterChangeCursor) -> Result<()> { Ok(()) }
+    }
+
     const OWNER: Digest = [3; 32];
     const RIGHT: u32 = 1 << 31;
 
@@ -581,7 +617,7 @@ mod tests {
         let through = WriterChangeCursor::commit(Version(95));
         let progress = index.stage_reaction_lane(roots, &f.address, OWNER, LaneCommit::Advance {
             lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at: Version(2) }, firing: left.event(), through, lost: None,
-        }, Version(96), DueTarget::Unsharded, |_, _, _| Ok(()), |_, _, _| Ok(None)).await.unwrap();
+        }, Version(96), DueTarget::Unsharded, &Owes(None)).await.unwrap();
         let old_left = Uuid::from_u128(8);
         let (roots, left) = f.arm(&index, progress.roots, Version(2), 0, Version(97), old_left).await;
         let before = roots;
@@ -595,10 +631,7 @@ mod tests {
         assert_eq!(index.reaction_conversions_due(four).await.unwrap(), [(entry.interest.id, Version(99))]);
         let boundary = Uuid::from_u128(10);
         let (four, current) = f.arm(&index, four, Version(99), RIGHT, Version(99), boundary).await;
-        let newest = |_: &KeySelector, lane: &Lane<WriterChangeCursor>, _: Version| {
-            let receipt = WriterChangeCursor::event(Version(92), [3; 32]);
-            Ok(lane.owes_receipt(RIGHT, receipt).then_some(LaneWork::Change(RIGHT, receipt)))
-        };
+        let newest = &Owes(Some((RIGHT, WriterChangeCursor::event(Version(92), [3; 32]))));
         let converted = index.stage_reaction_conversion(four, &right, Version(99), DueTarget::Unsharded, newest).await.unwrap().unwrap();
         assert!(converted.armed.is_empty());
         assert_eq!(converted.ended[0].event_id, old_right);

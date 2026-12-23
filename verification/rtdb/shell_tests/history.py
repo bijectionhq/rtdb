@@ -3543,11 +3543,9 @@ class HistoryShellTests(ShellCase):
              "LaneCommit::CheckFiring { lane, firing, .. } => Edit::CheckFiring(CheckFiring {\n"
              "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: None,"),
             ("CheckFiring validates the retained prefix under the exact pending guard",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;"),
+             "        validate_cursor(&lane, commit.through())?;\n", ""),
             ("CheckFiring validates the retained prefix under the exact pending guard",
-             "LaneProgress::require_consumed_prefix(&lane, through, at)?;\n            validate_cursor(&lane, through)?;",
-             "validate_cursor(&lane, through)?;"),
+             "            LaneProgress::require_consumed_prefix(&lane, through, at)?;\n", ""),
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
@@ -3561,7 +3559,7 @@ class HistoryShellTests(ShellCase):
              "LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through)",
              "LaneCommit::CheckFiring { .. } => db.require_lane_cursor(address, key, lane, through)"),
             ("the writer checks prefix retention and owed firing bounds at its accepted predecessor",
-             "lane.predecessor.check_retained_version(oldest)?;", ""),
+             "self.predecessor.check_retained_version(oldest)?;", ""),
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
@@ -3670,7 +3668,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, publication,
             "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, publication,
-            "\n        validate_cursor(&lane, through)?;", ("",))
+            "\n        validate_cursor(&lane, commit.through())?;", ("",))
         self.check_rejected_replacements(shell, "repartition guards and replaces only the by-ID layout (R74)",
             "entry.repartition(principal, expected, count, at)?;",
             ("entry.repartition(principal, expected, count, at)?; self.reaction_slots(roots, &entry).await?;",))
@@ -3689,7 +3687,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",
             "self.generation() < layout.generation", ("self.generation() <= layout.generation",))
         self.check_rejected_replacements(shell, "conversion coalesces only owed receipts in canonical successor lanes (R74)",
-            "if !work.is_owed(&lane, at) {", ("if work.version() > at {",))
+            "if !work.is_owed(lane, at) {", ("if work.version() > at {",))
         self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
             "generation != layout.generation || layout.count.range(start).is_none()",
             ("generation != layout.generation", "layout.count.range(start).is_none()"))

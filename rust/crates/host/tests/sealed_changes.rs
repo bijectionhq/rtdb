@@ -926,6 +926,20 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     running.stop().await;
 }
 
+/// A history that owes each lane one change.
+struct OwesEachLane;
+
+#[async_trait::async_trait]
+impl rtdb_row_deadlines::LaneHistory for OwesEachLane {
+    async fn newest_work(
+        &self, _: &rtdb_typed::changes::KeySelector, lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, _: rtdb_value::coord::Version,
+    ) -> rtdb_value::error::Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        let hash = lane.range().start();
+        let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
+        Ok(Some(rtdb_typed::changes::lanes::LaneWork::Change(hash, rtdb_typed::changes::WriterChangeCursor::event(rtdb_value::coord::Version(1), receipt))))
+    }
+}
+
 #[tokio::test]
 async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     use std::collections::BTreeMap;
@@ -1025,11 +1039,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
 
     let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
-    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, |_, lane, _| {
-        let hash = lane.range().start();
-        let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
-        Ok(Some(rtdb_typed::changes::lanes::LaneWork::Change(hash, WriterChangeCursor::event(Version(1), receipt))))
-    }).await.unwrap().unwrap();
+    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, &OwesEachLane).await.unwrap().unwrap();
     assert!(converted.roots.fired.is_none());
     let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();
     let successor = observe(&mut client, &request).await;

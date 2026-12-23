@@ -424,39 +424,72 @@ impl<C: LaneCursor> LanePublication<C> {
         prior.retire(layout, &lane, &retirement.sources, at)
     }
 
+    /// The lane that `commit` consumes from, whose cursor the caller checks, and for an advance the lane that it leaves.
+    pub fn judge(
+        layout: Layout, prior: &LaneProgress<C>, commit: LaneCommit<C>, at: Version, pending: &Slots,
+    ) -> Result<(Lane<C>, Option<MovedLane<C>>)> {
+        let (guard, firing) = commit.firing();
+        let lane = Self::pending_lane(layout, prior, guard, firing, pending.get(REACTION_PURPOSE))?;
+        let through = commit.through();
+        if matches!(commit, LaneCommit::CheckFiring { .. }) {
+            LaneProgress::require_consumed_prefix(&lane, through, at)?;
+            return Ok((lane, None));
+        }
+        let progress = prior.advance(layout, &lane, through, at)?;
+        #[allow(clippy::expect_used, reason = "The guard was checked against a lane of the same layout above.")]
+        let moved = progress.lane(layout, guard.start).expect("an advance keeps the lane");
+        Ok((lane, Some(MovedLane { layout, firing, at, observed: observed_through(pending), progress, lane: moved })))
+    }
+
     pub fn stage(
         layout: Layout, prior: &LaneProgress<C>, commit: LaneCommit<C>, at: Version,
         pending: &Slots,
         validate_cursor: impl FnOnce(&Lane<C>, C) -> Result<()>,
         newest_unconsumed: impl FnOnce(&Lane<C>, Version) -> Result<Option<LaneWork<C>>>,
     ) -> Result<Option<Self>> {
-        let (guard, firing) = commit.firing();
-        let lane = Self::pending_lane(layout, prior, guard, firing, pending.get(REACTION_PURPOSE))?;
-        let through = commit.through();
-        if matches!(commit, LaneCommit::CheckFiring { .. }) {
-            LaneProgress::require_consumed_prefix(&lane, through, at)?;
-            validate_cursor(&lane, through)?;
-            return Ok(None);
-        }
-        let progress = prior.advance(layout, &lane, through, at)?;
-        validate_cursor(&lane, through)?;
-        #[allow(clippy::expect_used, reason = "The guard was checked against a lane of the same layout above.")]
-        let lane = progress.lane(layout, guard.start).expect("an advance keeps the lane");
+        let (lane, moved) = Self::judge(layout, prior, commit, at, pending)?;
+        validate_cursor(&lane, commit.through())?;
+        let Some(moved) = moved else { return Ok(None); };
+        let newest = newest_unconsumed(moved.lane(), moved.observed())?;
+        moved.publish(newest).map(Some)
+    }
+}
+
+/// A lane after an advance, before the work that it still has is known.
+pub struct MovedLane<C> {
+    layout: Layout,
+    firing: Uuid,
+    at: Version,
+    observed: Version,
+    progress: LaneProgress<C>,
+    lane: Lane<C>,
+}
+
+impl<C: LaneCursor> MovedLane<C> {
+    pub fn lane(&self) -> &Lane<C> { &self.lane }
+
+    /// The newest commit that the consumed wake had observed.
+    pub fn observed(&self) -> Version { self.observed }
+
+    /// Arms the lane again if it still owes `newest`, its newest work.
+    pub fn publish(self, newest: Option<LaneWork<C>>) -> Result<LanePublication<C>> {
+        let Self { layout, firing, at, progress, lane, .. } = self;
+        let start = lane.guard().start;
         let mut successor = Slots::default();
-        if let Some(newest) = newest_unconsumed(&lane, observed_through(pending))? {
+        if let Some(newest) = newest {
             if !newest.is_owed(&lane, at) {
                 return Err(invalid("The successor wake lies outside its unconsumed history"));
             }
             let hash = match newest {
                 LaneWork::Change(hash, _) => hash,
-                LaneWork::Erase(_) => guard.start,
+                LaneWork::Erase(_) => start,
             };
             let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/reaction-lane-successor/v1\0");
             use sha2::Digest as _;
             hasher.update(at.0.to_be_bytes());
             hasher.update(layout.generation.0.to_be_bytes());
             hasher.update(layout.count.get().to_be_bytes());
-            hasher.update(guard.start.to_be_bytes());
+            hasher.update(start.to_be_bytes());
             hasher.update(newest.version().0.to_be_bytes());
             hasher.update(hash.to_be_bytes());
             hasher.update(firing.as_bytes());
@@ -470,7 +503,7 @@ impl<C: LaneCursor> LanePublication<C> {
             successor.observe_reaction(newest.version().0, || event)
                 .map_err(|error| invalid(format!("The successor lane could not arm its reaction: {error:?}")))?;
         }
-        Ok(Some(Self { progress, successor }))
+        Ok(LanePublication { progress, successor })
     }
 }
 

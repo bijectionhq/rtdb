@@ -451,20 +451,26 @@ impl ReactionFiring {
         &'a self, layout: Layout, progress: &'a LaneProgress<C>, at: Version,
         mut newest: impl FnMut(&Lane<C>) -> Result<Option<LaneWork<C>>> + 'a,
     ) -> impl Iterator<Item = Result<ReactionWake>> + 'a {
-        layout.count.ranges().filter_map(move |range| {
-            #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
-            let lane = progress.lane(layout, range.start()).expect("canonical lane");
-            let work = match newest(&lane) {
-                Ok(Some(work)) => work,
-                Ok(None) => return None,
-                Err(error) => return Some(Err(error)),
-            };
-            if !work.is_owed(&lane, at) {
-                return Some(Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                    "A converted reaction wake lies outside its unconsumed history")));
-            }
-            Some(Ok(ReactionWake { row: self.address.lane(layout.generation, range.start()).0, observed_at: work.version() }))
+        Self::conversion_lanes(layout, progress).filter_map(move |lane| match newest(&lane) {
+            Ok(Some(work)) => Some(self.conversion_wake(layout, &lane, work, at)),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
         })
+    }
+
+    /// The lanes of `layout`, each of which can owe what the converted wake stood for.
+    pub fn conversion_lanes<C: LaneCursor>(layout: Layout, progress: &LaneProgress<C>) -> impl Iterator<Item = Lane<C>> {
+        #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
+        layout.count.ranges().map(move |range| progress.lane(layout, range.start()).expect("canonical lane"))
+    }
+
+    /// The wake of a lane that owes `work`.
+    pub fn conversion_wake<C: LaneCursor>(&self, layout: Layout, lane: &Lane<C>, work: LaneWork<C>, at: Version) -> Result<ReactionWake> {
+        if !work.is_owed(lane, at) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A converted reaction wake lies outside its unconsumed history"));
+        }
+        Ok(ReactionWake { row: self.address.lane(layout.generation, lane.range().start()).0, observed_at: work.version() })
     }
 
     pub fn is_pending(&self, slot: Option<Slot>) -> bool {

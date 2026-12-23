@@ -3,11 +3,12 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, EventTimer, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::{ErasedPlaces, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::row_deadline::RowRange;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWork}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 
 use crate::database_dues::DatabaseDue;
 use crate::due_queue::{DueMarker, ListedDeadline};
@@ -578,6 +579,22 @@ async fn fire_timer(
     Err(rtdb_log::log_error(Refusal::Busy))
 }
 
+/// The signed history of one place at a captured head.
+struct CapturedLanes<'a> {
+    head: &'a rtdb_database::read_capture::UnopenedHead,
+    table: &'a TableRef,
+    place: &'a [u8],
+}
+
+#[async_trait::async_trait]
+impl LaneHistory for CapturedLanes<'_> {
+    async fn newest_work(
+        &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
+    ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
+        self.head.newest_lane_work(self.table, self.place, key, lane, observed)
+    }
+}
+
 /// Converts one exact keyed wake at the committed head. True consumes the old invitation.
 pub async fn convert_reaction_due(
     registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, due: &EventTimer,
@@ -611,9 +628,7 @@ pub async fn convert_reaction_due(
         let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
         let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
         let at = head.cut().basis.version();
-        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane, observed| {
-            head.newest_lane_work(&named.row.table, place, key, lane, observed)
-        }).await? else { return Ok(true); };
+        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, &CapturedLanes { head: &head, table: &named.row.table, place }).await? else { return Ok(true); };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
         for successor in &converted.armed {
             arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-reaction-conversion").await?;
