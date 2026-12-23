@@ -38,7 +38,9 @@
     "proof::ending::ended": "rust/crates/value/src/ending.rs",
     "proof::laws::a_stopped_write_is_never_told_as_not_applied": "verification/verus/outcome/laws.rs",
     "proof::laws::a_stopped_read_is_never_told_as_applied": "verification/verus/outcome/laws.rs",
-    "proof::laws::the_reason_and_the_effect_do_not_mix": "verification/verus/outcome/laws.rs"
+    "proof::laws::the_reason_and_the_effect_do_not_mix": "verification/verus/outcome/laws.rs",
+    "proof::ending::first_limit": "rust/crates/value/src/ending.rs",
+    "proof::laws::no_call_outlasts_a_limit": "verification/verus/outcome/laws.rs"
   },
   "controls": {
     "fault_read_as_refusal": {
@@ -249,6 +251,23 @@
         {
           "file": "rust/crates/value/src/ending.rs",
           "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_longer_limit_ends_a_call": {
+      "defect": "A call that states a deadline runs past the statement time of the node.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "            if statement < call {",
+          "replace": "            if statement > call {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ending.rs",
+          "function": "first_limit",
           "category": "postcondition not satisfied"
         }
       ]

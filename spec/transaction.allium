@@ -261,6 +261,9 @@
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- Data RPCs parse x-bijection-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
 -- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
+-- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
+-- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
+-- An answer that always has its next part ready ends there as well.
 -- The admission ends such a call at its deadline: it drops the handler or the rest of the answer stream, and the work the call started elsewhere is cancelled with it.
 -- A call that ends at its deadline answers DEADLINE_EXCEEDED with its typed error, before the transport can answer a bare CANCELLED.
 -- A call that can change something and ends at its deadline inside its service answers MAY_HAVE_APPLIED: a native Transact whose deadline passes leaves its retry key unsettled, and the caller asks TxStatus with the key or sends the same request again.

@@ -57,6 +57,14 @@ pub struct Ending {
     pub effect: OutcomeEffect,
 }
 
+/// When a call ends if nothing else ends it: which limit, and how long after its arrival.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Limit {
+    pub stop: Stop,
+    pub after_ns: u64,
+}
+
 impl WriteState {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -88,6 +96,34 @@ pub fn ended(stop: Stop, write: WriteState) -> Ending {
     Ending { reason, effect: write.effect() }
 }
 
+/// The limit that ends a call first. Both count from its arrival, `None` is no limit, and the caller's own deadline is
+/// named where they are equal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (statement_ns is None && call_ns is None),
+        out matches Some(limit) ==> {
+            &&& statement_ns matches Some(statement) ==> limit.after_ns <= statement
+            &&& call_ns matches Some(call) ==> limit.after_ns <= call
+            &&& limit.stop is StatementTime || limit.stop is CallDeadline
+            &&& limit.stop is StatementTime ==> statement_ns == Some(limit.after_ns) && call_ns != Some(limit.after_ns)
+            &&& limit.stop is CallDeadline ==> call_ns == Some(limit.after_ns)
+        },
+))]
+pub fn first_limit(statement_ns: Option<u64>, call_ns: Option<u64>) -> Option<Limit> {
+    match (statement_ns, call_ns) {
+        (None, None) => None,
+        (Some(after_ns), None) => Some(Limit { stop: Stop::StatementTime, after_ns }),
+        (None, Some(after_ns)) => Some(Limit { stop: Stop::CallDeadline, after_ns }),
+        (Some(statement), Some(call)) => {
+            if statement < call {
+                Some(Limit { stop: Stop::StatementTime, after_ns: statement })
+            } else {
+                Some(Limit { stop: Stop::CallDeadline, after_ns: call })
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +141,14 @@ mod tests {
                 assert_eq!(ended(stop, write).reason, ended(stop, WriteState::Reads).reason);
             }
         }
+    }
+
+    #[test]
+    fn the_shorter_limit_ends_a_call() {
+        assert_eq!(first_limit(None, None), None);
+        assert_eq!(first_limit(Some(5), None), Some(Limit { stop: Stop::StatementTime, after_ns: 5 }));
+        assert_eq!(first_limit(Some(5), Some(9)), Some(Limit { stop: Stop::StatementTime, after_ns: 5 }));
+        assert_eq!(first_limit(Some(9), Some(5)), Some(Limit { stop: Stop::CallDeadline, after_ns: 5 }));
+        assert_eq!(first_limit(Some(5), Some(5)), Some(Limit { stop: Stop::CallDeadline, after_ns: 5 }));
     }
 }

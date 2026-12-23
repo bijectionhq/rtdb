@@ -1,6 +1,6 @@
-//! When the caller of a gRPC call stops waiting for it, as its `grpc-timeout` states.
+//! When a gRPC call ends: at the `grpc-timeout` that its caller states, or once the node's statement time has run out.
 //!
-//! The timeout counts from the arrival of the request head. What stands in front of a service reads it once and ends
+//! Both count from the arrival of the request head. What stands in front of a service reads them once and ends
 //! the call there: the handler or the answer stream is dropped, and with it the call's admission, whose cancellation
 //! reaches the work it started elsewhere. The admission does it for the services behind it, and the router for Flight.
 //!
@@ -12,6 +12,7 @@ use std::{convert::Infallible, future::Future, pin::Pin, task::{Context, Poll}, 
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
+use rtdb_value::ending::{Stop, first_limit};
 use tokio::time::{Instant, Sleep, timeout_at};
 use tonic::{Status, body::Body};
 
@@ -27,11 +28,20 @@ pub(crate) fn arrived(mut request: http::Request<Body>) -> http::Request<Body> {
     request
 }
 
-/// The deadline of `request`; `None` when it names no timeout, or one that ends after every instant this host can name.
-pub(crate) fn of_request(request: &http::Request<Body>) -> Result<Option<Instant>, Status> {
-    let Some(timeout) = timeout(request.headers())? else { return Ok(None) };
+/// When a call ends if it has not answered, and which limit ends it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CallEnd {
+    pub at: Instant,
+    pub stop: Stop,
+}
+
+/// The end of `request`, whose statement may run for `statement_time`; `None` when nothing limits it, or only a limit
+/// that ends after every instant this host can name.
+pub(crate) fn of_request(request: &http::Request<Body>, statement_time: Option<Duration>) -> Result<Option<CallEnd>, Status> {
+    let nanos = |limit: Duration| u64::try_from(limit.as_nanos()).unwrap_or(u64::MAX);
+    let Some(limit) = first_limit(statement_time.map(nanos), timeout(request.headers())?.map(nanos)) else { return Ok(None) };
     let arrival = request.extensions().get::<Arrival>().map_or_else(Instant::now, |arrival| arrival.0);
-    Ok(arrival.checked_add(timeout))
+    Ok(arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop }))
 }
 
 fn timeout(headers: &http::HeaderMap) -> Result<Option<Duration>, Status> {
@@ -90,11 +100,12 @@ impl http_body::Body for BoundedBody {
     fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
         let this = self.get_mut();
         let Some((body, _)) = this.open.as_mut() else { return Poll::Ready(None) };
-        if let Poll::Ready(frame) = Pin::new(body).poll_frame(cx) {
-            return Poll::Ready(frame);
-        }
-        if this.timer.as_mut().poll(cx).is_pending() {
-            return Poll::Pending;
+        match Pin::new(body).poll_frame(cx) {
+            // An answer that always has its next part ready would never let the timer run.
+            Poll::Ready(Some(Ok(frame))) if frame.is_data() && Instant::now() >= this.timer.deadline() => {}
+            Poll::Ready(frame) => return Poll::Ready(frame),
+            Poll::Pending if this.timer.as_mut().poll(cx).is_pending() => return Poll::Pending,
+            Poll::Pending => {}
         }
         let Some((body, expired)) = this.open.take() else { return Poll::Ready(None) };
         drop(body);
@@ -114,7 +125,7 @@ impl http_body::Body for BoundedBody {
 #[cfg(test)]
 mod tests {
     use futures::future::poll_fn;
-    use rtdb_value::ending::{Stop, WriteState};
+    use rtdb_value::ending::WriteState;
 
     use super::*;
 
@@ -155,7 +166,30 @@ mod tests {
         let start = Instant::now();
         let request = arrived(request(&["4S"]));
         tokio::time::advance(Duration::from_secs(3)).await;
-        assert_eq!(of_request(&request).unwrap(), Some(start + Duration::from_secs(4)));
+        let end = |seconds, stop| Some(CallEnd { at: start + Duration::from_secs(seconds), stop });
+        assert_eq!(of_request(&request, None).unwrap(), end(4, Stop::CallDeadline));
+        assert_eq!(of_request(&request, Some(Duration::from_secs(2))).unwrap(), end(2, Stop::StatementTime));
+        assert_eq!(of_request(&request, Some(Duration::from_secs(9))).unwrap(), end(4, Stop::CallDeadline));
+        assert_eq!(of_request(&http::Request::new(Body::empty()), None).unwrap(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_is_always_ready_ends_at_its_deadline() {
+        struct Endless;
+        impl http_body::Body for Endless {
+            type Data = Bytes;
+            type Error = Status;
+            fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+                Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"row")))))
+            }
+        }
+        let expired = rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::StatementTime, WriteState::Reads));
+        let mut body = bounded(http::Response::new(Body::new(Endless)), Instant::now() + Duration::from_secs(1), expired).into_body();
+        assert!(next(&mut body).await.unwrap().unwrap().is_data());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        let trailers = next(&mut body).await.unwrap().unwrap().into_trailers().unwrap();
+        assert_eq!(trailers["grpc-status"], "4");
+        assert!(next(&mut body).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]

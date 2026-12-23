@@ -49,7 +49,8 @@ impl ServerDriver {
         let flight = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
-        router.register_flight(flight, RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes()));
+        let unadmitted = RequestMemory::unadmitted(self.service.memory(), self.service.request_bytes());
+        router.register_flight(flight, unadmitted, self.service.0.node.default_statement_timeout());
     }
 
     pub async fn run(self) -> Result<()> {

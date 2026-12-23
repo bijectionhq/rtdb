@@ -461,6 +461,11 @@ impl AdmittedRoutes for NativeService {
     fn write_state(path: &str) -> WriteState {
         if path == native_paths::TRANSACT { WriteState::MaybeHeld } else { WriteState::Reads }
     }
+
+    /// A change feed and the lookup of a receipt run no statement.
+    fn statement_time(&self, path: &str) -> Option<Duration> {
+        matches!(path, native_paths::QUERY | native_paths::TRANSACT).then(|| self.node().default_statement_timeout()).flatten()
+    }
 }
 
 /// The answer to a path this service does not serve.

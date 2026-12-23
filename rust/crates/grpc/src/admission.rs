@@ -9,12 +9,12 @@
 //! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped;
 //! the router ends its calls at their deadline.
 
-use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}};
+use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
 use logkeeper_contract::effects::{Tick, WallClock};
-use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
 use tokio::{sync::{OwnedSemaphorePermit, Semaphore}, time::{Instant, timeout_at}};
 use tokio_util::sync::CancellationToken;
@@ -71,6 +71,12 @@ pub trait AdmittedRoutes {
 
     /// How far the write of a call of `path` may be, once its handler had the request.
     fn write_state(path: &str) -> WriteState;
+
+    /// How long the statement of a call of `path` may run on this node; `None` for no limit, and for a call that runs no
+    /// statement, such as a watch or a feed.
+    fn statement_time(&self, _path: &str) -> Option<Duration> {
+        None
+    }
 
     /// The status of a call that was stopped with `error`, which says what its write may have done.
     fn stopped(error: Anomaly) -> Status {
@@ -384,22 +390,23 @@ where
             }
             let path = request.uri().path().to_owned();
             let refused = |status| Ok(S::refusal(&path, status).into_http());
-            let deadline = match deadline::of_request(&request) {
-                Ok(deadline) => deadline,
+            let end = match deadline::of_request(&request, inner.statement_time(&path)) {
+                Ok(end) => end,
                 Err(status) => return refused(status),
             };
-            let admitted = if deadline.is_some_and(|end| end <= Instant::now()) {
-                Err(anomaly(stopped(Stop::CallDeadline, WriteState::NotSent)))
+            let unsent = |stop| Err(anomaly(stopped(stop, WriteState::NotSent)));
+            let admitted = if let Some(end) = end.filter(|end| end.at <= Instant::now()) {
+                unsent(end.stop)
             } else {
                 let logging_in = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route);
-                match deadline {
+                match end {
                     None => logging_in.await,
-                    Some(end) => timeout_at(end, logging_in).await.unwrap_or_else(|_| Err(anomaly(stopped(Stop::CallDeadline, WriteState::NotSent)))),
+                    Some(end) => timeout_at(end.at, logging_in).await.unwrap_or_else(|_| unsent(end.stop)),
                 }
             };
             let served = match admitted {
                 Ok(Entered::Caller(mut admitted)) => {
-                    admitted.deadline = deadline.map(|end| Tick::from_std(end.into_std()));
+                    admitted.deadline = end.map(|end| Tick::from_std(end.at.into_std()));
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
                     inner.call(memory.meter(request, route == Route::Watch))
@@ -410,9 +417,9 @@ where
                 }
                 Err(status) => return refused(status),
             };
-            let Some(end) = deadline else { return served.await };
-            let expired = S::stopped(stopped(Stop::CallDeadline, S::write_state(&path)));
-            deadline::within(end, expired, served).await
+            let Some(end) = end else { return served.await };
+            let expired = S::stopped(stopped(end.stop, S::write_state(&path)));
+            deadline::within(end.at, expired, served).await
         })
     }
 }
@@ -473,6 +480,10 @@ mod tests {
 
         fn write_state(path: &str) -> WriteState {
             if path == "/t.T/Write" { WriteState::MaybeHeld } else { WriteState::Reads }
+        }
+
+        fn statement_time(&self, path: &str) -> Option<Duration> {
+            (path == "/t.T/DataRead").then_some(Duration::from_millis(200))
         }
     }
 
@@ -572,6 +583,27 @@ mod tests {
             assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
             assert_eq!(error.effect(), effect, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_statement_ends_at_the_shorter_of_its_time_and_the_deadline_of_its_call() {
+        let mut service = layer().await.admit(Probe);
+        for (timeout, code) in [(None, crate::errors::STATEMENT_TIMEOUT), (Some("30S"), crate::errors::STATEMENT_TIMEOUT), (Some("50m"), crate::errors::STATUS_DEADLINE_EXCEEDED)] {
+            let mut hanging = request("/t.T/DataRead", false, ConnectionProof::Anonymous);
+            if let Some(timeout) = timeout {
+                hanging.headers_mut().insert(deadline::GRPC_TIMEOUT_HEADER, timeout.parse().unwrap());
+            }
+            hanging.headers_mut().insert("x-hang", "1".parse().unwrap());
+            let status = Status::from_header_map(service.call(hanging).await.unwrap().headers()).unwrap();
+            assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
+            assert_eq!(status.message(), stopped_message(&code));
+        }
+    }
+
+    fn stopped_message(code: &rtdb_value::error::Code) -> String {
+        use rtdb_value::ending::Stop;
+        let stop = if *code == crate::errors::STATEMENT_TIMEOUT { Stop::StatementTime } else { Stop::CallDeadline };
+        anomaly(stopped(stop, WriteState::Reads)).message().to_owned()
     }
 
     #[tokio::test]

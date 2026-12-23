@@ -88,4 +88,19 @@ fn the_reason_and_the_effect_do_not_mix(stop: Stop, other: Stop, write: WriteSta
     assert(first.effect == third.effect);
 }
 
+/// A call has no limit exactly when neither is set, and otherwise outlasts neither.
+fn no_call_outlasts_a_limit(statement_ns: Option<u64>, call_ns: Option<u64>)
+{
+    match first_limit(statement_ns, call_ns) {
+        None => assert(statement_ns is None && call_ns is None),
+        Some(limit) => {
+            assert(forall|end: u64| statement_ns == Some(end) || call_ns == Some(end) ==> limit.after_ns <= end);
+            let ending = ended(limit.stop, WriteState::Reads);
+            assert(ending.reason is StatementTimeout ==> statement_ns == Some(limit.after_ns));
+            assert(ending.reason is DeadlineExceeded ==> call_ns == Some(limit.after_ns));
+            assert(!(ending.reason is Cancelled));
+        }
+    }
+}
+
 }

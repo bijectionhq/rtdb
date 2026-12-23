@@ -246,8 +246,11 @@ impl Node {
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
     pub fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
-    /// The statement timeout a session opens with, from the node's configuration.
-    pub(crate) fn default_statement_timeout(&self) -> Option<std::time::Duration> { self.factory.options.statement_timeout }
+    /// The statement timeout from the node's configuration: a session opens with it, and it ends each Flight SQL and
+    /// native statement. `None` is no limit.
+    pub fn default_statement_timeout(&self) -> Option<std::time::Duration> {
+        self.factory.options.statement_timeout.filter(|timeout| !timeout.is_zero())
+    }
     pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_contract::effects::Entropy>> { self.factory.entropy.clone() }
 
     /// Opens a session on `database` for `principal`, served by this node's placement of it.
