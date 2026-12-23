@@ -15,6 +15,37 @@
 - A build with a changed schema for an existing family cannot open a database that admitted the earlier one.
 - `spec/rtdb.allium` and `spec/control-plane.allium` (`AnalyticalReaderRole`) say the same and point here. A change that builds the proposal updates both.
 
+## What changed schemas have cost since 2026-12-16
+
+The id of a family is the digest of its message file and of every file that it imports.
+So one changed field gives a new id to each family whose file imports it.
+A head states the ids that its database admitted, and a build that has another id for one of them refuses the head before it reads anything else (`BehindSchema`).
+
+**Every database that a writer opened with a build older than `db9b5d302f` (2026-12-23, 03:58) refuses to open.**
+That commit is the last one that changed a family which each opening admits. It follows `df7b596383`, the last change of `registers.proto`.
+A database that was created and never opened by a writer has admitted nothing, so these ids do not refuse it.
+A lazy family is admitted only by the first write that uses it.
+
+| Family | Commits, oldest first | Cost for an existing database |
+| --- | --- | --- |
+| Transaction batch | 63 in all. Alone: `512dc86671`, `23573da0f1`, `c6298e02e2`, `63c4a9a3b9`, `2003361877`, `83d1e05939`, `8b349b125d`, `fcc2d00a7d`, `b24b1c1ef6`, `03b924afa6`, `ebcd01d0ec`, `c0cbc6a50a`, `1ba17e0528`, `f77ea54097`, `16ddebde7f`, `5b934c7090`, `a6740b1ef9`, `4f30309e00`, `d0ea210ccb`, `55247c0be5`, `9d36df2601`, `66c4ba89bb`, `77578fd483`, `3dd02b9157`, `5385c6c746`, `9446e911c4`, `86856b4425`. Also each commit below on registers, catalog, retention, forks, series and owner counters, whose messages it imports. | Every database that a writer of an older build opened refuses to open. |
+| Registers of a head (cut, witness, lineage, definitions, retention, erasure, catalog), table definitions, scoped hold edit | 29 in all. Own: `53aca815f5`, `17886b8443`, `d0f7383176`, `895fa8bdb7`, `29a238e819`, `7bba80d564`, `b7e37e9957`, `a427cafc72`, `6904adf5f1`, `2ead2b8d03`, `9e5d652122`, `df7b596383`. Also each commit on catalog and retention records, which they import. | Every database that a writer of an older build opened refuses to open. |
+| Catalog publication, root publication, root covered, removed files, flush cut, dropped sketches | `51043410a1`, `7ba6056986`, `5f2783383c`, `258aca7c3b`, `7fbdb0bb70`, `a2d63f73c7`, `63d8437948`, `0378052925`, `819f894ae6`, `6a9bb130e2`, `d6fe49e85a`, `7bdffc5525`. Root covered is new in `819f894ae6`. | Every database that a writer of an older build opened refuses to open. |
+| History pin, released pin, refused pin request, window, raised floor | `5a70dca75c`, `6122922a5e`, `69158add16`, `98fe52f5a2`, `4a2a35b413`. The refused request is new in `69158add16`. | Every database that a writer of an older build opened refuses to open. |
+| Fork pinned, released, materialized; restored | `53aca815f5`, `d0f7383176`, `895fa8bdb7` | Every database that a writer of an older build opened refuses to open. |
+| Birth | `986988e1f6`, `ca4075b693`, `d70f6cbd63`, `a79c3ec982` | Every database that a writer of an older build opened refuses to open. |
+| Row address history | `af997d3ad6` | Every database that a writer of an older build opened refuses to open. |
+| Owner counter edit and snapshot (lazy) | `db9b5d302f` | By itself only a database with owner counters. The same commit changed the transaction batch, so every one. |
+| Instant series manifest and delta (lazy) | New in `42dcdce7b1`. `d63b9fb302`, `74968ebecd`, `c8019203f2`, `04ceb3ac7b`, `ab59a9cf8d`, `5dfc959146` | By itself only a database with an instant series. Each of these commits changed the transaction batch, so every one. |
+| Structural epochs (lazy) | New in `9018f8f7e4`. `17886b8443` | By itself only a database that recorded one. The commit changed the registers too, so every one. |
+| Cold archive index (lazy) | New in `b759547dcf`. `258aca7c3b`, `a2d63f73c7` | By itself only a database with a cold archive. Both commits changed the catalog records too, so every one. |
+| Decision binding (lazy) | New in `4f567cbba8`. `b55d333c28` | A database that recorded a decision binding in between refuses to open. Any other opens. |
+| Decided bound, index rows | New in `5c77eed5c3` and `35daecd105`, unchanged since | Nothing. The database opens, and older builds refuse it afterwards. |
+
+No commit costs only the tail of a log: an admission in the tail refuses the opening, as one in the root does.
+Every other family has kept its id since 2026-12-16.
+The list was made from the text of the message files at each commit, without comments, and not from built descriptors.
+
 ## Proposal
 
 **One authority.** The cell's store admission already records which commits may write, and its floor proves that an older generation can no longer append.

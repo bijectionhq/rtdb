@@ -765,7 +765,7 @@ An operator looks for objects below `data/<domain>/erase-ledger/<database>/` in 
 If there are any, and the ledger still lists no entry, put them back with their pages. The next writer then finds an entry without a mark, and puts the mark back by itself.
 If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
 If there are none, nothing shows that an entry ever existed. The incident ends with the next erase that is entered. Do not drop the database for it.
-The registers of a root carry the descriptor that they were written under, and `registers.proto` last changed on 2026-12-23. A root from before that does not open at all. So for a database that opens, a lost ledger is the likelier explanation.
+A head states the schemas that its database admitted, and `db9b5d302f` of 2026-12-23 changed one that each opening admits. A database that a writer opened with an older build does not open at all ([schema admission](schema-admission-proposal.md)). By reading, then, no database that opens can have the second explanation, and the ledger was lost. No build has shown this yet, so the incident still names both.
 
 A regional replacement whose birth root retired is not compared, because nothing shows any more which erases are its own.
 

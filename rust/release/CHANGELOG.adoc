@@ -59,6 +59,93 @@ It names each lost region whose copies an erase waited for, with the digest of t
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
 
+=== Databases of an earlier build do not open
+
+A stored record family has an id over the text of its messages, and a build opens only a database that admitted the ids that it has itself.
+Every database that a writer opened with a build older than `db9b5d302f` (2026-12-23) is refused with `BehindSchema`.
+There is no migration: start from new databases, or stay on the build that wrote the old ones.
+A later change of a stored message adds its line here.
+
+Unless a line says otherwise, the commit makes this build and each later one refuse every database that an earlier writer opened.
+Each line names the families whose id changed since 2026-12-16, oldest first:
+
+* `512dc86671`: the transaction batch.
+* `51043410a1`: the transaction batch, the registers of a head and the catalog records.
+* `23573da0f1`: the transaction batch.
+* `c6298e02e2`: the transaction batch.
+* `53aca815f5`: the transaction batch, the registers of a head and the fork and restore records.
+* `63c4a9a3b9`: the transaction batch.
+* `9018f8f7e4`: new: the structural epochs. An existing database still opens.
+* `17886b8443`: the transaction batch, the registers of a head and the structural epochs.
+* `2003361877`: the transaction batch.
+* `d0f7383176`: the transaction batch, the registers of a head and the fork and restore records.
+* `895fa8bdb7`: the transaction batch, the registers of a head and the fork and restore records.
+* `83d1e05939`: the transaction batch.
+* `7ba6056986`: the transaction batch, the registers of a head and the catalog records.
+* `b759547dcf`: new: the cold archive index. An existing database still opens.
+* `5f2783383c`: the transaction batch, the registers of a head and the catalog records.
+* `258aca7c3b`: the transaction batch, the registers of a head, the catalog records and the cold archive index.
+* `7fbdb0bb70`: the transaction batch, the registers of a head and the catalog records.
+* `5a70dca75c`: the transaction batch, the registers of a head and the retention records.
+* `a2d63f73c7`: the transaction batch, the registers of a head, the catalog records and the cold archive index.
+* `63d8437948`: the transaction batch, the registers of a head and the catalog records.
+* `8b349b125d`: the transaction batch.
+* `fcc2d00a7d`: the transaction batch.
+* `b24b1c1ef6`: the transaction batch.
+* `6122922a5e`: the transaction batch, the registers of a head and the retention records.
+* `69158add16`: the transaction batch, the registers of a head and the retention records; new: the refused pin request.
+* `98fe52f5a2`: the transaction batch, the registers of a head and the retention records.
+* `0378052925`: the transaction batch, the registers of a head and the catalog records.
+* `4a2a35b413`: the transaction batch, the registers of a head and the retention records.
+* `29a238e819`: the transaction batch and the registers of a head.
+* `42dcdce7b1`: new: the instant series. An existing database still opens.
+* `819f894ae6`: the transaction batch, the registers of a head and the catalog records; new: the covered root.
+* `6a9bb130e2`: the transaction batch, the registers of a head and the catalog records.
+* `d63b9fb302`: the transaction batch and the instant series.
+* `74968ebecd`: the transaction batch and the instant series.
+* `7bba80d564`: the transaction batch and the registers of a head.
+* `b7e37e9957`: the transaction batch and the registers of a head.
+* `a427cafc72`: the transaction batch and the registers of a head.
+* `03b924afa6`: the transaction batch.
+* `c8019203f2`: the transaction batch and the instant series.
+* `986988e1f6`: the birth record.
+* `ebcd01d0ec`: the transaction batch.
+* `04ceb3ac7b`: the transaction batch and the instant series.
+* `6904adf5f1`: the transaction batch and the registers of a head.
+* `c0cbc6a50a`: the transaction batch.
+* `1ba17e0528`: the transaction batch.
+* `f77ea54097`: the transaction batch.
+* `16ddebde7f`: the transaction batch.
+* `5b934c7090`: the transaction batch.
+* `ca4075b693`: the birth record.
+* `4f567cbba8`: new: the decision binding. An existing database still opens.
+* `a6740b1ef9`: the transaction batch.
+* `b55d333c28`: the decision binding.
+Only a database that recorded one since `4f567cbba8` is refused.
+* `4f30309e00`: the transaction batch.
+* `d70f6cbd63`: the birth record.
+* `d0ea210ccb`: the transaction batch.
+* `a79c3ec982`: the birth record.
+* `ab59a9cf8d`: the transaction batch and the instant series.
+* `55247c0be5`: the transaction batch.
+* `d6fe49e85a`: the transaction batch, the registers of a head and the catalog records.
+* `9d36df2601`: the transaction batch.
+* `af997d3ad6`: the row address history.
+* `2ead2b8d03`: the transaction batch and the registers of a head.
+* `9e5d652122`: the transaction batch and the registers of a head.
+* `66c4ba89bb`: the transaction batch.
+* `7bdffc5525`: the transaction batch, the registers of a head and the catalog records.
+* `5dfc959146`: the transaction batch and the instant series.
+* `77578fd483`: the transaction batch.
+* `3dd02b9157`: the transaction batch.
+* `5385c6c746`: the transaction batch.
+* `9446e911c4`: the transaction batch.
+* `86856b4425`: the transaction batch.
+* `df7b596383`: the transaction batch and the registers of a head.
+* `5c77eed5c3`: new: the decided bound. An existing database still opens.
+* `35daecd105`: new: the index rows. An existing database still opens.
+* `db9b5d302f`: the transaction batch and the owner counters.
+
 === `PATCH` with records of different fields, or two records of one row
 
 Until this release, `PATCH INTO t RECORDS {_id: 1, a: 1}, {_id: 2, b: 2}` stored null in `b` of row 1 and in `a` of row 2.
@@ -178,7 +265,8 @@ Predicates and series buckets are unchanged, and so is SQL, where both zeros are
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.
-This build opens the logs of such a build, but the reverse does not hold.
+This build opens the logs of such a build from `db9b5d302f` on, but the reverse does not hold.
+It refuses a database of an older one, as "Databases of an earlier build do not open" says.
 Once this build has recorded an inherited erase in a fork that holds such a commit, an earlier build refuses to open the fork with `rtdb.census/snapshot-mismatch`.
 Nothing is lost, and this build opens it again.
 Before the upgrade, decide whether you can do without a rollback for forks that use such a commit.
