@@ -24,8 +24,8 @@ use rtdb_index::router::cosine_distance;
 use crate::model::{F64, Row, Value};
 
 use super::top_k::{
-    ExactVectorCounter, MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowKey,
-    RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep,
+    ExactVectorCounter, MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowChange,
+    RankedRowKey, RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep,
 };
 
 /// Post-filter exact vector evaluation state of a single row version.
@@ -91,23 +91,6 @@ pub fn exact_cosine_distance(stored: &[crate::model::F32], query: &[f32]) -> Opt
         query.iter().copied(),
     )
     .map(F64)
-}
-
-/// One admitted row change in an exact vector watch batch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExactVectorChange<R> {
-    Upsert {
-        id: Vec<u8>,
-        place: Vec<u8>,
-        before: PriorRowState<VectorRowState>,
-        after: VectorRowState,
-        row: R,
-    },
-    Delete {
-        id: Vec<u8>,
-        place: Vec<u8>,
-        before: PriorRowState<VectorRowState>,
-    },
 }
 
 /// Result of stepping [`MaintainedExactVectorTopK`] over one consolidated commit batch.
@@ -286,7 +269,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
     /// and exact `VectorServed` (`examined`, `beyond`) counters.
     pub fn apply_batch<F>(
         &mut self,
-        changes: impl IntoIterator<Item = ExactVectorChange<R>>,
+        changes: impl IntoIterator<Item = RankedRowChange<VectorRowState, R>>,
         measure_bytes: F,
     ) -> ExactVectorStep<R>
     where
@@ -304,7 +287,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
         > = BTreeMap::new();
         for change in changes {
             match change {
-                ExactVectorChange::Upsert { id, place, before, after, row } => {
+                RankedRowChange::Upsert { id, place, before, after, row } => {
                     let key = (id, place);
                     match consolidated.get_mut(&key) {
                         Some((_, final_after)) => *final_after = Some((after, row)),
@@ -313,7 +296,7 @@ impl<R: Clone + PartialEq> MaintainedExactVectorTopK<R> {
                         }
                     }
                 }
-                ExactVectorChange::Delete { id, place, before } => {
+                RankedRowChange::Delete { id, place, before } => {
                     let key = (id, place);
                     match consolidated.get_mut(&key) {
                         Some((_, final_after)) => *final_after = None,
@@ -524,7 +507,7 @@ mod tests {
         // Filtered-out insert stays completely Quiet (does not alter examined, beyond, or top-k).
         assert_eq!(
             watch.apply_batch(
-                [ExactVectorChange::Upsert {
+                [RankedRowChange::Upsert {
                     id: b"noise".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Absent,
@@ -538,7 +521,7 @@ mod tests {
 
         // Inserting a Beyond row changes examined & beyond -> MUST emit Changed (not false Quiet!).
         match watch.apply_batch(
-            [ExactVectorChange::Upsert {
+            [RankedRowChange::Upsert {
                 id: b"far2".to_vec(),
                 place: b"p1".to_vec(),
                 before: PriorRowState::Absent,
@@ -557,7 +540,7 @@ mod tests {
 
         // Deleting "b" promotes "c" cleanly and flips truncated true -> false, updating examined 5 -> 4.
         match watch.apply_batch(
-            [ExactVectorChange::Delete {
+            [RankedRowChange::Delete {
                 id: b"b".to_vec(),
                 place: b"p1".to_vec(),
                 before: PriorRowState::Known(VectorRowState::Candidate(F64(0.0))),
@@ -629,7 +612,7 @@ mod tests {
         // Missing prior image on unseen key forces MissingPriorImage rather than forging examined!
         assert_eq!(
             watch.apply_batch(
-                [ExactVectorChange::Delete {
+                [RankedRowChange::Delete {
                     id: b"d".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Unknown,

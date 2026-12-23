@@ -33,8 +33,8 @@ use rtdb_text::{query::Query, score::Scorer};
 use crate::model::{F64, Row};
 
 use super::top_k::{
-    MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, TopKChange,
-    TopKDelta, TopKOrder, TopKStep,
+    MaintainedTopK, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey,
+    RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep,
 };
 
 /// Whether the baseline text read used exact signed-entry statistics or published epoch statistics.
@@ -131,23 +131,6 @@ pub fn analyze_text_str(
 struct StoredTextEntry<R> {
     candidate: TextCandidate,
     row: R,
-}
-
-/// One admitted row change in an exact text watch batch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExactTextChange<R> {
-    Upsert {
-        id: Vec<u8>,
-        place: Vec<u8>,
-        before: PriorRowState<TextRowAnalysis>,
-        after: TextRowAnalysis,
-        row: R,
-    },
-    Delete {
-        id: Vec<u8>,
-        place: Vec<u8>,
-        before: PriorRowState<TextRowAnalysis>,
-    },
 }
 
 /// Result of stepping [`MaintainedExactTextTopK`] over one consolidated commit batch.
@@ -318,7 +301,7 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
     /// score changes (`N`, `length`, `df`) and explicitly rebaselining when global invariants fail.
     pub fn apply_batch<F>(
         &mut self,
-        changes: impl IntoIterator<Item = ExactTextChange<R>>,
+        changes: impl IntoIterator<Item = RankedRowChange<TextRowAnalysis, R>>,
         measure_bytes: F,
     ) -> ExactTextStep<R>
     where
@@ -334,7 +317,7 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
         > = BTreeMap::new();
         for change in changes {
             match change {
-                ExactTextChange::Upsert { id, place, before, after, row } => {
+                RankedRowChange::Upsert { id, place, before, after, row } => {
                     let key = (id, place);
                     match consolidated.get_mut(&key) {
                         Some((_, final_after)) => *final_after = Some((after, row)),
@@ -343,7 +326,7 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
                         }
                     }
                 }
-                ExactTextChange::Delete { id, place, before } => {
+                RankedRowChange::Delete { id, place, before } => {
                     let key = (id, place);
                     match consolidated.get_mut(&key) {
                         Some((_, final_after)) => *final_after = None,
@@ -762,7 +745,7 @@ mod tests {
         assert!(!after_noise.matched);
 
         let step = watch.apply_batch(
-            [ExactTextChange::Upsert {
+            [RankedRowChange::Upsert {
                 id: unrelated.id.clone(),
                 place: unrelated.place.clone(),
                 before: PriorRowState::Absent,
@@ -832,7 +815,7 @@ mod tests {
         // Deleting "b" from post-filter leaves 2 entries == limit while !complete -> F13-Q12 LookaheadExhausted!
         assert_eq!(
             watch.apply_batch(
-                [ExactTextChange::Upsert {
+                [RankedRowChange::Upsert {
                     id: b"b".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Known(b_before),
@@ -875,7 +858,7 @@ mod tests {
         let u_after = analyze_text_row(&query, &terms, "body", &unrelated, filter);
         assert_eq!(
             watch2.apply_batch(
-                [ExactTextChange::Upsert {
+                [RankedRowChange::Upsert {
                     id: b"u".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Absent,
@@ -919,7 +902,7 @@ mod tests {
         let b_after = analyze_text_row(&query, &terms, "body", &new_doc, filter);
         assert_eq!(
             watch.apply_batch(
-                [ExactTextChange::Upsert {
+                [RankedRowChange::Upsert {
                     id: b"b".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Absent,
@@ -969,7 +952,7 @@ mod tests {
         let d1_hidden = doc_row("a", "p1", "report", "draft");
         let a1_hidden = analyze_text_row(&query, &terms, "body", &d1_hidden, filter);
         match watch.apply_batch(
-            [ExactTextChange::Upsert {
+            [RankedRowChange::Upsert {
                 id: b"a".to_vec(),
                 place: b"p1".to_vec(),
                 before: PriorRowState::Known(a1.clone()),
@@ -985,7 +968,7 @@ mod tests {
         // Deleting a document with a non-scoring term must return CorpusStatsDrifted, not Poisoned.
         assert_eq!(
             watch.apply_batch(
-                [ExactTextChange::Delete {
+                [RankedRowChange::Delete {
                     id: b"b".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Known(a2),
@@ -1012,7 +995,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             exact_watch.apply_batch(
-                [ExactTextChange::Upsert {
+                [RankedRowChange::Upsert {
                     id: b"a".to_vec(),
                     place: b"p1".to_vec(),
                     before: PriorRowState::Absent,

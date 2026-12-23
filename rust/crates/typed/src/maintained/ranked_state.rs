@@ -43,17 +43,17 @@ use super::{
     ranked_answer::digest,
     ranked_plan::check_window,
     text_top_k::{
-        ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextCorpusMode, TextQuery,
+        ExactTextStep, MaintainedExactTextTopK, TextCorpusMode, TextQuery,
         TextRowAnalysis, TextStatistics, TextTermSpec, analyze_text_row, score_text_candidate,
         stored_text_entry_extra_size, text_candidate_overhead_bytes,
     },
     top_k::{
         ExactVectorCounter, MaintainedTopK, PriorRowState,
-        RankedIndexVersion, RankedKey, RankedRowKey, RefillReason, TopKChange, TopKOrder, TopKStep,
+        RankedIndexVersion, RankedKey, RankedRowChange, RankedRowKey, RefillReason, TopKChange, TopKOrder, TopKStep,
         checked_entry_bytes, ranked_index_bytes,
     },
     vector_top_k::{
-        ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
+        ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
         exact_vector_state_from_stored,
     },
 };
@@ -2273,7 +2273,10 @@ impl RankedInner {
                 }
             }
             Self::Vector { leg, query_f32, retained_projection, operator } => {
-                let batch = match extract_vector_batch(leg, query_f32, retained_projection, events) {
+                let batch = match row_changes(
+                    &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
+                    |_, after, _| projected(retained_projection, after),
+                ) {
                     Ok(batch) => batch,
                     Err(reason) => {
                         operator.invalidate_with(reason);
@@ -2290,7 +2293,10 @@ impl RankedInner {
                 }
             }
             Self::Text { leg, query, terms, retained_projection, operator } => {
-                let batch = match extract_text_batch(leg, query, terms, retained_projection, events) {
+                let batch = match row_changes(
+                    &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
+                    |_, after, _| projected(retained_projection, after),
+                ) {
                     Ok(batch) => batch,
                     Err(reason) => {
                         operator.invalidate_with(reason);
@@ -2307,20 +2313,15 @@ impl RankedInner {
                 }
             }
             Self::Fused { legs, ceilings, operator } => {
-                // Share one Arc<RankedEntry<Row>> per (table, event_idx) across all same-table fused legs.
-                let mut shared_after: BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>> =
-                    BTreeMap::new();
+                let mut shared = SharedEntries::default();
                 let mut leg_batches = Vec::with_capacity(legs.len());
                 let mut any_non_empty = false;
                 for leg in legs.iter() {
                     match leg {
                         FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
-                            let batch = match extract_vector_batch_shared(
-                                leg,
-                                query_f32,
-                                retained_projection,
-                                events,
-                                &mut shared_after,
+                            let batch = match row_changes(
+                                &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
+                                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
                             ) {
                                 Ok(b) => b,
                                 Err(reason) => {
@@ -2334,13 +2335,9 @@ impl RankedInner {
                             leg_batches.push(FusedLegChange::Vector(batch));
                         }
                         FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
-                            let batch = match extract_text_batch_shared(
-                                leg,
-                                query,
-                                terms,
-                                retained_projection,
-                                events,
-                                &mut shared_after,
+                            let batch = match row_changes(
+                                &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
+                                |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
                             ) {
                                 Ok(b) => b,
                                 Err(reason) => {
@@ -2395,7 +2392,7 @@ impl RankedInner {
                 }) {
                     return Err(RefillReason::PartnerMutation);
                 }
-                let partner_changes = match extract_partner_row_batch(partner, events) {
+                let partner_changes = match partner_row_changes(partner, events) {
                     Ok(changes) => changes,
                     Err(reason) => {
                         left.invalidate_with(reason);
@@ -4140,97 +4137,6 @@ fn eval_vector_row(leg: &VectorLegSpec, query_f32: &[f32], row: &Row) -> VectorR
     exact_vector_state_from_stored(stored, query_f32, leg.within, row_matches)
 }
 
-fn extract_vector_batch(
-    leg: &VectorLegSpec,
-    query_f32: &[f32],
-    projection: &Projection,
-    events: &[RankedChangeEvent],
-) -> Result<Vec<ExactVectorChange<RankedEntry<Row>>>, RefillReason> {
-    let mut changes = Vec::new();
-    for event in events {
-        match event {
-            RankedChangeEvent::Touched { table, place }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                return Err(RefillReason::MissingPriorImage);
-            }
-            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
-                let after_in_places = leg.predicate.admits_place(&after.row.place);
-                let before_in_places: Vec<&Row> = before
-                    .iter()
-                    .filter(|prior| leg.predicate.admits_place(&prior.place))
-                    .collect();
-                if !after_in_places && before_in_places.is_empty() {
-                    continue;
-                }
-                if after_in_places {
-                    check_clear_row(&after.row)?;
-                }
-                for prior in &before_in_places {
-                    check_clear_row(prior)?;
-                }
-                if after_in_places {
-                    let after_state = eval_vector_row(leg, query_f32, &after.row);
-                    let prior_state = match before_in_places.as_slice() {
-                        [] => PriorRowState::Absent,
-                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
-                        }
-                        [prior] => {
-                            changes.push(ExactVectorChange::Delete {
-                                id: prior.id.clone(),
-                                place: prior.place.clone(),
-                                before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
-                            });
-                            PriorRowState::Absent
-                        }
-                        _ => PriorRowState::Unknown,
-                    };
-                    let projected = RankedEntry {
-                        row: projection.copy(&after.row),
-                        origin: after.origin,
-                    };
-                    changes.push(ExactVectorChange::Upsert {
-                        id: after.row.id.clone(),
-                        place: after.row.place.clone(),
-                        before: prior_state,
-                        after: after_state,
-                        row: projected,
-                    });
-                } else {
-                    for prior in before_in_places {
-                        changes.push(ExactVectorChange::Delete {
-                            id: prior.id.clone(),
-                            place: prior.place.clone(),
-                            before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
-                        });
-                    }
-                }
-            }
-            RankedChangeEvent::Delete { table, place, id, before }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                for prior in before {
-                    check_clear_row(prior)?;
-                }
-                let prior_state = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
-                    }
-                    _ => PriorRowState::Unknown,
-                };
-                changes.push(ExactVectorChange::Delete {
-                    id: id.clone(),
-                    place: place.clone(),
-                    before: prior_state,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(changes)
-}
-
 fn eval_text_row(
     leg: &TextLegSpec,
     query: &TextQuery,
@@ -4238,293 +4144,6 @@ fn eval_text_row(
     row: &Row,
 ) -> TextRowAnalysis {
     analyze_text_row(query, terms, &leg.column, row, |r| leg.predicate.matches(r))
-}
-
-fn extract_text_batch(
-    leg: &TextLegSpec,
-    query: &TextQuery,
-    terms: &[TextTermSpec],
-    projection: &Projection,
-    events: &[RankedChangeEvent],
-) -> Result<Vec<ExactTextChange<RankedEntry<Row>>>, RefillReason> {
-    let mut changes = Vec::new();
-    for event in events {
-        match event {
-            RankedChangeEvent::Touched { table, place }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                return Err(RefillReason::MissingPriorImage);
-            }
-            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
-                let after_in_places = leg.predicate.admits_place(&after.row.place);
-                let before_in_places: Vec<&Row> = before
-                    .iter()
-                    .filter(|prior| leg.predicate.admits_place(&prior.place))
-                    .collect();
-                if !after_in_places && before_in_places.is_empty() {
-                    continue;
-                }
-                if after_in_places {
-                    check_clear_row(&after.row)?;
-                }
-                for prior in &before_in_places {
-                    check_clear_row(prior)?;
-                }
-                if after_in_places {
-                    let after_analysis = eval_text_row(leg, query, terms, &after.row);
-                    let prior_state = match before_in_places.as_slice() {
-                        [] => PriorRowState::Absent,
-                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_text_row(leg, query, terms, prior))
-                        }
-                        [prior] => {
-                            changes.push(ExactTextChange::Delete {
-                                id: prior.id.clone(),
-                                place: prior.place.clone(),
-                                before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
-                            });
-                            PriorRowState::Absent
-                        }
-                        _ => PriorRowState::Unknown,
-                    };
-                    let projected = RankedEntry {
-                        row: projection.copy(&after.row),
-                        origin: after.origin,
-                    };
-                    changes.push(ExactTextChange::Upsert {
-                        id: after.row.id.clone(),
-                        place: after.row.place.clone(),
-                        before: prior_state,
-                        after: after_analysis,
-                        row: projected,
-                    });
-                } else {
-                    for prior in before_in_places {
-                        changes.push(ExactTextChange::Delete {
-                            id: prior.id.clone(),
-                            place: prior.place.clone(),
-                            before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
-                        });
-                    }
-                }
-            }
-            RankedChangeEvent::Delete { table, place, id, before }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                for prior in before {
-                    check_clear_row(prior)?;
-                }
-                let prior_state = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_text_row(leg, query, terms, prior))
-                    }
-                    _ => PriorRowState::Unknown,
-                };
-                changes.push(ExactTextChange::Delete {
-                    id: id.clone(),
-                    place: place.clone(),
-                    before: prior_state,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(changes)
-}
-
-fn extract_vector_batch_shared(
-    leg: &VectorLegSpec,
-    query_f32: &[f32],
-    retained_projection: &Projection,
-    events: &[RankedChangeEvent],
-    shared_after: &mut BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>>,
-) -> Result<Vec<ExactVectorChange<Arc<RankedEntry<Row>>>>, RefillReason> {
-    let mut changes = Vec::new();
-    for (event_idx, event) in events.iter().enumerate() {
-        match event {
-            RankedChangeEvent::Touched { table, place }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                return Err(RefillReason::MissingPriorImage);
-            }
-            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
-                let after_in_places = leg.predicate.admits_place(&after.row.place);
-                let before_in_places: Vec<&Row> = before
-                    .iter()
-                    .filter(|prior| leg.predicate.admits_place(&prior.place))
-                    .collect();
-                if !after_in_places && before_in_places.is_empty() {
-                    continue;
-                }
-                if after_in_places {
-                    check_clear_row(&after.row)?;
-                }
-                for prior in &before_in_places {
-                    check_clear_row(prior)?;
-                }
-                if after_in_places {
-                    let after_state = eval_vector_row(leg, query_f32, &after.row);
-                    let prior_state = match before_in_places.as_slice() {
-                        [] => PriorRowState::Absent,
-                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
-                        }
-                        [prior] => {
-                            changes.push(ExactVectorChange::Delete {
-                                id: prior.id.clone(),
-                                place: prior.place.clone(),
-                                before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
-                            });
-                            PriorRowState::Absent
-                        }
-                        _ => PriorRowState::Unknown,
-                    };
-                    let projected = shared_after
-                        .entry((table.clone(), event_idx))
-                        .or_insert_with(|| {
-                            Arc::new(RankedEntry {
-                                row: retained_projection.copy(&after.row),
-                                origin: after.origin,
-                            })
-                        })
-                        .clone();
-                    changes.push(ExactVectorChange::Upsert {
-                        id: after.row.id.clone(),
-                        place: after.row.place.clone(),
-                        before: prior_state,
-                        after: after_state,
-                        row: projected,
-                    });
-                } else {
-                    for prior in before_in_places {
-                        changes.push(ExactVectorChange::Delete {
-                            id: prior.id.clone(),
-                            place: prior.place.clone(),
-                            before: PriorRowState::Known(eval_vector_row(leg, query_f32, prior)),
-                        });
-                    }
-                }
-            }
-            RankedChangeEvent::Delete { table, place, id, before }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                for prior in before {
-                    check_clear_row(prior)?;
-                }
-                let prior_state = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_vector_row(leg, query_f32, prior))
-                    }
-                    _ => PriorRowState::Unknown,
-                };
-                changes.push(ExactVectorChange::Delete {
-                    id: id.clone(),
-                    place: place.clone(),
-                    before: prior_state,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(changes)
-}
-
-fn extract_text_batch_shared(
-    leg: &TextLegSpec,
-    query: &TextQuery,
-    terms: &[TextTermSpec],
-    retained_projection: &Projection,
-    events: &[RankedChangeEvent],
-    shared_after: &mut BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>>,
-) -> Result<Vec<ExactTextChange<Arc<RankedEntry<Row>>>>, RefillReason> {
-    let mut changes = Vec::new();
-    for (event_idx, event) in events.iter().enumerate() {
-        match event {
-            RankedChangeEvent::Touched { table, place }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                return Err(RefillReason::MissingPriorImage);
-            }
-            RankedChangeEvent::Put { table, after, before } if *table == leg.predicate.table => {
-                let after_in_places = leg.predicate.admits_place(&after.row.place);
-                let before_in_places: Vec<&Row> = before
-                    .iter()
-                    .filter(|prior| leg.predicate.admits_place(&prior.place))
-                    .collect();
-                if !after_in_places && before_in_places.is_empty() {
-                    continue;
-                }
-                if after_in_places {
-                    check_clear_row(&after.row)?;
-                }
-                for prior in &before_in_places {
-                    check_clear_row(prior)?;
-                }
-                if after_in_places {
-                    let after_analysis = eval_text_row(leg, query, terms, &after.row);
-                    let prior_state = match before_in_places.as_slice() {
-                        [] => PriorRowState::Absent,
-                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_text_row(leg, query, terms, prior))
-                        }
-                        [prior] => {
-                            changes.push(ExactTextChange::Delete {
-                                id: prior.id.clone(),
-                                place: prior.place.clone(),
-                                before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
-                            });
-                            PriorRowState::Absent
-                        }
-                        _ => PriorRowState::Unknown,
-                    };
-                    let projected = shared_after
-                        .entry((table.clone(), event_idx))
-                        .or_insert_with(|| {
-                            Arc::new(RankedEntry {
-                                row: retained_projection.copy(&after.row),
-                                origin: after.origin,
-                            })
-                        })
-                        .clone();
-                    changes.push(ExactTextChange::Upsert {
-                        id: after.row.id.clone(),
-                        place: after.row.place.clone(),
-                        before: prior_state,
-                        after: after_analysis,
-                        row: projected,
-                    });
-                } else {
-                    for prior in before_in_places {
-                        changes.push(ExactTextChange::Delete {
-                            id: prior.id.clone(),
-                            place: prior.place.clone(),
-                            before: PriorRowState::Known(eval_text_row(leg, query, terms, prior)),
-                        });
-                    }
-                }
-            }
-            RankedChangeEvent::Delete { table, place, id, before }
-                if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-            {
-                for prior in before {
-                    check_clear_row(prior)?;
-                }
-                let prior_state = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_text_row(leg, query, terms, prior))
-                    }
-                    _ => PriorRowState::Unknown,
-                };
-                changes.push(ExactTextChange::Delete {
-                    id: id.clone(),
-                    place: place.clone(),
-                    before: prior_state,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(changes)
 }
 
 fn check_fused_ceilings(
@@ -4544,98 +4163,106 @@ fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<Val
     partner.right_key(row)
 }
 
-fn extract_partner_row_batch(
-    partner: &JoinedPartnerSpec,
+/// What `events` do to the rows that `predicate` covers, in order. `state` is what a watch keeps of a row version, and `kept` is
+/// what it stores of the row that the event at an ordinal leaves. A prior row is known only from its own image: a put over
+/// another address deletes that one, and several priors or none that fits leave the state unknown.
+fn row_changes<S, R>(
+    predicate: &Predicate,
     events: &[RankedChangeEvent],
-) -> Result<Vec<JoinedPartnerRowChange<Arc<RankedEntry<Row>>>>, RefillReason> {
+    state: impl Fn(&Row) -> Result<S, RefillReason>,
+    mut kept: impl FnMut(usize, &RankedEntry<Row>, &S) -> R,
+) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
+    let known = |prior: &Row| -> Result<_, RefillReason> { Ok(PriorRowState::Known(state(prior)?)) };
     let mut changes = Vec::new();
-    for event in events {
+    for (ordinal, event) in events.iter().enumerate() {
         match event {
-            RankedChangeEvent::Touched { table, place }
-                if *table == partner.predicate.table && partner.predicate.admits_place(place) =>
-            {
+            RankedChangeEvent::Touched { table, place } if *table == predicate.table && predicate.admits_place(place) => {
                 return Err(RefillReason::MissingPriorImage);
             }
-            RankedChangeEvent::Put { table, after, before }
-                if *table == partner.predicate.table =>
-            {
-                let after_in_places = partner.predicate.admits_place(&after.row.place);
-                let before_in_places: Vec<&Row> = before
-                    .iter()
-                    .filter(|prior| partner.predicate.admits_place(&prior.place))
-                    .collect();
-                if !after_in_places && before_in_places.is_empty() {
-                    continue;
-                }
-                if after_in_places {
+            RankedChangeEvent::Put { table, after, before } if *table == predicate.table => {
+                let priors: Vec<&Row> = before.iter().filter(|prior| predicate.admits_place(&prior.place)).collect();
+                let covered = predicate.admits_place(&after.row.place);
+                if covered {
                     check_clear_row(&after.row)?;
                 }
-                for prior in &before_in_places {
+                for prior in &priors {
                     check_clear_row(prior)?;
                 }
-                if after_in_places {
-                    let row_key = (after.row.id.clone(), after.row.place.clone());
-                    let after_payload = eval_partner_key(partner, &after.row)?.map(|join_key| {
-                        let keyset = Keyset::of_page(&partner.right_order, &after.row, true, false);
-                        let stored = if shows_right(partner.mode) {
-                            PartnerStored::Row(Arc::new(RankedEntry {
-                                row: partner.project.copy(&after.row),
-                                origin: after.origin.clone(),
-                            }))
-                        } else {
-                            PartnerStored::Marker
-                        };
-                        (join_key, keyset, stored)
-                    });
-                    let prior_state = match before_in_places.as_slice() {
-                        [] => PriorRowState::Absent,
-                        [prior] if prior.place == after.row.place && prior.id == after.row.id => {
-                            PriorRowState::Known(eval_partner_key(partner, prior)?)
-                        }
-                        [prior] => {
-                            changes.push(JoinedPartnerRowChange::Delete {
-                                key: (prior.id.clone(), prior.place.clone()),
-                                before: PriorRowState::Known(eval_partner_key(partner, prior)?),
-                            });
-                            PriorRowState::Absent
-                        }
-                        _ => PriorRowState::Unknown,
-                    };
-                    changes.push(JoinedPartnerRowChange::Upsert {
-                        key: row_key,
-                        before: prior_state,
-                        after: after_payload,
-                    });
-                } else {
-                    for prior in before_in_places {
-                        changes.push(JoinedPartnerRowChange::Delete {
-                            key: (prior.id.clone(), prior.place.clone()),
-                            before: PriorRowState::Known(eval_partner_key(partner, prior)?),
-                        });
+                if !covered {
+                    for prior in priors {
+                        let before = known(prior)?;
+                        changes.push(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before });
                     }
+                    continue;
                 }
+                let next = state(&after.row)?;
+                let before = match priors.as_slice() {
+                    [] => PriorRowState::Absent,
+                    [prior] if prior.place == after.row.place && prior.id == after.row.id => known(prior)?,
+                    [prior] => {
+                        let before = known(prior)?;
+                        changes.push(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before });
+                        PriorRowState::Absent
+                    }
+                    _ => PriorRowState::Unknown,
+                };
+                let row = kept(ordinal, after, &next);
+                changes.push(RankedRowChange::Upsert {
+                    id: after.row.id.clone(), place: after.row.place.clone(), before, after: next, row,
+                });
             }
             RankedChangeEvent::Delete { table, place, id, before }
-                if *table == partner.predicate.table && partner.predicate.admits_place(place) =>
+                if *table == predicate.table && predicate.admits_place(place) =>
             {
                 for prior in before {
                     check_clear_row(prior)?;
                 }
-                let prior_state = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => {
-                        PriorRowState::Known(eval_partner_key(partner, prior)?)
-                    }
+                let before = match before.as_slice() {
+                    [prior] if &prior.place == place && &prior.id == id => known(prior)?,
                     _ => PriorRowState::Unknown,
                 };
-                changes.push(JoinedPartnerRowChange::Delete {
-                    key: (id.clone(), place.clone()),
-                    before: prior_state,
-                });
+                changes.push(RankedRowChange::Delete { id: id.clone(), place: place.clone(), before });
             }
             _ => {}
         }
     }
     Ok(changes)
+}
+
+/// The entry that a watch stores of a row it covers.
+fn projected(projection: &Projection, after: &RankedEntry<Row>) -> RankedEntry<Row> {
+    RankedEntry { row: projection.copy(&after.row), origin: after.origin }
+}
+
+/// One entry for each row that several legs of a fused watch over one table store.
+#[derive(Default)]
+struct SharedEntries(BTreeMap<(TableName, usize), Arc<RankedEntry<Row>>>);
+
+impl SharedEntries {
+    fn entry(&mut self, table: &TableName, ordinal: usize, projection: &Projection, after: &RankedEntry<Row>) -> Arc<RankedEntry<Row>> {
+        self.0.entry((table.clone(), ordinal)).or_insert_with(|| Arc::new(projected(projection, after))).clone()
+    }
+}
+
+fn partner_row_changes(
+    partner: &JoinedPartnerSpec, events: &[RankedChangeEvent],
+) -> Result<Vec<JoinedPartnerRowChange<Arc<RankedEntry<Row>>>>, RefillReason> {
+    let changes = row_changes(&partner.predicate, events, |row| eval_partner_key(partner, row), |_, after, key| {
+        key.is_some().then(|| {
+            let stored = if shows_right(partner.mode) {
+                PartnerStored::Row(Arc::new(projected(&partner.project, after)))
+            } else {
+                PartnerStored::Marker
+            };
+            (Keyset::of_page(&partner.right_order, &after.row, true, false), stored)
+        })
+    })?;
+    Ok(changes.into_iter().map(|change| match change {
+        RankedRowChange::Upsert { id, place, before, after, row } => JoinedPartnerRowChange::Upsert {
+            key: (id, place), before, after: after.zip(row).map(|(key, (keyset, stored))| (key, keyset, stored)),
+        },
+        RankedRowChange::Delete { id, place, before } => JoinedPartnerRowChange::Delete { key: (id, place), before },
+    }).collect())
 }
 
 // ── Canonical answer fingerprinting, which clones no row ─────────────────────

@@ -51,17 +51,17 @@ pub use relational::{
     RelationNodeSpec, RelationSpec,
 };
 pub use text_top_k::{
-    ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,
+    ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,
     TextCorpusMode, TextQuery, TextRowAnalysis, TextStatistics, TextTermSpec, analyze_text_row,
     analyze_text_str,
 };
 pub use top_k::{
     ExactVectorCounter, MAX_MAINTAINED_TOP_K, MaintainedTopK, PriorRowState, RankedIndexVersion,
-    RankedKey, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RankedRowKey,
+    RankedKey, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RankedRowChange, RankedRowKey,
     RefillReason, TopKChange, TopKDelta, TopKOrder, TopKStep, classify_ranked_maintenance,
 };
 pub use vector_top_k::{
-    ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
+    ExactVectorStep, MaintainedExactVectorTopK, VectorRowState,
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 

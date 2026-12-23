@@ -84,6 +84,23 @@ pub enum PriorRowState<T> {
     Unknown,
 }
 
+/// One admitted row change of a ranked watch. `S` is what the watch judges a row version by, and `R` what it stores of the row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RankedRowChange<S, R> {
+    Upsert {
+        id: Vec<u8>,
+        place: Vec<u8>,
+        before: PriorRowState<S>,
+        after: S,
+        row: R,
+    },
+    Delete {
+        id: Vec<u8>,
+        place: Vec<u8>,
+        before: PriorRowState<S>,
+    },
+}
+
 impl std::fmt::Display for RefillReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Maintained top-k requires refill: {self:?}")

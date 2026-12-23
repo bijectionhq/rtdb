@@ -36,11 +36,11 @@ pub use super::joined_page::PartnerStored;
 use super::{
     byte_sums::{sum_bytes, times},
     joined_page::{JoinedPage, Partners, page},
-    text_top_k::{ExactTextChange, ExactTextStep, MaintainedExactTextTopK},
+    text_top_k::{ExactTextStep, MaintainedExactTextTopK, TextRowAnalysis},
     top_k::{
-        ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, ranked_index_bytes,
+        ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey, RefillReason, ranked_index_bytes,
     },
-    vector_top_k::{ExactVectorChange, ExactVectorStep, MaintainedExactVectorTopK},
+    vector_top_k::{ExactVectorStep, MaintainedExactVectorTopK, VectorRowState},
 };
 
 /// One leg inside [`MaintainedExactFusedTopK`]: either an exact vector or exact text operator.
@@ -124,8 +124,8 @@ pub struct FusedLeg<R> {
 
 /// Per-leg changes supplied to [`MaintainedExactFusedTopK::apply_batch`].
 pub enum FusedLegChange<R> {
-    Vector(Vec<ExactVectorChange<R>>),
-    Text(Vec<ExactTextChange<R>>),
+    Vector(Vec<RankedRowChange<VectorRowState, R>>),
+    Text(Vec<RankedRowChange<TextRowAnalysis, R>>),
 }
 
 /// One ranked entry in a fused top-`limit` snapshot, ordered by `RankOrder::Fused`.
@@ -1223,7 +1223,7 @@ mod tests {
     use crate::maintained::text_top_k::{
         TextCorpusMode, TextTermSpec, analyze_text_row,
     };
-    use crate::maintained::vector_top_k::{VectorRowState, exact_cosine_distance};
+    use crate::maintained::vector_top_k::exact_cosine_distance;
     use crate::model::{F32, Row, ValidTime};
     use rtdb_text::{Analyzer, query::Query, score::stability::TextStatistics};
 
@@ -1366,14 +1366,14 @@ mod tests {
         let c_text = analyze_text_row(&query_text, &terms, "body", &c, |_| true);
         let step = fused.apply_batch(
             vec![
-                FusedLegChange::Vector(vec![ExactVectorChange::Upsert {
+                FusedLegChange::Vector(vec![RankedRowChange::Upsert {
                     id: c.id.clone(),
                     place: c.place.clone(),
                     before: PriorRowState::Absent,
                     after: VectorRowState::Candidate(F64(0.0)),
                     row: c.clone(),
                 }]),
-                FusedLegChange::Text(vec![ExactTextChange::Upsert {
+                FusedLegChange::Text(vec![RankedRowChange::Upsert {
                     id: c.id.clone(),
                     place: c.place.clone(),
                     before: PriorRowState::Absent,
@@ -1519,7 +1519,7 @@ mod tests {
         let edited = mk_doc("a", "p1", "edited", Some(&[1.0, 0.0]));
         let step = fused.apply_batch(
             vec![
-                FusedLegChange::Vector(vec![ExactVectorChange::Upsert {
+                FusedLegChange::Vector(vec![RankedRowChange::Upsert {
                     id: a.id.clone(),
                     place: a.place.clone(),
                     before: PriorRowState::Known(VectorRowState::Candidate(F64(0.0))),
