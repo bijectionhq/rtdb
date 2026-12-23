@@ -27,7 +27,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, surviving_slices, names_series},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
@@ -414,8 +414,17 @@ impl ExactSizeIterator for EventIter<'_> {
 #[derive(Clone)]
 struct HistorySlot {
     event: Arc<Event>,
-    /// Valid-time envelope of the Fenwick block ending at this slot (one-based).
-    envelope: ValidTime,
+    /// The envelope of the block that ends at this slot.
+    envelope: (i64, i64),
+}
+
+impl envelope::Enveloped for EventList {
+    fn block(&self, at: usize) -> ((i64, i64), (i64, i64)) {
+        match &self.slots {
+            EventSlots::Many(slots) => (span(slots[at].event.valid), slots[at].envelope),
+            _ => (span(self[at].valid), span(self[at].valid)),
+        }
+    }
 }
 
 impl EventList {
@@ -446,73 +455,26 @@ impl EventList {
         }
     }
 
-    fn block_start(end: usize) -> usize { end & (end - 1) }
-
     fn push(&mut self, event: Event) {
+        let envelope = envelope::appended(self, self.len(), span(event.valid));
+        let slot = HistorySlot { event: Arc::new(event), envelope };
         match &mut self.slots {
-            EventSlots::Empty => {
-                self.slots = EventSlots::Single(Arc::new(event));
-            }
+            EventSlots::Empty => self.slots = EventSlots::Single(slot.event),
             EventSlots::Single(first) => {
-                let first_event = Arc::clone(first);
-                let older = first_event.valid;
-                let mut envelope = event.valid;
-                envelope.from = envelope.from.min(older.from);
-                envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
-                let mut vec = imbl::Vector::new();
-                vec.push_back(HistorySlot { event: first_event, envelope: older });
-                vec.push_back(HistorySlot { event: Arc::new(event), envelope });
-                self.slots = EventSlots::Many(Arc::new(vec));
+                let older = HistorySlot { envelope: span(first.valid), event: Arc::clone(first) };
+                self.slots = EventSlots::Many(Arc::new([older, slot].into_iter().collect()));
             }
-            EventSlots::Many(slots) => {
-                let mut envelope = event.valid;
-                let mut end = slots.len();
-                let start = Self::block_start(end + 1);
-                while end > start {
-                    let older = slots[end - 1].envelope;
-                    envelope.from = envelope.from.min(older.from);
-                    envelope.to = envelope.to.zip(older.to).map(|(a, b)| a.max(b));
-                    end = Self::block_start(end);
-                }
-                Arc::make_mut(slots).push_back(HistorySlot { event: Arc::new(event), envelope });
-            }
+            EventSlots::Many(slots) => Arc::make_mut(slots).push_back(slot),
         }
     }
 
-    /// Skip a disjoint block in one step. Otherwise examine its last event and
-    /// descend through the preceding, smaller blocks in newest-first order.
+    /// Of the `than` newest versions, those that hold an instant of `[from, to)`.
     fn newest_first(&self, than: usize, from: i64, to: i64) -> impl Iterator<Item = (usize, ValidTime)> + '_ {
         let len = self.len();
-        let mut end = len;
-        let floor = end.saturating_sub(than);
+        let mut below = len;
         std::iter::from_fn(move || {
-            use rtdb_typed::changes::ScannedVersions;
-            match &self.slots {
-                EventSlots::Empty => None,
-                EventSlots::Single(event) => {
-                    if end > floor {
-                        end = 0;
-                        if ScannedVersions::meets(event.valid, from, to) {
-                            return Some((0, event.valid));
-                        }
-                    }
-                    None
-                }
-                EventSlots::Many(slots) => {
-                    while end > floor {
-                        let slot = &slots[end - 1];
-                        if !ScannedVersions::meets(slot.envelope, from, to) {
-                            end = Self::block_start(end);
-                            continue;
-                        }
-                        end -= 1;
-                        if ScannedVersions::meets(slot.event.valid, from, to) {
-                            return Some((len - end - 1, slot.event.valid));
-                        }
-                    }
-                    None
-                }
-            }
+            below = envelope::newest_meeting(self, len.saturating_sub(than), below, from, to)?;
+            Some((len - below - 1, self[below].valid))
         })
     }
 
@@ -2054,8 +2016,6 @@ impl std::io::Write for Sha256Writer {
 }
 
 fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> { decided::Identity::of(submit)?.fingerprint(cover) }
-
-fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl Event {
     fn row(&self) -> Option<&Row> {

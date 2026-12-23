@@ -18,6 +18,7 @@ mod after_erase;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
+pub mod envelope;
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -764,7 +765,7 @@ fn meeting_spans(index: &impl ValidTimeIndex, from: i64, to: i64) -> Vec<(usize,
 }
 
 /// A valid time as `(start, end)`: one without an end ends at `i64::MAX`.
-fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
+pub fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl WindowEdge {
     /// The newer version that bounds the slice, as `index` answers it.
