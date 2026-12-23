@@ -1148,6 +1148,7 @@ fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeS
     let units: Vec<&Vec<u8>> = units.iter().collect();
     open_units(&units, |unit| closing.contains(*unit), |unit| view.is_erased(unit)).map_err(|barred| match barred {
         Barred::Closed(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
+        // A refusal is part of the recorded answer, which has no place for the cause of a read that failed.
         Barred::Unread(_) => Refusal::EvidenceUnavailable,
     })
 }

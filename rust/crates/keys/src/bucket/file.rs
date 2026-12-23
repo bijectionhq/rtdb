@@ -292,7 +292,8 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// `RTDB_APPLE_SYNC=fsync` selects plain `fsync` on Apple platforms, for local development.
+/// `RTDB_APPLE_SYNC=fsync` selects plain `fsync` on Apple platforms, for local development. A command refuses an unknown value
+/// at its start (`rtdb_store_fs::AppleSync::from_setting`). Any other caller gets the stronger policy here.
 fn sync_policy() -> SyncPolicy {
     match std::env::var("RTDB_APPLE_SYNC") {
         Ok(value) if value.trim().eq_ignore_ascii_case("fsync") => SyncPolicy::Fsync,

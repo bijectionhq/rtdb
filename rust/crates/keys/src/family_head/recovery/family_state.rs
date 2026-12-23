@@ -575,7 +575,8 @@ impl FamilyHeads {
         FamilyHeader::successor(current.family().clone(), Some(current.identity()), operation, root)
     }
 
-    /// The state the committed `header` names, from the serving region or else the recovery region.
+    /// The state the committed `header` names, from the serving region or else the recovery region. Each region checks its
+    /// bytes against the root in `header`, so the fallback serves that exact state or nothing.
     pub async fn committed_state(&self, header: &FamilyHeader) -> Result<FamilyState> {
         match self.serving.state(header.family(), header.state_root()).await {
             Ok(state) => Ok(state),

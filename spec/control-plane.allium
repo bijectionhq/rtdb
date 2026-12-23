@@ -272,6 +272,7 @@
 -- The surviving operator listener authorizes the fence and import using a same-cell operator certificate and a live permit.
 -- Whole-Cell recovery shares one qualified lifecycle and one independent coverage witness.
 -- With recovery activation closed, Control returns typed unavailability for those routes.
+-- A process of a deployment that configures region recovery still starts while activation is closed, and reports at error level that no recovery runs.
 -- The fence first records Control's admitted loss decision and its partner reader expiry against exactly the expected generation; another reader expiry for the same loss is fenced.
 -- An independent authority compares the admitted loss and generation and permanently retires the source Cell's writer authority for all databases.
 -- A matching fence retry returns the committed receipt only at the exact successor generation, and an operation with changed coordinates cannot reuse it.

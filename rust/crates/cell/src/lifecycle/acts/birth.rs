@@ -348,7 +348,11 @@ impl LifecycleActs {
         match self.spend_refused_fork(child, parent).await {
             Ok(true) => fork_id_spent(child),
             Err(taken) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => taken,
-            Ok(false) | Err(_) => refused,
+            Ok(false) => refused,
+            Err(error) => {
+                tracing::warn!(%child, %parent, code = %error.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");
+                refused
+            }
         }
     }
 

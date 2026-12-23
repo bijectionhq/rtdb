@@ -60,6 +60,22 @@ pub(super) fn witness(aws: &Aws, wall: Arc<dyn WallClock>, table: &RecoveryWitne
     Ok(Arc::new(RecoveryWitness::new(registers, time)))
 }
 
+/// The activation of whole-Cell recovery, or `None` while its gate is closed. A deployment that configures recovery then
+/// runs without it, so the process says so at error level: an operator must not count on a recovery that does not run.
+fn activation(role: &'static str, configured: bool) -> Option<RecoveryActivation> {
+    let refused = match RecoveryActivation::require() {
+        Ok(active) => return Some(active),
+        Err(refused) => refused,
+    };
+    if configured {
+        tracing::error!(
+            role, code = %refused.code.name, reason = %refused,
+            "This deployment configures region recovery, but this build does not run it: no database survives the loss of its region"
+        );
+    }
+    None
+}
+
 /// A cloud node's writer enrollment and coverage read, mounted only once the recovery activation opens, and, in a Cell
 /// with `recoveryShipping`, its shipping ports: every node ships the databases whose writer seat it holds, and the one
 /// node of `recoveryShipping.pool` is the designated recovery node. `keepers` verifies this Cell's keepers' tenure
@@ -68,7 +84,7 @@ pub(super) async fn node_ports(
     bound: &Bound<'_>, cell: &CellName, key_home: &KeyHomeMedia, scope: &PoolAddress, keepers: Arc<dyn IdentityVerifier>,
 ) -> Result<Option<NodeRecoveryPorts>> {
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
-    let Ok(active) = RecoveryActivation::require() else { return Ok(None) };
+    let Some(active) = activation("node", cloud.recovery_shipping.is_some()) else { return Ok(None) };
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &cloud.recovery_witness)?;
     let cell = CellId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
@@ -108,7 +124,7 @@ pub(super) async fn node_ports(
 pub(super) fn control_ports(bound: &Bound<'_>) -> Result<Option<ControlRecoveryPorts>> {
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
     let (Some(partner), Some(shipping)) = (&cloud.recovery_partner, &cloud.recovery_shipping) else { return Ok(None) };
-    let Ok(active) = RecoveryActivation::require() else { return Ok(None) };
+    let Some(active) = activation("control", true) else { return Ok(None) };
     let active = Arc::new(active);
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &partner.source_witness)?;
     Ok(Some(ControlRecoveryPorts {

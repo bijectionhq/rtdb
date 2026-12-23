@@ -379,13 +379,7 @@ impl LogkeeperLogs {
     /// still open, so a database this node never reads again is still settled.
     pub(crate) async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) -> Result<()> {
         let revocations = self.own_claims()?;
-        let segments = match self.tier.log() {
-            Ok(log) => log as Arc<dyn logkeeper_contract::SegmentReads>,
-            Err(error) => {
-                tracing::error!(%error, "The served-log settler has no log tier; served claims are settled at the next restart");
-                return Ok(());
-            }
-        };
+        let segments: Arc<dyn logkeeper_contract::SegmentReads> = self.client()?;
         let mut desk = SettlingDesk { logs: self, revocations: revocations.as_ref(), segments };
         drive_exclusive(Settling::Pass, &mut desk, &mut SettlingStop(cancellation)).await;
         Ok(())

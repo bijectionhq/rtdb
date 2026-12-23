@@ -223,6 +223,8 @@ impl FamilyHead {
         let serving = open_checked(self.serving.as_ref(), &self.family, head).await;
         match serving {
             Ok(header) => Ok(header),
+            // Whatever the serving region answered, the recovery copy is opened against the digest that the witness selected,
+            // so the fallback serves that header or nothing. A stale state has another digest.
             Err(_) => open_checked(self.recovery.as_ref(), &self.family, head).await,
         }
     }

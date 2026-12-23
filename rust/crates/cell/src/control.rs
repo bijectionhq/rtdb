@@ -250,6 +250,8 @@ impl ControlDispatcher {
         }
     }
 
+    /// Whom to ask in `pool`, best first. Empty also while the membership of the pool is unknown: both callers then answer
+    /// that no node answered, which a retry follows, and neither takes it for a pool without members.
     async fn targets(&self, pool: &Pool, key: &str, budget: &DispatchBudget) -> Vec<WriterPeer> {
         match self.edge.resolve_dispatch(pool, key, budget).await {
             DispatchResolution::Live(targets) => targets,
