@@ -1,7 +1,7 @@
 # Moving to Logkeeper's verifier of kept evidence
 
 **These are notes for the next pin move. Nothing here is built, and the pin has not moved.**
-They were read against Logkeeper `c102c2244`.
+They were read against Logkeeper `c102c2244`, and the two traits again at `5e060e742`.
 [The proposal](logkeeper-retired-ca-proposal.md) says why the split exists, and [Which evidence still needs a former CA](ca-census-proposal.md) says what rests on an old CA.
 
 ## What changes
@@ -13,6 +13,8 @@ The new `EvidenceVerifier` judges what was kept, and may accept a retired CA for
 `SegmentReads::read_sealed` and `SignKind::Tenure` are new too and break exhaustive implementations and matches.
 
 - `EvidenceVerifier` in `deploy/src/providers/evidence.rs` implements the new trait and no longer implements `IdentityVerifier`. Its `now()` is the verifier of the live anchors alone.
+- No method of Logkeeper's `EvidenceVerifier` has a default, and `CaIdentityVerifier` does not implement it. A wrapper that forgets the list does not compile.
+- `IdentityVerifier::snapshot()` is new and has no default. See "One set of anchors for one check".
 - `PoolLog`, `DatabaseLog`, `LogkeeperLogs`, `ParentRoots`, `KeeperTenures`, `Revocations` and the provider ports hold `Arc<dyn EvidenceVerifier>`.
 - `verifier.replication()` becomes `verifier.now().replication()`. It judges no signature.
 
@@ -74,6 +76,24 @@ Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-le
 7. **The writer of a `Hot` head.** The binding is old evidence, but it decides whose advertisement a node believes now. It must be kept, or a writer with a long segment is lost at the retirement. The write access to the head register protects it.
 8. **A client that checks a reply.** The segment can be old, so the binding is kept. But here the evidence comes from the node that is under suspicion, not from a register. Whoever holds the leaked key of a retired CA and a node can show a client a whole invented segment. A client should have no list unless it reads history of that age, and it must get one apart from the replies.
 
+## One set of anchors for one check
+
+`IdentityVerifier::snapshot()` answers the verifier as it judges now, and `EvidenceVerifier::unchanging()` does the same for kept evidence.
+Logkeeper asks once for each check, so a reload in the middle of a check cannot mix two sets of trust anchors.
+`None` says that the verifier always judges alike.
+The type does not stop a verifier that can reload from answering `None`, and then the mixture is silent.
+
+We have seven implementers of `IdentityVerifier`, and six are test code with fixed keys: `None` is right for them.
+**The seventh is marked: `EvidenceVerifier` in `deploy/src/providers/evidence.rs`.**
+Today it builds its anchors once, at the start of the process, and nothing replaces them, so `None` is right at the pin move.
+Whoever lets it reload changes both answers in the same commit:
+
+- `unchanging()` returns `Some` of a verifier that holds the live anchors and the retired list of one load, and never reloads.
+- `snapshot()` on what `now()` gives returns `Some` of the live anchors of one load.
+- Live anchors and list are swapped as one value. Two swaps would let a CA be in both, or in neither, for a moment.
+
+The set of issuers already named in the process log is no part of what it judges, and a snapshot may share it.
+
 ## Where the list comes from
 
 The list is `deployment.cloud.retiredTrust`, each entry with `caPem` and `retiredAt`, and `recoveryPartner.sourceRetiredTrust` for the evidence of a source cell.
@@ -83,6 +103,15 @@ Whoever may apply the cell's deployment may change the list, the same people who
 No verb, no operator right and no Control order changes it, and none should: an entry widens what counts as proof.
 Each process reads it at its start.
 Keepers have their own list in their own configuration, so both sides change in one rollout.
+
+Logkeeper refuses at the start a list that names one CA twice, or one whose key is still live.
+A CA is its key there: a renewed certificate over the same key is the same CA.
+Our own `EvidenceVerifier::open` refuses the live key too, but not a key that is named twice, where the later time wins in silence. Add that refusal at the pin move.
+**Our Terraform checks neither before a deployment.**
+It refuses every entry today, so no node can fail for this now.
+Once entries are allowed, a wrong list would be found only by the processes that do not start.
+Terraform can compare the PEM texts of the list with each other and with `identity.ca_trust_pem`, but it cannot read a key, so it would miss two certificates over one key.
+Before the refusal goes away, `retired_ca_pem` therefore needs the text comparison as a validation, and the rollout needs a step that opens the rendered deployment with the new image before any running node is replaced.
 The refusal goes away only after the whole table above is moved and note 1 is settled.
 
 ## The limit
