@@ -1473,7 +1473,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_pressure_moves_only_into_measured_spare_capacity(self):
         for law, original, mutants in (
             ("class balancing wakes on membership changes",
-             "if changes.changed().await.is_err() { return; }", ("if std::future::pending::<bool>().await { return; }",)),
+             "if self.changes.changed().await.is_err() { Due::Over }", ("if std::future::pending::<bool>().await { Due::Over }",)),
             ("a hot database selects an open destination with spare headroom in the domain",
              "candidate_domain == domain && pressure[pool].accepts(source_load, database)",
              ("pressure[pool].accepts(source_load, database)", "candidate_domain == domain")),
@@ -1489,8 +1489,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_move_recovery_requires_the_durable_loser_and_its_due(self):
         for law, original, mutant in (
             ("due recovery proceeds independently of client replay or membership changes",
-             "recovery.tick().await;\n            let page = match self.desk.records().recover_moves_page(",
-             "std::future::pending::<()>().await;\n            let page = match self.desk.records().recover_moves_page("),
+             "self.recovery.tick().await;", "std::future::pending::<()>().await;"),
             ("due recovery releases only an admitted Move with a matching durable loser receipt",
              "record.value.planned == Some(db) && matches!(record.value.outcome,",
              "matches!(record.value.outcome,"),

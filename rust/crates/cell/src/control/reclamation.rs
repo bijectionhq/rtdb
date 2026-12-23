@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_records::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvidence};
 
 use super::*;
+use crate::passes::{Due, Job, run_job};
 
 const RECLAMATION_IDLE_INTERVAL: Duration = Duration::from_secs(30);
 const RECLAMATION_DRAIN_INTERVAL: Duration = Duration::from_secs(1);
@@ -46,6 +47,30 @@ fn next_reclamation_wait(step: &Result<bool>, was_draining: bool) -> (Duration, 
             },
             was_draining,
         ),
+    }
+}
+
+/// The reclamation of one cell between two steps.
+struct CellReclamation<'a> {
+    plane: &'a ControlPlane,
+    /// How long the last step lets the next one wait. The first step waits for nothing.
+    rest: Option<Duration>,
+    was_draining: bool,
+}
+
+impl Job for CellReclamation<'_> {
+    async fn due(&mut self) -> Due {
+        if let Some(rest) = self.rest { tokio::time::sleep(rest).await; }
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let step = self.plane.reclaim_cell_step().await;
+        if let Err(error) = &step {
+            tracing::debug!(code = %error.code, "Cell reclamation step was deferred");
+        }
+        let (rest, was_draining) = next_reclamation_wait(&step, self.was_draining);
+        (self.rest, self.was_draining) = (Some(rest), was_draining);
     }
 }
 
@@ -103,20 +128,7 @@ impl ControlPlane {
 
     /// Active Object driving bounded, restartable cell-level reclamation on Control.
     pub async fn run_reclamation(&self, cancellation: CancellationToken) {
-        cancellation
-            .run_until_cancelled(async {
-                let mut was_draining = false;
-                loop {
-                    let step = self.reclaim_cell_step().await;
-                    if let Err(error) = &step {
-                        tracing::debug!(code = %error.code, "Cell reclamation step was deferred");
-                    }
-                    let (wait, next_draining) = next_reclamation_wait(&step, was_draining);
-                    was_draining = next_draining;
-                    tokio::time::sleep(wait).await;
-                }
-            })
-            .await;
+        run_job(CellReclamation { plane: self, rest: None, was_draining: false }, cancellation.cancelled()).await;
     }
 
     /// Executes one bounded, restartable cell-level reclamation step under Control ranked leadership

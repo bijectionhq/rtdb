@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+use crate::passes::{Due, Job, run_job, ticks};
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
@@ -58,6 +59,65 @@ struct AttachScan {
     failing: BTreeMap<Db, i64>,
 }
 
+/// Balances the cell once at the start and again after each change of the membership.
+struct MembershipBalance<'a> {
+    plane: &'a ControlPlane,
+    changes: tokio::sync::watch::Receiver<()>,
+    /// The membership was looked at once.
+    seen: bool,
+    journals: BTreeMap<Pool, JournalWindow>,
+}
+
+impl Job for MembershipBalance<'_> {
+    async fn due(&mut self) -> Due {
+        if !std::mem::replace(&mut self.seen, true) { return Due::Pass; }
+        if self.changes.changed().await.is_err() { Due::Over } else { Due::Pass }
+    }
+
+    async fn pass(&mut self) {
+        if let Err(error) = self.plane.balance_cell(&mut self.journals).await {
+            tracing::debug!(code = %error.code, "The balance view was unavailable");
+        }
+    }
+}
+
+/// Where the scan of the cell's unfinished Moves stands.
+struct MoveRecovery<'a> {
+    plane: &'a ControlPlane,
+    recovery: tokio::time::Interval,
+    after: Option<String>,
+    waiting: Waiting<UnfinishedMove>,
+}
+
+impl Job for MoveRecovery<'_> {
+    async fn due(&mut self) -> Due {
+        self.recovery.tick().await;
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let plane = self.plane;
+        let page = match plane.desk.records().recover_moves_page(plane.desk.cell(), self.after.as_deref()).await {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Could not scan for unfinished Moves");
+                return;
+            }
+        };
+        let found = page.unfinished.into_iter().map(|found| (found.source.database, found));
+        let stopped = self.waiting.observe(found, page.next.is_none());
+        self.after = page.next;
+        stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |(_, found)| async move {
+            let budget = &DispatchBudget::standard(plane.dialer.monotonic());
+            let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
+            match plane.desk.resume_recorded_move(&found, now, budget).await {
+                Ok(()) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
+                Err(error) => tracing::warn!(database = %found.source.database, code = %error.code, "Could not finish a Move yet"),
+            }
+        }).await;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClassTenure {
@@ -88,54 +148,34 @@ impl ControlPlane {
     /// Active Object driven by published membership and the due time for the recovery of Moves and of fork attaches. They run
     /// beside each other: a slow recovered Move delays no balance step.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
-        cancellation.run_until_cancelled(async {
+        let work = async {
             tokio::select! {
                 () = self.balance_on_membership() => {}
                 () = self.recover_moves() => {}
                 () = self.recover_attaches() => {}
             }
-        }).await;
+        };
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {}
+            () = work => {}
+        }
     }
 
     async fn balance_on_membership(&self) {
-        let mut changes = self.membership().changes();
-        let mut journals = BTreeMap::new();
-        loop {
-            if let Err(error) = self.balance_cell(&mut journals).await {
-                tracing::debug!(code = %error.code, "The balance view was unavailable");
-            }
-            if changes.changed().await.is_err() { return; }
-        }
+        let balance = MembershipBalance {
+            plane: self, changes: self.membership().changes(), seen: false, journals: BTreeMap::new(),
+        };
+        run_job(balance, std::future::pending()).await;
     }
 
     /// Releases refused lifecycle Moves and finishes those whose control process stopped, so that no database waits for the
     /// client that ordered its Move. Every control process does this, and the steps are safe side by side.
     async fn recover_moves(&self) {
-        let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
-        recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut after = None;
-        let mut waiting = Waiting::<UnfinishedMove>::default();
-        loop {
-            recovery.tick().await;
-            let page = match self.desk.records().recover_moves_page(self.desk.cell(), after.as_deref()).await {
-                Ok(page) => page,
-                Err(error) => {
-                    tracing::warn!(code = %error.code, "Could not scan for unfinished Moves");
-                    continue;
-                }
-            };
-            let found = page.unfinished.into_iter().map(|found| (found.source.database, found));
-            let stopped = waiting.observe(found, page.next.is_none());
-            after = page.next;
-            stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |(_, found)| async move {
-                let budget = &DispatchBudget::standard(self.dialer.monotonic());
-                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                match self.desk.resume_recorded_move(&found, now, budget).await {
-                    Ok(()) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
-                    Err(error) => tracing::warn!(database = %found.source.database, code = %error.code, "Could not finish a Move yet"),
-                }
-            }).await;
-        }
+        let recovery = MoveRecovery {
+            plane: self, recovery: ticks(MOVE_RECOVERY_INTERVAL), after: None, waiting: Waiting::default(),
+        };
+        run_job(recovery, std::future::pending()).await;
     }
 
     /// Finishes the fork attaches whose control process or client stopped. A claimed attach can neither expire nor be discarded,
@@ -145,9 +185,7 @@ impl ControlPlane {
     /// Such a pool can finish no attach, because its node has to let go of the head and take the mark, and the attach reaches
     /// an operator. The ended ones are forgotten there as anywhere. Each pool is scanned at its own pace, so none waits for the attaches of another.
     async fn recover_attaches(&self) {
-        let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
-        recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let reviews = stream::unfold(recovery, |mut recovery| async move {
+        let reviews = stream::unfold(ticks(MOVE_RECOVERY_INTERVAL), |mut recovery| async move {
             recovery.tick().await;
             let present = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
             Some((PoolNews::Review(present), recovery))

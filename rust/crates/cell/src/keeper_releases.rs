@@ -21,6 +21,8 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::passes::{Due, Job, run_job};
+
 /// One node's part in emptying the keepers of its own pool.
 pub struct KeeperReleases {
     cell: Cell,
@@ -41,6 +43,38 @@ pub struct ReleasePass {
     pub next: usize,
 }
 
+/// The passes of one node, each from where the last one ended.
+struct ReleaseRounds<'a> {
+    releases: &'a KeeperReleases,
+    effects: &'a Effects,
+    start: usize,
+}
+
+impl Job for ReleaseRounds<'_> {
+    async fn due(&mut self) -> Due {
+        self.effects.monotonic().sleep(KEEPER_RELEASE_RETRY).await;
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let (releases, start) = (self.releases, self.start);
+        let pass = async {
+            let pass = releases.pass(start).await?;
+            releases.release_holds().await?;
+            Ok::<_, rtdb_value::error::Anomaly>(pass)
+        };
+        match pass.await {
+            Ok(pass) => {
+                self.start = pass.next;
+                if pass.owed > pass.settled {
+                    tracing::info!(pool = %releases.pool, owed = pass.owed - pass.settled, "Keepers still store dropped segments");
+                }
+            }
+            Err(error) => tracing::warn!(pool = %releases.pool, code = %error.code, "Could not release dropped segments"),
+        }
+    }
+}
+
 impl KeeperReleases {
     /// `log` is the log of the node's own pool, with its keepers.
     pub fn new(cell: Cell, pool: Pool, log: PoolLog, store: Arc<UnitStore>, records: ControlRecords) -> Self {
@@ -49,31 +83,8 @@ impl KeeperReleases {
 
     /// Runs a pass every [`KEEPER_RELEASE_RETRY`] until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
-        let mut start = 0;
-        loop {
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                () = effects.monotonic().sleep(KEEPER_RELEASE_RETRY) => {}
-            }
-            let pass = async {
-                let pass = self.pass(start).await?;
-                self.release_holds().await?;
-                Ok::<_, rtdb_value::error::Anomaly>(pass)
-            };
-            let pass = tokio::select! {
-                () = cancellation.cancelled() => return,
-                pass = pass => pass,
-            };
-            match pass {
-                Ok(pass) => {
-                    start = pass.next;
-                    if pass.owed > pass.settled {
-                        tracing::info!(pool = %self.pool, owed = pass.owed - pass.settled, "Keepers still store dropped segments");
-                    }
-                }
-                Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not release dropped segments"),
-            }
-        }
+        let rounds = ReleaseRounds { releases: &self, effects: &effects, start: 0 };
+        run_job(rounds, cancellation.cancelled()).await;
     }
 
     /// One attempt at up to [`KEEPER_RELEASES_PER_PASS`] rows from position `start` on, round the end. One row's failure

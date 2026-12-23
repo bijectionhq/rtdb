@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::mover::{Mover, TAKEOVER_WITHIN};
 use crate::lifecycle::{acts::MoveFenceTarget, dispatch_unavailable, succession::{KeyAct, KeyQuestion, key_act}};
+use crate::passes::{Due, Job, run_job, stopped_by};
 use crate::peer::{Answer, ProbeKeys, Request};
 
 /// How long a node's own tests of its segment keys fail before it asks the successor, and the least time between two
@@ -131,19 +132,22 @@ fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwra
 
 /// Looks at the seats in doubt until the node stops. A look treats every seat to its end before the next one begins.
 pub(super) async fn watch_segment_keys(mover: &Mover, cancellation: CancellationToken) {
-    let clock = mover.dialer.monotonic();
-    let mut doubts = HashMap::new();
-    loop {
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return,
-            _ = mover.exit.cancelled() => return,
-            () = async {
-                clock.sleep(LOOK_EVERY).await;
-                mover.look_at_keys(&mut doubts).await;
-            } => {}
-        }
+    run_job(KeyWatch { mover, doubts: HashMap::new() }, stopped_by(&cancellation, &mover.exit)).await;
+}
+
+/// The node's looks at the seats in doubt, and what each look leaves for the next.
+struct KeyWatch<'a> {
+    mover: &'a Mover,
+    doubts: HashMap<DatabaseId, Doubt>,
+}
+
+impl Job for KeyWatch<'_> {
+    async fn due(&mut self) -> Due {
+        self.mover.dialer.monotonic().sleep(LOOK_EVERY).await;
+        Due::Pass
     }
+
+    async fn pass(&mut self) { self.mover.look_at_keys(&mut self.doubts).await; }
 }
 
 impl Mover {
