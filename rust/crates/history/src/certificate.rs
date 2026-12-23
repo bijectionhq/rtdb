@@ -241,6 +241,8 @@ impl SealedFrame {
     }
 
     /// Opens a database's singleton birth: the first frame of its first segment, alone in its batch.
+    ///
+    /// The genesis brings its own key: [`Self::verify_writer`] says whether the cell certified it.
     pub fn birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::Birth> {
         if !self.opening.header.is_genesis() { return Err(Invalid::Seal.anomaly()); }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
@@ -279,6 +281,8 @@ impl SealedFrame {
     ///
     /// A birth record opens at its own version only. The cut that the database was born at lies below it and is opened by
     /// [`Self::birth`].
+    ///
+    /// The genesis brings its own key: [`Self::verify_writer`] says whether the cell certified it.
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();

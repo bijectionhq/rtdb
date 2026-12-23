@@ -107,6 +107,8 @@ impl ReplyVerifier<'_> {
 
     /// Verifies the generations answered to `request`. The reply carries the frame at its cut, so the certified writer signed
     /// the cut itself and its time. `None` at position zero, which no writer signs.
+    ///
+    /// It does not show the cut committed; [`Self::signed_cut`] with [`SignedThrough::committed`] does.
     pub fn global_generations(
         &self, reply: &proto::ReadGlobalGenerationsReply, request: &proto::ReadGlobalGenerationsRequest, pool: &str, slot: &PoolSignerSlot,
     ) -> Result<Option<AppliedOpening>> {

@@ -143,6 +143,8 @@ impl WriterSegment {
 
     /// Opens a receipt from a verified writer batch. Unlike a single-log
     /// read certificate, the receipt can name the segment's birth.
+    ///
+    /// The segment brings its own key: [`Self::verify_writer`] says whether the cell certified it.
     pub fn open_frame(
         &self, batch: &VerifiedBatch, header: &[u8], record_leaf: [u8; 32],
         index: u64, siblings: &[[u8; 32]],

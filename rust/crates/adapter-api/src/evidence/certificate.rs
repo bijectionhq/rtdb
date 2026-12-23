@@ -67,6 +67,9 @@ pub struct AppliedOpening {
 }
 
 /// Opens the frame of an Exact Applied reply and verifies that it names the cut.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
+/// [`super::reply::ReplyVerifier::applied`] does, and says whether the decision is shown committed.
 pub fn exact_applied_frame(
     applied: &proto::Applied, database: [u8; 16],
 ) -> Result<AppliedOpening> {
@@ -116,7 +119,8 @@ pub(super) fn exact_frame_at(
 }
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
-/// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] do.
+/// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] check the seal, and
+/// [`SealedFrame::verify_writer`] checks who signed it.
 pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<SealedFrame> {
     if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
         return Err(Invalid::Malformed.anomaly());
@@ -137,6 +141,9 @@ pub fn verify_head_observation(
 }
 
 /// Verifies a singleton fork or loss successor birth.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
+/// [`super::reply::ReplyVerifier::birth`] does.
 pub fn verify_fork_birth(
     evidence: &crate::cell::v1::ForkBirthEvidence, child: [u8; 16],
 ) -> Result<rtdb_history::lineage::ForkedBirth> {
@@ -155,6 +162,10 @@ pub fn verify_fork_birth(
 }
 
 /// Verifies the surviving prefix of a declared home loss.
+///
+/// No server sends a certificate here, and one that is present is refused. An answer without one is the server's word for
+/// the loss and its cut. The successor's birth signs both: [`super::reply::ReplyVerifier::birth_cut`] and
+/// [`BirthCut::succeeds_loss`].
 pub fn verify_loss(
     loss: &proto::refusal::Gone, database: [u8; 16], state: &mut ClientState,
 ) -> Result<Option<Verified>> {
@@ -204,6 +215,9 @@ fn page_window(wire: &proto::CutCertificate) -> Option<CellRange> {
 }
 
 /// Checks the certificate from a wire reply against the requested cut and selection.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
+/// [`super::reply::ReplyVerifier::signed_cut`] does. The time of the cut is not compared here.
 pub fn verify_wire(
     wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified> {
@@ -234,6 +248,10 @@ pub fn verify_wire(
 }
 
 /// Verifies the evidence of a wire read for the caller's selection, including the single-log downgrade check.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
+/// [`super::reply::ReplyVerifier::read_page`] does, for a request that asked for the signed cut. It also shows whether the
+/// cut is committed. Where the frame signs no time, the time of the cut is the server's word.
 pub fn verify_read_page(
     page: &proto::ReadPage, database: [u8; 16], selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Option<Verdict>> {
@@ -415,6 +433,10 @@ fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
 }
 
 /// Opens the requested Home window at a retained read cut.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
+/// [`super::reply::ReplyVerifier::signed_cut`] does.
+///
 /// A selection with no tables requests the full database's coverage.
 pub fn verify_owner_pass_cut(
     page: &proto::ReadPage, database: [u8; 16], selection: &Selection, state: &mut ClientState,
@@ -434,6 +456,10 @@ pub fn verify_owner_pass_cut(
 }
 
 /// Verifies a requested change page and its exact resume position.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything: the caller asks
+/// [`SealedFrame::verify_writer`] of the frame that [`sealed_frame`] opens. That the page leaves no change out rests on the
+/// server running its own code. Where the frame signs no time, the time of the page's end is the server's word.
 pub fn verify_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, state: &mut ClientState,
 ) -> Result<Option<Verdict>> {
@@ -474,6 +500,9 @@ pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> R
 
 
 /// Verifies an owner page against the caller's single table and cell window and the expected owner.
+///
+/// The genesis brings its own key, so this does not show that a writer the cell certified signed anything: the caller asks
+/// [`SealedFrame::verify_writer`] of the page's frames.
 pub fn verify_owner_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
 ) -> Result<Verified> {

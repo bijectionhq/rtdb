@@ -124,6 +124,9 @@ pub fn seal(floors: &mut proto::RestorableFloors, cell: &str, pool: &str, signer
 
 /// Verifies `floors`' seal under the pool signer `slot`, and answers what it signed, whose cell and pool the caller
 /// checks against the database it asked.
+///
+/// The seal names no database of its own. Only the cuts among the floors carry a database id, so floors without a cut say
+/// nothing of which database of the pool they belong to, and the caller compares the ids of the cuts that are there.
 pub fn verify(floors: &proto::RestorableFloors, slot: &PoolSignerSlot) -> Result<FloorsSeal> {
     let statement = Signed::<FloorsSeal>::from_bytes(&floors.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.floors != restorable_floors_digest(floors) {
@@ -246,6 +249,10 @@ pub fn seal_retained(retained: &mut proto::RetainedFloor, cell: &str, pool: &str
     Ok(())
 }
 
+/// Verifies the seal of a retained floor under the pool signer `slot`, and answers what it signed.
+///
+/// The seal names no database of its own. The caller compares the database id of the floor's cut, and without a cut
+/// nothing here says which database of the pool the floor belongs to.
 pub fn verify_retained(retained: &proto::RetainedFloor, slot: &PoolSignerSlot) -> Result<RetainedFloorSeal> {
     let statement = Signed::<RetainedFloorSeal>::from_bytes(&retained.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.retained != retained_floor_digest(retained) {

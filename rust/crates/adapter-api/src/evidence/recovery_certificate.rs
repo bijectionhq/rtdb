@@ -68,6 +68,9 @@ pub fn seal_regional_head(head: &mut wire::HeadEvidence, signer: &PoolSigner) ->
     Ok(())
 }
 
+/// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`.
+///
+/// It does not show that the observation is fresh: the caller compares the challenge it sent and the observed time.
 pub fn verify_regional_head(
     head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey,
 ) -> Result<()> {
@@ -216,6 +219,8 @@ pub fn verify_writer_fence(
     Ok(fence)
 }
 
+/// Decodes the declared-loss birth of a replacement database, and verifies nothing. The signature is checked by
+/// `DeclaredLossBirth::verify_installation`, and its fence by [`verify_writer_fence`].
 pub fn decode_birth(wire: &wire::DeclaredLossBirth) -> Result<DeclaredLossBirth> {
     Ok(DeclaredLossBirth {
         binding: BirthBinding {
