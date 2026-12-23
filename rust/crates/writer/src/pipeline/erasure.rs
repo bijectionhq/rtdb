@@ -591,8 +591,7 @@ impl ErasureView<'_> {
 
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
-        let silent = remembered.iter().max().copied()
-            .filter(|_| proved.is_none() && lost.newest_entry().is_none() && lost.retired().is_none());
+        let silent = remembered.iter().max().copied().filter(|_| proved.is_none() && lost.reads_as_never_erased());
         let new = LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
             newest_entry: lost.newest_entry(), retired: lost.retired(), silent,
@@ -650,8 +649,8 @@ impl ErasureView<'_> {
         };
         options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::ERASE_LEDGER_SILENT_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
-            format!("The head names an erase at {erase}, and the erase ledger holds no entry and no masking mark. {descendants}. First suspend \
-                each of them. Then put the objects below data/{}/erase-ledger/{}/ and their pages back from a version of the bucket or from \
+            format!("The head names an erase at {erase}, and the erase ledger holds no entry and no masking mark. {descendants}. First end the reads \
+                of each of them; a suspension does not. Then put the objects below data/{}/erase-ledger/{}/ and their pages back from a version of the bucket or from \
                 the recovery copy. The database itself is not refused for this, and must not be dropped for it. The section \"A ledger that \
                 reads as empty\" of dev/architecture/erasure.md says how to go on", options.domain, options.database.simple()),
         ).with_database(options.database.to_string()));

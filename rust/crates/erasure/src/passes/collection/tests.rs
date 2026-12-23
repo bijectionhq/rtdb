@@ -2866,10 +2866,7 @@ mod erase_retirement {
         pass().await;
         assert_eq!(told(), 0);
 
-        let lost = LostMark {
-            database: DATABASE, writer_epoch: 1, told_through: 7, owed: None, newest_entry: None, retired: None, silent: Some(4),
-            outcome: Outcome::Undecided,
-        };
+        let lost = silent_at(4);
         lost.record(store).await.unwrap();
         for seen in 1..=2 {
             assert!(pass().await.revisit.is_some(), "the next pass is asked for");
@@ -2882,6 +2879,44 @@ mod erase_retirement {
         LostMark { newest_entry: Some(4), outcome: Outcome::Restored { erase: Some(4) }, ..lost }.record(store).await.unwrap();
         assert!(!cell.erasure.raise_silent_ledger(DATABASE).await.unwrap());
         assert_eq!(told(), 3);
+    }
+
+    fn silent_at(erase: u64) -> rtdb_lineage::lineage::lost_mark::LostMark {
+        rtdb_lineage::lineage::lost_mark::LostMark {
+            database: DATABASE, writer_epoch: 1, told_through: 7, owed: None, newest_entry: None, retired: None, silent: Some(erase),
+            outcome: rtdb_lineage::lineage::lost_mark::Outcome::Undecided,
+        }
+    }
+
+    /// The disposal of the database deletes its ledger, and no descendant is left that could show a row of it.
+    #[tokio::test]
+    async fn a_silent_ledger_is_told_until_the_sweep_of_a_disposal_may_have_begun() {
+        let (cell, _, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        silent_at(4).record(store).await.unwrap();
+        CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+        lineage::close_to_readers(store, DATABASE).await.unwrap();
+        assert!(cell.erasure.raise_silent_ledger(DATABASE).await.unwrap(), "a linked fork still reads the ledger");
+        assert!(lineage::forget_child(store, DATABASE, CHILD).await.unwrap());
+        assert!(!cell.erasure.raise_silent_ledger(DATABASE).await.unwrap());
+        assert_eq!(cell.incidents.count(crate::incidents::LEDGER_SILENT_TOTAL), 1);
+    }
+
+    #[tokio::test]
+    async fn a_silent_ledger_is_told_also_where_its_descendants_cannot_be_listed() {
+        use rtdb_unit_store::passthrough::{Passthrough, Register};
+
+        let (cell, _, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        silent_at(4).record(store).await.unwrap();
+        let page = Passthrough::register_entry(Register::Lineage, &format!("{}/history/head", CHILD.simple())).unwrap();
+        store.create(page.key(), Bytes::from_static(b"no page of edges")).await.unwrap();
+        assert!(CollectionRecords::new(store).living_descendants(DATABASE).await.is_err());
+        assert!(cell.erasure.raise_silent_ledger(DATABASE).await.unwrap());
+        assert_eq!(cell.incidents.count(crate::incidents::LEDGER_SILENT_TOTAL), 1);
     }
 
     /// A missing entry is a loss until a disposal sweep may have deleted it. Neither the closed register nor the admission

@@ -1943,6 +1943,7 @@ rule SuspendDatabase {
     -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
     -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
     -- A restore that another caller left pending is settled first.
+    -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
     -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.
     -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.

@@ -692,9 +692,9 @@ pub enum ErasureIncident {
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
     /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
-    /// The head of `issuer` names the erase at `position`, and a writer found no entry and no mark in its ledger. `living`
-    /// descendants, of which `descendants` names the first ones, can show the erased rows. No reader refuses.
-    LedgerSilent { issuer: Uuid, position: u64, descendants: Vec<Uuid>, living: usize },
+    /// The head of `issuer` names the erase at `position`, and a writer found no entry and no mark in its ledger. Its
+    /// living `descendants` can show the erased rows, also where they could not be listed. No reader refuses.
+    LedgerSilent { issuer: Uuid, position: u64, descendants: std::result::Result<Vec<Uuid>, String> },
     /// The audit of a pass found a row of the erase at `position` of `issuer` still reachable. The erase stays owed, and its
     /// job walks and audits every member again.
     AuditFailed { issuer: Uuid, position: u64, audit: EraseAudit },
@@ -837,9 +837,13 @@ impl ErasureIncident {
                     "An erase ledger lacks an entry or its masking mark, or holds an entry that cannot be read, so an erase can be owed that nothing names in full. The files that its erase jobs claimed are kept while the database lives");
                 (IncidentKind::LedgerShort, Some(*issuer))
             }
-            Self::LedgerSilent { issuer, position, descendants, living } => {
-                tracing::error!(metric = IncidentKind::LedgerSilent.metric(), %issuer, position, ?descendants, living,
-                    "An erase ledger reads as one that never erased, although the head names an erase. Suspend each descendant first: it can show the erased rows. The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to go on");
+            Self::LedgerSilent { issuer, position, descendants } => {
+                let (living, named, unlisted) = match descendants {
+                    Ok(living) => (Some(living.len()), &living[..living.len().min(32)], None),
+                    Err(error) => (None, &[][..], Some(error.as_str())),
+                };
+                tracing::error!(metric = IncidentKind::LedgerSilent.metric(), %issuer, position, living, descendants = ?named, unlisted,
+                    "An erase ledger reads as one that never erased, although the head names an erase. Each living descendant can show the erased rows, also where `unlisted` says why they could not be listed. End the reads of each descendant first; a suspension does not. The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to go on");
                 (IncidentKind::LedgerSilent, Some(*issuer))
             }
             Self::AuditFailed { issuer, position, audit } => {

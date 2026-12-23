@@ -859,6 +859,23 @@ Serving ingress propagates the typed suspended refusal while an erase holds the 
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 
+### What a suspension does not stop
+
+This is a proposal for the owner. Nothing in it is built.
+
+The contract of `Suspend` in `rust/proto/cell/lifecycle.proto` says: "Reads, changes and holds that name no writer epoch are served: they commit nothing."
+So the reader of a pool replica (`checked_reader`), the analytical reader and the family reader are right to ask only for a quarantine.
+An operator who wants no caller to read one database has no command for it. A lost erase ledger is a case where that is needed ([erasure](erasure.md)).
+
+- **Leave it.** Nothing breaks. An operator has to end the grants of the callers, and those expire later or cover other databases too.
+- **Let a suspension refuse every read.** It breaks a promise of a published call. A service that suspends before a Drop or a Restore reads the holds, the last changes and an export under the suspension, and so do the views of deadlines and holds. A replica of a customer stops while a drop is only considered.
+- **Add an order that withholds reads.** It is a field of the standing beside the quarantine. `require_unquarantined` is asked in each of the three readers already, so it would be the one place that refuses. Views of holds, deadlines and erasure ask the head and not a reader, so they go on. It costs a new command, a refusal kind and a field that older servers refuse to decode.
+- **Let the readers of a descendant refuse by themselves** while `lineage/<ancestor>/lost-mark` holds an unsettled silent loss. That needs no command and no person. It waits for the real build that shows that no healthy database can have such a record.
+
+Recommended: keep the promise. Build the last point once the build has shown its condition, because it acts within one read. Add the order only if an operator needs it for another reason.
+
+### Receipts of a suspension
+
 A receipt says that the order applied, and only ReadSuspension says whether the suspension still stands.
 These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs Recover and a place in the database's audience for each.
 The grant covers the cell or that one database, and a grant over one database is compared by the id and the birth key, never by a name.

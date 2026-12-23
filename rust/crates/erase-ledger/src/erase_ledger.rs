@@ -2999,6 +2999,27 @@ mod tests {
         assert!(member.refresh(&[fork, root], AncestorMarks::Fresh).await.is_err());
     }
 
+    /// A ledger that retired its only entry lists none, and its frontier still says that it had one. So its readers refuse
+    /// without the mark, and nobody takes it for the ledger of a database that never erased.
+    #[tokio::test]
+    async fn a_retired_ledger_without_its_mark_never_reads_as_one_that_never_erased() {
+        let store = rtdb_unit_store::memory::writer();
+        let (never, retired) = (Uuid::from_u128(87), Uuid::from_u128(88));
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        crate::retirement::tests::plant(store.as_ref(), "test", retired, None, retirement::Retirement { through: 6, floor: 7, digest: [1; 32], entries: 1 }).await;
+
+        assert!(marks.lost(store.as_ref(), never, false).await.unwrap().is_none(), "nobody knows of an erase");
+        let silent = marks.lost(store.as_ref(), never, true).await.unwrap().expect("the head names an erase");
+        assert!(silent.reads_as_never_erased());
+        for told in [false, true] {
+            let lost = marks.lost(store.as_ref(), retired, told).await.unwrap().expect("the frontier shows an erase");
+            assert_eq!((lost.reads_as_never_erased(), lost.newest_entry(), lost.retired()), (false, None, Some(6)));
+        }
+        let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), Uuid::from_u128(89), Some(marks));
+        let refused = reader.refresh(&[Uuid::from_u128(89), retired], AncestorMarks::Fresh).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
+    }
+
     /// Entries with no mark are a lost mark, for the database itself and for its forks. The first entry follows an open mark,
     /// so a new database, a fork before the first erase and a writer stopped before its first mark all read.
     #[tokio::test]

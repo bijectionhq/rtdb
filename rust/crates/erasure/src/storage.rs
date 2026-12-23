@@ -215,11 +215,10 @@ impl ErasureStorage {
     pub(crate) async fn raise_silent_ledger(&self, issuer: Uuid) -> Result<bool> {
         let lost = lineage::lost_mark::LostMark::of(self.store.as_ref(), issuer).await?;
         let Some(position) = lost.and_then(|lost| lost.unsettled_silence()) else { return Ok(false) };
-        if self.ledger_sweep_begun(issuer).await? { return Ok(false); }
-        let mut descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await?;
-        let living = descendants.len();
-        descendants.truncate(32);
-        ErasureIncident::LedgerSilent { issuer, position, descendants, living }.raise(self.incidents());
+        // Neither a sweep nor descendants that cannot be read hide the loss. The largest family has the most readers at risk.
+        if self.ledger_sweep_begun(issuer).await.unwrap_or(false) { return Ok(false); }
+        let descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await.map_err(|error| error.to_string());
+        ErasureIncident::LedgerSilent { issuer, position, descendants }.raise(self.incidents());
         Ok(true)
     }
 

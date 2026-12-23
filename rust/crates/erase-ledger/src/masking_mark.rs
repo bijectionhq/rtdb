@@ -206,6 +206,9 @@ impl LostMark {
 
     pub fn retired(&self) -> Option<u64> { retirement::through(self.retired) }
 
+    /// Whether the ledger holds no entry and retired none, so that a reader takes its database for one that never erased.
+    pub fn reads_as_never_erased(&self) -> bool { self.positions.is_empty() && self.retired.is_none() }
+
     pub(crate) fn positions(&self) -> &[u64] { &self.positions }
 
     /// This mark with the `numbers` that its listed entries carry, in their order.

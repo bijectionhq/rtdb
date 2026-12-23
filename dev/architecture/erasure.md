@@ -770,6 +770,7 @@ By reading, then, no database that opens can have the second explanation, and th
 Each writer that opens stores the incident as `undecided` and counts it once (`rtdb_erase_ledger_silent_total`). It also arms a pass of collection.
 Each such pass counts it again (`rtdb_erasure_ledger_silent_total`) and asks for the next one ten minutes later, also when the database is parked or suspended.
 Both log lines name the database, the position of the erase, the number of living descendants and the first 32 of them.
+If the descendants cannot be listed, for example because there are too many, the line says so and is raised all the same. `ListForks` then lists them, one parent at a time.
 An erase that is entered later does not end the alert, because the descendants still miss the older one.
 
 **Which reads show the rows.** This is read in the code and not tried.
@@ -783,15 +784,18 @@ An erase that is entered later does not end the alert, because the descendants s
 | Such a descendant in a process that opened it after the loss | **Yes, in every kind of read:** present, as of an earlier time, followed, feed, analytical and export |
 | The same, for a row that the descendant wrote itself and whose erase it had already resolved | No. That stands in its own ledger. |
 | The same, for a file that the erase job had already rewritten | No. The rows are gone. |
+| The same, for an erase that a regional import carried as a birth mask | No. The mask stands in the birth root of the imported database. |
 
 A flush or a compaction of such a descendant can copy the rows into files of its own, and its forks inherit them.
 
 **What to do, in this order.**
 
-1. Suspend each named descendant now (`Suspend` of `rtdb.cell.v1`, with the right to recover). That stops its writer and with it writes, present reads through the writer, reads that name a writer epoch, and feeds.
-   **It does not stop every read.** A read with a cut of its own on a replica, an analytical read and a family read open the suspended head and check only for a quarantine. Take the read right from the callers of the descendant as well, until step 2 or 3 is done.
+1. End the reads of each named descendant now. RTDB has no command for one database that does it.
+   Tell the service that issues the grants to issue none for the descendant, and stop its callers. A grant that is out works until it expires. `RemoveGrantRoot` ends every grant of its root, and with them the reads of every other database that the root covers.
+   **A suspension does not end them.** It stops commits, and it refuses reads that name a writer epoch. It serves every other read, as [`Suspend`](../../rust/proto/cell/lifecycle.proto) promises.
+   Suspend the descendant as well, so that no flush copies the rows into new files.
 2. Look below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy. If there is an entry, put it back with its pages.
-   From then on the ledger holds an entry without a mark, so every fresh read of a descendant is refused. Then wake the database: its next writer puts the mark back, the reads work and hide the rows, and the alert ends.
+   This is also the quickest way to end the reads: from then on the ledger holds an entry without a mark, so every fresh read of a descendant is refused. Then wake the database: its next writer puts the mark back, the reads work and hide the rows, and the alert ends.
    If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
 3. If there is no copy, repeat the erase in each named descendant that still shows the rows. A suspended database takes an erase. Its forks need the same.
    Then remove the object `lineage/<database>/lost-mark`, which ends the alert. While the ledger still holds no entry, the next writer stores it again.
