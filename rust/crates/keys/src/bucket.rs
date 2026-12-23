@@ -34,7 +34,7 @@ use rtdb_seal::{Binding, KeySource};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use zeroize::Zeroizing;
 
-use crate::{key_state::{self, CreateKey, KeyState, RegionalKey}, keyrings::leases::Leases};
+use crate::{key_state::{self, CreateKey, KeyState, MirrorKey, RegionalKey}, keyrings::leases::Leases};
 
 use {
     crate::{
@@ -371,10 +371,17 @@ impl BucketKeyService {
         if self.replica.bucket.create(name, bytes).await? {
             return Ok(());
         }
-        match self.replica.bucket.get(name).await? {
-            Some(existing) if existing == bytes => Ok(()),
-            Some(existing) if existing == TOMBSTONE => Err(KeyFailure::Destroyed.into()),
-            _ => Err(Anomaly::from_code(
+        let held = self.replica.bucket.get(name).await?;
+        // The bytes decide, so an object that does not decode differs like any other.
+        let slot = match held.as_deref() {
+            None => KeyState::Absent,
+            Some(held) if held == TOMBSTONE => KeyState::Destroyed,
+            Some(_) => KeyState::Live,
+        };
+        match key_state::mirror(slot, held.as_deref() == Some(bytes)) {
+            MirrorKey::Held => Ok(()),
+            MirrorKey::RefuseDestroyed => Err(KeyFailure::Destroyed.into()),
+            MirrorKey::Diverged => Err(Anomaly::from_code(
                 crate::errors::KEY_REPLICA_DIVERGED,
                 "The replica key bucket holds a different generation under this name",
             )),

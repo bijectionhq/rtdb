@@ -11,6 +11,8 @@
     "proof::production::create": "rust/crates/keys/src/key_state.rs",
     "proof::production::destroy": "rust/crates/keys/src/key_state.rs",
     "proof::production::regional": "rust/crates/keys/src/key_state.rs",
+    "proof::production::mirror": "rust/crates/keys/src/key_state.rs",
+    "proof::a_tombstone_never_mirrors_a_generation": "verification/verus/key_state/proof.rs",
     "proof::an_unread_recovery_slot_is_never_destroyed": "verification/verus/key_state/proof.rs",
     "proof::destroyed_generation_cannot_be_provisioned_again": "verification/verus/key_state/proof.rs",
     "proof::destruction_before_key_creation_still_tombstones_the_slot": "verification/verus/key_state/proof.rs",
@@ -101,6 +103,19 @@
       "expect": [{
         "file": "rust/crates/seal/src/chunk_nonce.rs",
         "function": "draw",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "another_generation_counts_as_mirrored": {
+      "defect": "A create succeeds over another live object in the recovery region.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/key_state.rs",
+        "find": "KeyState::Live => if same { MirrorKey::Held } else { MirrorKey::Diverged },",
+        "replace": "KeyState::Live => MirrorKey::Held,"
+      }],
+      "expect": [{
+        "file": "rust/crates/keys/src/key_state.rs",
+        "function": "mirror",
         "category": "postcondition not satisfied"
       }]
     },

@@ -83,6 +83,30 @@ pub fn regional(serving: KeyState, recovery: Option<KeyState>) -> RegionalKey {
     }
 }
 
+/// What the recovery slot's read says of a generation that the serving slot holds, after the recovery slot refused a
+/// create-only write.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MirrorKey {
+    Held,
+    RefuseDestroyed,
+    /// The slot holds another object, or lost the one that refused the write.
+    Diverged,
+}
+
+/// `recovery` is the slot as read after it refused the write, and `same` says that it holds the serving slot's bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == MirrorKey::Held) == (recovery == KeyState::Live && same),
+    (out == MirrorKey::RefuseDestroyed) == (recovery == KeyState::Destroyed),
+))]
+pub fn mirror(recovery: KeyState, same: bool) -> MirrorKey {
+    match recovery {
+        KeyState::Live => if same { MirrorKey::Held } else { MirrorKey::Diverged },
+        KeyState::Destroyed => MirrorKey::RefuseDestroyed,
+        KeyState::Absent => MirrorKey::Diverged,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     pub open spec fn state_tag(state: KeyState) -> nat {

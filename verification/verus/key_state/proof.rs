@@ -27,6 +27,12 @@ fn an_unread_recovery_slot_is_never_destroyed(serving: KeyState) {
     assert(generation != production::RegionalKey::Destroyed);
 }
 
+/// A create that found the recovery region's tombstone never answers that both regions hold the generation.
+fn a_tombstone_never_mirrors_a_generation(same: bool) {
+    let decision = production::mirror(KeyState::Destroyed, same);
+    assert(decision == production::MirrorKey::RefuseDestroyed);
+}
+
 fn creation_projection_matches_production(state: KeyState) {
     let decision = production::create(state);
     let observed = match decision {
