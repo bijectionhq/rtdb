@@ -1210,6 +1210,8 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	kept	shell	KeptRecords::of decide
 rust/crates/reclaim-ledger/src/seal_archive.rs	publish	shell	passes the entry to index; open callees: index (this file)
 rust/crates/reclaim-ledger/src/segment_description.rs	probe_parked	shell	probes the parked retirement once and passes the answer to or_archived; open callees: probe_parked_retirement (log/src/database_scope.rs), or_archived (this file)
 rust/crates/reclaim/src/disposal.rs	read	shell	observes the disposal once
+rust/crates/resolve/src/resolver/transaction_writes.rs	append	shell	check_cancelled and check_writer_table decide; then the event is appended; open callees: check_cancelled (resolve/src/resolver.rs), check_writer_table (resolve/src/resolver.rs)
+rust/crates/resolve/src/resolver/transaction_writes.rs	declare_table	shell	check_table decides; then the table is declared; open callees: check_table (resolve/src/resolver.rs)
 rust/crates/s3/src/blob_store.rs	completed	shell	decodes the token and passes its facts to verify_owned_upload; open callees: decode_token (this file), verify_owned_upload (this file)
 rust/crates/s3/src/blob_store.rs	describe_sdk_error	shell	formats the status, code and message of an SDK error
 rust/crates/s3/src/blob_store.rs	get_if_changed	shell	passes the known tag to read_conditional; open callees: read_conditional (this file)
