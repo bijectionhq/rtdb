@@ -1,4 +1,26 @@
 path	item	status	reason
+rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	family_scan	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	publish_pages	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	read	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	submit	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	subscribe_global_changes	shell	one call of the method after ready
+rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
+rust/crates/adapter-api/src/evidence/answer.rs	seal_generations	shell	signs the statement over the reply and keeps its seal; open callees: generations (this file)
+rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
+rust/crates/adapter-api/src/evidence/answer.rs	seal_register	shell	signs the statement over the register and keeps its seal
+rust/crates/adapter-api/src/evidence/answer.rs	verify_generations	shell	the statement's verify decides; open callees: generations (this file), verify (this file)
+rust/crates/adapter-api/src/evidence/answer.rs	verify_register	shell	the statement's verify decides; open callees: verify (this file)
+rust/crates/adapter-api/src/evidence/certificate.rs	judge	shell	core::judge decides
+rust/crates/adapter-api/src/evidence/certificate.rs	verify_birth_cut	shell	birth_cut_frame decides; open callees: birth_cut_frame (this file)
+rust/crates/adapter-api/src/evidence/certificate.rs	verify_inherited_cut	shell	inherited_cut_frame decides; open callees: inherited_cut_frame (this file)
+rust/crates/adapter-api/src/evidence/certificate.rs	verify_inherited_page	shell	inherited_page_frame decides; open callees: inherited_page_frame (this file)
+rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	signed_cut decides over the fields that the evidence must hold; open callees: required (adapter-api/src/evidence/certificate.rs), signed_cut (this file), present (this file)
+rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	signed_cut decides over the fields that the page must hold; open callees: signed_cut (this file), present (this file), required (adapter-api/src/evidence/certificate.rs)
+rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	admit and check_footprints decide; open callees: admit (this file), page_position (this file), check_footprints (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
