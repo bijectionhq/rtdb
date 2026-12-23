@@ -27,7 +27,7 @@ use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use dealt::Dealt;
-use input_io::{InputMetadata, InputSegment, decoded_bound};
+use input_io::{InputMetadata, InputSegment, page_events_bound};
 use schema::{OutputSchema, merged_put_schema};
 
 #[derive(Clone, Debug)]
@@ -230,6 +230,7 @@ pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
         .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
+/// What writing `events` holds: each row as the output page holds it, and as an event with values of its own.
 fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplier: usize) -> Result<Arc<MemoryReservation>> {
     let size = events.iter().try_fold(65_536usize, |size, event| size.checked_add(row_bytes(event)?).ok_or_else(|| crate::invalid("Compaction row size overflow")))?;
     memory.reserve(size.checked_mul(multiplier).ok_or_else(|| crate::invalid("Compaction allocation bound overflow"))?)
@@ -407,7 +408,7 @@ impl SegmentCompactor {
         let page = place.page;
         let damaged = |error| data_told(&self.store, &input.data_key, error);
         let batch = read_event_page(&mut input.data.reader, page, &self.memory).map_err(damaged)?;
-        let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
+        charges.push(self.memory.reserve(page_events_bound(batch.as_record_batch().num_rows())?)?);
         let mut events = EventBatch::new(batch.as_record_batch().clone()).and_then(|batch| batch.page_events()).map_err(damaged)?;
         // The task of another path takes the page's other rows.
         events.retain(|event| planner::matches_path(event.iid, path));
@@ -488,7 +489,6 @@ impl SegmentCompactor {
                 event.identify_legacy(input.data_digest, page);
             }
         }
-        charges.push(event_reservation(&self.memory, &events, 2)?);
         Ok(events)
     }
 

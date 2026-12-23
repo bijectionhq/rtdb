@@ -422,6 +422,14 @@ impl PrimaryData {
     }
 }
 
+/// What `rows` events read in place from a page hold beside the page. They point into its buffers, which stay charged to the
+/// page's own reservation for as long as an event lives.
+pub(super) fn page_events_bound(rows: usize) -> Result<usize> {
+    rows.checked_mul(std::mem::size_of::<rtdb_format::event::PageEvent>() + 256).and_then(|bytes| bytes.checked_add(65_536))
+        .ok_or_else(|| crate::invalid("Page event allocation overflow"))
+}
+
+/// What the rows of `batch` hold when their values are copied out of it.
 pub(super) fn decoded_bound(batch: &arrow_array::RecordBatch) -> Result<usize> {
     let mut bytes = batch.get_array_memory_size().checked_mul(2).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(|| crate::invalid("Decoded event allocation overflow"))?;
     let mut arrays: Vec<_> = batch.columns().iter().map(|array| array.to_data()).collect();

@@ -1724,6 +1724,28 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
 }
 
 #[test]
+fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
+    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let batch = build_event_batch(&[StoredEvent { admission: None, position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 8 << 20]))])),
+    }], Some(fields), None).unwrap();
+    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap().into();
+    let memory = MemoryBudget::new(20 << 20);
+    let mut file = EventFile::Arrow(ArrowFile::open(bytes, None).unwrap());
+    let page = read_event_page(&mut file, 0, &memory).unwrap();
+    let charge = memory.reserve(input_io::page_events_bound(page.as_record_batch().num_rows()).unwrap()).unwrap();
+    let events = EventBatch::new(page.as_record_batch().clone()).unwrap().page_events().unwrap();
+    drop(page);
+    assert!(memory.used_bytes() > 8 << 20, "the page stays charged while one of its events lives");
+    drop((events, charge));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn compaction_reserves_encoding_scratch_before_writing_a_page() {
     let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
     let input = build_event_batch(&[StoredEvent { admission: None, position: None,

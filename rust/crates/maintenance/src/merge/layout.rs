@@ -220,7 +220,7 @@ impl FinalWriter<'_> {
                 return self.page(&restored);
             }
             drop(_descriptors);
-            let _charge = self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?;
+            let _charge = self.memory.reserve(super::input_io::decoded_bound(page.as_record_batch())?)?;
             let page = EventBatch::new(page.as_record_batch().clone())?;
             return self.write_ranges(&[(&page, 0..leaf.rows)]);
         }
@@ -230,7 +230,7 @@ impl FinalWriter<'_> {
             for leaf in leaves {
                 let page = read(leaf.page)?;
                 if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
-                charges.push(self.memory.reserve(super::decoded_bound(page.as_record_batch())?)?);
+                charges.push(self.memory.reserve(super::input_io::decoded_bound(page.as_record_batch())?)?);
                 let restored = if page.as_record_batch().schema_ref() == &self.arrow_schema {
                     None
                 } else {
@@ -256,7 +256,7 @@ impl FinalWriter<'_> {
 }
 
 fn page_events(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Arc<MemoryReservation>)> {
-    let charge = memory.reserve(super::decoded_bound(batch.as_record_batch())?)?;
+    let charge = memory.reserve(super::input_io::page_events_bound(batch.as_record_batch().num_rows())?)?;
     let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
     if events.len() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
     Ok((events, charge))
