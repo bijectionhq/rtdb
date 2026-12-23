@@ -1,5 +1,5 @@
 {
-  "summary": "A segment bitmap's chunks are kept in one canonical form by every change to them, an appended stretch changes exactly its own words, and canonical chunks that hold the same identifiers are the same chunks.",
+  "summary": "A segment bitmap's chunks are kept in one canonical form by every change to them. Adding or removing an identifier changes only that one, a merge decides each identifier by itself, and canonical chunks that hold the same identifiers are the same chunks.",
   "caller_sources": [
     "rust/crates/format/src/segment_bitmap.rs"
   ],
@@ -7,8 +7,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::chunks::a_prefix_is_canonical": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::chunks_ascend": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::clear_between": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::found_in": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::joined_are_canonical": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::joined_bits": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::cut_in_two": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::merge_word": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::sound": "rust/crates/format/src/segment_bitmap/chunks.rs",
-    "proof::chunks::fits": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::follows": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunk::start": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunk::end": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::with_capacity": "rust/crates/format/src/segment_bitmap/chunks.rs",
@@ -17,12 +25,19 @@
     "proof::chunks::Chunks::end": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::accept": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::chunks::Chunks::append": "rust/crates/format/src/segment_bitmap/chunks.rs",
-    "proof::chunks::Chunks::rewrite": "rust/crates/format/src/segment_bitmap/chunks.rs",
-    "proof::chunks::Chunks::replace": "rust/crates/format/src/segment_bitmap/chunks.rs",
-    "proof::laws::a_prefix_is_canonical": "verification/verus/segment_chunks/laws.rs",
-    "proof::laws::clear_past_the_end": "verification/verus/segment_chunks/laws.rs",
+    "proof::chunks::Chunks::started": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::word_bits": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::join": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::set_word": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::contains": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::insert": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::remove": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::stretch": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::passed": "rust/crates/format/src/segment_bitmap/chunks.rs",
+    "proof::chunks::Chunks::merged": "rust/crates/format/src/segment_bitmap/chunks.rs",
     "proof::laws::a_fill_is_whole": "verification/verus/segment_chunks/laws.rs",
-    "proof::laws::equal_sets_have_equal_chunks": "verification/verus/segment_chunks/laws.rs"
+    "proof::laws::equal_sets_have_equal_chunks": "verification/verus/segment_chunks/laws.rs",
+    "proof::laws::a_merge_decides_each_identifier": "verification/verus/segment_chunks/laws.rs"
   },
   "controls": {
     "a_full_literal_is_kept": {
@@ -54,24 +69,41 @@
       "expect": [
         {
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
-          "function": "fits",
+          "function": "follows",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_word_becomes_empty_in_place": {
-      "defect": "A literal word may lose its last identifier in place.",
+    "a_fill_answers_empty": {
+      "defect": "A word inside a fill is answered as if it held nothing.",
       "mutate": [
         {
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
-          "find": "|| bits == 0 || bits == u64::MAX { return false; }",
-          "replace": "|| bits == u64::MAX { return false; }"
+          "find": "Chunk::Fill { .. } => u64::MAX };",
+          "replace": "Chunk::Fill { .. } => 0 };"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
-          "function": "rewrite",
+          "function": "word_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_difference_keeps_the_other_side": {
+      "defect": "A difference keeps the identifiers that both sets hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "        Merge::Without => a & !b,\n        Merge::Both => a & b,\n    }\n}\n\n",
+          "replace": "        Merge::Without => a & b,\n        Merge::Both => a & b,\n    }\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "merge_word",
           "category": "postcondition not satisfied"
         }
       ]

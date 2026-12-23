@@ -20,7 +20,7 @@ use rtdb_value::{error::{Anomaly, Result}, varint};
 
 use crate::field;
 
-use chunks::{Chunk, Chunks, WORDS};
+use chunks::{Chunk, Chunks, Merge};
 
 mod chunks;
 
@@ -51,79 +51,13 @@ impl UnitSegmentBitmap {
     /// The number of chunks the set is stored as, which bounds the cost of every set operation.
     pub fn chunk_count(&self) -> usize { self.chunks.as_slice().len() }
 
-    /// The chunk holding word `word`, by its index.
-    fn chunk_of(&self, word: u64) -> Option<usize> {
-        let chunks = self.chunks.as_slice();
-        let after = chunks.partition_point(|chunk| chunk.start() <= word);
-        after.checked_sub(1).filter(|&index| chunks[index].end() > word)
-    }
-
-    fn word_bits(&self, word: u64) -> u64 {
-        match self.chunk_of(word).map(|index| self.chunks.as_slice()[index]) {
-            None => 0,
-            Some(Chunk::Word { bits, .. }) => bits,
-            Some(Chunk::Fill { .. }) => !0,
-        }
-    }
-
-    pub fn contains(&self, id: u64) -> bool { self.word_bits(id >> 6) & (1 << (id & 63)) != 0 }
+    pub fn contains(&self, id: u64) -> bool { self.chunks.contains(id) }
 
     /// Adds `id`, returning whether it was absent.
-    pub fn insert(&mut self, id: u64) -> bool {
-        let (word, bit) = (id >> 6, 1u64 << (id & 63));
-        let bits = self.word_bits(word);
-        if bits & bit != 0 { return false; }
-        self.set_word(word, bits | bit);
-        true
-    }
+    pub fn insert(&mut self, id: u64) -> bool { self.chunks.insert(id) }
 
     /// Removes `id`, returning whether it was present.
-    pub fn remove(&mut self, id: u64) -> bool {
-        let (word, bit) = (id >> 6, 1u64 << (id & 63));
-        let bits = self.word_bits(word);
-        if bits & bit == 0 { return false; }
-        self.set_word(word, bits & !bit);
-        true
-    }
-
-    /// Replaces word `word` by `bits`, restoring the canonical form around it: a cost of the chunks it moves, and constant
-    /// where the word is at or past the last chunk, as identifiers registered in ascending order are.
-    fn set_word(&mut self, word: u64, bits: u64) {
-        if self.chunk_of(word).is_some_and(|index| self.chunks.rewrite(index, bits)) { return; }
-        let chunks = self.chunks.as_slice();
-        let after = chunks.partition_point(|chunk| chunk.start() <= word);
-        let (mut low, mut high) = (after, after);
-        let mut pieces = Vec::with_capacity(5);
-        if let Some(index) = after.checked_sub(1) && chunks[index].end() > word {
-            low = index;
-            if let Chunk::Fill { word: start, words } = chunks[index] {
-                if start < word { pieces.push(Chunk::Fill { word: start, words: word - start }); }
-                pieces.push(piece(word, bits));
-                if start + words > word + 1 { pieces.push(Chunk::Fill { word: word + 1, words: start + words - word - 1 }); }
-            } else {
-                pieces.push(piece(word, bits));
-            }
-        } else {
-            pieces.push(piece(word, bits));
-        }
-        if let Some(before) = low.checked_sub(1) {
-            low = before;
-            pieces.insert(0, chunks[before]);
-        }
-        if let Some(&next) = chunks.get(high) {
-            high += 1;
-            pieces.push(next);
-        }
-        let mut middle = Chunks::default();
-        for chunk in pieces {
-            let (words, bits) = match chunk {
-                Chunk::Word { bits, .. } => (1, bits),
-                Chunk::Fill { words, .. } => (words, !0),
-            };
-            assert!(middle.append(chunk.start(), words, bits), "the pieces around a word ascend");
-        }
-        assert!(self.chunks.replace(low, high, middle), "a word's pieces take the place of the chunks they came from");
-    }
+    pub fn remove(&mut self, id: u64) -> bool { self.chunks.remove(id) }
 
     /// The identifiers, ascending.
     pub fn iter(&self) -> impl Iterator<Item = u64> + '_ {
@@ -137,13 +71,15 @@ impl UnitSegmentBitmap {
     }
 
     /// The identifiers in either set.
-    pub fn union(&self, other: &Self) -> Self { merge(self, other, |a, b| a | b) }
+    pub fn union(&self, other: &Self) -> Self { self.merged(other, Merge::Either) }
 
     /// The identifiers in this set and not in `other`.
-    pub fn difference(&self, other: &Self) -> Self { merge(self, other, |a, b| a & !b) }
+    pub fn difference(&self, other: &Self) -> Self { self.merged(other, Merge::Without) }
 
     /// The identifiers in both sets.
-    pub fn intersection(&self, other: &Self) -> Self { merge(self, other, |a, b| a & b) }
+    pub fn intersection(&self, other: &Self) -> Self { self.merged(other, Merge::Both) }
+
+    fn merged(&self, other: &Self, side: Merge) -> Self { Self { chunks: self.chunks.merged(&other.chunks, side) } }
 
     /// Whether the sets share an identifier.
     pub fn intersects(&self, other: &Self) -> bool { !self.intersection(other).is_empty() }
@@ -238,54 +174,6 @@ impl Extend<u64> for UnitSegmentBitmap {
     fn extend<I: IntoIterator<Item = u64>>(&mut self, ids: I) {
         for id in ids { self.insert(id); }
     }
-}
-
-/// The canonical chunk of one word holding `bits`, a fill of one where it is full; an empty word is a zero-bit literal that
-/// [`Chunks::append`] drops.
-const fn piece(word: u64, bits: u64) -> Chunk {
-    if bits == !0 { Chunk::Fill { word, words: 1 } } else { Chunk::Word { word, bits } }
-}
-
-/// A walk over one set's words that reports, at a word, its bits and how many words from it on hold the same.
-struct Cursor<'a> {
-    chunks: &'a [Chunk],
-    next: usize,
-}
-
-impl Cursor<'_> {
-    fn done(&self) -> bool { self.next == self.chunks.len() }
-
-    fn start(&self) -> Option<u64> { self.chunks.get(self.next).map(|chunk| chunk.start()) }
-
-    /// The bits of word `at` and the length of the uniform stretch it begins.
-    fn at(&self, at: u64) -> (u64, u64) {
-        match self.chunks.get(self.next) {
-            None => (0, WORDS - at),
-            Some(chunk) if chunk.start() > at => (0, chunk.start() - at),
-            Some(Chunk::Word { bits, .. }) => (*bits, 1),
-            Some(Chunk::Fill { word, words }) => (!0, word + words - at),
-        }
-    }
-
-    fn advance_to(&mut self, at: u64) {
-        while self.chunks.get(self.next).is_some_and(|chunk| chunk.end() <= at) { self.next += 1; }
-    }
-}
-
-/// The set whose every word is `op` of the two sets' words, in one pass over both sets' chunks: a fill is never expanded.
-fn merge(a: &UnitSegmentBitmap, b: &UnitSegmentBitmap, op: impl Fn(u64, u64) -> u64) -> UnitSegmentBitmap {
-    let (mut a, mut b) = (Cursor { chunks: a.chunks.as_slice(), next: 0 }, Cursor { chunks: b.chunks.as_slice(), next: 0 });
-    let mut chunks = Chunks::default();
-    let Some(mut at) = a.start().into_iter().chain(b.start()).min() else { return UnitSegmentBitmap::new() };
-    while !(a.done() && b.done()) {
-        let ((bits_a, run_a), (bits_b, run_b)) = (a.at(at), b.at(at));
-        let run = run_a.min(run_b);
-        assert!(chunks.append(at, run, op(bits_a, bits_b)), "two sets are merged in ascending words");
-        at += run;
-        a.advance_to(at);
-        b.advance_to(at);
-    }
-    UnitSegmentBitmap { chunks }
 }
 
 /// The set bits of a word, ascending.

@@ -1,37 +1,12 @@
-// One set has one sequence of chunks, so equal sets have equal encodings.
+// One set has one sequence of chunks, so equal sets have equal encodings. A merge decides each identifier by itself.
 
-use crate::chunks::{Chunk, bits_at, canonical, chunk_bits, covers_word, end_word, first_word, in_order};
+use crate::chunks::{
+    Chunk, Chunks, Merge, a_prefix_is_canonical, bits_at, canonical, chunk_bits, clear_between, covers_word, end_word,
+    first_word, holds, in_order,
+};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn a_prefix_is_canonical(chunks: Seq<Chunk>)
-    requires canonical(chunks), chunks.len() > 0,
-    ensures canonical(chunks.drop_last()),
-{
-    let rest = chunks.drop_last();
-    assert forall|i: int, j: int| 0 <= i && j == i + 1 && j < rest.len() implies
-        in_order(#[trigger] rest[i], #[trigger] rest[j]) by {
-        assert(rest[i] == chunks[i] && rest[j] == chunks[j]);
-    }
-}
-
-/// Nothing is held past the last chunk.
-proof fn clear_past_the_end(chunks: Seq<Chunk>, word: int)
-    requires canonical(chunks), chunks.len() > 0 ==> end_word(chunks.last()) <= word,
-    ensures bits_at(chunks, word) == 0,
-    decreases chunks.len(),
-{
-    if chunks.len() > 0 {
-        let rest = chunks.drop_last();
-        a_prefix_is_canonical(chunks);
-        if rest.len() > 0 {
-            assert(in_order(chunks[chunks.len() - 2], chunks[chunks.len() - 1]));
-            assert(rest.last() == chunks[chunks.len() - 2]);
-        }
-        clear_past_the_end(rest, word);
-    }
-}
 
 /// The word in front of a last fill is not full, so the fill starts where the run of full words does.
 proof fn a_fill_is_whole(chunks: Seq<Chunk>)
@@ -46,7 +21,7 @@ proof fn a_fill_is_whole(chunks: Seq<Chunk>)
         let before = rest.last();
         assert(before == chunks[chunks.len() - 2]);
         assert(in_order(chunks[chunks.len() - 2], chunks[chunks.len() - 1]));
-        if end_word(before) <= word { clear_past_the_end(rest, word); }
+        if end_word(before) <= word { clear_between(rest, rest.len() as int, word); }
     }
 }
 
@@ -74,8 +49,8 @@ pub proof fn equal_sets_have_equal_chunks(left: Seq<Chunk>, right: Seq<Chunk>)
         assert(a == left[left.len() - 1] && b == right[right.len() - 1]);
         let word = if end_word(a) >= end_word(b) { end_word(a) - 1 } else { end_word(b) - 1 };
         assert(bits_at(left, word) == bits_at(right, word));
-        if end_word(a) < end_word(b) { clear_past_the_end(left, word); }
-        if end_word(b) < end_word(a) { clear_past_the_end(right, word); }
+        if end_word(a) < end_word(b) { clear_between(left, left.len() as int, word); }
+        if end_word(b) < end_word(a) { clear_between(right, right.len() as int, word); }
         assert(end_word(a) == end_word(b));
         assert(chunk_bits(a) == chunk_bits(b));
         if a is Fill {
@@ -101,14 +76,37 @@ pub proof fn equal_sets_have_equal_chunks(left: Seq<Chunk>, right: Seq<Chunk>)
             if word < first_word(a) {
                 assert(bits_at(left, word) == bits_at(right, word));
             } else {
-                clear_past_the_end(first, word);
-                clear_past_the_end(second, word);
+                clear_between(first, first.len() as int, word);
+                clear_between(second, second.len() as int, word);
             }
         }
         equal_sets_have_equal_chunks(first, second);
         assert(left =~= first.push(a));
         assert(right =~= second.push(b));
     }
+}
+
+/// The three merges, identifier by identifier.
+fn a_merge_decides_each_identifier(a: &Chunks, b: &Chunks, id: u64)
+    requires a.well(), b.well(),
+{
+    let either = a.merged(b, Merge::Either);
+    let without = a.merged(b, Merge::Without);
+    let both = a.merged(b, Merge::Both);
+    proof {
+        let x = bits_at(a.seq(), (id / 64) as int);
+        let y = bits_at(b.seq(), (id / 64) as int);
+        let p = id % 64;
+        assert(((x | y) >> p) & 1u64 == 1u64 <==> ((x >> p) & 1u64 == 1u64 || (y >> p) & 1u64 == 1u64)) by (bit_vector)
+            requires p < 64u64;
+        assert(((x & !y) >> p) & 1u64 == 1u64 <==> ((x >> p) & 1u64 == 1u64 && (y >> p) & 1u64 != 1u64)) by (bit_vector)
+            requires p < 64u64;
+        assert(((x & y) >> p) & 1u64 == 1u64 <==> ((x >> p) & 1u64 == 1u64 && (y >> p) & 1u64 == 1u64)) by (bit_vector)
+            requires p < 64u64;
+    }
+    assert(holds(either.seq(), id) == (holds(a.seq(), id) || holds(b.seq(), id)));
+    assert(holds(without.seq(), id) == (holds(a.seq(), id) && !holds(b.seq(), id)));
+    assert(holds(both.seq(), id) == (holds(a.seq(), id) && holds(b.seq(), id)));
 }
 
 }
