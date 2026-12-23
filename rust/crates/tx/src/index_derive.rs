@@ -173,8 +173,7 @@ pub(crate) fn derive_write<'a>(
             for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }
-                let located = rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, &place);
-                let shared = shared_text_place(meta, &target.key, &place, located);
+                let shared = meta.holds_text_partials(&target.key, &place);
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let held = sql_held(previous.as_ref());
                 // An erase corrects a place that this visibility does not count, but takes no changes there: the next write
@@ -276,19 +275,6 @@ pub(crate) fn derive_write<'a>(
         return Err(unread_statistics(recorded, &consumed, &unnamed));
     }
     Ok(delta)
-}
-
-/// Whether this owner keeps the text statistics of the logical place `name`, located at `place`, under `key` as partials
-/// (SHARD-v2 R57 §3.1): several shards own cells of the place at the head's placement, or this owner holds a partial or the
-/// published history of it already, which it keeps so once it owns the whole place again. Never at N = 1, where no place is
-/// split and no owner holds a partial: every place keeps its one set, as it always did.
-pub(crate) fn shared_text_place(meta: &DbHead, key: &SectionKey, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.holds_text_partials(key, name)
-}
-
-/// [`shared_text_place`] under any projection of `table`.
-pub(crate) fn shared_text_table_place(meta: &DbHead, table: &TableRef, name: &[u8], place: rtdb_value::id::Place) -> bool {
-    meta.holds_text_place_partials(table, name)
 }
 
 /// Gives the changes of a place to the erase of the same decision that corrects it.
@@ -413,9 +399,7 @@ pub(crate) fn clear_erased_epochs(
     let class = snapshot.placement(table);
     // An erase never clears a shared place's partials or its published history, and nothing recounts it here: the erased
     // rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57 §3.1, R51).
-    let shared = |meta: &DbHead, place: &[u8]| {
-        shared_text_table_place(meta, table, place, rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, place))
-    };
+    let shared = |meta: &DbHead, place: &[u8]| meta.holds_text_place_partials(table, place);
     if class.is_home() {
         if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {
             meta.clear_text_place_epochs(table, HOME);
