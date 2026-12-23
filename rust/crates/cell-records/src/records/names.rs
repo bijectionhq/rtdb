@@ -385,7 +385,7 @@ impl ControlRecords {
         };
         let ended = dropped
             || self.loss_record(cell, db).await?.is_some_and(|loss| loss.stage == super::LossStage::Decided)
-            self.ended(cell, db).await?.is_some();
+            || self.ended(cell, db).await?.is_some();
         Ok(NamePlace::Unserved { db, pool, head: if ended { HeadSeen::Ended } else { HeadSeen::Unread } })
     }
 
