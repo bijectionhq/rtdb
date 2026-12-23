@@ -6,7 +6,7 @@
 //! filtered version history. Offsets are local to those inputs, not cursors.
 
 use crate::{model::ValidTime, query::equijoin::{Mode, left_alone, shows_right}, read::Admission};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, tighter_limit::tighter_limit};
 use std::ops::Range;
 
 /// Ordered, disjoint effective slices. Payloads stay with their owner.
@@ -32,11 +32,6 @@ pub struct PresentWitness {
 }
 
 impl PresentWitness {
-    /// Earliest clock boundary across two independent temporal witnesses.
-    pub fn combine_edge(left: Option<i64>, right: Option<i64>) -> Option<i64> {
-        left.into_iter().chain(right).min()
-    }
-
     /// Whether the witnessed active slice stays unchanged at `instant >= at`.
     pub fn holds_at(&self, at: i64, instant: i64) -> bool {
         instant >= at && self.next_edge.is_none_or(|edge| instant < edge)
@@ -78,11 +73,11 @@ impl PresentSliceWalk {
         if span.from <= self.at {
             self.active = Some(span);
             if let Some(end) = span.to {
-                self.next_edge = PresentWitness::combine_edge(self.next_edge, Some(end));
+                self.next_edge = tighter_limit(self.next_edge, Some(end));
             }
             self.settled = true;
         } else {
-            self.next_edge = PresentWitness::combine_edge(self.next_edge, Some(span.from));
+            self.next_edge = tighter_limit(self.next_edge, Some(span.from));
             self.settled = true;
         }
         Ok(())
@@ -222,12 +217,7 @@ impl Timeline {
                     }
                     cursor = right_span.from;
                 }
-                let end = match (left_span.to, right_span.to) {
-                    (Some(a), Some(b)) => Some(a.min(b)),
-                    (Some(a), None) => Some(a),
-                    (None, Some(b)) => Some(b),
-                    (None, None) => None,
-                };
+                let end = tighter_limit(left_span.to, right_span.to);
                 if shows_right(mode) || left_alone(mode, true) {
                     let right_idx = shows_right(mode).then_some(j);
                     emit(
@@ -332,10 +322,6 @@ mod tests {
         let open = timeline.present_witness(450);
         assert_eq!(open, PresentWitness { active: Some(2), next_edge: None });
         assert!(open.holds_at(450, i64::MAX));
-
-        assert_eq!(PresentWitness::combine_edge(active.next_edge, gap.next_edge), Some(200));
-        assert_eq!(PresentWitness::combine_edge(None, Some(250)), Some(250));
-        assert_eq!(PresentWitness::combine_edge(None, None), None);
     }
 
     #[test]

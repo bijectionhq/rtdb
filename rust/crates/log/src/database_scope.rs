@@ -10,6 +10,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
 use crate::{CellLimits, deadline::RowDeadlineRoots, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
@@ -1065,7 +1066,7 @@ impl DatabaseLog {
     /// `ceiling` tightened to the instant the cell's write fence allows an append until.
     pub fn bounded_append(&self, ceiling: Option<i64>) -> Option<i64> {
         let allowed = self.cell_write_fence.as_ref().and_then(|fence| fence.append_ceiling());
-        ceiling.into_iter().chain(allowed).min()
+        tighter_limit(ceiling, allowed)
     }
 
     pub async fn check_cell_writer(&self) -> ReadResult<()> {
@@ -1537,12 +1538,7 @@ impl DatabaseLog {
             None => (None, false),
         };
         let unretired_next_after = unretired_page.as_ref().and_then(|page| page.next_after);
-        let page_cutoff = match (live_next_after, unretired_next_after) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        };
+        let page_cutoff = tighter_limit(live_next_after, unretired_next_after);
         live_page.retain(|key| page_cutoff.is_none_or(|cut| key.segment <= cut));
 
         self.check_retirement_head(auth).await?;

@@ -917,10 +917,7 @@ pub fn compose_order_limit(
     if spec.paged && input.approximation.is_recall_bounded() {
         return Err(CompositionRefusal::ApproximateNotAllowed);
     }
-    let logical_limit = match (input.bounds.logical_limit, spec.limit) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
+    let logical_limit = rtdb_value::tighter_limit::tighter_limit(input.bounds.logical_limit, spec.limit);
     let approximation = match (input.approximation, spec.limit, spec.paged) {
         (Approximation::Exact, Some(_), false) if matches!(input.order, Order::Rank { .. }) => {
             Approximation::DepthTruncated

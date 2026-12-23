@@ -57,7 +57,7 @@ impl SnapshotToken {
         ReadSelector {
             floor: session_floor,
             point: ReadPoint::Exact(self.cut()),
-            cap: [self.cap, statement_cap].into_iter().flatten().min(),
+            cap: rtdb_value::tighter_limit::tighter_limit(self.cap, statement_cap),
         }
     }
 }

@@ -4006,6 +4006,13 @@ verification/verus/seat_recovery/laws.rs	-	verus	keep	r-w1-core	How a writer set
 verification/verus/seat_recovery/laws.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 verification/verus/seat_recovery/proof.rs	-	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 verification/verus/seat_recovery/proof.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
+rust/crates/value/src/tighter_limit.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/area.json	-	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/area.json	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/laws.rs	-	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/laws.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/proof.rs	-	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
+verification/verus/tighter_limit/proof.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	design	active
 rust/crates/keys/src/family_head/recovery/fence_step.rs	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
 verification/verus/recovery_fence/area.json	-	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
 verification/verus/recovery_fence/area.json	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active

@@ -1,0 +1,73 @@
+{
+  "summary": "The tighter of two optional limits. The result admits exactly what both admit, so it is wider than neither, and an absent limit never makes a present one disappear. The cap of a captured read, the cap of a redeemed snapshot token, the logical limit of a composed order, the next edge of a present witness, the end of an aligned slice, the ceiling of an append and the cutoff of a segment key page read it.",
+  "caller_sources": [
+    "rust/crates/value/src/tighter_limit.rs",
+    "rust/crates/fold-persisted/src/read/capture.rs",
+    "rust/crates/typed/src/algebra.rs",
+    "rust/crates/typed/src/temporal_join.rs",
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/session/src/snapshot_token.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",
+    "proof::laws::the_result_admits_what_both_admit": "verification/verus/tighter_limit/laws.rs",
+    "proof::laws::the_order_of_limits_does_not_matter": "verification/verus/tighter_limit/laws.rs",
+    "proof::laws::a_present_limit_holds": "verification/verus/tighter_limit/laws.rs"
+  },
+  "controls": {
+    "the_wider_limit_wins": {
+      "defect": "A read past the tighter cap is answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "find": "            Ordering::Greater => Some(b),\n            Ordering::Less | Ordering::Equal => Some(a),",
+          "replace": "            Ordering::Greater => Some(a),\n            Ordering::Less | Ordering::Equal => Some(b),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "function": "tighter_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_limit_hides_the_left": {
+      "defect": "A statement without a cap reads past the cap of its token.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "find": "        (Some(a), None) => Some(a),\n        (None, right) => right,\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        (Some(_), None) => None,\n        (None, right) => right,\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "function": "tighter_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_limit_hides_the_right": {
+      "defect": "An append without a member ceiling passes the ceiling of the cell's write fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "find": "        (None, right) => right,\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        (None, _) => None,\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "function": "tighter_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

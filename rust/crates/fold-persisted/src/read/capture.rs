@@ -169,13 +169,6 @@ impl CapturePins {
     }
 }
 
-fn tighter_cap(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp> {
-    match (left, right) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
-
 /// Computes the fold-core temporal [`TemporalBasis`] from the selected and observed data times.
 fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result<TemporalBasis> {
     match cut {
@@ -285,7 +278,7 @@ impl AdmittedCut {
 
     /// The effective system-time upper bound for scans under this cut, combining the cut time and any explicit cap.
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis.system_limit(tighter_cap(self.cap, extra_cap))
+        self.basis.system_limit(rtdb_value::tighter_limit::tighter_limit(self.cap, extra_cap))
     }
 
     /// Fold-core temporal basis narrowed to `exclusive_cap` for one scan window.
@@ -385,7 +378,7 @@ impl DatabaseCapture {
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis.system_limit(tighter_cap(self.cap, extra_cap))
+        self.basis.system_limit(rtdb_value::tighter_limit::tighter_limit(self.cap, extra_cap))
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
@@ -394,7 +387,7 @@ impl DatabaseCapture {
 
     /// Lowers the system-time cap on the captured read; refuses below the history floor.
     pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
-        let effective = tighter_cap(self.cap, cap);
+        let effective = rtdb_value::tighter_limit::tighter_limit(self.cap, cap);
         Ok(Self { read: self.read.with_system_time_cap(effective)?, cap: effective, ..self })
     }
 
