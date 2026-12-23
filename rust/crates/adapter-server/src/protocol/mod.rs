@@ -6,6 +6,8 @@ pub mod proto {
 }
 
 pub mod change_feed;
+mod charge;
+pub(crate) use charge::charge;
 pub mod database;
 pub mod decode;
 pub mod epochs;

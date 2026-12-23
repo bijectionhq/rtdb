@@ -9,6 +9,7 @@
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
+use crate::protocol::charge;
 use crate::dispatch::{streaming_route, unary_route};
 
 mod publication;
@@ -45,7 +46,7 @@ use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::{
-    memory::{MemoryBudget, MemoryReservation},
+    memory::MemoryReservation,
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TRAFFIC_LANE_HEADER, TrafficLane},
 };
 use rtdb_database::ReadConsistency;
@@ -232,11 +233,6 @@ enum Placed<C = WriteCall> {
 
 fn pre(error: Anomaly) -> Status {
     crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
-}
-
-/// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.
-fn charge(memory: &Arc<MemoryBudget>, bytes: usize, expansion: usize) -> Result<Arc<MemoryReservation>, Status> {
-    memory.reserve(bytes.saturating_mul(expansion).saturating_add(512)).map_err(pre)
 }
 
 /// Runs `work` until the call is cancelled.
@@ -2463,6 +2459,7 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_budget::memory::MemoryBudget;
 
     #[tokio::test]
     async fn floor_advances_cannot_enter_the_feed_as_control_frames() {

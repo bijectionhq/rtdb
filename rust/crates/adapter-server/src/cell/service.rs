@@ -7,6 +7,7 @@
 //! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::verbs`]). A
 //! directory read goes directly to its evidence route and wakes no database.
 
+use crate::protocol::charge;
 use crate::dispatch::{streaming_route, unary_route};
 
 use std::{
@@ -20,7 +21,6 @@ use rtdb_adapter_api::cell_paths;
 use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE};
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
@@ -149,11 +149,6 @@ impl AdmittedRoutes for CellService {
 
 fn pre(error: Anomaly) -> Status {
     status_from_anomaly(error, RefusalEffect::NotApplied)
-}
-
-/// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.
-fn charge(memory: &Arc<MemoryBudget>, bytes: usize, expansion: usize) -> Result<Arc<MemoryReservation>, Status> {
-    memory.reserve(bytes.saturating_mul(expansion).saturating_add(512)).map_err(pre)
 }
 
 /// Runs `work` until the call is cancelled.

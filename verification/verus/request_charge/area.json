@@ -1,0 +1,51 @@
+{
+  "summary": "How many bytes a call charges for its request. The charge is the size on the wire times the expansion and a fixed part for the call, it never wraps, it is never less than the request, and it grows with the request. That the expansion covers the decoded size, and that the budget holds the charge, are not proved here.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/charge.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::size_step::request_charge": "rust/crates/adapter-server/src/protocol/charge/size_step.rs",
+    "proof::laws::a_request_is_never_undercharged": "verification/verus/request_charge/laws.rs",
+    "proof::laws::every_call_is_charged": "verification/verus/request_charge/laws.rs",
+    "proof::laws::a_charge_grows_with_its_request": "verification/verus/request_charge/laws.rs"
+  },
+  "controls": {
+    "a_large_charge_wraps": {
+      "defect": "A charge that does not fit is free.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/charge/size_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/charge/size_step.rs",
+          "function": "request_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_call_is_free": {
+      "defect": "A call with an empty request charges nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/charge/size_step.rs",
+          "find": "{ decoded + CALL_BYTES }",
+          "replace": "{ decoded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/charge/size_step.rs",
+          "function": "request_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
