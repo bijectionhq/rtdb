@@ -1,0 +1,53 @@
+// What a holder of a basis relies on (`rtdb_value::coord` `Cut`, `LogCut` and `DatabaseId`).
+use crate::big_endian;
+use crate::cut_line::{basis_spec, database, decode, encode, order, order_spec};
+use std::cmp::Ordering;
+use vstd::prelude::*;
+
+verus! {
+
+/// A basis reads back as the database and the version that it was written from.
+pub fn a_basis_reads_back(home: [u8; 16], version: u64) {
+    let refuse = || -> (out: ()) { () };
+    let bytes = encode(home, version);
+    let read = decode(bytes.as_slice(), refuse);
+    assert(bytes@.len() == 24);
+    if let Ok((read_home, read_version)) = read {
+        proof {
+            let (a, b) = (basis_spec(home@, version), basis_spec(read_home@, read_version));
+            assert(a == b);
+            assert(a.take(16) =~= home@ && b.take(16) =~= read_home@);
+            assert(a.skip(16) =~= big_endian::bytes(version) && b.skip(16) =~= big_endian::bytes(read_version));
+            big_endian::value_bytes(version);
+            big_endian::value_bytes(read_version);
+        }
+        assert(read_home@ == home@ && read_version == version);
+    } else {
+        assert(false);
+    }
+}
+
+/// Two logs have no order, whatever their versions are.
+pub fn versions_of_two_logs_have_no_order(left: u64, right: u64) {
+    let found = order(false, left, right);
+    assert(found is None);
+}
+
+/// Exactly one of before, at and after holds on one log, and exchanging the cuts exchanges before and after.
+pub proof fn one_log_is_a_line(left: u64, right: u64)
+    ensures
+        order_spec(true, left, right) is Some,
+        order_spec(true, left, right) == Some(Ordering::Less) <==> order_spec(true, right, left) == Some(Ordering::Greater),
+        order_spec(true, left, right) == Some(Ordering::Equal) <==> left == right,
+{
+}
+
+/// A cut of a longer or a shorter identity names no database.
+pub fn only_sixteen_bytes_name_a_database(bytes: &[u8])
+    requires bytes@.len() != 16,
+{
+    let named = database(bytes);
+    assert(named is None);
+}
+
+}

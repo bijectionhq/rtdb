@@ -3975,6 +3975,14 @@ verification/verus/cursor_acknowledgement/laws.rs	-	verus	keep	r-w1-core	Whether
 verification/verus/cursor_acknowledgement/laws.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/proof.rs	-	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
 verification/verus/cursor_acknowledgement/proof.rs	cursor_acknowledgement	verus	keep	r-w1-core	Whether a reader of a pinned change feed may acknowledge a cursor [rtdb-adapter-server]	design	active
+rust/crates/value/src/coord/cut_line.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+rust/crates/value/src/big_endian.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/area.json	-	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/area.json	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/laws.rs	-	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/laws.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/proof.rs	-	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
+verification/verus/cut_line/proof.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
 rust/crates/adapter-server/src/data/service/index_step.rs	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	-	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active

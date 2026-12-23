@@ -8,6 +8,8 @@ use std::fmt;
 pub const HOME_OWNER: u32 = 0;
 
 mod cut;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod cut_line;
 mod line;
 pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version, WriterEpoch};
@@ -28,7 +30,7 @@ impl fmt::Display for Lsn {
 impl DatabaseId {
     /// Admits the exact 16-byte database identity from a protocol message.
     pub fn from_slice(bytes: &[u8]) -> Option<Self> {
-        bytes.try_into().ok().map(Self)
+        Some(Self(cut_line::database(bytes)?))
     }
 
     pub fn from_uuid(id: uuid::Uuid) -> Self { Self(id.into_bytes()) }
@@ -132,7 +134,7 @@ pub struct LogCut {
 impl LogCut {
     /// Log identifiers are opaque. An equal version in another log is incomparable.
     pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
-        (self.log == other.log).then(|| self.through.cmp(&other.through))
+        cut_line::order(cut_line::same_log(self.log.0, other.log.0), self.through.0, other.through.0)
     }
 }
 
@@ -162,20 +164,16 @@ impl Cut {
     /// The order of `self` and `other` on their database's version line, or `None` when they name different databases
     /// and no order exists between them.
     pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
-        (self.database == other.database).then(|| self.version.cmp(&other.version))
+        cut_line::order(self.database.same(other.database), self.version.0, other.version.0)
     }
 
     pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        let mut bytes = [0; Self::WIDTH];
-        bytes[..16].copy_from_slice(&self.database.0);
-        bytes[16..].copy_from_slice(&self.version.0.to_be_bytes());
-        bytes
+        cut_line::encode(self.database.0, self.version.0)
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
-        let version = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*database_id, u64::from_be_bytes(version)))
+        let (database, version) = cut_line::decode(bytes, invalid_basis)?;
+        Ok(Self::new(database, version))
     }
 }
 

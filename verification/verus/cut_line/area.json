@@ -1,0 +1,90 @@
+{
+  "summary": "The order and the bytes of a cut in rtdb_value::coord: versions of two logs have no order (order), a basis is the database and then the version most significant byte first (encode, decode), and only sixteen bytes name a database (database).",
+  "caller_sources": [
+    "rust/crates/value/src/coord.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cut_line::same_log": "rust/crates/value/src/coord/cut_line.rs",
+    "proof::cut_line::order": "rust/crates/value/src/coord/cut_line.rs",
+    "proof::cut_line::database": "rust/crates/value/src/coord/cut_line.rs",
+    "proof::cut_line::encode": "rust/crates/value/src/coord/cut_line.rs",
+    "proof::cut_line::decode": "rust/crates/value/src/coord/cut_line.rs",
+    "proof::laws::a_basis_reads_back": "verification/verus/cut_line/laws.rs",
+    "proof::laws::versions_of_two_logs_have_no_order": "verification/verus/cut_line/laws.rs",
+    "proof::laws::one_log_is_a_line": "verification/verus/cut_line/laws.rs",
+    "proof::laws::only_sixteen_bytes_name_a_database": "verification/verus/cut_line/laws.rs"
+  },
+  "controls": {
+    "two_logs_are_compared": {
+      "defect": "A version of a replacement database is ordered against one of the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "find": "    if !one_log { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "function": "order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_basis_is_read": {
+      "defect": "A basis with trailing bytes is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "find": "if bytes.len() != 24 {",
+          "replace": "if bytes.len() < 24 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_identity_is_cut": {
+      "defect": "The first sixteen bytes of a longer identity name a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "find": "if bytes.len() != 16 {",
+          "replace": "if bytes.len() < 16 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_version_is_written_backwards": {
+      "defect": "The first two bytes of a version are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "find": "v[0], v[1], v[2],",
+          "replace": "v[1], v[0], v[2],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut_line.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
