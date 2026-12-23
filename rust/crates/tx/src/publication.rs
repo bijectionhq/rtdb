@@ -43,23 +43,10 @@ impl PartCell {
     }
 
     pub fn range(range: CellRange) -> Result<Self, PartError> {
-        let last = range.end_wide().checked_sub(1).ok_or(PartError::InvalidEncoding)? as u64;
-        if range.start > last {
-            return Err(PartError::InvalidEncoding);
-        }
-        Ok(Self(Some((range.start, last))))
+        Self::span(range.start, range.end).ok_or(PartError::InvalidEncoding)
     }
 
-    pub fn cells(self) -> Option<CellRange> {
-        self.0.map(|(start, last)| CellRange { start, end: last.checked_add(1) })
-    }
-
-    pub fn contains(self, cell: Cell) -> bool {
-        match self.cells() {
-            None => cell == Cell::Home,
-            Some(range) => range.contains(cell),
-        }
-    }
+    pub fn contains(self, cell: Cell) -> bool { self.holds(cell.number()) }
 }
 
 /// An immutable part of one decision, optionally carrying request-local Stage admission.

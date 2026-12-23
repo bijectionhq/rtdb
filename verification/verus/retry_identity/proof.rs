@@ -346,6 +346,15 @@ proof fn unique_address(
     assert(y =~= body.skip(a.wire().len() as int));
 }
 
+/// A part's address holds the cells of its half-open range and no other, and never home.
+proof fn a_span_holds_its_range(start: u64, end: Option<u64>, number: Option<u64>)
+    requires end is Some ==> start < end->0,
+    ensures
+        address::within(Some(address::spanned(start, end)), number)
+            <==> (number is Some && start <= number->0 && (end is Some ==> number->0 < end->0)),
+{
+}
+
 fn directory_round_trip(
     bytes: &[u8], digest: &[u8; 32], key: &address::PartKey, limit: usize,
 )

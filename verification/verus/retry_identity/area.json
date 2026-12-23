@@ -115,6 +115,9 @@
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
     "proof::address::directory_end": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::span": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::holds": "rust/crates/tx/src/publication/address.rs",
+    "proof::a_span_holds_its_range": "verification/verus/retry_identity/proof.rs",
     "proof::address::PartCell::encoded_len": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartCell::encode": "rust/crates/tx/src/publication/address.rs",
     "proof::address::PartKey::encode_entry": "rust/crates/tx/src/publication/address.rs",
@@ -1107,6 +1110,57 @@
         {
           "file": "rust/crates/tx/src/publication/address.rs",
           "function": "parse_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_empty_span": {
+      "defect": "A stage names a span with no cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if end <= start",
+          "replace": "if end < start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "span_keeps_its_end": {
+      "defect": "A part takes a row of the cell behind its span.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "end - 1\n",
+          "replace": "end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "span_loses_its_last_cell": {
+      "defect": "A part refuses a row of its last cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "\n            (Some((start, last)), Some(cell)) => start <= cell && cell <= last",
+          "replace": "\n            (Some((start, last)), Some(cell)) => start <= cell && cell < last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]
