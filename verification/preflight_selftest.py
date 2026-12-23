@@ -75,7 +75,9 @@ class VerusRules(unittest.TestCase):
         self.assertEqual(rust("pub spec fn f(x: int) -> int { x }"), [(1, "spec-scope")])
         self.assertEqual(rust("open spec fn f(x: int) -> int { x }"), [(1, "spec-scope")])
         self.assertEqual(rust("spec fn g(x: int) -> int { x }\npub open spec fn f(x: int) -> int { g(x) }"), [(2, "spec-scope")])
-        self.assertEqual(rust("pub(super) struct S { a: u8 }\npub open spec fn f(x: S) -> bool { true }"), [(2, "spec-scope")])
+        self.assertEqual(rust("pub(super) struct S { a: u8 }\npub open spec fn f(x: u8) -> bool { S { a: x } == S { a: 1 } }"), [(2, "spec-scope")])
+        self.assertEqual(rust("pub(super) struct S { a: u8 }\npub open spec fn f(x: S) -> bool { true }"), [])
+        self.assertEqual(rust("struct Leaf;\npub enum Tag { Leaf }\npub open spec fn f(t: Tag) -> bool { t == Tag::Leaf }"), [])
         for text in ("pub open spec fn f(x: int) -> int { x }", "pub(crate) closed spec fn f(x: int) -> int { x }", "spec fn f(x: int) -> int { x }",
                      "pub uninterp spec fn f(x: int) -> int;", "impl T for [u8; N] {\n    open spec fn f(self) -> int { 1 }\n}",
                      "pub(super) struct S { a: u8 }\npub(super) open spec fn f(x: S) -> bool { true }",
@@ -99,7 +101,9 @@ class VerusRules(unittest.TestCase):
         self.assertEqual(rust("spec fn f(x: Option<(int, int)>) -> int { x->0.1 }"), [(1, "ghost-parse")])
         self.assertEqual(rust("spec fn f(x: Option<(int, int)>) -> int { x->Some_0.1 }"), [])
         self.assertEqual(rust("spec fn f(a: bool, x: Option<int>) -> bool { a ==> x matches Some(y) && y > 1 }"), [(1, "ghost-parse")])
-        for text in ("a ==> (x matches Some(y) && y > 1)", "a && x matches Some(y) && y > 1", "a ==> x matches Some(y)",
+        self.assertEqual(rust("spec fn f(z: Option<int>, x: Option<int>) -> bool { (z matches Some(w)) ==> x matches Some(y) && y > 1 }"),
+                         [(1, "ghost-parse")])
+        for text in ("a ==> x matches Some(y) || b", "a ==> (x matches Some(y) && y > 1)", "a && x matches Some(y) && y > 1", "a ==> x matches Some(y)",
                      "z matches Some(w) ==> x matches Some(y) && y > w"):
             self.assertEqual(rust(f"spec fn f() -> bool {{ {text} }}"), [], text)
 

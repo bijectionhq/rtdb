@@ -88,6 +88,7 @@ pub open spec fn entry(data: Seq<u8>, limit: int) -> bool {
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartCell {
     /// The cells from `start` to before `end`, or to the top of the space. `None` where there are none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

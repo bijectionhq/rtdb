@@ -374,7 +374,8 @@ def rust_findings(file: str, code: str, reviewed: frozenset[tuple[str, str]] = f
         body = code[first:last]
         if shown and shown[1] == "open" and rank:
             whole = code[match.start():last]
-            for used in sorted({*CALL.findall(body), *WORD.findall(whole)}):
+            # Verus judges what the body names, not the types of the signature. `Tag::Leaf` is a variant.
+            for used in sorted({*CALL.findall(body), *WORD.findall(re.sub(r"::\s*\w+", "", body))}):
                 if used != name and narrow.get(used, 9) < rank and not re.search(rf"\b(?:let|fn)\s+{used}\b|\|[^|\n]*\b{used}\b[^|\n]*\|", whole):
                     report(match.start(), "spec-scope", f"open `{name}` names `{used}`, which is less visible")
         # `name(` inside a method is a free function of the same name.
@@ -394,11 +395,13 @@ def rust_findings(file: str, code: str, reviewed: frozenset[tuple[str, str]] = f
             report(match.start(), "ghost-parse", f"`{match[0]}` reads as a decimal number: name the field, as in `->Some_0.0`")
     for match in MATCHES.finditer(code) if " matches " in code else ():
         after = JOIN.match(code, closing(code, match.end()))
-        if not after or after[1] == "&&&":
+        if not after or after[1] in ("&&&", "||", "|||"):
             continue
         regions = regions or ghost_regions(code)
         # After `x matches P ==>` the right side is read whole. After any other `==>` it is not.
         left = CLAUSE_START.split(code[max(0, match.start() - 400):match.start()])[-1]
+        while (bare := re.sub(r"\([^()]*\)", "", left)) != left:  # `(x matches P) ==>` opens no such scope.
+            left = bare
         if inside(regions, match.start()) and " matches " not in left:
             report(match.start(), "ghost-parse", f"Verus refuses `==> x matches P {after[1]} q`: write `==> (x matches P {after[1]} q)`")
 
