@@ -6657,3 +6657,9 @@ These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.p
 | `anchored-receipts` · anchored status carries the recorded coordinator opening into and out of the database port | REBOUND to `a recorded answer carries the frame of its whole receipt`. | The two mutants drop the admission and the reservation guard from the receipt before its frame is opened. |
 | `suspension` · both commit paths enforce the append backstop | SPLIT, because `admit_group` and `land` stand in two files. | One mutant removes the check of each write, the other passes no write to it. |
 | `authz-signed-pools` · route and departure lookups require the resolved pool in the signed ceiling | REBOUND to `covers`, which both lookups ask for the pool that they resolved. | The mutant asks only for the right to read. |
+
+## One admission of a feed window
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `version-time` · an owner feed projects its age floor on the Home surviving line | MERGED into `an expired feed reports the first version at its time floor or the raised version`. | The row feed and the owner feed are admitted by one function, `open_window`, which looks the floor up on the Home line for both. |

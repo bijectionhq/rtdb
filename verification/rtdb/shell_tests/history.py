@@ -1758,9 +1758,9 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an expired feed reports the first version at its time floor or the raised version",
-            "storage.first_surviving_version_at_or_after(head, floor_time).await?\n            .unwrap_or(head.cut().basis.position()).max(min_floor)",
-            ("Some(storage.batch_written_at(head, floor_time).await?).unwrap_or(min_floor)",
-             "storage.first_surviving_version_at_or_after(head, floor_time).await?.unwrap_or(head.cut().basis.position())"),
+            "storage.first_surviving_version_at_or_after(home, floor_time).await?\n            .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor)",
+            ("Some(storage.batch_written_at(home, floor_time).await?).unwrap_or(min_floor)",
+             "storage.first_surviving_version_at_or_after(home, floor_time).await?.unwrap_or(home.cut().basis.position()).min(seen)"),
         )
         self.check_rejected_replacements(
             shell, "restore time resolves later versions before falling back to an inherited cut",

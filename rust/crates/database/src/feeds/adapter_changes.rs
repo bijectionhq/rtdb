@@ -590,38 +590,13 @@ pub async fn read_adapter_owner_changes(
     }
     let mut budget = storage.read_budget()?;
     let time = |position| owner_time(owner, storage, line, position);
-    // The row page of `change_window` says why neither a hidden copy nor one that was hidden at the cursor is passed over.
-    let settled = home.fold().meta.held_copies_settled();
-    let upper = request.start().reach(request.through, complete, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
-    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0);
-    let floor_time = owner.history_floor().max(home.history_floor());
-    let floor = || async {
-        Ok::<_, Anomaly>(storage.first_surviving_version_at_or_after(home, floor_time).await?
-            .unwrap_or(complete).min(complete).max(min_floor))
+    let (after_time, through) = match open_window(
+        home, owner, cells, storage, request.start(), request.through, complete, min_floor, Follows::Rows(request), &time,
+    ).await? {
+        Ok(window) => window,
+        Err(stopped) => return Ok(stopped),
     };
-    if after < min_floor {
-        return expired_floor(&history, floor().await?, &time).await;
-    }
-    if let Some(shown) = copies_shown_after(home, &request.table, after) {
-        return expired_floor(&history, shown, &time).await;
-    }
-    let restore = history.restore(after);
-    let finishes_cap = request.start().finishes(restore.map(|mark| mark.position));
-    if let Some(mark) = restore.filter(|_| !finishes_cap) {
-        let Some(past) = past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await? else {
-            return expired_floor(&history, complete.max(mark.at), &time).await;
-        };
-        let cap_time = if mark.position == 0 { None } else { optional_batch_time(&time, mark.position).await? };
-        return Ok(AdapterChanges::Restored { past, cap_time });
-    }
-    let Some(after_time) = optional_batch_time(&time, after).await? else {
-        return expired_floor(&history, floor().await?, &time).await;
-    };
-    if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
-        return expired_floor(&history, floor().await?, &time).await;
-    }
-    let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     let scan = request.scan_events.map(|requested| {
         scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
     });
@@ -1450,59 +1425,65 @@ fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Opti
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, start: PageStart, through: Option<u64>, min_floor: u64, follows: Follows<'_>,
 ) -> Result<ChangeWindow> {
-    let after = start.after;
     let current = applied_cut(head, storage).await?;
-    let seen = current.basis.position();
-    // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
-    let settled = head.fold().meta.held_copies_settled();
-    let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let time = |position: u64| batch_time_at(head, storage, current, position);
-    let history = FeedHistory::from_head(head);
-    let raised = head.raised_floor();
-    let min_floor = min_floor.max(head.floor_version().0);
-    let floor_time = head.history_floor();
+    match open_window(head, head, None, storage, start, through, current.basis.position(), min_floor, follows, &time).await? {
+        Ok((after_time, through)) => Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? }),
+        Err(stopped) => Ok(ChangeWindow::Stopped(stopped)),
+    }
+}
+
+/// The time of the cursor and the version that a page from `start` may read through, or why its reader has to start over.
+/// `seen` is the last version that the page can show. Every feed is admitted here. A single head is its own `owner`.
+#[allow(clippy::too_many_arguments)]
+async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
+    home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_domain::cell::CellRange>, storage: &DatabaseFiles,
+    start: PageStart, through: Option<u64>, seen: u64, min_floor: u64, follows: Follows<'_>,
+    time: &(impl Fn(u64) -> Fut + Sync),
+) -> Result<std::result::Result<(Timestamp, u64), AdapterChanges>> {
+    let after = start.after;
+    // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
+    let settled = home.fold().meta.held_copies_settled();
+    let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
+    let history = FeedHistory::from_head(home);
+    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0);
+    let floor_time = owner.history_floor().max(home.history_floor());
+    let raised = home.raised_floor();
     let floor = || async move {
         if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
             return Ok::<_, Anomaly>(min_floor);
         }
-        Ok(storage.first_surviving_version_at_or_after(head, floor_time).await?
-            .unwrap_or(head.cut().basis.position()).max(min_floor))
+        Ok(storage.first_surviving_version_at_or_after(home, floor_time).await?
+            .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor))
     };
     if after < min_floor {
-        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
+        return expired_floor(&history, floor().await?, time).await.map(Err);
     }
     if let Follows::Rows(request) = &follows
-        && let Some(shown) = copies_shown_after(head, &request.table, after)
+        && let Some(shown) = copies_shown_after(home, &request.table, after)
     {
-        return expired_floor(&history, shown, &time).await.map(ChangeWindow::Stopped);
+        return expired_floor(&history, shown, time).await.map(Err);
     }
     let restore = history.restore(after);
     let finishes_cap = start.finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
-        let Some(past) = past_restore(head, head.fold(), storage, after, mark, follows, None).await? else {
-            return expired_floor(&history, seen.max(mark.at), &time).await.map(ChangeWindow::Stopped);
+        let Some(past) = past_restore(owner, home.fold(), storage, after, mark, follows, cells).await? else {
+            return expired_floor(&history, seen.max(mark.at), time).await.map(Err);
         };
-        let cap_time = if mark.position == 0 { None } else { optional_batch_time(&time, mark.position).await? };
-        return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { past, cap_time }));
+        let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
+        return Ok(Err(AdapterChanges::Restored { past, cap_time }));
     }
     if after > seen {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
-    let after_time = match time(after).await {
-        Ok(after_time) => {
-            if cursor_is_expired(head, storage, after, min_floor, after_time, floor_time).await? {
-                return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
-            }
-            after_time
-        }
-        Err(error) if is_unretained_position(&error) => {
-            return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
-        }
-        Err(error) => return Err(error),
+    let Some(after_time) = optional_batch_time(time, after).await? else {
+        return expired_floor(&history, floor().await?, time).await.map(Err);
     };
+    if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
+        return expired_floor(&history, floor().await?, time).await.map(Err);
+    }
     let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
-    Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? })
-
+    Ok(Ok((after_time, through)))
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data. `scopes` are those the feed's reader reads under.

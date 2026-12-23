@@ -756,11 +756,11 @@ class ReadShellTests(ShellCase):
               "        database.erasure_work().refresh_ledgers_now().await?;"), ("database.install_committed(state, observed).await?;\n"
                       "        database.erasure_work().refresh_ledgers().await?;")),
             ("cursors strictly below the pinned floor expire before reading history",
-             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
-             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, time).await.map(Err);",
+             "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, time).await.map(Err);"),
             ("cursors strictly below the pinned floor expire before reading history",
-             "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",
-             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);"),
+             "if after < min_floor {\n        return expired_floor(&history, floor().await?, time).await.map(Err);",
+             "if after <= min_floor {\n        return expired_floor(&history, floor().await?, time).await.map(Err);"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedDelete,",
              "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::Delete,"),
@@ -836,9 +836,7 @@ class ReadShellTests(ShellCase):
 
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
-            ("past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await?",
-             "PastRestore::inside(u64::MAX, mark.position, mark.at)"),
-            ("past_restore(head, head.fold(), storage, after, mark, follows, None).await?",
+            ("past_restore(owner, home.fold(), storage, after, mark, follows, cells).await?",
              "PastRestore::inside(u64::MAX, mark.position, mark.at)"),
             ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
             ("Ok(IntervalErases::whole(cap, mark.at, erases))",
@@ -854,8 +852,10 @@ class ReadShellTests(ShellCase):
         for original, replacement in (
             ("if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {",
              "if after != 0 && after_time < floor_time {"),
-            ("if cursor_is_expired(head, storage, after, min_floor, after_time, floor_time).await? {",
-             "if after != 0 && after_time < floor_time {"),
+            ("home, owner, cells, storage, request.start(), request.through, complete, min_floor, Follows::Rows(request), &time,",
+             "home, owner, cells, storage, request.start(), request.through, complete, 0, Follows::Rows(request), &time,"),
+            ("open_window(head, head, None, storage, start, through, current.basis.position(), min_floor, follows, &time)",
+             "open_window(head, head, None, storage, start, through, current.basis.position(), 0, follows, &time)"),
             ("rtdb_typed::changes::expired(after, min_floor, after_time.0, floor_time.0, dropped)",
              "dropped"),
             ("if !home.state().holds_full_history() { return Ok(true); }",
