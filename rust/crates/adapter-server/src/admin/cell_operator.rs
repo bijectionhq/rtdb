@@ -204,6 +204,18 @@ mod tests {
         assert_eq!(resolve_fence_actor(&cell, proto::ResolveFenceActorRequest::default()).unwrap_err().code(),
             tonic::Code::InvalidArgument);
     }
+
+    #[test]
+    fn an_edit_that_ran_out_of_time_may_have_applied_and_a_conflicting_one_did_not() {
+        use rtdb_value::error::{ConflictKind, InterruptedKind, Kind};
+
+        let effect = |kind: Kind| crate::protocol::status::decode_status_refusal(&edit_refusal(Anomaly::from_code(kind.code(), "refused")))
+            .expect("a typed refusal").effect();
+        for interrupted in [InterruptedKind::DeadlineExceeded, InterruptedKind::Cancelled, InterruptedKind::CompletionUnknown] {
+            assert_eq!(effect(Kind::Interrupted(interrupted)), data::refusal::Effect::MayHaveApplied);
+        }
+        assert_eq!(effect(Kind::Conflict(ConflictKind::Conflict)), data::refusal::Effect::NotApplied);
+    }
 }
 
 /// Decodes the named identity and resolves its fence actor in `realm`: a malformed selector is refused with its typed
@@ -246,15 +258,4 @@ fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
         CellAccountState::Closed => proto::CellAccountState::Closed,
     };
     proto::CellAccountRecord { revision: record.revision.get(), state: state as i32 }
-    #[test]
-    fn an_edit_that_ran_out_of_time_may_have_applied_and_a_conflicting_one_did_not() {
-        use rtdb_value::error::{ConflictKind, InterruptedKind, Kind};
-
-        let effect = |kind: Kind| crate::protocol::status::decode_status_refusal(&edit_refusal(Anomaly::from_code(kind.code(), "refused")))
-            .expect("a typed refusal").effect();
-        for interrupted in [InterruptedKind::DeadlineExceeded, InterruptedKind::Cancelled, InterruptedKind::CompletionUnknown] {
-            assert_eq!(effect(Kind::Interrupted(interrupted)), data::refusal::Effect::MayHaveApplied);
-        }
-        assert_eq!(effect(Kind::Conflict(ConflictKind::Conflict)), data::refusal::Effect::NotApplied);
-    }
 }
