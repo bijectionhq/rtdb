@@ -23,7 +23,6 @@ use crate::spatial_key::{
     append_cover_ranges,
     descendants,
     key,
-    merge,
     KeyRange,
     CELL_LEVELS,
 };
@@ -165,7 +164,25 @@ pub fn candidate_ranges(
                 ranges.push(descendants(UNKNOWN_CLASS, *cell));
             }
         }
-        append_cover_ranges(&mut ranges, SHAPE_CLASS, &exact, work)?;
+        // One step for each ancestor that is sought.
+        work.charge(exact.iter().map(|cell| cell.level() as usize).sum())?;
+        append_cover_ranges(&mut ranges, SHAPE_CLASS, &exact);
         Ok(merge(ranges))
     })
+}
+
+/// Sorted, overlapping and adjacent ranges joined.
+pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut merged: Vec<KeyRange> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        if let Some(last) = merged.last_mut()
+            && range.start <= last.end.saturating_add(1)
+        {
+            last.end = last.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
+    merged
 }

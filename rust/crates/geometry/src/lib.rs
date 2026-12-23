@@ -1901,6 +1901,7 @@ pub fn admit_position_input<'a>(
     Ok(Position { point, accuracy_m })
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod spatial_key;
 pub use spatial_key::KeyRange;
 mod errors;

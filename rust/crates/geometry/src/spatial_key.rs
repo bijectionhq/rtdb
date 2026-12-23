@@ -1,67 +1,214 @@
 //! Hilbert key ranges shared by the spatial posting recipe.
-use crate::{GeometryRefusal, GeometryWork, cells::{self, CellId}};
+//!
+//! A shape is keyed by the cells of its cover, and a query seeks the cells of its own. When the two covers have a common
+//! leaf, one of the query's ranges holds a key of the shape (`append_cover_ranges`).
+//! `verification/verus/spatial_key` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use crate::cells::{self, CellId};
+
+#[cfg(verus_keep_ghost)]
+use crate::cells::{cell, held_through, low, lowest, nested, next_level, one_of_a_level, over};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Quadtree levels of a leaf cell.
 pub const CELL_LEVELS: u32 = cells::MAX_LEVEL;
-/// The key ranges that find every multi-cell cover meeting `cover`: each
-/// cell's descendants, and each of its ancestors as one exact key. Merge once across all classes.
-pub(crate) fn append_cover_ranges(
-    ranges: &mut Vec<KeyRange>,
-    class: u8,
-    cover: &[CellId],
-    work: &mut GeometryWork,
-) -> Result<(), GeometryRefusal> {
-    for cell in cover {
-        ranges.push(descendants(class, *cell));
-        for level in 0..cell.level() {
-            work.charge(1)?;
-            let ancestor = key(class, cell.parent(level));
-            ranges.push(KeyRange {
-                start: ancestor,
-                end: ancestor,
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Sorted, overlapping and adjacent ranges joined.
-pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
-    ranges.sort_unstable_by_key(|range| range.start);
-    let mut merged: Vec<KeyRange> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        if let Some(last) = merged.last_mut()
-            && range.start <= last.end.saturating_add(1)
-        {
-            last.end = last.end.max(range.end);
-        } else {
-            merged.push(range);
-        }
-    }
-    merged
-}
-
-pub(crate) fn key(class: u8, cell: CellId) -> i64 {
-    key_raw(class, cell.raw())
-}
-
-fn key_raw(class: u8, raw: u64) -> i64 {
-    ((u64::from(class) << cells::ID_BITS) | raw) as i64
-}
 
 /// Inclusive bounds on private spatial keys. These are candidate supersets;
 /// the native predicate remains the authority for every returned row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct KeyRange {
     pub start: i64,
     pub end: i64,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Where the key of a cell stands: the classes follow each other, and each holds its cells in id order.
+pub open spec fn place(class: u8, raw: u64) -> int { class * 0x0400_0000_0000_0000 + raw }
+
+pub open spec fn sought(ranges: Seq<KeyRange>, key: int) -> bool {
+    exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start <= key <= ranges[i].end
+}
+
+/// One of two cells holds the other.
+pub open spec fn meets(held: u64, raw: u64) -> bool { cell(raw) && (over(held, raw) || over(raw, held)) }
+
+pub open spec fn extends(before: Seq<KeyRange>, after: Seq<KeyRange>) -> bool {
+    before.len() <= after.len() && forall|i: int| 0 <= i < before.len() ==> #[trigger] after[i] == before[i]
+}
+
+pub proof fn still_sought(before: Seq<KeyRange>, after: Seq<KeyRange>, key: int)
+    requires extends(before, after), sought(before, key),
+    ensures sought(after, key),
+{
+    let i = choose|i: int| 0 <= i < before.len() && (#[trigger] before[i]).start <= key <= before[i].end;
+    assert(after[i] == before[i]);
+}
+
+/// Two cells with a common id meet.
+pub proof fn common_cells_meet(left: u64, right: u64, common: u64)
+    requires cell(left), cell(right), over(left, common), over(right, common),
+    ensures meets(left, right),
+{
+    if low(left) <= low(right) { nested(left, right, common); } else { nested(right, left, common); }
+}
+
+}
+
+/// The key ranges that find every multi-cell cover meeting `cover`: each
+/// cell's descendants, and each of its ancestors as one exact key. Merge once across all classes.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires class < 16, forall|q: int| 0 <= q < cover@.len() ==> cell((#[trigger] cover@[q]).id()),
+    ensures
+        extends(old(ranges)@, final(ranges)@),
+        forall|q: int, raw: u64| 0 <= q < cover@.len() && #[trigger] meets(cover@[q].id(), raw)
+            ==> sought(final(ranges)@, place(class, raw)),
+))]
+pub(crate) fn append_cover_ranges(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            class < 16, at <= cover@.len(), forall|q: int| 0 <= q < cover@.len() ==> cell((#[trigger] cover@[q]).id()),
+            extends(old(ranges)@, ranges@),
+            forall|q: int, raw: u64| 0 <= q < at && #[trigger] meets(cover@[q].id(), raw) ==> sought(ranges@, place(class, raw)),
+        decreases cover@.len() - at,
+    ))]
+    while at < cover.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = ranges@; }
+        append_cell_ranges(ranges, class, cover[at]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|q: int, raw: u64| 0 <= q < at + 1 && #[trigger] meets(cover@[q].id(), raw)
+                implies sought(ranges@, place(class, raw)) by {
+                if q < at { still_sought(before, ranges@, place(class, raw)); }
+            }
+        }
+        at += 1;
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires class < 16, cell(held.id()),
+    ensures
+        extends(old(ranges)@, final(ranges)@),
+        forall|raw: u64| #[trigger] meets(held.id(), raw) ==> sought(final(ranges)@, place(class, raw)),
+))]
+fn append_cell_ranges(ranges: &mut Vec<KeyRange>, class: u8, held: CellId) {
+    ranges.push(descendants(class, held));
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost first = old(ranges)@.len() as int; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lowest(held.id());
+        assert forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(held.id())
+            implies sought(ranges@, place(class, raw)) by {
+            nested(raw, held.id(), held.id());
+            assert(ranges@[first].start <= place(class, raw) <= ranges@[first].end);
+        }
+    }
+    let mut below = held;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            class < 16, cell(held.id()), cell(below.id()), over(below.id(), held.id()),
+            first == old(ranges)@.len(), first < ranges@.len(), extends(old(ranges)@, ranges@),
+            ranges@[first].start == place(class, held.id()) - (low(held.id()) - 1),
+            ranges@[first].end == place(class, held.id()) + (low(held.id()) - 1),
+            forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(below.id())
+                ==> sought(ranges@, place(class, raw)),
+        ensures low(below.id()) == 0x0040_0000_0000_0000,
+        decreases 0x0040_0000_0000_0000 - low(below.id()),
+    ))]
+    loop {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = ranges@; }
+        let Some(above) = below.coarser() else { break };
+        let place_key = key(class, above);
+        ranges.push(KeyRange { start: place_key, end: place_key });
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lowest(above.id());
+            held_through(above.id(), below.id(), held.id());
+            assert forall|raw: u64| cell(raw) && #[trigger] over(raw, held.id()) && low(raw) <= low(above.id())
+                implies sought(ranges@, place(class, raw)) by {
+                if low(raw) <= low(below.id()) {
+                    still_sought(before, ranges@, place(class, raw));
+                } else {
+                    next_level(below.id(), raw);
+                    one_of_a_level(raw, above.id(), held.id());
+                    assert(ranges@[before.len() as int].start == place(class, raw));
+                }
+            }
+        }
+        below = above;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|raw: u64| #[trigger] meets(held.id(), raw) implies sought(ranges@, place(class, raw)) by {
+            if over(held.id(), raw) {
+                assert(ranges@[first].start <= place(class, raw) <= ranges@[first].end);
+            } else {
+                lowest(raw);
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires class < 16, cell(id.id()),
+    ensures out == place(class, id.id()),
+))]
+pub(crate) fn key(class: u8, id: CellId) -> i64 { key_raw(class, id.raw()) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires class < 16, raw < 0x0400_0000_0000_0000,
+    ensures out == place(class, raw),
+))]
+fn key_raw(class: u8, raw: u64) -> i64 {
+    let bits = class as u64;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((bits << 58u32) | raw == add(mul(bits, 0x0400_0000_0000_0000), raw)
+            && mul(bits, 0x0400_0000_0000_0000) <= 0x3c00_0000_0000_0000u64) by (bit_vector)
+            requires bits < 16, raw < 0x0400_0000_0000_0000u64;
+    }
+    ((bits << cells::ID_BITS) | raw) as i64
+}
+
 /// Every key of a class under a cell, the cell's own included.
-pub(crate) fn descendants(class: u8, cell: CellId) -> KeyRange {
-    let (first, last) = cell.range();
-    KeyRange {
-        start: key_raw(class, first),
-        end: key_raw(class, last),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires class < 16, cell(id.id()),
+    ensures
+        out.start == place(class, id.id()) - (low(id.id()) - 1),
+        out.end == place(class, id.id()) + (low(id.id()) - 1),
+))]
+pub(crate) fn descendants(class: u8, id: CellId) -> KeyRange {
+    #[cfg(verus_keep_ghost)]
+    proof! { lowest(id.id()); }
+    let (first, last) = id.range();
+    KeyRange { start: key_raw(class, first), end: key_raw(class, last) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shape_cell_is_sought_exactly_when_it_meets_the_cover() {
+        let leaves = [(0, 0, 0), (2, 5, 9), (5, (1 << 27) - 1, 77), (5, 1 << 20, 1 << 13)].map(|(face, i, j)| CellId::from_face_ij(face, i, j));
+        for held in leaves.iter().flat_map(|leaf| (0..=CELL_LEVELS).map(move |level| leaf.parent(level))) {
+            let mut ranges = Vec::new();
+            append_cover_ranges(&mut ranges, 9, &[held]);
+            assert_eq!(ranges.len(), 1 + held.level() as usize);
+            for shape in leaves.iter().flat_map(|leaf| (0..=CELL_LEVELS).map(move |level| leaf.parent(level))) {
+                let sought = ranges.iter().any(|range| range.start <= key(9, shape) && key(9, shape) <= range.end);
+                assert_eq!(sought, held.contains(shape) || shape.contains(held), "{held:?} {shape:?}");
+            }
+        }
     }
 }

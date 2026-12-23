@@ -28,12 +28,10 @@ use crate::{
 /// how cells are tested changes it, and every index keyed by it rebuilds.
 pub const RECIPE: &str =
     "aux-sphere cube faces, quadratic st, Hilbert, 27 levels, pad 2^-40, selective cover v2";
-/// Quadtree levels below a face.
-pub const MAX_LEVEL: u32 = 27;
-/// Bits of Hilbert position and the sentinel.
-const POS_BITS: u32 = 2 * MAX_LEVEL + 1;
-/// Bits of a cell id: face, Hilbert position and sentinel.
-pub const ID_BITS: u32 = 3 + POS_BITS;
+
+mod id;
+use id::POS_BITS;
+pub use id::{CellId, ID_BITS, MAX_LEVEL};
 
 const SWAP: usize = 1;
 const INVERT: usize = 2;
@@ -51,10 +49,6 @@ const PAD: f64 = 1.0 / (1u64 << 40) as f64;
 /// the cell for distance bounds: the padding is narrower than this.
 const NEAR: f64 = 1e-9;
 
-/// A cell: face, Hilbert position and sentinel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CellId(u64);
-
 impl CellId {
     /// A cell id read back from storage, or None when it names no cell.
     pub fn from_raw(raw: u64) -> Option<Self> {
@@ -67,10 +61,6 @@ impl CellId {
             .then_some(Self(raw))
     }
 
-    pub fn raw(self) -> u64 {
-        self.0
-    }
-
     /// The six face cells, in id order.
     pub fn faces() -> [Self; 6] {
         [0, 1, 2, 3, 4, 5].map(|face: u64| Self((face << POS_BITS) | (1 << (POS_BITS - 1))))
@@ -78,10 +68,6 @@ impl CellId {
 
     pub fn face(self) -> u8 {
         (self.0 >> POS_BITS) as u8
-    }
-
-    fn lsb(self) -> u64 {
-        self.0 & self.0.wrapping_neg()
     }
 
     fn lsb_for(level: u32) -> u64 {
@@ -92,29 +78,10 @@ impl CellId {
         MAX_LEVEL - self.lsb().trailing_zeros() / 2
     }
 
-    /// The first and last leaf ids under the cell, the cell included.
-    pub fn range(self) -> (u64, u64) {
-        (self.0 - (self.lsb() - 1), self.0 + (self.lsb() - 1))
-    }
-
-    pub fn contains(self, other: Self) -> bool {
-        let (first, last) = self.range();
-        first <= other.0 && other.0 <= last
-    }
-
     /// The ancestor at `level`, which must not be finer than the cell.
     pub fn parent(self, level: u32) -> Self {
         let lsb = Self::lsb_for(level);
         Self((self.0 & lsb.wrapping_neg()) | lsb)
-    }
-
-    /// The four children in Hilbert order; a leaf has none.
-    pub fn children(self) -> Option<[Self; 4]> {
-        (self.level() < MAX_LEVEL).then(|| {
-            let step = self.lsb() >> 2;
-            let first = self.0 - self.lsb() + step;
-            [0, 1, 2, 3].map(|k| Self(first + 2 * k * step))
-        })
     }
 
     /// The leaf at (i, j) on a face, by the Hilbert curve.

@@ -1,0 +1,31 @@
+use crate::cells::{CellId, cell, lowest, over};
+use crate::spatial_key::{KeyRange, append_cover_ranges, common_cells_meet, meets, place, sought};
+use vstd::prelude::*;
+
+verus! {
+
+/// A shape with a leaf in common with a query's cover is sought by the key of the cell that holds the leaf.
+fn a_meeting_shape_is_sought(cover: &[CellId], q: usize, held: Ghost<u64>, leaf: Ghost<u64>)
+    requires
+        forall|i: int| 0 <= i < cover@.len() ==> cell((#[trigger] cover@[i]).id()),
+        q < cover@.len(), cell(held@), over(held@, leaf@), over(cover@[q as int].id(), leaf@),
+{
+    let mut ranges: Vec<KeyRange> = Vec::new();
+    append_cover_ranges(&mut ranges, 9, cover);
+    proof {
+        common_cells_meet(cover@[q as int].id(), held@, leaf@);
+        assert(meets(cover@[q as int].id(), held@));
+        assert(sought(ranges@, place(9, held@)));
+    }
+}
+
+/// Cells of two classes have different keys.
+proof fn classes_are_apart(a: u8, b: u8, left: u64, right: u64)
+    requires cell(left), cell(right), a < b,
+    ensures place(a, left) < place(b, right),
+{
+    lowest(left);
+    assert(a * 0x0400_0000_0000_0000 + 0x0400_0000_0000_0000 <= b * 0x0400_0000_0000_0000);
+}
+
+}

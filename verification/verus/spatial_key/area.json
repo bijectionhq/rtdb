@@ -1,0 +1,106 @@
+{
+  "summary": "A query that seeks the cells of its cover finds every shape whose cover has a leaf in common with it: the ranges hold each cell under a sought one and each cell above it. A cell's children hold every leaf of it. That a cover holds every leaf that its geometry meets is a premise.",
+  "caller_sources": [
+    "rust/crates/geometry/src/cells.rs",
+    "rust/crates/geometry/src/spatial_index.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cells::lowest": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::agrees": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::nested": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::held_through": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::next_level": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::quarter": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::child_is_cell": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::leaf_is_no_seam": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::raw": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::lsb": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::range": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::contains": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::coarser": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cells::CellId::children": "rust/crates/geometry/src/cells/id.rs",
+    "proof::spatial_key::still_sought": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::common_cells_meet": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::key": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::key_raw": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::spatial_key::descendants": "rust/crates/geometry/src/spatial_key.rs",
+    "proof::laws::a_meeting_shape_is_sought": "verification/verus/spatial_key/laws.rs",
+    "proof::laws::classes_are_apart": "verification/verus/spatial_key/laws.rs"
+  },
+  "controls": {
+    "an_ancestor_is_not_sought": {
+      "defect": "The climb to the cells above a sought one ends one level early, so a shape that is keyed by a whole face is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "if bit == FACE_BIT { return None; }",
+          "replace": "if bit == FACE_BIT >> 2 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "coarser",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_is_left_out": {
+      "defect": "The last child of a cell repeats the third, so the leaves under it leave the cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "Self(first + 6 * step)]",
+          "replace": "Self(first + 4 * step)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_ends_at_its_cell": {
+      "defect": "The range of a cell ends at the cell's own id, so the cells under its second half are not sought.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "(self.0 - below, self.0 + below)",
+          "replace": "(self.0 - below, self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classes_share_keys": {
+      "defect": "The class of a key is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "((bits << cells::ID_BITS) | raw) as i64",
+          "replace": "raw as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "key_raw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
