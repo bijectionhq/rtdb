@@ -245,6 +245,7 @@ impl FootprintIndex {
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
             || reads.points.keys().chain(reads.believed.keys()).any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
             || reads.carriers.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
+            || reads.shown.keys().any(|read| self.row_touched_after(&read.table, read.iid, snapshot))
             || reads.keys.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
     }
 
@@ -299,7 +300,7 @@ impl ReadSet {
                     (receipts_table(), receipt.iid)
                 }
                 // These are read again at the new head.
-                ReadKey::Carriers(_) | ReadKey::Keys { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
+                ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } => continue,
             };
             if let EventSelection::Entities(ids) = selected.entry(table).or_insert_with(|| EventSelection::Entities(BTreeSet::new())) {
                 ids.insert(iid);
@@ -376,6 +377,9 @@ impl ReadSet {
         }
         for read in self.carriers.keys() {
             if written.iter().any(|write| write.meets_row(&read.table, read.iid)) { touched.insert(ReadKey::Carriers(read.clone())); }
+        }
+        for read in self.shown.keys() {
+            if written.iter().any(|write| write.meets_row(&read.table, read.iid)) { touched.insert(ReadKey::Shown(read.clone())); }
         }
         for (table, lo, hi) in self.keys.keys() {
             if written.iter().any(|write| write.meets_table(table)) {
@@ -556,7 +560,7 @@ impl ReadSet {
                     }
                 }
                 // What they left out may count after the write.
-                ReadKey::Carriers(_) | ReadKey::Keys { .. } => {
+                ReadKey::Carriers(_) | ReadKey::Shown(_) | ReadKey::Keys { .. } => {
                     residual.insert(key);
                 }
                 // A write may add a segment or a file: the section is read again at the new head.

@@ -261,15 +261,17 @@ pub(in crate::transact) fn erased_row_places(view: &View<'_>, effects: &[Effect]
     let mut rows = ErasedRowPlaces::default();
     if !has_models(view) { return Ok(rows); }
     for effect in effects {
-        let (table, history) = match effect {
-            Effect::Erase { table, id } => (table, view.reads.history(table, id)?),
-            Effect::EraseIid { table, iid, .. } => (table, view.reads.history_iid(table, *iid)?),
+        let (table, iid) = match effect {
+            Effect::Erase { table, id } => (table, view.reads.entity_iid(table, id)?),
+            Effect::EraseIid { table, iid, .. } => (table, *iid),
             _ => continue,
         };
+        let shown = view.reads.shown(&db_writer::shown_read(view.meta(), view.head.snapshot(), table, iid))?;
         let class = view.head.snapshot().placement(table);
         let places = rows.0.entry(table.clone()).or_default();
         let mut found = false;
-        for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
+        for event in &shown.versions {
+            let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { continue };
             match rtdb_fold_persisted::index::sql::put_place(table, class, cells) {
                 Ok(place) => { places.known.insert(place); found = true; }
                 Err(_) => places.unknown = true,

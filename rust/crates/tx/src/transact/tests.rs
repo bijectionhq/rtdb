@@ -1377,7 +1377,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
     assert_eq!(keys, BTreeSet::from([ReadKey::Believed { table: typed.clone(), iid }, registry.clone()]));
     let gone = state.index_reads(&tx(vec![Effect::Erase { table: typed.clone(), id: id.clone() }]));
-    assert!(gone.contains(&ReadKey::Point { table: typed.clone(), iid }), "an erase takes every version");
+    assert_eq!(gone, keys, "an erase changes the entries of what stands, as a delete does");
     let erased = Effect::EraseVersions {
         table: typed, id: EntityId::Binary(rtdb_value::place::row_key(b"home", b"row")),
         iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
@@ -2203,6 +2203,8 @@ impl RowHistories for WholeHistories<'_> {
     fn believed(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
 
     fn history(&self, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<&[rtdb_format::event::StoredEvent]> { self.0.point(table, iid) }
+
+    fn shown(&self, read: &rtdb_fold_persisted::persisted::ShownRead) -> Result<&rtdb_fold_persisted::persisted::Shown> { self.0.shown(read) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[rtdb_format::event::StoredEvent]>> { RowHistories::place_rows(self.0, table, place) }
 

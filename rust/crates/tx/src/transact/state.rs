@@ -17,7 +17,7 @@ use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
-    Version, head_cut, history_read, row_read, stage, whole_table,
+    Version, head_cut, history_read, row_read, shown_read, stage, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, replay_admission};
 use super::*;
@@ -1597,8 +1597,11 @@ impl TransactState {
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {
-                let written = matches!(effect, Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
-                keys.insert(if written { row_read(table, iid) } else { history_read(table, iid) });
+                // An erase changes the entries of what stands, as a delete does. Only the text counts of a placed SQL row can ask
+                // its older versions for the place.
+                let locates = effect.is_erase() && !class.is_home()
+                    && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
+                keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid) });
                 typed_writes |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
@@ -2470,7 +2473,13 @@ pub(super) fn read_keys(
     let lineage_keys = snapshot.lineage_keys();
     let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
     let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| rows(table).of(id, locality).map(|iid| row_read(table, iid));
-    let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| rows(table).of(id, locality).map(|iid| history_read(table, iid));
+    let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
+    let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
+        let iid = rows(table).of(id, locality);
+        let asks = learned || meta.visibility_columns(table).next().is_some();
+        let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
+        iid.map(|iid| row_read(table, iid)).into_iter().chain(shown)
+    };
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
@@ -2531,11 +2540,11 @@ pub(super) fn read_keys(
                     constrained(meta, table, &mut keys);
                 }
                 RowEffect::Erase { table, ids, .. } => {
-                    keys.extend(ids.iter().filter_map(|id| erased(table, id, None)));
+                    keys.extend(ids.iter().flat_map(|id| erased(table, id, None)));
                     constrained(meta, table, &mut keys);
                 }
                 RowEffect::ErasePlaced { table, rows, .. } => {
-                    keys.extend(rows.iter().filter_map(|row| erased(table, &row.id, Some(&row.locality))));
+                    keys.extend(rows.iter().flat_map(|row| erased(table, &row.id, Some(&row.locality))));
                     constrained(meta, table, &mut keys);
                 }
             }

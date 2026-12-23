@@ -10,6 +10,8 @@ pub enum ReadKey {
     Believed { table: TableRef, iid: Iid },
     /// The versions of one entity that carry an erased unit, as many as one part of an erase can name ([`ReadSet::carriers`]).
     Carriers(CarrierRead),
+    /// What the versions of one entity ever showed in some columns, which an erase of the whole row asks ([`ReadSet::shown`]).
+    Shown(ShownRead),
     /// The keys that a [`Self::Seek`] of the same bounds finds, without a version of them ([`ReadSet::keys`]). An index whose
     /// entries are written again with their row is read so where only their keys count.
     Keys { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
@@ -40,6 +42,7 @@ impl ReadKey {
             Self::Point { table, .. } | Self::Believed { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
             Self::Keys { table, .. } => table.clone(),
             Self::Carriers(read) => read.table.clone(),
+            Self::Shown(read) => read.table.clone(),
             Self::Receipt { .. } => receipts_table(),
             Self::BatchTime { .. } => batches_table(),
         }

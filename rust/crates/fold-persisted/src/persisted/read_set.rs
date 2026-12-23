@@ -45,13 +45,14 @@ mod reader;
 mod scan;
 mod selection;
 mod seek;
+mod shown;
 mod slot;
 mod sources;
 mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows};
+pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
 use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
@@ -61,6 +62,7 @@ pub struct ReadSet {
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     believed: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
     carriers: BTreeMap<CarrierRead, Carriers>,
+    shown: BTreeMap<ShownRead, Shown>,
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     keys: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<Vec<u8>>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
@@ -82,7 +84,7 @@ impl From<Cut> for ReadSet {
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
-        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), carriers: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
+        Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
@@ -120,6 +122,10 @@ impl ReadSet {
             read.row(&carried.table, carried.iid);
             read.units(found.versions.values().flatten().chain(&found.later).cloned());
         }
+        for (asked, found) in self.shown.iter().filter(|(asked, _)| named(&asked.table)) {
+            read.row(&asked.table, asked.iid);
+            read.units(found.units.iter().cloned());
+        }
         let histories = self.points.iter().chain(&self.believed).map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
@@ -153,6 +159,7 @@ impl ReadSet {
                 self.believed.contains_key(&row) || self.points.contains_key(&row)
             }
             ReadKey::Carriers(read) => self.carriers.contains_key(read),
+            ReadKey::Shown(read) => self.shown.contains_key(read),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Keys { table, lo, hi } => self.keys.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
@@ -171,6 +178,7 @@ impl ReadSet {
         self.points.extend(other.points);
         self.believed.extend(other.believed);
         self.carriers.extend(other.carriers);
+        self.shown.extend(other.shown);
         self.ranges.extend(other.ranges);
         self.keys.extend(other.keys);
         self.seeks.extend(other.seeks);
@@ -226,6 +234,9 @@ impl ReadSet {
 
     /// The answer to `read`.
     pub fn carriers(&self, read: &CarrierRead) -> Result<&Carriers> { self.carriers.get(read).ok_or_else(miss) }
+
+    /// The answer to `read`.
+    pub fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown.get(read).ok_or_else(miss) }
 
     /// The keys of [`ReadKey::Keys`] of `[lo, hi)` of `table`, ascending.
     pub fn keys(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[Vec<u8>]> {

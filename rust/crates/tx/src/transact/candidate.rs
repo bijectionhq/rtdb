@@ -695,7 +695,10 @@ impl<'a> Candidate<'a> {
             let labels = |history: Vec<Version>| history.iter()
                 .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
                 .collect::<BTreeSet<_>>();
-            let stored = self.stored(table, id)?;
+            let stored = self.over(table, id, |reads, table, id| {
+                let read = super::db_writer::shown_read(&self.meta, self.view.head.snapshot(), table, reads.entity_iid(table, id)?);
+                Ok(super::db_writer::versions(&reads.shown(&read)?.versions))
+            })?;
             self.admit_labels(&labels(stored.clone()))?;
             let current = labels(current_generation(&self.meta, table, stored));
             self.affect_labels(definition, current)?;

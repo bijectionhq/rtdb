@@ -20,7 +20,7 @@ use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
 use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
@@ -74,6 +74,13 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Believe
 
 /// The read of every version of the row `iid` of `table`, which an erase and a check against an older cut need.
 pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
+
+/// The read of what an erase of the whole row `iid` of `table` asks of its older versions: their labels, under every rule that
+/// `meta` ever had for the table, and the place where they stood.
+pub(crate) fn shown_read(meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, table: &TableRef, iid: Iid) -> ShownRead {
+    let columns = meta.visibility_columns(table).chain(snapshot.placement(table).column()).chain(["_id"]).map(str::to_owned).collect();
+    ShownRead { table: table.clone(), iid, columns }
+}
 
 /// The read of every version of one entity of `table`, in the database `lineage_keys` keys.
 pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
@@ -238,6 +245,8 @@ impl RowHistories for Reads<'_> {
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
+    fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
+
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = crate::typed::derive::epoch_place_range(place);
         Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.as_slice()).collect())
@@ -329,6 +338,12 @@ impl<'a> Reads<'a> {
     pub(crate) fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.held(row_read(table, iid))?;
         self.set.believed(table, iid)
+    }
+
+    /// What the versions of a row ever showed in the columns of `read`.
+    pub(crate) fn shown(&self, read: &ShownRead) -> Result<&Shown> {
+        self.held(ReadKey::Shown(read.clone()))?;
+        self.set.shown(read)
     }
 
     /// The versions of a row that carry an erased unit, as many as `read` asks for.

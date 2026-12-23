@@ -63,10 +63,15 @@ pub(super) fn ended_labels(
             if versions.contains(&EraseMark { time: event.system_from, version, ordinal }));
         part(taking, Version { put, left, earlier, named })
     };
-    // A put or a delete takes only what stands, and an erase every version.
+    // A put or a delete takes only what stands, and an erase every version. One version of each label tells those of a row.
     let held = match ended {
         Ended::Slice(_) => histories.believed(table, iid)?,
-        Ended::Row | Ended::Versions(_) => histories.history(table, iid)?,
+        Ended::Row => {
+            let mut read = super::db_writer::shown_read(after, base.snapshot(), table, iid);
+            read.columns.extend(columns.iter().map(|column| (*column).to_owned()));
+            &histories.shown(&read)?.versions
+        }
+        Ended::Versions(_) => histories.history(table, iid)?,
     };
     // Newest first: nothing below an erase of the row stands.
     let standing = held.iter()

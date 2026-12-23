@@ -269,6 +269,10 @@ mod tests {
 
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 
+            fn shown(&self, _: &rtdb_fold_persisted::persisted::ShownRead) -> Result<&rtdb_fold_persisted::persisted::Shown> {
+                panic!("a put takes no row whole")
+            }
+
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 Ok(Vec::new())
             }

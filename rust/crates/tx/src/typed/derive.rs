@@ -23,6 +23,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
+use rtdb_fold_persisted::persisted::{Shown, ShownRead};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
@@ -53,8 +54,11 @@ pub trait RowHistories {
     /// the row over all of valid time, or to its newest erase. A put or a delete changes the entries of these alone.
     fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
 
-    /// Every event of the entity `iid` of `table` at the write's basis, newest first, for an erase of the row.
+    /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
+
+    /// What the versions of a row ever showed in the columns of `read`, for an erase of the whole row.
+    fn shown(&self, read: &ShownRead) -> Result<&Shown>;
 
     /// The newest-first histories under one logical place's storage prefix.
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>>;
@@ -70,6 +74,8 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn believed(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.believed(table, iid) }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
+
+    fn shown(&self, read: &ShownRead) -> Result<&Shown> { self.shown(read) }
 
     fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = epoch_place_range(place);
@@ -1602,6 +1608,8 @@ mod tests {
 
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(self.previous.as_slice()) }
 
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { panic!("a replay reads no labels") }
+
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an already seeded place has no bootstrap read")
             }
@@ -1695,6 +1703,8 @@ mod tests {
             fn believed(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 
             fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
+
+            fn shown(&self, _: &ShownRead) -> Result<&Shown> { panic!("a put takes no row whole") }
 
             fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an owner of a shared place never recounts its rows")

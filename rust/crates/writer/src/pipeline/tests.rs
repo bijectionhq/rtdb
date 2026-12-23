@@ -645,7 +645,7 @@ async fn a_record_that_the_writer_ordered_replays_however_much_it_reads() {
     reopened.apply_transaction(&version(69, "after")).await.unwrap();
 }
 
-/// An erase reads the history of its row. The settings of the node do not refuse it.
+/// An erase of a row holds none of its history, and the settings of the node do not refuse it.
 #[tokio::test]
 async fn a_row_whose_history_is_above_the_limits_of_the_node_is_erased() {
     use rtdb_fold_persisted::meta::IndexDefinition;
@@ -677,12 +677,13 @@ async fn a_row_whose_history_is_above_the_limits_of_the_node_is_erased() {
 
     let small = rtdb_catalog::Limits { unpublished_bytes: 8 << 20, l0_files_per_table: 0 };
     writer.write_state.unpublished = rtdb_catalog::UnpublishedBudget::new(small).unwrap();
-    writer.options.memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    writer.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
     let erased = writer.apply_transaction(&request(42, RowEffect::Erase {
         table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
     })).await.unwrap();
     assert!(erased.erasure.is_some());
     assert_eq!(writer.options.memory.used_bytes(), 0, "the reads are given back");
+    assert!(writer.options.memory.peak_bytes() < 16 << 20, "no read held the history: {}", writer.options.memory.peak_bytes());
     drop(writer);
 
     let reopened = cell.writer(DATABASE, 2).await;
