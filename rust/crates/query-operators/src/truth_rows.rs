@@ -301,7 +301,8 @@ pub fn both(left: Vec<u64>, right: &[u64]) -> Vec<u64> {
             #[trigger] bit(out@, at) == (bit(left@, at) && bit(right@, at)) by {
             let (a, b, j) = (left@[at / 64], right@[at / 64], (at % 64) as u64);
             assert(out@[at / 64] == a & b);
-            assert((((a & b) >> j) & 1u64 == 1u64) == ((a >> j) & 1u64 == 1u64 && (b >> j) & 1u64 == 1u64)) by (bit_vector);
+            assert((((a & b) >> j) & 1u64 == 1u64) == ((a >> j) & 1u64 == 1u64 && (b >> j) & 1u64 == 1u64)) by (bit_vector)
+                requires j < 64u64;
         }
     }
     out
@@ -417,6 +418,7 @@ pub fn placed(words: Vec<u64>, at: usize, part: &[u64], len: usize) -> Vec<u64> 
     out
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TruthRows {
     /// Every row of one truth.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -767,6 +769,7 @@ pub struct Admits {
     greater: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Admits {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|order: Order| #[trigger] out.takes(order) == holds(relation, order),

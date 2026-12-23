@@ -14,7 +14,8 @@ use rtdb_value::algebra::heap::{Order, all_valid, chained, comparable, compares,
 use vstd::prelude::*;
 
 /// What became of an offered row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Offer<T> {
     /// It is kept and no other row leaves.
     Kept,
