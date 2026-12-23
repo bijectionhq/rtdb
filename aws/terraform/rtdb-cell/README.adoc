@@ -49,6 +49,8 @@ An omitted bound commissions a signed founder entry with an absent bound.
 | `control_tasks` | Control replica count, task size and `operator_security_group_ids` allowed to reach TCP 3006.
 | `operator_principals` | Operator names mapped to sets of IAM principal ARNs allowed to assume the corresponding home-account issuance roles.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings. `legal_erasure_bound` is required and is a legal-regime choice (how long after an erase every version of its units may remain in the database's files; the engine's own default of `P30D` is never inherited here). `erase_rewrite_bound` (`P28D`), `erase_window` (`P1D`), `erase_inflight` (`PT1H`) and `erase_rewrite_throughput` (64 MiB/s) are companion legal-regime choices; the engine refuses a set that does not fit inside the legal bound. `erase_ledger_bytes` is the node memory that the erases of one database may fill, at most half of the execution memory of a node. A new erase above it is refused, and the refusal names the bytes to set.
+`cold_tier` turns on the Parquet archive for every pool of the cell, so its nodes and workers always agree.
+A run goes to the archive once it is older than `warm_window_days` (14); unset leaves every run warm.
 | `ingress`, `ingress_tasks` | The Store DNS suffix and private zone, optional client CA anchors and edge task sizing.
 `ingress.endpoint_service` creates the Store's PrivateLink service and is off by default.
 With it, `ingress.endpoint_principals` can name every exact IAM role ARN allowed to request an endpoint.

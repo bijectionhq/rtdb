@@ -1024,6 +1024,9 @@ After an ordered raise of the history floor, a database with `domainStorage.cold
 A file with an older version stays in hot storage.
 One that was archived before the raise keeps its old versions, and `RetainedFloor.collected_before` stays below the raise while a root names it.
 
+The `rtdb-cell` module turns the archive on for all pools of a cell with `storage.cold_tier`.
+It stays off where that is unset.
+
 === What a put replaced
 
 A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. A put of a row that a later erase touched now says `REPLACED_UNSPECIFIED`, unless it names a hidden image.
