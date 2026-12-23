@@ -1383,6 +1383,7 @@ mod tests {
 
         let none = ask(only(&[&relay]), &order, "orders").await.unwrap_err();
         assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));
+        assert!(none.is_unrecorded());
         assert!(!none.message.as_deref().unwrap_or_default().contains("pool-"), "the refusal names no pool");
         assert!(records.named(&harness.cell, db).await.unwrap().is_none());
 
@@ -1392,10 +1393,12 @@ mod tests {
         assert_eq!(reserved().await, a);
         let uncovered = ask(only(&[&b, &relay]), &order, "orders").await.unwrap_err();
         assert_eq!((uncovered.code.clone(), uncovered.effect()), (BIRTH_POOL_UNCOVERED, OutcomeEffect::MayHaveApplied));
+        assert!(!uncovered.is_unrecorded());
         assert!(!uncovered.message.as_deref().unwrap_or_default().contains("pool-"), "the refusal names no pool");
         assert_eq!(reserved().await, a, "a repeat chooses no other pool");
         // Another request hears of another birth, and nothing of a pool.
-        assert_eq!(ask(only(&[&b, &relay]), &order, "billing").await.unwrap_err().code, CLAIMED_ID_TAKEN);
+        let another = ask(only(&[&b, &relay]), &order, "billing").await.unwrap_err();
+        assert_eq!((another.code.clone(), another.is_unrecorded()), (CLAIMED_ID_TAKEN, false), "the key reserved this birth");
 
         harness.dispatcher.births.store(true, Ordering::SeqCst);
         let born = ask(only(&[&a, &b, &relay]), &order, "orders").await.unwrap();
@@ -1405,8 +1408,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_attach_needs_a_chain_over_its_preparation_pool_and_over_the_placement_that_an_earlier_attempt_claimed() {
-        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, NO_BIRTH_POOL};
-        use rtdb_cell_records::records::{ForkDisposition, ForkPublication, ForkSource};
+        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, FORK_NEVER_ADMITTED, NO_BIRTH_POOL};
+        use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkDisposition, ForkPublication, ForkSource};
         use rtdb_value::{coord::TerminalCut, error::OutcomeEffect};
 
         let harness = TestControlHarness::new(BTreeMap::new()).await;
@@ -1422,16 +1425,28 @@ mod tests {
         }).await.unwrap();
         let reservation = placed_order(&harness, "fork");
         let audience = TenantSelectors::provision(holder(&harness.cell), None).unwrap();
-        let ask = async |cover: PoolCeiling, relay: &Pool| {
+        let attach = async |child: Db, cover: PoolCeiling, relay: &Pool| {
             let proof = proof(&harness, &signer, cover);
             plane.attach_placed(PlacedAttach {
                 child, name: None, reservation: reservation.clone(), ceilings: Default::default(),
                 audience: PlacedAttachAudience::Inherited { audience: audience.clone(), proof },
             }, (relay, NodeId::new("node-relay"))).await.unwrap_err()
         };
+        let ask = async |cover: PoolCeiling, relay: &Pool| attach(child, cover, relay).await;
+
+        // Without a record of the child, the end that its disposal keeps is all that tells of an attach that once applied.
+        let gone = Db(Uuid::from_u128(3));
+        let never = attach(gone, only(&[&a]), &a).await;
+        assert_eq!((never.code.clone(), never.is_unrecorded()), (FORK_NEVER_ADMITTED, true));
+        let access = EndedAccess::of(gone, &a, &Default::default());
+        let kept = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
+        records.record_end(&harness.cell, gone, &EndedDatabase::of(gone, &kept, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
+        let ended = attach(gone, only(&[&a]), &a).await;
+        assert_eq!((ended.code.clone(), ended.is_unrecorded()), (FORK_NEVER_ADMITTED, false));
 
         let none = ask(only(&[&b]), &b).await;
         assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));
+        assert!(none.is_unrecorded());
         assert!(records.fork_disposition(&a, child).await.unwrap().is_none());
 
         let claim = ForkDisposition::Claimed { binding: ForkPublication {

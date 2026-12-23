@@ -86,7 +86,7 @@
         "the first non erase remains sticky and prevents resume": "verified_through:\\s*next\\.verified,\\s*non_erase_at:\\s*next\\.non_erase,[\\s\\S]*?ResumeStep::NonErase\\(position\\)\\s*=>\\s*return\\s*Err\\(StandingRefusal::NonEraseObserved\\s*\\{\\s*position\\s*\\}\\),",
         "a successor must exceed the entire retired floor": "ResumeStep::Retired\\(retired_through\\)\\s*=>\\s*\\{\\s*return\\s*Err\\(StandingRefusal::EpochRetired\\s*\\{\\s*retired_through,\\s*attempted:\\s*selected\\.successor_epoch\\s*\\}\\);[\\s\\S]*?if successor_epoch != selected\\.successor_epoch",
         "a matching prior suspension returns the original fence without another park": "if let Standing::Live \\{ service: Service::Suspended \\{ identity: held, fence: cut, fence_sealed, \\.\\. \\}, \\.\\. \\} = &current\\s*&& held == &identity\\s*\\{\\s*return Ok\\(LifecycleOutcome::Suspended \\{ identity, cut: \\*cut, sealed: fence_sealed\\.clone\\(\\) \\}\\)",
-        "a completed desk receipt takes precedence over another Resume dispatch": "ReceiptAdmissionStep::Replay\\(outcome\\) => return Ok\\(outcome\\),\\s*ReceiptAdmissionStep::Dispatch => \\{\\}[\\s\\S]*?let attempted = work\\(created_fresh, selected\\)\\.await;[\\s\\S]*?let outcome = attempted\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?"
+        "a completed desk receipt takes precedence over another Resume dispatch": "ReceiptAdmissionStep::Replay\\(outcome\\) => return Ok\\(outcome\\),\\s*ReceiptAdmissionStep::Dispatch => \\{\\}[\\s\\S]*?match work\\(created_fresh, selected\\)\\.await \\{\\s*Ok\\(outcome\\) => return Ok\\(self\\.complete_receipt\\(pool, receipt_key, now_millis, fingerprint, outcome\\)\\.await\\?\\),"
       }
     },
     {
@@ -319,7 +319,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?let attempted = work\\(created_fresh, selected\\)\\.await;[\\s\\S]*?let outcome = attempted\\.map_err\\(\\|error\\| \\{[\\s\\S]*?\\}\\)\\?;",
+        "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?match work\\(created_fresh, selected\\)\\.await \\{\\s*Ok\\(outcome\\) => return Ok\\(self\\.complete_receipt\\(pool, receipt_key, now_millis, fingerprint, outcome\\)\\.await\\?\\),",
         "the suspend retry uses its register decision after reserving the key": "LifecycleRequest::Suspend\\s+\\{\\s+db,\\s+identity,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+LifecycleAct::Suspend\\s+\\{\\s+db:\\s+\\*db,\\s+identity:\\s+identity\\.clone\\(\\)\\s+\\}\\s+\\}[\\s\\S]*?self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),"
       }
     },
@@ -328,7 +328,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\([^;]*;\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(refusal\\(&e\\)\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(refusal\\(&error\\)\\),"
+        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\([^;]*;\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(refusal\\(&e\\)\\.into\\(\\)\\)\\),\\s*Err\\(refused\\)\\s*=>\\s*Err\\(desk_refusal\\(&refused\\)\\),"
       },
       "forbid": {
         "the adapter does not persist or decode wire-encoded retry receipts": "ReceiptFormat|WireReplies|encode_reply|decode_reply|\\bunhex\\("

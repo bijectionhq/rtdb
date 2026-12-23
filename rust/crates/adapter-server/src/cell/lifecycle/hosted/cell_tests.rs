@@ -148,7 +148,7 @@ struct PlaceInPool { desk: Arc<LifecycleDesk>, id_chosen: bool }
 impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
     async fn create(
         &self, order: &ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate, _: CallerProof,
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
@@ -167,7 +167,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         panic!("expected a tenant lifecycle operation")
     }
 
-    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
+    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let rtdb_cell::lifecycle::placement::PlacedAttachAudience::Inherited { audience, .. } = request.audience else {
             panic!("the lifecycle fixture exercises inherited publication")
         };
@@ -184,6 +184,9 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         }).await
     }
 }
+
+/// The answer of an order without what its refusal knows of earlier attempts.
+fn reason_of<T>(answer: Ordered<T>) -> Reply<T> { answer.map_err(|refused| refused.reason().clone()) }
 
 /// A retry key made one millisecond after 1970.
 fn issued_key(rest: u8) -> Bytes {
@@ -202,14 +205,14 @@ async fn an_order_under_a_key_without_a_time_records_nothing() {
     });
     // The first eight bytes of a digest are no time, or one that has not come.
     for digest in [vec![0x80; 32], vec![0; 32], vec![0x7f; 32]] {
-        let refused = api.dispatch(&caller, None, None, order(digest.into())).await;
+        let refused = reason_of(api.dispatch(&caller, None, None, order(digest.into())).await);
         assert!(matches!(refused, Err(Reason::InvalidRequest(_))));
     }
     assert!(dispatcher.acts.lock().is_empty());
 
     let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
     records.receipt_watermarks().create(&watermark, &1).await.unwrap();
-    let refused = api.dispatch(&caller, None, None, order(issued_key(1))).await;
+    let refused = reason_of(api.dispatch(&caller, None, None, order(issued_key(1))).await);
     assert!(matches!(refused, Err(Reason::KeyExpired(_))), "the caller learns that the key's receipt is gone");
     assert!(dispatcher.acts.lock().is_empty());
 }
@@ -467,27 +470,27 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     };
 
     for db in [foreign, unattached, absent] {
-        assert_eq!(owner.drop_database(drop(db, 1)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+        assert_eq!(reason_of(owner.drop_database(drop(db, 1)).await), Err(Reason::Forbidden(Empty {})), "{db}");
         for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
-            assert_eq!(owner.restore(restore(db, mode)).await, Err(Reason::Forbidden(Empty {})), "{db}");
+            assert_eq!(reason_of(owner.restore(restore(db, mode)).await), Err(Reason::Forbidden(Empty {})), "{db}");
         }
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
 
     // The owner's restore reaches the pool, which knows no decision for this order.
-    assert_eq!(owner.restore(restore(own, proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
+    assert_eq!(reason_of(owner.restore(restore(own, proto::LifecycleMode::ReplayOnly)).await), Err(Reason::NoDecision(Empty {})));
     let dropped = owner.drop_database(drop(own, 1)).await.unwrap();
     records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
     assert_eq!(owner.drop_database(drop(own, 1)).await, Ok(dropped), "the receipt answers after disposal");
     // The receipt speaks for its own order alone, and another caller has none.
-    assert_eq!(owner.drop_database(drop(own, 2)).await, Err(Reason::Forbidden(Empty {})));
-    assert_eq!(owner.drop_database(drop(foreign, 1)).await, Err(Reason::Forbidden(Empty {})));
-    assert_eq!(stranger.drop_database(drop(own, 1)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(reason_of(owner.drop_database(drop(own, 2)).await), Err(Reason::Forbidden(Empty {})));
+    assert_eq!(reason_of(owner.drop_database(drop(foreign, 1)).await), Err(Reason::Forbidden(Empty {})));
+    assert_eq!(reason_of(stranger.drop_database(drop(own, 1)).await), Err(Reason::Forbidden(Empty {})));
     // The receipt of an expired key may be gone, and the Drop may have been done.
     let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
     records.receipt_watermarks().create(&watermark, &1).await.unwrap();
-    assert!(matches!(owner.drop_database(drop(own, 2)).await, Err(Reason::KeyExpired(_))));
-    assert!(matches!(owner.restore(restore(own, proto::LifecycleMode::Order)).await, Err(Reason::KeyExpired(_))));
+    assert!(matches!(reason_of(owner.drop_database(drop(own, 2)).await), Err(Reason::KeyExpired(_))));
+    assert!(matches!(reason_of(owner.restore(restore(own, proto::LifecycleMode::Order)).await), Err(Reason::KeyExpired(_))));
     assert_eq!(dispatcher.acts.lock().len(), 1);
 }
 
@@ -526,14 +529,14 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
 
     // The wrong right, for a member of the audience.
     let readers = bound(8, Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::ERASE).union(Access::EXPORT));
-    assert_eq!(readers.suspend(suspend(own)).await, Err(forbidden.clone()));
+    assert_eq!(reason_of(readers.suspend(suspend(own)).await), Err(forbidden.clone()));
     assert_eq!(readers.reads().read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
-    assert_eq!(readers.resume(resume(own)).await, Err(forbidden.clone()));
+    assert_eq!(reason_of(readers.resume(resume(own)).await), Err(forbidden.clone()));
     // The wrong audience. Nobody learns whether the database exists.
     for db in [foreign, unattached, absent] {
-        assert_eq!(owner.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(reason_of(owner.suspend(suspend(db)).await), Err(forbidden.clone()), "{db}");
         assert_eq!(owner.reads().read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
-        assert_eq!(owner.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(reason_of(owner.resume(resume(db)).await), Err(forbidden.clone()), "{db}");
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
     assert_eq!(owner.admit(Verb::SealTerminal), Err(forbidden.clone()), "Recover ends a database only by a Drop");
@@ -548,17 +551,17 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
     assert_eq!(owner.suspend(suspend(own)).await, Ok(suspended));
     assert_eq!(owner.resume(resume(own)).await, Ok(resumed));
-    assert_eq!(owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
-    assert_eq!(owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(own) }).await, Err(forbidden.clone()));
-    assert_eq!(stranger.suspend(suspend(own)).await, Err(forbidden.clone()));
-    assert_eq!(stranger.resume(resume(own)).await, Err(forbidden));
+    assert_eq!(reason_of(owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await), Err(forbidden.clone()));
+    assert_eq!(reason_of(owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(own) }).await), Err(forbidden.clone()));
+    assert_eq!(reason_of(stranger.suspend(suspend(own)).await), Err(forbidden.clone()));
+    assert_eq!(reason_of(stranger.resume(resume(own)).await), Err(forbidden));
     // Once the watermark has passed the key, a missing receipt can be one that was deleted.
     let watermark = records.receipt_watermark_key(&Pool::new("pool-1")).unwrap();
     records.receipt_watermarks().create(&watermark, &1).await.unwrap();
     for db in [own, foreign, absent] {
-        let late = owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(db) }).await;
+        let late = reason_of(owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(db) }).await);
         assert!(matches!(late, Err(Reason::KeyExpired(_))), "{db}: {late:?}");
-        let late = owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(db) }).await;
+        let late = reason_of(owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(db) }).await);
         assert!(matches!(late, Err(Reason::KeyExpired(_))), "{db}: {late:?}");
     }
     let acts = dispatcher.acts.lock();
@@ -683,10 +686,10 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     let refused = |db| {
         let (grant, forbidden) = (&grant, forbidden.clone());
         async move {
-            assert_eq!(grant.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
+            assert_eq!(reason_of(grant.suspend(suspend(db)).await), Err(forbidden.clone()), "{db}");
             assert_eq!(grant.reads().read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
-            assert_eq!(grant.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
-            assert_eq!(grant.drop_database(drop(db)).await, Err(forbidden), "{db}");
+            assert_eq!(reason_of(grant.resume(resume(db)).await), Err(forbidden.clone()), "{db}");
+            assert_eq!(reason_of(grant.drop_database(drop(db)).await), Err(forbidden), "{db}");
         }
     };
     refused(sibling).await;
@@ -704,7 +707,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     refused(later).await;
     // The same id at another birth. No receipt of the caller names these orders.
     records.create_named(&Cell::new("cell-1"), own, &birth("orders", 7)).await.unwrap();
-    assert_eq!(grant.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
+    assert_eq!(reason_of(grant.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await), Err(forbidden.clone()));
     assert_eq!(grant.reads().read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden));
     assert_eq!(dispatcher.acts.lock().len(), acts);
 }
@@ -732,10 +735,10 @@ async fn a_grant_over_one_database_creates_only_the_database_that_it_names() {
         create(own, &[8], named(own)), create(own, &[], named(own)),
         create(own, &[9], "orders".into()), create(own, &[9], named(other)),
     ] {
-        assert_eq!(grant.create(refused.clone()).await, Err(forbidden.clone()), "{:?}", refused.placement);
+        assert_eq!(reason_of(grant.create(refused.clone()).await), Err(forbidden.clone()), "{:?}", refused.placement);
     }
     let shape = over(vec![9], Access::SHAPE);
-    assert_eq!(shape.create(create(own, &[9], named(own))).await, Err(forbidden), "Shape creates nothing");
+    assert_eq!(reason_of(shape.create(create(own, &[9], named(own))).await), Err(forbidden), "Shape creates nothing");
     assert!(dispatcher.acts.lock().is_empty(), "a refused create reaches no pool");
 
     assert!(grant.create(create(own, &[9], named(own))).await.is_ok());
@@ -774,10 +777,10 @@ async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it
         Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
     grant.create(create(7)).await.unwrap();
     // This fixture declares the birth at the desk, where another key is another birth.
-    assert_eq!(grant.create(create(8)).await, Err(Reason::DatabaseIdTaken(Empty {})));
+    assert_eq!(reason_of(grant.create(create(8)).await), Err(Reason::DatabaseIdTaken(Empty {})));
 
     let stranger = assigned(&api, 9, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
-    assert_eq!(stranger.create(create(9)).await, Err(Reason::Forbidden(Empty {})), "a grant over the cell says nothing about whose the id is");
+    assert_eq!(reason_of(stranger.create(create(9)).await), Err(Reason::Forbidden(Empty {})), "a grant over the cell says nothing about whose the id is");
     assert_eq!(dispatcher.acts.lock().len(), 1);
 }
 
@@ -801,14 +804,14 @@ async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordere
     let (ended, forbidden) = (Err(Reason::BirthEndedUnborn(Empty {})), Err(Reason::Forbidden(Empty {})));
 
     grant.create(create(7)).await.unwrap_err();
-    assert_eq!(grant.create(create(8)).await, ended);
-    assert_eq!(stranger.create(create(9)).await, forbidden);
+    assert_eq!(reason_of(grant.create(create(8)).await), ended);
+    assert_eq!(reason_of(stranger.create(create(9)).await), forbidden);
 
     let reserved = records.named(&cell, db).await.unwrap().unwrap().value.provisioned.unwrap();
     records.record_unborn(&cell, db, &UnbornBirth::of(db, &reserved).unwrap()).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
-    assert_eq!(grant.create(create(10)).await, ended, "also after disposal");
-    assert_eq!(stranger.create(create(11)).await, forbidden);
+    assert_eq!(reason_of(grant.create(create(10)).await), ended, "also after disposal");
+    assert_eq!(reason_of(stranger.create(create(11)).await), forbidden);
 }
 
 /// The caller sends the discard as its original fork request. The receipt of the fork made it a key conflict, for as long as
@@ -905,10 +908,10 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
     for (end, cause) in [(DatabaseEnd::Dropped, GoneCause::Dropped), (DatabaseEnd::Ended, GoneCause::Ended), (lost(), GoneCause::Lost)] {
         *dispatcher.fork.lock() = ended(end);
         for child in [standing, disposed] {
-            let Err(Reason::Gone(told)) = caller.fork(replay(child)).await else { panic!("{child} ended") };
+            let Err(Reason::Gone(told)) = reason_of(caller.fork(replay(child)).await) else { panic!("{child} ended") };
             assert_eq!(told.cause, i32::from(cause), "{child}");
         }
-        assert_eq!(caller.fork(replay(foreign)).await, Err(Reason::Forbidden(Empty {})), "it was forked from another database");
+        assert_eq!(reason_of(caller.fork(replay(foreign)).await), Err(Reason::Forbidden(Empty {})), "it was forked from another database");
     }
     // Nothing says whose fork this was, so the caller learns only that the id bears none.
     for (end, told) in [
@@ -916,10 +919,10 @@ async fn the_end_of_a_fork_is_told_to_whoever_forked_it_and_to_nobody_else() {
         (lost(), Reason::NoDecision(Empty {})),
     ] {
         *dispatcher.fork.lock() = ended(end);
-        assert_eq!(caller.fork(replay(unknown)).await, Err(told));
+        assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(told));
     }
     *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread: true });
-    assert_eq!(caller.fork(replay(unknown)).await, Err(Reason::NoDecision(Empty {})), "the birth that was not read may be the caller's");
+    assert_eq!(reason_of(caller.fork(replay(unknown)).await), Err(Reason::NoDecision(Empty {})), "the birth that was not read may be the caller's");
 }
 
 /// The expiry or a drop won over the discard. The caller learns which end it was only where the evidence names its fork.
@@ -949,7 +952,7 @@ async fn a_discard_of_an_ended_fork_says_how_it_ended_only_where_the_evidence_na
             custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut,
             filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], evidence: vec![],
             retry_key: ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [nonce; 8], [nonce; 8], [nonce; 8]].concat()).unwrap(),
-        })).await.unwrap_err()
+        })).await.unwrap_err().reason().clone()
     };
 
     *dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkBirth(None));
@@ -1003,27 +1006,27 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     for caller in [&cell_wide, &narrow] {
         for parent in [foreign, absent] {
             for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
-                assert_eq!(caller.fork(fork(parent, id(5), mode)).await, Err(forbidden.clone()), "{parent}");
+                assert_eq!(reason_of(caller.fork(fork(parent, id(5), mode)).await), Err(forbidden.clone()), "{parent}");
             }
-            assert_eq!(caller.discard_fork(fork(parent, id(5), proto::LifecycleMode::Order)).await, Err(forbidden.clone()), "{parent}");
+            assert_eq!(reason_of(caller.discard_fork(fork(parent, id(5), proto::LifecycleMode::Order)).await), Err(forbidden.clone()), "{parent}");
         }
         // The parent is the caller's own, and the child is another tenant's.
-        assert_eq!(caller.fork(fork(own, foreign_child, proto::LifecycleMode::ReplayOnly)).await, Err(forbidden.clone()));
-        assert_eq!(caller.discard_fork(fork(own, foreign_child, proto::LifecycleMode::Order)).await, Err(forbidden.clone()));
+        assert_eq!(reason_of(caller.fork(fork(own, foreign_child, proto::LifecycleMode::ReplayOnly)).await), Err(forbidden.clone()));
+        assert_eq!(reason_of(caller.discard_fork(fork(own, foreign_child, proto::LifecycleMode::Order)).await), Err(forbidden.clone()));
     }
     for child in [foreign_child, absent] {
-        assert_eq!(narrow.attach(DecodedAttach {
+        assert_eq!(reason_of(narrow.attach(DecodedAttach {
             child, fork_retry_key: retry_key, name: None, audience: AttachAudience::Inherited(None), ceilings: Default::default(),
-        }).await, Err(forbidden.clone()), "{child}");
+        }).await), Err(forbidden.clone()), "{child}");
     }
     // The child is the caller's own, and the name is one that anybody could want, or belongs to another database.
     let own_child = id(6);
     records.create_named(&cell, own_child, &birth(&narrow, Some(ForkSource { parent: own, cut }))).await.unwrap();
     for name in ["orders".to_owned(), own.to_string(), format!("{own}."), format!("{own}-copy"), format!("{foreign}.copy")] {
-        assert_eq!(narrow.attach(DecodedAttach {
+        assert_eq!(reason_of(narrow.attach(DecodedAttach {
             child: own_child, fork_retry_key: retry_key, name: Some(rtdb_cell_records::name::DatabaseName::parse(&name).unwrap()),
             audience: AttachAudience::Inherited(None), ceilings: Default::default(),
-        }).await, Err(forbidden.clone()), "{name}");
+        }).await), Err(forbidden.clone()), "{name}");
     }
     let split_from = |db: Db, source: Option<Db>, mode: proto::LifecycleMode| DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: issued_key(5),
@@ -1041,8 +1044,8 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     for db in [foreign, absent] {
         for mode in [proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly] {
             for caller in [&cell_wide, &narrow] {
-                assert_eq!(caller.seal_terminal(split_from(db, None, mode)).await, Err(forbidden.clone()), "{db}");
-                assert_eq!(caller.seal_terminal(split_from(own, Some(db), mode)).await, Err(forbidden.clone()), "forks of {db}");
+                assert_eq!(reason_of(caller.seal_terminal(split_from(db, None, mode)).await), Err(forbidden.clone()), "{db}");
+                assert_eq!(reason_of(caller.seal_terminal(split_from(own, Some(db), mode)).await), Err(forbidden.clone()), "forks of {db}");
             }
         }
     }
@@ -1053,7 +1056,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     records.create_named(&cell, ancestor, &NamedRecord { feed_key: vec![8], ..birth(&cell_wide, None) }).await.unwrap();
     for source in [None, Some(own), Some(ancestor)] {
         for caller in [&cell_wide, &narrow] {
-            let asked = caller.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly)).await;
+            let asked = reason_of(caller.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly)).await);
             assert_eq!(asked, Err(Reason::NoDecision(Empty {})), "{source:?}");
         }
     }
@@ -1069,16 +1072,16 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     };
     let ask = |source| visitor.seal_terminal(split_from(own, source, proto::LifecycleMode::ReplayOnly));
     for source in [None, Some(own), Some(ancestor), Some(foreign)] {
-        assert_eq!(ask(source).await, Err(forbidden.clone()), "{source:?}");
+        assert_eq!(reason_of(ask(source).await), Err(forbidden.clone()), "{source:?}");
     }
     let ordered = LifecycleRequest::SealTerminal {
         pool: api.pool.clone(), db: own, evidence: split_from(own, Some(ancestor), proto::LifecycleMode::Order).evidence,
     };
     let key = ReceiptKey::issued(visitor.caller.principal(), &issued_key(5)).unwrap();
     api.desk.admit(&visitor.caller, &key, 1, ordered).await.unwrap();
-    assert_eq!(ask(Some(ancestor)).await, Err(Reason::NoDecision(Empty {})));
+    assert_eq!(reason_of(ask(Some(ancestor)).await), Err(Reason::NoDecision(Empty {})));
     for source in [None, Some(own), Some(foreign)] {
-        assert_eq!(ask(source).await, Err(forbidden.clone()), "{source:?}");
+        assert_eq!(reason_of(ask(source).await), Err(forbidden.clone()), "{source:?}");
     }
 }
 
@@ -1103,7 +1106,7 @@ async fn an_account_orders_no_birth_and_no_attach() {
         audience: AttachAudience::Inherited(None), ceilings: Default::default(),
     };
     for order in [Request::Create(create), Request::Attach(attach)] {
-        let refused = api.dispatch(&caller, Some(&account), None, order).await;
+        let refused = reason_of(api.dispatch(&caller, Some(&account), None, order).await);
         assert!(matches!(refused, Err(Reason::LifecycleCapabilityRequired(_))));
     }
     assert!(dispatcher.acts.lock().is_empty());
@@ -1125,7 +1128,7 @@ struct AskedAttaches(Mutex<Vec<Db>>);
 
 #[async_trait::async_trait]
 impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
-    async fn create(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::PlacedCreate, _: CallerProof) -> Result<LifecycleOutcome> {
+    async fn create(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::PlacedCreate, _: CallerProof) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         panic!("expected an attach")
     }
 
@@ -1133,9 +1136,9 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
         panic!("expected an attach")
     }
 
-    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
+    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         self.0.lock().push(request.child);
-        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "this placement publishes nothing"))
+        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "this placement publishes nothing").into())
     }
 }
 
@@ -1174,12 +1177,12 @@ async fn an_inherited_attach_needs_no_read() {
     };
     for (asks, caller) in admitted.iter().enumerate() {
         assert!(!caller.capability.as_ref().unwrap().rights().contains(Right::Read));
-        assert_ne!(caller.attach(order()).await, Err(Reason::Forbidden(Empty {})));
+        assert_ne!(reason_of(caller.attach(order()).await), Err(Reason::Forbidden(Empty {})));
         assert_eq!(asked.0.lock().len(), asks + 1);
     }
     // Reading the data gives no lifecycle access, and Shape over one database splits nothing.
     for (access, coverage) in [(Access::READ, Coverage::Cell), (Access::READ.union(Access::SHAPE), over_parent)] {
-        assert_eq!(leaf(access, coverage).attach(order()).await, Err(Reason::Forbidden(Empty {})));
+        assert_eq!(reason_of(leaf(access, coverage).attach(order()).await), Err(Reason::Forbidden(Empty {})));
     }
     assert_eq!(*asked.0.lock(), vec![child; 3]);
 }
@@ -1226,8 +1229,8 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
         filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
         retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), evidence: vec![],
     };
-    assert!(matches!(bound.fork(replay(other, source)).await, Err(Reason::Forbidden(_))));
-    assert!(matches!(bound.fork(replay(source, other)).await, Err(Reason::Forbidden(_))));
+    assert!(matches!(reason_of(bound.fork(replay(other, source)).await), Err(Reason::Forbidden(_))));
+    assert!(matches!(reason_of(bound.fork(replay(source, other)).await), Err(Reason::Forbidden(_))));
     assert!(matches!(api.authorize_copy_parent(&capability, &actor, other).await, Err(Reason::Forbidden(_))));
 }
 
@@ -1272,14 +1275,14 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
     let discarded = bound.discard_fork(ordered.clone()).await.unwrap();
     // The test pool signs no birth, so the recorded fork is answered by one and the same refusal.
     let forked = bound.fork(ordered.clone()).await.unwrap_err();
-    assert!(!matches!(forked, Reason::Forbidden(_)), "{forked:?}");
+    assert!(!matches!(forked.reason(), Reason::Forbidden(_)), "{forked:?}");
 
     records.forget_named(&cell, parent).await.unwrap();
     assert_eq!(bound.discard_fork(ordered.clone()).await.unwrap(), discarded, "its receipt answers");
     assert_eq!(bound.fork(ordered.clone()).await.unwrap_err(), forked);
     assert_eq!(dispatcher.acts.lock().len(), 2, "a repeat orders nothing");
 
-    let forbidden = Reason::Forbidden(Empty {});
+    let forbidden = Refused::from(Reason::Forbidden(Empty {}));
     assert_eq!(bound.discard_fork(fork(2)).await.unwrap_err(), forbidden, "a new order under a new key");
     assert_eq!(bound.fork(fork(2)).await.unwrap_err(), forbidden);
     assert_eq!(bound.discard_fork(DecodedFork { child: Db(Uuid::from_u128(9)), ..ordered.clone() }).await.unwrap_err(), forbidden);
@@ -1301,7 +1304,9 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
     let delete = |name: &str, db| {
         let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2 };
         let (api, caller) = (&api, &caller);
-        async move { api.delete_installation(caller, &request, HoldStatement { dropped: db, decision: HoldDecision::NoInstallation }).await }
+        async move {
+            reason_of(api.delete_installation(caller, &request, HoldStatement { dropped: db, decision: HoldDecision::NoInstallation }).await)
+        }
     };
     let retry = Err(Reason::Unavailable(Empty {}));
     let absent = Err(gone(GoneCause::Unspecified));
@@ -1328,4 +1333,151 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
     assert_eq!(delete("unborn", id(4)).await, absent);
     assert_eq!(delete("another", id(3)).await, absent, "a caller is not told of a database under another name");
     assert!(dispatcher.acts.lock().is_empty());
+}
+
+/// The caller of an order that took effect, and the same key once its grant only reads. Each order under test is sent by the
+/// first and repeated by the second, which is refused before anything compares the receipt.
+struct Lapsed {
+    dispatcher: Arc<RecordingDispatcher>,
+    before: super::super::BoundLifecycle,
+    after: super::super::BoundLifecycle,
+    own: Db,
+}
+
+impl Lapsed {
+    async fn new() -> Self {
+        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_database::attached::TenantAccess;
+        use rtdb_domain::tenant::TenantSelectors;
+        use rtdb_trust::{access::Access, rights::{Right, RightSet}};
+
+        let (api, dispatcher, records) = api_harness();
+        let bound = |access| assigned(&api, 8, RightSet::only(Right::Read), access, Coverage::Cell);
+        let (before, after) = (bound(Access::RECOVER.union(Access::SHAPE)), bound(Access::READ));
+        assert_eq!(before.caller.principal(), after.caller.principal());
+        let own = Db(Uuid::from_u128(1));
+        records.create_named(&Cell::new("cell-1"), own, &NamedRecord {
+            feed_key: vec![9],
+            birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(before.creator.clone(), None).unwrap(), Default::default())),
+            ..NamedRecord::new(own.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+        Self { dispatcher, before, after, own }
+    }
+
+    fn scope(&self) -> ScopeRef { ScopeRef { database_id: self.own, writer_epoch: 2 } }
+
+    fn fork(&self) -> crate::protocol::decode::cell::DecodedFork {
+        crate::protocol::decode::cell::DecodedFork {
+            custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
+            child: Db(Uuid::from_u128(5)), parent: self.own, cut: TerminalCut { position: 7, time_micros: None },
+            filter: None, mode: Some(proto::LifecycleMode::Order), feed_key: vec![9], evidence: vec![],
+            retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[1i64.to_be_bytes(), [7; 8], [7; 8], [7; 8]].concat()).unwrap(),
+        }
+    }
+
+    /// `repeat` was refused for its caller after the pool did the order once.
+    fn assert_open<T: std::fmt::Debug>(&self, verb: crate::protocol::Verb, repeat: Ordered<T>) {
+        use crate::protocol::status::RefusalVerbExt;
+
+        assert_eq!(self.dispatcher.acts.lock().len(), 1, "{verb:?} was done once");
+        let refusal = proto::Refusal::for_order(verb, repeat.unwrap_err());
+        assert!(matches!(refusal.reason, Some(Reason::Forbidden(_))), "{verb:?}: {refusal:?}");
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied, "{verb:?}");
+        assert!(refusal.appended_nothing, "the repeat itself ordered nothing");
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_create_refused_for_its_caller_may_have_applied() {
+    let lapsed = Lapsed::new().await;
+    let db = Uuid::from_u128(42);
+    let create = DecodedCreate::try_from(proto::CreateRequest {
+        name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.as_bytes()),
+        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+    }).unwrap();
+    let _ = lapsed.before.create(create.clone()).await;
+    lapsed.assert_open(crate::protocol::Verb::Create, lapsed.after.create(create).await);
+}
+
+#[tokio::test]
+async fn a_repeated_drop_refused_for_its_caller_may_have_applied() {
+    use rtdb_cell_records::records::HoldDecision;
+
+    let lapsed = Lapsed::new().await;
+    let drop = DecodedDrop {
+        scope: lapsed.scope(), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
+        holds: HoldStatement { dropped: lapsed.own, decision: HoldDecision::NoInstallation },
+    };
+    lapsed.before.drop_database(drop.clone()).await.unwrap();
+    lapsed.assert_open(crate::protocol::Verb::Drop, lapsed.after.drop_database(drop).await);
+}
+
+#[tokio::test]
+async fn a_repeated_fork_refused_for_its_caller_may_have_applied() {
+    let lapsed = Lapsed::new().await;
+    let _ = lapsed.before.fork(lapsed.fork()).await;
+    lapsed.assert_open(crate::protocol::Verb::Fork, lapsed.after.fork(lapsed.fork()).await);
+}
+
+#[tokio::test]
+async fn a_repeated_discard_refused_for_its_caller_may_have_applied() {
+    let lapsed = Lapsed::new().await;
+    lapsed.before.discard_fork(lapsed.fork()).await.unwrap();
+    lapsed.assert_open(crate::protocol::Verb::DiscardFork, lapsed.after.discard_fork(lapsed.fork()).await);
+}
+
+#[tokio::test]
+async fn a_repeated_restore_refused_for_its_caller_may_have_applied() {
+    use rtdb_cell_records::records::{RestoreBasis, RestoreStatement};
+
+    let lapsed = Lapsed::new().await;
+    let restore = || crate::protocol::decode::cell::DecodedRestore {
+        custody_edep: None, scope: lapsed.scope(), target: TerminalCut { position: 3, time_micros: Some(300) }, keep_name: None,
+        retry_key: issued_key(20), mode: Some(proto::LifecycleMode::Order),
+        statement: RestoreStatement { restored: lapsed.own, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+    };
+    let _ = lapsed.before.restore(restore()).await;
+    lapsed.assert_open(crate::protocol::Verb::Restore, lapsed.after.restore(restore()).await);
+}
+
+#[tokio::test]
+async fn a_repeated_terminal_seal_refused_for_its_caller_may_have_applied() {
+    let lapsed = Lapsed::new().await;
+    let seal = || {
+        let own = Bytes::copy_from_slice(lapsed.own.0.as_bytes());
+        DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
+            database_id: own.clone(), retry_key: issued_key(5),
+            expected_head: Some(proto::Cut { database_id: own, position: 4, time_micros: Some(400) }),
+            capture_digest: Bytes::from(vec![3; 32]), retain_for: Some(3_600), mode: proto::LifecycleMode::Order.into(),
+            cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
+                source: None,
+                children: [11, 12].map(|child| proto::SplitChild {
+                    database_id: Bytes::copy_from_slice(Uuid::from_u128(child).as_bytes()), filter_digest: Bytes::from(vec![1; 32]),
+                }).to_vec(),
+            })),
+        }).unwrap()
+    };
+    let _ = lapsed.before.seal_terminal(seal()).await;
+    lapsed.assert_open(crate::protocol::Verb::SealTerminal, lapsed.after.seal_terminal(seal()).await);
+}
+
+#[tokio::test]
+async fn a_repeated_suspend_refused_for_its_caller_may_have_applied() {
+    use crate::protocol::decode::cell::DecodedSuspend;
+
+    let lapsed = Lapsed::new().await;
+    let suspend = || DecodedSuspend { scope: lapsed.scope(), retry_key: issued_key(6) };
+    lapsed.before.suspend(suspend()).await.unwrap();
+    lapsed.assert_open(crate::protocol::Verb::Suspend, lapsed.after.suspend(suspend()).await);
+}
+
+#[tokio::test]
+async fn a_repeated_resume_refused_for_its_caller_may_have_applied() {
+    let lapsed = Lapsed::new().await;
+    let resume = || DecodedResume {
+        scope: lapsed.scope(), retry_key: issued_key(9), suspension_retry_key: issued_key(6),
+        expected: TerminalCut { position: 5, time_micros: Some(500) },
+    };
+    lapsed.before.resume(resume()).await.unwrap();
+    lapsed.assert_open(crate::protocol::Verb::Resume, lapsed.after.resume(resume()).await);
 }

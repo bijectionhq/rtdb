@@ -282,7 +282,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await.map_err(Anomaly::from) {
             Ok(LifecycleOutcome::Dropped { record, .. }) => Ok(MemberOutcome::Dropped { unreadable_by_micros: record.unreadable_by_micros }),
             Ok(other) => Err(unexpected_outcome(&other)),
             // The receipt is final, so the head itself must say that the member ended.

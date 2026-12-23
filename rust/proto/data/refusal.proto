@@ -466,9 +466,12 @@ message Refusal {
   // For a keyed Submit, Publish or PublishPages this also covers prior attempts under the same authenticated key.
   // NOT_APPLIED therefore requires that the writer compared the key's receipt. A refusal raised before that comparison,
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
-  // For Create and Attach a refusal of the caller (Unauthorized, Forbidden) is
-  // MAY_HAVE_APPLIED too: the caller can have lost its right after an earlier attempt took effect.
-  // So is PoolClosed there: the pool can have closed after an earlier attempt took effect.
+  // A lifecycle order (Create, Drop, Fork, DiscardFork, Attach, Restore, SealTerminal, Suspend, Resume, RetirePool and the
+  // two installation orders) also speaks of every attempt at it. NOT_APPLIED there means that RTDB knows that no attempt was
+  // ever recorded, or that the recorded decision is that the order did nothing. In every other case, whatever the reason, it
+  // is MAY_HAVE_APPLIED: the caller, its grant or the pool can have changed after an earlier attempt took effect. Send the
+  // same request again under the same key with a chain that admits it. A replay (LIFECYCLE_MODE_REPLAY_ONLY) orders nothing,
+  // and NOT_APPLIED on its answer says that the reason is what RTDB knows of the order now.
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
@@ -795,7 +798,7 @@ message Refusal {
     // NOT_APPLIED: the firing's range starts with changes that the writer cannot name, and its Advance did not give up
     // exactly those. Nobody can consume them. To go on, send the firing again with this value in the Advance's lost field.
     LostHistory history_lost = 166;
-    // NOT_APPLIED: another birth holds the database id of this one: a birth of another caller, or one with another request.
+    // Another birth holds the database id of this one: a birth of another caller, or one with another request.
     // Or a database or an unborn birth ended under the id, which is spent.
     // Told only to a caller that reaches the database of that birth. Every other caller gets forbidden, as for a grant that
     // creates nothing. Choose another id, or repeat the request that reserved this one, under any retry key.
@@ -868,6 +871,7 @@ message Refusal {
   // It says nothing of other exchanges under the same key, from this process or another: one may have applied it.
   // A caller that knows this was the key's first send can conclude the write did not happen.
   // Any other caller still settles the key by an exact retry.
-  // Set only with MAY_HAVE_APPLIED on Submit, Publish and PublishPages. False claims nothing.
+  // On a lifecycle order it says that this exchange ordered nothing.
+  // Set only with MAY_HAVE_APPLIED on Submit, Publish, PublishPages and the lifecycle orders. False claims nothing.
   bool appended_nothing = 161;
 }

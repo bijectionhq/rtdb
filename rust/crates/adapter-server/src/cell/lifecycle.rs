@@ -25,7 +25,10 @@ use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind, Re
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, lifecycle::{refusal, unavailable}};
+use crate::protocol::{Outcome as Reply, status::Refused, lifecycle::{refusal, unavailable}};
+
+/// The answer to an order. Its refusal says what is known of earlier attempts.
+type Ordered<T> = std::result::Result<T, Refused>;
 
 /// A lifecycle order, which [`LifecycleApi`] maps onto a `LifecycleRequest`.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,8 +124,8 @@ impl BoundLifecycle {
 
     fn admit(&self, verb: Verb) -> Reply<Gate> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
-    async fn run(&self, request: Request) -> Reply<Done> {
-        self.admit(request.verb())?;
+    async fn run(&self, request: Request) -> Ordered<Done> {
+        self.admit(request.verb()).map_err(Refused::before_order)?;
         if let Some(capability) = &self.capability {
             // An inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
             if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
@@ -134,7 +137,7 @@ impl BoundLifecycle {
                     export_access: capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export),
                 })
             {
-                return Err(Reason::Forbidden(Empty {}));
+                return Err(Refused::before_order(Reason::Forbidden(Empty {})));
             }
         }
         self.api.dispatch(&self.caller, Some(&self.creator), self.capability.as_ref(), request).await
@@ -143,73 +146,73 @@ impl BoundLifecycle {
 
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 impl BoundLifecycle {
-    pub async fn create(&self, request: DecodedCreate) -> Reply<proto::Created> {
+    pub async fn create(&self, request: DecodedCreate) -> Ordered<proto::Created> {
         match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
-        match self.admit(verb) {
+    pub fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Refused {
+        Refused::before_order(match self.admit(verb) {
             Ok(_) => refusal(error),
             Err(reason) => reason,
-        }
+        })
     }
 
-    pub async fn drop_database(&self, request: DecodedDrop) -> Reply<proto::Dropped> {
+    pub async fn drop_database(&self, request: DecodedDrop) -> Ordered<proto::Dropped> {
         match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn fork(&self, request: DecodedFork) -> Reply<ForkedChild> {
+    pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkedChild> {
         match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn discard_fork(&self, request: DecodedFork) -> Reply<proto::ForkDiscarded> {
+    pub async fn discard_fork(&self, request: DecodedFork) -> Ordered<proto::ForkDiscarded> {
         match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn attach(&self, request: DecodedAttach) -> Reply<proto::Created> {
+    pub async fn attach(&self, request: DecodedAttach) -> Ordered<proto::Created> {
         match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn restore(&self, request: DecodedRestore) -> Reply<proto::RestoreDone> {
+    pub async fn restore(&self, request: DecodedRestore) -> Ordered<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn seal_terminal(&self, request: DecodedSealTerminal) -> Reply<proto::TerminalSealed> {
+    pub async fn seal_terminal(&self, request: DecodedSealTerminal) -> Ordered<proto::TerminalSealed> {
         match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn suspend(&self, request: DecodedSuspend) -> Reply<proto::SuspensionReceipt> {
+    pub async fn suspend(&self, request: DecodedSuspend) -> Ordered<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 
-    pub async fn resume(&self, request: DecodedResume) -> Reply<proto::ResumptionReceipt> {
+    pub async fn resume(&self, request: DecodedResume) -> Ordered<proto::ResumptionReceipt> {
         match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
-            _ => Err(unavailable()),
+            _ => Err(unavailable().into()),
         }
     }
 }
@@ -312,7 +315,7 @@ impl InstallationLifecycle for PoolLifecycle {
         let response = match self.api.create_installation(&caller, &request, actor).await {
             Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
-            Err(reason) => Err(admin_refusal(&reason)),
+            Err(refused) => Err(admin_refusal(refused.reason())),
         };
         self.api.require_current_installation_actor(actor).await?;
         response
@@ -326,7 +329,7 @@ impl InstallationLifecycle for PoolLifecycle {
         let response = match self.api.delete_installation(&caller, &request, holds).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
-            Err(reason) => Err(admin_refusal(&reason)),
+            Err(refused) => Err(admin_refusal(refused.reason())),
         };
         self.api.require_current_installation_actor(actor).await?;
         response

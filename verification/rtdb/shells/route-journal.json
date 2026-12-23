@@ -54,7 +54,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;"
+        "a placed create refuses a taken name and arms its timer before it writes a birth record": "if let Err\\(refused\\) = records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await \\{\\s+return Err\\([\\s\\S]*?\\}\\);\\s+\\}\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;"
       }
     },
     {
@@ -127,7 +127,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the receipt of an attach whose claim ended does not refuse another name": "if let LifecycleRequest::Attach \\{ child, name, reservation_receipt, \\.\\. \\} = &request \\{\\s+self\\.free_attach_receipt\\([\\s\\S]*?async fn free_attach_receipt\\([\\s\\S]*?if held\\.value\\.outcome\\.is_some\\(\\) \\|\\| held\\.value\\.request_fingerprint == fingerprint \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?binding\\.owner == \\*owner && binding\\.name\\.as_deref\\(\\) == name\\.map\\(DatabaseName::as_str\\)\\),\\s+\\};\\s+if free \\{"
+        "the receipt of an attach whose claim ended does not refuse another name": "LifecycleRequest::Attach \\{ child, name, reservation_receipt, \\.\\. \\} =>\\s+self\\.free_attach_receipt\\([\\s\\S]*?async fn free_attach_receipt\\([\\s\\S]*?if held\\.value\\.outcome\\.is_some\\(\\) \\|\\| held\\.value\\.request_fingerprint == fingerprint \\{ return Ok\\(false\\); \\}[\\s\\S]*?binding\\.owner == \\*owner && binding\\.name\\.as_deref\\(\\) == name\\.map\\(DatabaseName::as_str\\)\\),\\s+\\};\\s+if free \\{"
       }
     },
     {
@@ -222,7 +222,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "move publication and source marking happen after the replayable receipt": "(?s)let settlement = self\\.with_receipt\\(\\s*pool, receipt, now_millis, fingerprint, ReceiptClaim::Move\\(database\\),.*?\\)\\.await;\\s*let outcome = match settlement \\{.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order, budget\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
+        "move publication and source marking happen after the replayable receipt": "(?s)let settlement = self\\.with_receipt\\(\\s*pool, receipt, now_millis, fingerprint, ReceiptHome::Routed\\(database\\), ReceiptClaim::Move\\(database\\),.*?\\)\\.await\\.map_err\\(Anomaly::from\\);\\s*let outcome = match settlement \\{.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order, budget\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {
@@ -338,7 +338,7 @@
       ],
       "require": {
         "placement uses fresh headroom and the requested class of open pools": "if self\\.placement_weight\\(wanted, &pool, now\\)\\.is_none\\(\\) \\{ continue; \\}\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(wanted\\.class\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let weight = self\\.placement_weight\\(wanted, &pool, now\\)\\?;[\\s\\S]*?match self\\.membership\\(\\)\\.placement_capacity\\(pool, now\\) \\{\\s*PlacementCapacity::Available\\(free\\) => \\(Room::Free, free\\),[\\s\\S]*?may_bear\\(covers_pool\\(wanted\\.cover, pool\\), room, wanted\\.holds_range == Some\\(pool\\)\\)\\.then_some\\(weight\\)",
-        "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?if !goes_on\\(route\\.is_some\\(\\), covers_pool\\(&cover, &pool\\)\\) \\{ return Err\\(uncovered\\(\\)\\); \\}[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
+        "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?if !goes_on\\(route\\.is_some\\(\\), covers_pool\\(&cover, &pool\\)\\) \\{ return Err\\(uncovered\\(\\)\\.into\\(\\)\\); \\}[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
     },
@@ -477,7 +477,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "a birth that finished and moved is not dispatched to its old pool": "receipt\\.value\\.outcome\\.is_some\\(\\)\\) \\{\\s*let route = records\\.read_route\\(cell, db\\)\\.await\\?;[^{]*\\{ return Err\\(uncovered\\(\\)\\); \\}(?:\\s|//[^\\n]*)*if let Some\\(route\\) = route && route\\.value\\.pool != pool \\{\\s+return Err\\(Anomaly::moved\\([^;]*;\\s+\\}\\s+records\\.require_open_route_pool\\(cell, &pool\\)\\.await\\?;"
+        "a birth that finished and moved is not dispatched to its old pool": "receipt\\.value\\.outcome\\.is_some\\(\\)\\) \\{\\s*let route = records\\.read_route\\(cell, db\\)\\.await\\?;[^{]*\\{ return Err\\(uncovered\\(\\)\\.into\\(\\)\\); \\}(?:\\s|//[^\\n]*)*if let Some\\(route\\) = route && route\\.value\\.pool != pool \\{\\s+return Err\\(Anomaly::moved\\([^;]*;\\s+\\}\\s+records\\.require_open_route_pool\\(cell, &pool\\)\\.await\\?;"
       }
     },
     {
@@ -503,7 +503,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => Reason::DatabaseIdTaken\\(Empty \\{\\}\\),\\s+Err\\(refused\\) => refused,\\s+\\}"
+        "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => Refused::of\\(Reason::DatabaseIdTaken\\(Empty \\{\\}\\), refused\\),\\s+(?://[^\\n]*\\n\\s*)*Err\\(reason\\) => reason\\.into\\(\\),\\s+\\}"
       }
     },
     {

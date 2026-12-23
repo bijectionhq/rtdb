@@ -2338,6 +2338,13 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A caller without a chain, such as a configured account, orders no Create and no Attach. It is refused LifecycleCapabilityRequired at the node.
     -- CreateInstallation has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
     -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
+    -- The refusal of a lifecycle order speaks of every attempt under its key. It is NOT_APPLIED only if RTDB knows that no attempt was ever recorded, or if the recorded decision is that the order did nothing.
+    -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome, and no other pool can hold one.
+    -- Control also knows it for a birth that was never reserved, and for an attach of a child without a birth record and without a kept end.
+    -- Every other refusal is MAY_HAVE_APPLIED with the same reason, also for a caller that lost its grant. A key conflict and an expired key never say that nothing applied.
+    -- An order on a database that moved is never told as unrecorded, because its receipt can lie in the former pool.
+    -- The order of an installation has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.
+    -- Open: a fork that was born, ended and lost its receipt answers ForkIdSpent, which stays NOT_APPLIED because it is final for the id.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- It chooses only among the pools that the pool ceiling of the caller's chain covers. The chosen pool is always one of them.
     -- A ceiling may list closed and unknown pools. A ceiling of one pool gets exactly that pool.

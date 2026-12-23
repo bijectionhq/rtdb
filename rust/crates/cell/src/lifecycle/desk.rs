@@ -51,7 +51,7 @@ pub use rtdb_reclaim_ledger::collection::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 pub use super::receipt_step::{
-    ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
+    ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, nothing_recorded, outsider_step,
 };
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
@@ -280,6 +280,19 @@ impl LifecycleRequest {
             | Self::EditCensusRegister { pool, .. }
             | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
+        }
+    }
+
+    /// Where a receipt of this order can lie.
+    fn receipt_home(&self) -> ReceiptHome {
+        match self {
+            Self::Create { planned, .. } => ReceiptHome::Birth(*planned),
+            Self::Attach { child, .. } => ReceiptHome::Birth(*child),
+            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => ReceiptHome::Routed(*parent_db),
+            Self::DiscardFork { target, .. } => ReceiptHome::Routed(target.parent),
+            Self::Drop { db, .. } | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
+            | Self::MovePool { db, .. } | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. }
+            | Self::SealTerminal { db, .. } | Self::EditCensusRegister { db, .. } | Self::Extension { db, .. } => ReceiptHome::Routed(*db),
         }
     }
 
@@ -963,8 +976,11 @@ mod admission;
 mod loss;
 mod operations;
 mod reads;
+mod refused;
 pub use admission::OwnOrder;
 pub use reads::DeskReads;
+pub use refused::OrderRefused;
+use refused::ReceiptHome;
 pub(crate) use loss::LossDeclaration;
 
 #[cfg(test)]

@@ -118,6 +118,9 @@ pub(crate) enum Work {
     /// A write under the retry key of the caller. The effect of its refusal covers every attempt under that key, so only a
     /// writer that compared the receipt of the key can answer NOT_APPLIED.
     ChangesUnderKey,
+    /// A lifecycle order, which its caller repeats under a retry key, an id or a name of its own. Only a process that knows that
+    /// no attempt of the order was ever recorded can answer NOT_APPLIED, before and after the hand-off.
+    ChangesByOrder,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns work(verb)))]
@@ -127,10 +130,11 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed | Verb::ReleaseFeedPin
         | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
         | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::RebuildFenceRegisters
-        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::RetirePool | Verb::Create | Verb::Drop
-        | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
-        | Verb::Resume | Verb::DecideLossHolds | Verb::CreateInstallation | Verb::DeleteInstallation
+        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::DecideLossHolds
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
+        Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
+        | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateInstallation
+        | Verb::DeleteInstallation => Work::ChangesByOrder,
         Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::SubscribeGlobalChanges
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
@@ -152,20 +156,35 @@ pub(crate) fn work(verb: Verb) -> Work {
 pub(crate) fn is_keyed_write(verb: Verb) -> bool {
     match work(verb) {
         Work::ChangesUnderKey => true,
-        Work::Reads | Work::Changes => false,
+        Work::Reads | Work::Changes | Work::ChangesByOrder => false,
     }
 }
 
-/// Whether the verb bears a database. An earlier attempt can have borne it, whatever a repeat of the order is refused for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (verb is Create || verb is Attach)))]
-pub(crate) fn bears(verb: Verb) -> bool {
-    matches!(verb, Verb::Create | Verb::Attach)
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (work(verb) is ChangesByOrder)))]
+pub(crate) fn is_order(verb: Verb) -> bool {
+    match work(verb) {
+        Work::ChangesByOrder => true,
+        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,
+    }
+}
+
+/// Whether the refusal of an order leaves open what an earlier attempt did. `settled`: no attempt of the order was ever
+/// recorded, or its recorded decision is that it did nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (work(verb) is ChangesByOrder && !settled)))]
+pub(crate) fn order_is_open(verb: Verb, settled: bool) -> bool {
+    is_order(verb) && !settled
+}
+
+/// Whether a caller sends the verb again as the same write or order, so that a refusal speaks of every attempt at it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (work(verb) is ChangesUnderKey || work(verb) is ChangesByOrder)))]
+pub(crate) fn is_repeatable(verb: Verb) -> bool {
+    is_keyed_write(verb) || is_order(verb)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(work(verb) is Reads)))]
 pub(crate) fn is_mutating(verb: Verb) -> bool {
     match work(verb) {
-        Work::Changes | Work::ChangesUnderKey => true,
+        Work::Changes | Work::ChangesUnderKey | Work::ChangesByOrder => true,
         Work::Reads => false,
     }
 }

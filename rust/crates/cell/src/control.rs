@@ -47,7 +47,7 @@ use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
-    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, PoolRetirement,
+    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, OrderRefused, PoolRetirement,
 };
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
 use rtdb_cell_records::name::DatabaseName;
@@ -392,8 +392,12 @@ impl ControlPlane {
 
     /// The pool for the attach of `child`, which was prepared in `prepared` and is claimed by no attach yet. The fork stays in
     /// `prepared` where its placement closes before the attach has ended, so the chain has to cover that pool too.
-    async fn choose_attach_pool(&self, prepared: &Pool, child: Db, reservation: &ReceiptKey, cover: &PoolCeiling) -> Result<Pool> {
-        if !covers_pool(cover, prepared) { return Err(no_birth_pool(child)); }
+    async fn choose_attach_pool(
+        &self, prepared: &Pool, child: Db, reservation: &ReceiptKey, cover: &PoolCeiling,
+    ) -> std::result::Result<Pool, OrderRefused> {
+        // No attach has claimed the child yet, so nothing was recorded under the key.
+        let refused = || OrderRefused::unrecorded(no_birth_pool(child));
+        if !covers_pool(cover, prepared) { return Err(refused()); }
         let records = self.desk.records();
         let class = records.pool_class(prepared).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
@@ -405,19 +409,19 @@ impl ControlPlane {
         let wanted = PoolWanted {
             class: &class, domain: Some(&domain), cover, exclude: None, holds_range: holds_range.then_some(prepared),
         };
-        self.choose_pool(&wanted, child).await?.ok_or_else(|| no_birth_pool(child))
+        self.choose_pool(&wanted, child).await?.ok_or_else(refused)
     }
 
     async fn create_placed(
         &self, order: ReceiptKey, request: PlacedCreate, proof: &CallerProof, (pool, node): (&Pool, NodeId),
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.desk.policy().resolve(request.history_window)?;
         let records = self.desk.records();
         let cell = self.desk.cell();
         let db = request.database;
         if db.0.is_nil() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A placed database needs a nonzero id"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A placed database needs a nonzero id").into());
         }
         request.ceilings.require_within(&request.audience)?;
         let placed = PlacedOrder::Create { database: db, feed_key: &request.feed_key, name: &request.name };
@@ -427,20 +431,26 @@ impl ControlPlane {
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         self.desk.refuse_ended_unborn(db, &owner, &fingerprint).await?;
-        if records.named(cell, db).await?.is_none() {
+        let unborn = records.named(cell, db).await?.is_none();
+        if unborn {
             let wanted = PoolWanted { class: &request.pool_class, domain: None, cover: &cover, exclude: None, holds_range: None };
             let Some(pool) = self.choose_pool(&wanted, db).await? else {
                 // Disposal keeps the end of a database whose birth record is gone. Its birth did take effect.
                 return Err(match records.ended(cell, db).await? {
-                    Some(_) => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "The database id belongs to an ended database"),
-                    None => no_birth_pool(db),
+                    Some(_) => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "The database id belongs to an ended database").into(),
+                    None => OrderRefused::unrecorded(no_birth_pool(db)),
                 });
             };
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
             rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
             // A taken name is refused here, before a birth record. One taken after this read leaves a record that the timer ends.
-            records.require_create_name(cell, &pool, request.name.as_str(), db).await?;
+            if let Err(refused) = records.require_create_name(cell, &pool, request.name.as_str(), db).await {
+                return Err(match records.ended(cell, db).await? {
+                    Some(_) => refused.into(),
+                    None => OrderRefused::unrecorded(refused),
+                });
+            }
             let record = NamedRecord {
                 ordering: request.ordering,
                 class: request.class,
@@ -455,12 +465,15 @@ impl ControlPlane {
             };
             self.desk.reserve_birth(&pool, db, &record).await?;
         }
-        let record = records.named(cell, db).await?;
-        let Some(reserved) = record.and_then(|record| record.value.provisioned)
+        let held = records.named(cell, db).await?.and_then(|record| record.value.provisioned);
+        // An attempt under this key would have reserved the id for this caller.
+        let by_another = held.as_ref().is_some_and(|reserved| !reserved.owned_by(&owner));
+        let Some(reserved) = held
             .filter(|reserved| reserved.owned_by(&owner) && reserved.request == fingerprint
                 && reserved.stale_work_bound_micros == request.stale_work_bound_micros)
         else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
+            let taken = Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth");
+            return Err(if by_another { OrderRefused::unrecorded(taken) } else { taken.into() });
         };
         let pool = reserved.pool.clone();
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
@@ -468,22 +481,23 @@ impl ControlPlane {
         rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             let route = records.read_route(cell, db).await?;
-            if !goes_on(route.is_some(), covers_pool(&cover, &pool)) { return Err(uncovered()); }
+            if !goes_on(route.is_some(), covers_pool(&cover, &pool)) { return Err(uncovered().into()); }
             // The birth finished under an earlier key and the database has moved since. Its old pool has nothing to finish.
             if let Some(route) = route && route.value.pool != pool {
-                return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0));
+                return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0).into());
             }
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
         }
         let caller = CallerScope::Control { principal: order.principal.clone() };
         tracing::info!(node = node.as_str(), database = %db, principal = %order.principal, "A node brought a birth for its caller");
+        // A birth record that stood before can be the work of an earlier attempt, whose receipt can lie under another key.
         self.desk.admit_placed(&caller, &order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
-        }, node).await
+        }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
 
     /// Judges a chain that a node of `pool` relays.
@@ -494,7 +508,15 @@ impl ControlPlane {
         }
     }
 
-    async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> Result<LifecycleOutcome> {
+    /// The refusal of an attach of `child`, for which `error` found no reservation. Disposal records the end of a database before
+    /// it deletes the birth record, so without either no attach was ever recorded.
+    async fn never_reserved(&self, child: Db, error: Anomaly) -> Result<OrderRefused> {
+        let (records, cell) = (self.desk.records(), self.desk.cell());
+        let known = records.named(cell, child).await?.is_some() || records.ended(cell, child).await?.is_some();
+        Ok(if known { error.into() } else { OrderRefused::unrecorded(error) })
+    }
+
+    async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         use rtdb_cell_records::records::ForkDisposition;
         let records = self.desk.records();
@@ -502,7 +524,12 @@ impl ControlPlane {
         let (audience, copy, cover) = match request.audience {
             PlacedAttachAudience::Inherited { audience, proof } => {
                 let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
-                let cover = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
+                let judged = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await;
+                let cover = match judged {
+                    Err(error) if error.code == rtdb_cell_records::errors::FORK_NEVER_ADMITTED =>
+                        return Err(self.never_reserved(request.child, error).await?),
+                    judged => judged?,
+                };
                 (audience, None, cover)
             }
             PlacedAttachAudience::Fresh { audience, proof } => {
@@ -525,7 +552,7 @@ impl ControlPlane {
                 if binding.owner == request.reservation
                     && !goes_on(published, covers_pool(&cover, &binding.placement) && covers_pool(&cover, &pool))
                 {
-                    return Err(uncovered());
+                    return Err(uncovered().into());
                 }
                 binding.placement
             }
@@ -838,7 +865,7 @@ impl ControlPlane {
 
     pub async fn retire_pool(
         &self, permit: &rtdb_trust::operator::Permit, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>,
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         use rtdb_trust::capability::Chain;
         use rtdb_domain::names::PoolName;
 
@@ -846,7 +873,7 @@ impl ControlPlane {
         let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
         let target_pool = PoolName::try_from(pool.as_str().to_owned())?;
         if permit.operation().target != (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() }) || !permit.writes() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Expected a pool retirement permit"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Expected a pool retirement permit").into());
         }
         let proved_key = permit.actor().proved_key();
         let chain = Chain::decode_base64url(&chain)?;
@@ -1450,13 +1477,13 @@ impl ControlHandler {
 
     async fn create_placed(
         &self, peer: Certified, order: ReceiptKey, request: PlacedCreate, proof: CallerProof,
-    ) -> Result<LifecycleOutcome> {
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         self.plane.create_placed(order, request, &proof, (&pool, NodeId::new(peer.node.to_string()))).await
     }
 
-    async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> Result<LifecycleOutcome> {
+    async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         self.plane.attach_placed(request, (&pool, NodeId::new(peer.node.to_string()))).await
@@ -1572,11 +1599,11 @@ impl Handler for ControlHandler {
             }
             peer::Request::CreatePlaced { order, request, proof } => match boxed_send(self.create_placed(peer, order, request, proof)).await {
                 Ok(outcome) => Answer::Acted(outcome),
-                Err(error) => Answer::refused(&error),
+                Err(refused) => Answer::order_refused(refused),
             },
             peer::Request::AttachPlaced(request) => match boxed_send(self.attach_placed(peer, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
-                Err(error) => Answer::refused(&error),
+                Err(refused) => Answer::order_refused(refused),
             },
             peer::Request::AppendRoutes { pool, request } => match boxed_send(self.append_routes(peer, pool, request)).await {
                 Ok(reply) => Answer::RoutesAppended(reply),

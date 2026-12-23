@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
-use crate::table::{is_keyed_write, is_mutating, work, Verb};
+use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 verus! {
 
@@ -19,11 +19,11 @@ pub fn an_unknown_path_is_never_settled() {
     assert(out is MayHaveApplied);
 }
 
-/// A keyed write stays unsettled, and once it is sent the ingress does not claim that nothing was appended.
+/// A keyed write and an order stay unsettled, and once one is sent the ingress does not claim that nothing was appended.
 pub fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
-    requires work(verb) is ChangesUnderKey,
+    requires work(verb) is ChangesUnderKey || work(verb) is ChangesByOrder,
 {
-    let out = key_claim(is_keyed_write(verb), sent);
+    let out = key_claim(is_repeatable(verb), sent);
     assert(!(out is Unkeyed));
     assert(sent ==> out is Unsettled);
 }

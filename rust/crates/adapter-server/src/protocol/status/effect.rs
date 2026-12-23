@@ -2,11 +2,12 @@
 //!
 //! `rtdb_value::ending::WriteState::effect` alone decides which states answer `MAY_HAVE_APPLIED`. The pin register frees a
 //! request's refusal-armed pins on `NOT_APPLIED` (RTDB.Core.PinSettlement `refuse`), so a wrong one lets a later applying
-//! retry hold a pin that nobody keeps. Three situations leave an attempt possibly applied:
+//! retry hold a pin that nobody keeps. Four situations leave an attempt possibly applied:
 //!
 //! - a Submit whose speculative basis ended: its key is unresolved at every boundary;
 //! - a keyed write refused before hand-off: nothing compared its key's receipt, so an earlier attempt under the key may
 //!   have applied;
+//! - a lifecycle order of which this process does not know that no attempt was ever recorded, at every boundary;
 //! - a mutating verb refused after hand-off with a reason that leaves the backend's outcome unknown.
 //!
 //! Changes reads, but an open that enrols a cursor pin changes state, so [`FeedPin`] decides the effect of what ends a feed.
@@ -21,17 +22,17 @@ use vstd::prelude::*;
 use rtdb_value::ending::WriteState;
 
 /// The state of the write that a refusal speaks for. `ended_submit`: a Submit refused because its basis generation ended;
-/// `birth_untold`: a birth refused for a reason that does not say what an earlier attempt at it did;
+/// `order_open`: a lifecycle order is refused, and what an earlier attempt at it did is not known;
 /// `unknown_outcome`: the reason leaves a backend's outcome unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is MaybeHeld == (ended_submit || birth_untold || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
+        out is MaybeHeld == (ended_submit || order_open || (keyed_write && !after_handoff) || (after_handoff && mutating && unknown_outcome)),
         !(out is Committed),
 ))]
 pub(crate) fn write_behind(
-    ended_submit: bool, birth_untold: bool, keyed_write: bool, mutating: bool, after_handoff: bool, unknown_outcome: bool,
+    ended_submit: bool, order_open: bool, keyed_write: bool, mutating: bool, after_handoff: bool, unknown_outcome: bool,
 ) -> WriteState {
-    if ended_submit || birth_untold {
+    if ended_submit || order_open {
         return WriteState::MaybeHeld;
     }
     if !after_handoff {

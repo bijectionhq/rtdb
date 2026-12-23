@@ -268,11 +268,19 @@ pub enum Answer {
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
     PoolKek(crate::pool_kek::PoolKekAnswer),
+    /// A birth or an attach was refused, and nothing was ever recorded under its key. `Refused` leaves that open.
+    RefusedUnrecorded(Anomaly),
 }
 
 impl Answer {
     pub fn refused(error: &Anomaly) -> Self {
         Self::Refused(error.clone())
+    }
+
+    pub fn order_refused(refused: crate::lifecycle::desk::OrderRefused) -> Self {
+        let unrecorded = refused.is_unrecorded();
+        let error = refused.into();
+        if unrecorded { Self::RefusedUnrecorded(error) } else { Self::Refused(error) }
     }
 }
 

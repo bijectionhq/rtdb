@@ -28,10 +28,11 @@ import "rtdb.admission.v1.proto";
 // once the key expired. Forbidden for a caller that still has its right and
 // coverage means that the order did nothing under this key in this pool. A
 // caller that lost either is refused Forbidden before any receipt is read,
-// which says nothing about an earlier attempt. Create and Attach say so with
-// EFFECT_MAY_HAVE_APPLIED on every Unauthorized, Forbidden and PoolClosed, whether
-// an earlier attempt took effect or not. Send the same request again with a
-// chain that admits it.
+// which says nothing about an earlier attempt. Every refusal of an order says
+// so with EFFECT_MAY_HAVE_APPLIED, unless RTDB knows that no attempt at the order
+// was ever recorded or that it was decided to do nothing. appended_nothing then
+// says that this exchange itself ordered nothing. Send the same request again
+// with a chain that admits it.
 // Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
 // Its first 8 bytes are the time the caller made it, in Unix milliseconds and
 // big-endian. A key without a time after 1970, such as a digest, or with one

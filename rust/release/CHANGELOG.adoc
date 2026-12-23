@@ -106,6 +106,16 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A refused lifecycle order says that nothing happened only where RTDB knows it
+
+Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, CreateInstallation and DeleteInstallation now follow the rule of Create and Attach, and the rule covers every reason.
+A refusal carries `EFFECT_NOT_APPLIED` only if no attempt at the order was ever recorded, or if the order was decided to do nothing.
+Every other refusal carries `EFFECT_MAY_HAVE_APPLIED`.
+An earlier release said `EFFECT_NOT_APPLIED` to a caller whose chain expired after its Drop or its Restore had been done.
+The reasons and the status codes stay the same.
+`appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
+A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.
+
 === A refused birth no longer says that nothing happened
 
 Create and Attach that are refused for their caller (`Unauthorized`, `Forbidden`) now carry `EFFECT_MAY_HAVE_APPLIED`.

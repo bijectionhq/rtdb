@@ -161,7 +161,7 @@ impl LifecycleDesk {
         let to = &destination;
         let name_ref = &name;
         let settlement = self.with_receipt(
-            pool, receipt, now_millis, fingerprint, ReceiptClaim::Move(database),
+            pool, receipt, now_millis, fingerprint, ReceiptHome::Routed(database), ReceiptClaim::Move(database),
             |_, _| async move {
                 match self.records.reserve_route_move(
                     &self.cell, pool, to, database, generation, order,
@@ -186,7 +186,7 @@ impl LifecycleDesk {
                     }),
                 }
             },
-        ).await;
+        ).await.map_err(Anomaly::from);
         let outcome = match settlement {
             Ok(outcome) => outcome,
             Err(error) if error.code == rtdb_cell_records::errors::RECEIPT_EXPIRED => {

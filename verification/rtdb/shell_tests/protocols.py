@@ -109,7 +109,7 @@ class ProtocolsShellTests(ShellCase):
              "let actor = principal.stable_actor(&realm).ok_or_else(deny)?;",
              "let actor = principal.stable_actor(&admitted_cell).ok_or_else(deny)?;"),
             ("Admin Create and Delete both obtain their lifecycle and actor through admission",
-             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?",
+             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation }).map_err(before)?",
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
              "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n\n    async fn delete_installation",
@@ -181,7 +181,7 @@ class ProtocolsShellTests(ShellCase):
             ("Control judges the chain of a placed birth before it records anything",
              "self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;", ""),
             ("Control judges the chain of an inherited attach before it takes its audience",
-             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;", ""),
+             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await;", "Ok(PoolCeiling::CellWide);"),
             ("assigned lifecycle receipts bind both the stable member and exact actor",
              ".chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor))", ".chain_update(member)"),
         ):

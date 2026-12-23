@@ -3,7 +3,7 @@
 // what `WriteState::effect` says of the state that `write_behind` gives.
 use crate::class::{outcome_unknown, retry_is_final, told, unbinds, Class};
 use crate::effect::{ends_session, feed_write, write_behind, FeedPin};
-use crate::table::{bears, is_keyed_write, is_mutating, work, Verb};
+use crate::table::{is_keyed_write, is_mutating, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
 
@@ -21,13 +21,32 @@ pub fn an_ended_submit_may_have_applied_at_every_boundary(keyed: bool, mutating:
     assert(effect is MayHaveApplied);
 }
 
-/// A birth refused for its caller may stand, before and after hand-off, and it is a change under no write key.
-pub fn a_birth_refused_for_its_caller_may_stand(verb: Verb, after: bool, unknown: bool)
-    requires verb is Create || verb is Attach,
+/// The refusal of a lifecycle order never claims that nothing applied, before and after hand-off, unless the order is settled.
+pub fn an_order_that_is_not_settled_may_have_applied(verb: Verb, after: bool, unknown: bool)
+    requires work(verb) is ChangesByOrder,
 {
-    let birth = bears(verb);
-    let effect = write_behind(false, birth, is_keyed_write(verb), is_mutating(verb), after, unknown).effect();
+    let open = order_is_open(verb, false);
+    let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), after, unknown).effect();
     assert(effect is MayHaveApplied);
+}
+
+/// A settled order is refused definitely, unless its reason leaves the outcome of this attempt unknown.
+pub fn a_settled_order_is_not_applied(verb: Verb, unknown: bool)
+    requires work(verb) is ChangesByOrder,
+{
+    let open = order_is_open(verb, true);
+    let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), true, unknown).effect();
+    assert((effect is NotApplied) == !unknown);
+}
+
+/// The orders of a client that end, move or bear a database are all of them orders. A new verb has to be put in the table.
+pub fn every_order_over_a_database_is_one(verb: Verb)
+    requires verb is Create || verb is Drop || verb is Fork || verb is DiscardFork || verb is Attach || verb is Restore
+        || verb is SealTerminal || verb is Suspend || verb is Resume || verb is RetirePool || verb is CreateInstallation
+        || verb is DeleteInstallation,
+{
+    let open = order_is_open(verb, false);
+    assert(open);
 }
 
 /// A refusal after hand-off whose reason leaves the backend's outcome unknown never claims that nothing applied.
@@ -55,10 +74,12 @@ pub fn a_keyed_write_is_a_change(verb: Verb) {
     assert(keyed ==> changes);
 }
 
-/// Before hand-off, only the two publications and a Submit leave open whether an attempt applied.
-pub fn before_handoff_only_a_keyed_write_is_open(verb: Verb, unknown: bool) {
-    let effect = write_behind(false, false, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
-    assert((effect is MayHaveApplied) == (verb is Submit || verb is Publish || verb is PublishPages));
+/// Before hand-off, only the two publications, a Submit and an order leave open whether an attempt applied.
+pub fn before_handoff_only_a_keyed_write_or_an_order_is_open(verb: Verb, unknown: bool) {
+    let open = order_is_open(verb, false);
+    let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), false, unknown).effect();
+    assert((effect is MayHaveApplied)
+        == (verb is Submit || verb is Publish || verb is PublishPages || work(verb) is ChangesByOrder));
 }
 
 /// A verb that changes state never answers an unknown outcome as NOT_APPLIED.

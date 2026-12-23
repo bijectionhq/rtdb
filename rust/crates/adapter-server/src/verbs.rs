@@ -1575,7 +1575,7 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
     };
     let outcome = match result {
         Ok(created) => Outcome::Created(created),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::CreateReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
 }
@@ -1592,7 +1592,7 @@ pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest
             }
             Outcome::Dropped(dropped)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::DropReply { database_id: database, outcome: Some(outcome) })
 }
@@ -1614,7 +1614,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
                 birth: Some(forked.birth),
             })
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ForkReply { database_id: request.child_database_id, outcome: Some(outcome) })
 }
@@ -1630,7 +1630,7 @@ pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest)
     let outcome = match backend.discard_fork(decoded).await {
         Ok(discarded) if discarded.database_id == child => Outcome::Discarded(discarded),
         Ok(_) => return Err(internal_status("adapter discarded another child", post_effect(verb))),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ForkDiscardReply { database_id: child, outcome: Some(outcome) })
 }
@@ -1653,7 +1653,7 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
     };
     let outcome = match result {
         Ok(attached) => Outcome::Attached(attached),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::AttachReply { database_id: Bytes::copy_from_slice(child.as_bytes()), outcome: Some(outcome) })
 }
@@ -1676,7 +1676,7 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
     };
     let outcome = match result {
         Ok(done) => Outcome::Restored(done),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::RestoreReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
 }
@@ -1695,7 +1695,7 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
             lifecycle::terminal_sealed(&sealed, &request).map_err(post)?;
             Outcome::Sealed(sealed)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::SealTerminalReply { database_id: request.database_id, outcome: Some(outcome) })
 }
@@ -1711,7 +1711,7 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
             lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), Some(request.retry_key.as_ref())).map_err(post)?;
             Answer::Suspended(receipt)
         }
-        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::SuspendReply { database_id, result: Some(result) })
 }
@@ -1764,7 +1764,7 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
             lifecycle::resumption_receipt(&receipt, &request).map_err(post)?;
             Answer::Resumed(receipt)
         }
-        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
+        Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ResumeReply { database_id, result: Some(result) })
 }

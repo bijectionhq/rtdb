@@ -357,7 +357,7 @@ impl StoppedMove {
     }
 
     async fn retry(&self) -> Result<LifecycleOutcome> {
-        self.desk.admit(&self.caller, &self.key, 4, self.request.clone()).await
+        self.desk.admit(&self.caller, &self.key, 4, self.request.clone()).await.map_err(Into::into)
     }
 
     /// The route, the name and the head agree on `b`, nothing is left to recover, and `b` writes.

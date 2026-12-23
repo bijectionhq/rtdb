@@ -346,7 +346,7 @@ impl ForkDesk {
         self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
             child, name: Some(DatabaseName::parse(name)?), pool: self.pool.clone(), placement: self.pool.clone(),
             reservation_receipt, audience: self.audience.clone(), ceilings: Default::default(),
-        }).await
+        }).await.map_err(Into::into)
     }
 }
 

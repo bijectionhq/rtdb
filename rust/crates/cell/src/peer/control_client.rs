@@ -17,7 +17,7 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
-use crate::lifecycle::{dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer};
 
 /// Why Control did not serve a request.
@@ -163,6 +163,15 @@ impl ControlLifecycleClient {
         self.ask_ranked(ControlRank::Lifecycle(key), request).await
     }
 
+    /// Asks for the birth or the attach of `database`. Only an answer that says so means that nothing was recorded under the key.
+    async fn place(&self, database: Db, request: peer::Request) -> std::result::Result<LifecycleOutcome, OrderRefused> {
+        match self.ask(&database.to_string(), request).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            Answer::RefusedUnrecorded(error) => Err(OrderRefused::unrecorded(error)),
+            other => Err(unexpected_control_answer(&other).into()),
+        }
+    }
+
     async fn ask_ranked(&self, rank: ControlRank<'_>, request: peer::Request) -> Result<Answer> {
         Ok(self.reach(rank, request).await?)
     }
@@ -180,6 +189,7 @@ impl ControlLifecycleClient {
                 .ok_or_else(|| Unserved::Unanswered(dispatch_unavailable().with_prior_use_unknown()))?
             {
                 Ok(Answer::Refused(error)) => return Err(Unserved::Refused(if unanswered { error.with_prior_use_unknown() } else { error })),
+                Ok(Answer::RefusedUnrecorded(error)) if unanswered => return Err(Unserved::Refused(error.with_prior_use_unknown())),
                 Ok(answer) => return Ok(answer),
                 Err(error) => {
                     unanswered = true;
@@ -193,12 +203,10 @@ impl ControlLifecycleClient {
 
 #[async_trait]
 impl BirthPlacement for ControlLifecycleClient {
-    async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> Result<LifecycleOutcome> {
-        let key = request.database.to_string();
-        match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request, proof }).await? {
-            Answer::Acted(outcome) => Ok(outcome),
-            other => Err(unexpected_control_answer(&other)),
-        }
+    async fn create(
+        &self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof,
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
+        self.place(request.database, peer::Request::CreatePlaced { order: order.clone(), request, proof }).await
     }
 
     async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome> {
@@ -209,12 +217,8 @@ impl BirthPlacement for ControlLifecycleClient {
         }
     }
 
-    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
-        let key = request.child.to_string();
-        match self.ask(&key, peer::Request::AttachPlaced(request)).await? {
-            Answer::Acted(outcome) => Ok(outcome),
-            other => Err(unexpected_control_answer(&other)),
-        }
+    async fn attach(&self, request: PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
+        self.place(request.child, peer::Request::AttachPlaced(request)).await
     }
 }
 

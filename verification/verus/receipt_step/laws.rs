@@ -3,11 +3,24 @@
 // confirming watermark re-read and `finish_receipt_step` after `finish_receipt`, as `shells/lifecycle-receipts.json`
 // binds; `RTDB.Cell.ReceiptRace` interleaves them with the store steps (`admitStep`, `finishStep`).
 use crate::production::{
-    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
+    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, nothing_recorded, outsider_step,
 };
 use vstd::prelude::*;
 
 verus! {
+
+// A refusal that says so excludes every way in which an attempt under the key can have acted: an earlier attempt, which left
+// a receipt before this one's; this attempt, whose refusal is not certain; one whose outcome was recorded meanwhile; and one
+// that went to another pool.
+pub fn an_unrecorded_order_never_acted(
+    first: bool, for_certain: bool, unfinished: bool, only_here: bool,
+    Ghost(earlier): Ghost<bool>, Ghost(this_one): Ghost<bool>, Ghost(recorded): Ghost<bool>, Ghost(elsewhere): Ghost<bool>,
+)
+    requires earlier ==> !first, this_one ==> !for_certain, recorded ==> !unfinished, elsewhere ==> !only_here,
+{
+    let out = nothing_recorded(first, for_certain, unfinished, only_here);
+    assert(out ==> !earlier && !this_one && !recorded && !elsewhere);
+}
 
 // Admission: expiry, then skew, then the receipt the admission began on.
 

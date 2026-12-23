@@ -118,8 +118,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes => false,",
-          "replace": "Work::ChangesUnderKey => false,\n        Work::Reads | Work::Changes => false,"
+          "find": "Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,",
+          "replace": "Work::ChangesUnderKey => false,\n        Work::Reads | Work::Changes | Work::ChangesByOrder => false,"
         }
       ],
       "expect": [
@@ -130,19 +130,36 @@
         }
       ]
     },
-    "bears_always_true": {
-      "defect": "`bears` always ends with the answer `true`.",
+    "a_keyed_write_is_not_repeatable": {
+      "defect": "A keyed write that is sent again is told as if it was sent once.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "find": "matches!(verb, Verb::Create | Verb::Attach)",
-          "replace": "true"
+          "find": "is_keyed_write(verb) || is_order(verb)",
+          "replace": "is_order(verb)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
-          "function": "bears",
+          "function": "is_repeatable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_verb_is_an_order": {
+      "defect": "No verb counts as a lifecycle order.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "Work::ChangesByOrder => true,\n        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,",
+          "replace": "Work::ChangesByOrder => false,\n        Work::Reads | Work::Changes | Work::ChangesUnderKey => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "is_order",
           "category": "postcondition not satisfied"
         }
       ]

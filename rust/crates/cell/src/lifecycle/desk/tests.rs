@@ -302,7 +302,7 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
     let fingerprint = [7; 32];
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
 
-    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptClaim::Ordinary(None), |_, _| async {
+    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
         desk.complete_receipt(&pool, &key, 1_000, fingerprint, expected.clone()).await.unwrap();
         Err(crate::lifecycle::dispatch_unavailable().with_prior_use_unknown())
     }).await.unwrap();
@@ -565,7 +565,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
     let asked = async |principal: &str, key: &str, name: &str| {
         let caller = CallerScope::Pool { principal: principal.into(), pool: Pool::new("p1") };
         let key = ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
-        desk.admit(&caller, &key, 1_000, request(name)).await.unwrap_err().code
+        desk.admit(&caller, &key, 1_000, request(name)).await.unwrap_err().code.clone()
     };
 
     assert_eq!(asked("alice", "monday", "orders").await, PLANNED_ENDED, "the pool does not say that the id is fenced");
@@ -909,7 +909,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
     let dispatched = AtomicUsize::new(0);
     let fingerprint = [1; 32];
 
-    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _| {
+    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |fresh, _| {
         assert!(fresh);
         async {
             dispatched.fetch_add(1, Ordering::SeqCst);

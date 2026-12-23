@@ -415,15 +415,13 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
             assert_eq!(pre.reason.as_ref(), Some(reason));
             // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.
-            let untold = verb.bears() && matches!(reason,
-                Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::PoolClosed(_) | Reason::BirthPoolUncovered(_));
-            assert_eq!(pre.effect(), if verb.is_keyed_write() || untold { Effect::MayHaveApplied } else { Effect::NotApplied });
-            assert_eq!(pre.appended_nothing, verb.is_keyed_write());
+            assert_eq!(pre.effect(), if verb.is_repeatable() { Effect::MayHaveApplied } else { Effect::NotApplied });
+            assert_eq!(pre.appended_nothing, verb.is_repeatable());
 
             // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_verb(*verb, reason.clone(), true);
             assert_eq!(post.reason.as_ref(), Some(reason));
-            let expected_post = if ended_submit || untold || (verb.is_mutating() && is_ambiguous_after_write_handoff(reason)) {
+            let expected_post = if ended_submit || verb.is_order() || (verb.is_mutating() && is_ambiguous_after_write_handoff(reason)) {
                 Effect::MayHaveApplied
             } else {
                 Effect::NotApplied
@@ -451,6 +449,42 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
     assert_eq!(recorded.effect(), Effect::NotApplied);
     assert!(recorded.recorded_cut.is_some());
     assert!(recorded.reason.is_some());
+}
+
+#[test]
+fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided() {
+    let orders: Vec<_> = Verb::ALL.iter().copied().filter(|verb| verb.is_order()).collect();
+    assert_eq!(orders.len(), 12);
+    for verb in orders {
+        for reason in all_reasons() {
+            let decided = matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_) | Reason::ForkIdSpent(_));
+            let of_the_key = matches!(reason, Reason::KeyConflict(_) | Reason::KeyExpired(_));
+            let lost = is_ambiguous_after_write_handoff(&reason);
+            let told = |refused| Refusal::for_order(verb, refused);
+            let applied = |refusal: &Refusal| refusal.effect() == Effect::MayHaveApplied;
+
+            let open = told(Refused::from(reason.clone()));
+            assert_eq!((applied(&open), open.appended_nothing), (!decided, false), "{verb:?} {reason:?}");
+            let before = told(Refused::before_order(reason.clone()));
+            assert_eq!((applied(&before), before.appended_nothing), (!decided, !decided), "{verb:?} {reason:?}");
+            let settled = told(Refused::settled(reason.clone()));
+            assert_eq!((applied(&settled), settled.appended_nothing), (of_the_key || lost, false), "{verb:?} {reason:?}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_installation_order_or_pool_retirement_may_have_applied() {
+    let refused = Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "the grant lapsed");
+    for verb in [Verb::CreateInstallation, Verb::DeleteInstallation, Verb::RetirePool] {
+        for after_handoff in [false, true] {
+            let status = status_from_verb_anomaly(verb, refused.clone(), after_handoff);
+            assert_eq!(decode_status_refusal(&status).unwrap().effect(), Effect::MayHaveApplied, "{verb:?}");
+        }
+        let before = status_before_handoff(verb, status_from_anomaly(refused.clone(), RefusalEffect::NotApplied));
+        let refusal = decode_status_refusal(&before).unwrap();
+        assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true), "{verb:?}");
+    }
 }
 
 #[test]

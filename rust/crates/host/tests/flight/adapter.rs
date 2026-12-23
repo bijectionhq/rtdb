@@ -1392,7 +1392,7 @@ mod pool_desk {
         async fn create(
             &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate,
             _: rtdb_cell::lifecycle::placed_caller::CallerProof,
-        ) -> Result<LifecycleOutcome> {
+        ) -> std::result::Result<LifecycleOutcome, rtdb_cell::lifecycle::desk::OrderRefused> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };
             let now = rtdb_effects::system::wall().now().as_millis();
@@ -1416,7 +1416,9 @@ mod pool_desk {
             request.admit(&self.0, pool, rtdb_store::register::NodeId::new("n"), order, now).await
         }
 
-        async fn attach(&self, _: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
+        async fn attach(
+            &self, _: rtdb_cell::lifecycle::placement::PlacedAttach,
+        ) -> std::result::Result<LifecycleOutcome, rtdb_cell::lifecycle::desk::OrderRefused> {
             panic!("unexpected fork attachment in the create/drop fixture")
         }
     }
