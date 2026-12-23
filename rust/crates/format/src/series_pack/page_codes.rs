@@ -280,9 +280,40 @@ pub(crate) fn apart_of(listed: &[(usize, u64)], count: usize) -> Option<[Option<
     Some(apart)
 }
 
+/// The end of the run of rows from `from` that no row stored apart breaks, at most `to`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires from <= to <= 128,
+    ensures
+        from <= out <= to,
+        forall|row: int| from <= row < out ==> (#[trigger] apart@[row]) is None,
+        out < to ==> apart@[out as int] is Some,
+))]
+pub(crate) fn run_end(apart: &[Option<u64>; ROWS], from: usize, to: usize) -> usize {
+    let mut row = from;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            from <= row <= to <= 128,
+            forall|at: int| from <= at < row ==> (#[trigger] apart@[at]) is None,
+        decreases to - row,
+    ))]
+    while row < to {
+        if apart[row].is_some() { return row; }
+        row += 1;
+    }
+    row
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, width_of};
+    use super::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, run_end, width_of};
+
+    #[test]
+    fn a_run_ends_at_the_next_row_stored_apart() {
+        let mut apart = [None; ROWS];
+        for row in [3, 4, 127] { apart[row] = Some(0); }
+        let ends = [(0, ROWS), (0, 2), (3, ROWS), (5, ROWS), (5, 127), (9, 9)].map(|(from, to)| run_end(&apart, from, to));
+        assert_eq!(ends, [3, 2, 3, 127, 127, 9]);
+    }
 
     #[test]
     fn the_rows_stored_apart_read_back_and_a_list_out_of_order_is_none() {

@@ -22,7 +22,8 @@
     "proof::page_codes::exceptions_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::apart_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::laws::a_list_has_one_reading": "verification/verus/page_codes/laws.rs",
-    "proof::laws::the_rows_stored_apart_read_back": "verification/verus/page_codes/laws.rs"
+    "proof::laws::the_rows_stored_apart_read_back": "verification/verus/page_codes/laws.rs",
+    "proof::page_codes::run_end": "rust/crates/format/src/series_pack/page_codes.rs"
   },
   "controls": {
     "a_width_is_one_short": {
@@ -141,6 +142,23 @@
           "file": "rust/crates/format/src/series_pack/page_codes.rs",
           "function": "apart_of",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_takes_in_a_row_stored_apart": {
+      "defect": "The first row of a run is taken as an integer though its value is stored apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "    let mut row = from;\n",
+          "replace": "    let mut row = if from < to { from + 1 } else { from };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "run_end",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

@@ -1,7 +1,7 @@
 //! ALP decimal frames with bit-exact exceptions and independent XOR or raw pages.
 use crate::{
     float_xor,
-    series_pack::{Packed, ROWS, above, apart_of, exceptions_of, open, pack, raised, read, seal, take, width_of},
+    series_pack::{Packed, ROWS, above, apart_of, exceptions_of, open, pack, raised, read, run_end, seal, take, width_of},
     timeseries::invalid,
 };
 use rtdb_value::error::Result;
@@ -317,19 +317,17 @@ fn scan(
                 if !page.is_empty() {
                     return Err(invalid("Trailing decimal page bytes"));
                 }
-                // Each group of rows is one row stored apart, or a run of integers.
-                let mut rows = ints.iter().zip(&apart).take(hi).skip(lo).peekable();
-                let mut run = Vec::with_capacity(hi - lo);
-                while let Some((&int, apart)) = rows.next() {
-                    if let Some(bits) = apart {
-                        visit(Run::Float(f64::from_bits(*bits)));
+                let mut next = lo;
+                while next < hi {
+                    if let Some(&Some(bits)) = apart.get(next) {
+                        visit(Run::Float(f64::from_bits(bits)));
+                        next += 1;
                         continue;
                     }
-                    run.push(int);
-                    if rows.peek().is_none_or(|(_, next)| next.is_some()) {
-                        visit(Run::Integers(scale, &run));
-                        run.clear();
-                    }
+                    let end = run_end(&apart, next, hi);
+                    let run = ints.get(next..end).ok_or_else(|| invalid("Invalid decimal exception index"))?;
+                    visit(Run::Integers(scale, run));
+                    next = end;
                 }
             }
             _ => return Err(invalid("Unknown float encoding")),
