@@ -16,6 +16,7 @@ use {
 use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
+use rtdb_cell_records::told_end::{EndKind, EndRead, LossRead, NameRead, ToldEnd, read_end, told_end};
 
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
@@ -107,39 +108,68 @@ impl NameGone {
     }
 }
 
-/// Interprets the name of a database that no route or name serves, with its recorded loss and its recorded drop. The caller
-/// read its birth record. Without either record a name tells of no end: a birth can bind it later, a loss can be sealed and
-/// not recorded yet, and a name can have passed on. A `Dropped` name says only that its database ended, because a birth
-/// whose database ended meanwhile also leaves one, however it ended. The head tells the rest.
-fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<NameRecord>) -> NameGone {
-    let bound = state.as_ref().and_then(NameRecord::serving);
-    match (loss, state) {
-        (Some(loss), _)
-            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::lost(db, loss),
-        _ if dropped => NameGone::Dropped,
-        (_, Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-        _ => NameGone::UnderWay,
+/// What a reader of `db` is told, from the End that its head states, its recorded loss, its recorded drop (`kept`) and its
+/// name. [`told_end`] decides it.
+fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Option<&NameRecord>) -> NameGone {
+    let bound = state.and_then(NameRecord::serving);
+    let loss_read = match loss.map(|loss| loss.stage) {
+        None => LossRead::Unrecorded,
+        Some(LossStage::Pending) => LossRead::Pending,
+        Some(LossStage::Decided) => LossRead::Decided,
+    };
+    let name = match (state, bound) {
+        (Some(NameRecord::Dropped { .. }), _) => NameRead::Freed,
+        (_, None) => NameRead::Idle,
+        (_, Some(bound)) if bound == db => NameRead::Own,
+        (_, Some(bound)) if loss.is_some_and(|loss| loss.successor == bound) => NameRead::Successor,
+        (_, Some(_)) => NameRead::Other,
+    };
+    match (told_end(end, kept, loss_read, name), loss, bound) {
+        (ToldEnd::Dropped, ..) => NameGone::Dropped,
+        (ToldEnd::Ended, ..) => NameGone::Ended,
+        (ToldEnd::Lost, Some(loss), _) => NameGone::lost(db, loss),
+        (ToldEnd::Rebound, _, Some(other)) => NameGone::Rebound(*other.0.as_bytes()),
+        (ToldEnd::UnderWay, ..) => NameGone::UnderWay,
+        (ToldEnd::Unknown | ToldEnd::Lost | ToldEnd::Rebound, ..) => NameGone::Unknown,
     }
+}
+
+/// What is told of `db`, whose head was read and has no End, or was not read, by the name that it was asked for.
+pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
+
+fn end_of(head: &Head) -> EndRead {
+    let Head::End { cause, .. } = head else { return EndRead::Silent };
+    read_end(match cause {
+        EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },
+        EndCause::Split { .. } => EndKind::Split,
+        EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
+    })
+}
+
+/// The record of the loss that ended `head`, or what its End says where that record is gone.
+async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<Option<LossRecord>> {
+    let Head::End { cause: EndCause::Lost { successor: Some((_, successor)) }, .. } = head else { return Ok(None) };
+    let kept = records.loss_record(cell, db).await?;
+    Ok(Some(kept.unwrap_or_else(|| LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None))))
 }
 
 /// How `db` ended, read from its `head`, which outlives its records. `None` for a head without an End, and for a loss that
 /// names no successor.
 pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<Option<DatabaseEnd>> {
-    let Head::End { cause, .. } = head else { return Ok(None) };
-    Ok(Some(match cause {
-        EndCause::Terminal { memo, .. } if memo.is_empty() => DatabaseEnd::Dropped,
-        EndCause::Terminal { .. } | EndCause::Split { .. } => DatabaseEnd::Ended,
-        EndCause::Lost { successor: Some((_, successor)) } => {
-            let loss = records.loss_record(cell, db).await?;
-            DatabaseEnd::Lost(loss.unwrap_or_else(|| LossRecord::decided(Db(uuid::Uuid::from_u128(successor.0)), None)))
-        }
-        EndCause::Lost { successor: None } => return Ok(None),
-    }))
+    Ok(match end_of(head) {
+        EndRead::Dropped => Some(DatabaseEnd::Dropped),
+        EndRead::Ended => Some(DatabaseEnd::Ended),
+        EndRead::Lost => head_loss(records, cell, db, head).await?.map(DatabaseEnd::Lost),
+        EndRead::Silent | EndRead::Unexplained => None,
+    })
 }
 
-/// What a reader of the ended `head` of `db` is told.
+/// What a reader of the ended `head` of `db` is told. A head without an End tells nothing.
 pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
-    Ok(database_end(records, cell, db, head).await?.map_or(NameGone::Unknown, |end| NameGone::of_end(db, &end)))
+    let end = end_of(head);
+    if end == EndRead::Silent { return Ok(NameGone::Unknown); }
+    let loss = head_loss(records, cell, db, head).await?;
+    Ok(told(db, end, loss.as_ref(), false, None))
 }
 
 /// What is told of `db`, which has no head, to a caller who may read it.
@@ -205,7 +235,9 @@ pub(crate) async fn routed_binding(
             None => None,
         };
         let loss = records.loss_record(cell, db).await?;
-        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), drop_kept(records, cell, db).await?, current_name))));
+        return Ok(Err(BindingRefusal::Gone(told(
+            db, EndRead::Silent, loss.as_ref(), drop_kept(records, cell, db).await?, current_name.as_ref(),
+        ))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     if !covers(&pool, &rtdb_log::feed_key::at_birth(&named.feed_key, db.0))? { return Ok(Err(BindingRefusal::Unauthorized)); }
@@ -217,7 +249,7 @@ pub(crate) async fn routed_binding(
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             let loss = records.loss_record(cell, db).await?;
             let dropped = records.dropped(&pool, db).await?.is_some() || drop_kept(records, cell, db).await?;
-            return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), dropped, state))));
+            return Ok(Err(BindingRefusal::Gone(told(db, EndRead::Silent, loss.as_ref(), dropped, state.as_ref()))));
         }
     }
     Ok(Ok(Binding { db, name: named.name, pool, route_generation, feed_key: named.feed_key }))
@@ -336,22 +368,22 @@ mod tests {
         let lost_to = NameGone::Lost {
             predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), surviving,
         };
-        assert_eq!(name_gone(db, None, false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
+        assert_eq!(told(db, EndRead::Silent, None, false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
         // A loss that is sealed and not recorded yet looks like this, so none of them may be called a drop.
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db }), Some(NameRecord::Dropped { db: other })] {
-            assert_eq!(name_gone(db, None, false, state.clone()), NameGone::UnderWay, "no record of an end: {state:?}");
+            assert_eq!(told(db, EndRead::Silent, None, false, state.as_ref()), NameGone::UnderWay, "no record of an end: {state:?}");
         }
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: other })] {
-            assert_eq!(name_gone(db, None, true, state.clone()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
+            assert_eq!(told(db, EndRead::Silent, None, true, state.as_ref()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
         }
         for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
-            assert_eq!(name_gone(db, Some(&lost), false, state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+            assert_eq!(told(db, EndRead::Silent, Some(&lost), false, state.as_ref()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
         }
-        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
-        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
-        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
+        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
-        assert_eq!(name_gone(db, Some(&pending), false, Some(NameRecord::Dropped { db })), NameGone::UnderWay, "the head tells the end");
+        assert_eq!(told(db, EndRead::Silent, Some(&pending), false, Some(&NameRecord::Dropped { db })), NameGone::UnderWay, "the head tells the end");
     }
 
     #[tokio::test]

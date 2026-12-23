@@ -1,0 +1,51 @@
+{
+  "summary": "Whether Control asks the next node of a pool after one node gave no answer to a request that every node may get: only a refusal for good ends it.",
+  "caller_sources": [
+    "rust/crates/cell/src/control.rs",
+    "rust/crates/cell/src/control/pool_kek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::repeat_ask::next_ask": "rust/crates/cell/src/control/repeat_ask.rs",
+    "proof::laws::a_silent_node_ends_nothing": "verification/verus/repeat_ask/laws.rs",
+    "proof::laws::a_refusal_for_good_ends_the_request": "verification/verus/repeat_ask/laws.rs"
+  },
+  "controls": {
+    "a_silent_node_ends_the_request": {
+      "defect": "One node that is gone ends a request that the next one would answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "Heard::Other | Heard::Nothing => AskNext::Another,",
+          "replace": "Heard::Other => AskNext::Another,\n        Heard::Nothing => AskNext::End,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "next_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_for_good_is_asked_again": {
+      "defect": "A refusal for good is asked again of every other node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "find": "Heard::Refused { for_good: true } => AskNext::End,",
+          "replace": "Heard::Refused { for_good: true } => AskNext::Another,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/repeat_ask.rs",
+          "function": "next_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

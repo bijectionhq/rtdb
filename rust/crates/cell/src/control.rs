@@ -12,6 +12,7 @@ pub use fence_recovery::CensusDrop;
 mod partner_node;
 mod pool_kek;
 mod reclamation;
+mod repeat_ask;
 mod store_admission;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use act_sends::{ActSends, Next};
+use repeat_ask::{AskNext, Heard, next_ask};
 
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
@@ -231,18 +233,29 @@ impl ActDispatcher for ControlDispatcher {
             if budget.expired() { return Err(dispatch_unavailable()); }
             match self.request_target(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
-                Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), Retry::Never) => {
-                    return Err(refusal);
-                }
-                Ok(Answer::Refused(refusal)) => failure = Some(refusal),
-                Ok(_) => {
-                    failure = Some(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else"));
-                }
-                Err(error) => failure = Some(error),
+                other => match unanswered(other, unexpected_read) {
+                    (AskNext::End, error) => return Err(error),
+                    (AskNext::Another, error) => failure = Some(error),
+                },
             }
         }
         Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
     }
+}
+
+/// Reads what a node said instead of the answer that was asked for. `unexpected` is the error of an answer to another
+/// request.
+fn unanswered(reply: Result<Answer>, unexpected: impl FnOnce() -> Anomaly) -> (AskNext, Anomaly) {
+    let (heard, error) = match reply {
+        Ok(Answer::Refused(refusal)) => (Heard::Refused { for_good: refusal.retry() == Retry::Never }, refusal),
+        Ok(_) => (Heard::Other, unexpected()),
+        Err(error) => (Heard::Nothing, error),
+    };
+    (next_ask(heard), error)
+}
+
+fn unexpected_read() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
 }
 
 impl ControlDispatcher {

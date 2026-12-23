@@ -1,0 +1,87 @@
+{
+  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Premise: a terminal End that names no database is a drop, and disposal records a drop only from such an End.",
+  "caller_sources": [
+    "rust/crates/cell/src/head_evidence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::told_end::read_end": "rust/crates/cell-records/src/told_end.rs",
+    "proof::told_end::told_end": "rust/crates/cell-records/src/told_end.rs",
+    "proof::laws::a_drop_needs_its_proof": "verification/verus/told_end/laws.rs",
+    "proof::laws::data_that_lives_on_is_no_drop": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_dropped_head_is_told": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_pending_loss_waits_for_its_seal": "verification/verus/told_end/laws.rs"
+  },
+  "controls": {
+    "a_name_without_a_birth_is_a_drop": {
+      "defect": "A name that no birth has bound yet tells of a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "(_, NameRead::Idle) => ToldEnd::UnderWay,",
+          "replace": "(_, NameRead::Idle) => ToldEnd::Dropped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_freed_name_is_a_drop": {
+      "defect": "A name that is marked free tells of a drop, although a lost or a split database frees its name too.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "(_, NameRead::Freed) => ToldEnd::UnderWay,",
+          "replace": "(_, NameRead::Freed) => ToldEnd::Dropped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_terminal_end_is_a_drop": {
+      "defect": "A terminal seal whose order named successors reads as a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "EndKind::Terminal { named: true } | EndKind::Split => EndRead::Ended,",
+          "replace": "EndKind::Terminal { named: true } => EndRead::Dropped,\n        EndKind::Split => EndRead::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "read_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_loss_is_told": {
+      "defect": "A loss that is declared and not sealed is told as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "(LossRead::Decided, _) | (LossRead::Pending, NameRead::Own | NameRead::Successor)",
+          "replace": "(LossRead::Decided | LossRead::Pending, _)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

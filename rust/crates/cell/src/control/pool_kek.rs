@@ -78,13 +78,13 @@ impl ControlPlane {
         let mut failure = None;
         for target in targets.iter().take(CANDIDATES) {
             if budget.expired() { break; }
-            failure = Some(match self.dialer.request_writer_peer(target, &request, budget).await {
+            match self.dialer.request_writer_peer(target, &request, budget).await {
                 Ok(Answer::PoolKek(answer)) => return Ok(answer),
-                Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), Retry::Never) => return Err(refusal),
-                Ok(Answer::Refused(refusal)) => refusal,
-                Ok(_) => unexpected_pool_kek(),
-                Err(error) => error,
-            });
+                other => match unanswered(other, unexpected_pool_kek) {
+                    (AskNext::End, error) => return Err(error),
+                    (AskNext::Another, error) => failure = Some(error),
+                },
+            }
         }
         Err(failure.unwrap_or_else(dispatch_unavailable))
     }

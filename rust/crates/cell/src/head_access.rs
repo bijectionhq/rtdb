@@ -19,7 +19,6 @@ use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
-use rtdb_cell_records::records::NameRecord;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
@@ -605,10 +604,7 @@ impl HeadAccess {
             Err(Refusal::RetiredUnborn { .. }) => return Ok(NameGone::Unknown),
             Err(error) => return Err(keeper_refusal(error)),
         }
-        Ok(match state.as_ref().and_then(NameRecord::serving) {
-            Some(other) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-            _ => NameGone::UnderWay,
-        })
+        Ok(head_evidence::told_by_name(db, state.as_ref()))
     }
 
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
@@ -931,7 +927,7 @@ pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_records::records::{NameRecord, NamedRecord};
     use rtdb_database::attached::TenantAccess;
 
     use super::*;

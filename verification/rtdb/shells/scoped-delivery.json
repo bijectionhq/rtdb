@@ -151,8 +151,8 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a name tells of a drop only where a drop is recorded": "=>\\s+NameGone::lost\\(db,\\s+loss\\),\\s+_\\s+if\\s+dropped\\s+=>\\s+NameGone::Dropped,\\s+\\(_,\\s+Some\\(NameRecord::Bound\\s+\\{\\s+db:\\s+other,\\s+\\.\\.\\s+\\}\\)\\)\\s+if\\s+other\\s+!=\\s+db\\s+=>\\s+NameGone::Rebound\\(\\*other\\.0\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+NameGone::UnderWay,",
-        "a head tells of a drop only where its End is one": "EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\}\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+DatabaseEnd::Dropped,\\s+EndCause::Terminal\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DatabaseEnd::Ended,[\\s\\S]*?DatabaseEnd::Lost\\([\\s\\S]*?EndCause::Lost\\s+\\{\\s+successor:\\s+None\\s+\\}\\s+=>\\s+return\\s+Ok\\(None\\),"
+        "a name tells of a drop only where a drop is recorded": "\\(Some\\(NameRecord::Dropped\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+_\\)\\s+=>\\s+NameRead::Freed,[\\s\\S]*?match\\s+\\(told_end\\(end,\\s+kept,\\s+loss_read,\\s+name\\),\\s+loss,\\s+bound\\)\\s+\\{\\s+\\(ToldEnd::Dropped,\\s+\\.\\.\\)\\s+=>\\s+NameGone::Dropped,[\\s\\S]*?\\(ToldEnd::UnderWay,\\s+\\.\\.\\)\\s+=>\\s+NameGone::UnderWay,\\s+\\(ToldEnd::Unknown\\s+\\|\\s+ToldEnd::Lost\\s+\\|\\s+ToldEnd::Rebound,\\s+\\.\\.\\)\\s+=>\\s+NameGone::Unknown,",
+        "a head tells of a drop only where its End is one": "EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\}\\s+=>\\s+EndKind::Terminal\\s+\\{\\s+named:\\s+!memo\\.is_empty\\(\\)\\s+\\},\\s+EndCause::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+EndKind::Split,\\s+EndCause::Lost\\s+\\{\\s+successor\\s+\\}\\s+=>\\s+EndKind::Lost\\s+\\{\\s+succeeded:\\s+successor\\.is_some\\(\\)\\s+\\},[\\s\\S]*?EndRead::Dropped\\s+=>\\s+Some\\(DatabaseEnd::Dropped\\),\\s+EndRead::Ended\\s+=>\\s+Some\\(DatabaseEnd::Ended\\),"
       }
     },
     {
