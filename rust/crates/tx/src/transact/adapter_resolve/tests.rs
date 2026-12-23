@@ -201,6 +201,13 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     let mut stale = part(vec![]);
     stale.conflict = Some(Version(20));
     assert!(invalidated(judge(vec![part(vec![]), stale], 8), 8), "a stale definition on any owner invalidates, above the cut too");
+    let stopped = |at, commits| WitnessPart { conflict: Some(Version(at)), ..part(commits) };
+    for (cause, commit, earliest) in [(7, 6, 6), (6, 7, 6)] {
+        assert!(invalidated(judge(vec![stopped(cause, vec![write(b"left", commit)])], 8), earliest));
+        assert!(invalidated(judge(vec![stopped(cause, vec![]), part(vec![write(b"right", commit)])], 8), earliest));
+        assert!(invalidated(judge(vec![stopped(cause, vec![]), changed(commit)], 8), earliest), "a router change");
+    }
+    assert!(invalidated(judge(vec![stopped(7, vec![write(b"elsewhere", 6)])], 8), 7), "a write that the read did not see is no cause");
     let mut routed = part(vec![]);
     routed.first_change = Some(Version(7));
     assert!(invalidated(judge(vec![routed], 8), 7));

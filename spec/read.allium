@@ -1734,6 +1734,8 @@ entity TypedChangeFeed {
     -- A partial page leaves causes at that position pending.
     -- Cancellation removes just that interest before id reuse, and ready invalidations follow the page in interest order.
     -- A witness invalidation is stamped with the cut of the earliest commit that caused it, or with the judged cut when only the clock caused it, never with a later judged head.
+    -- A definition, an erase and a change of the registry of an indexed read are causes at their own commits, and none of them hides an earlier change that the read's own definition shows.
+    -- A cause whose commit the history does not hold, such as an erase that this line has not reflected, is stamped with the judged cut.
     -- A registration beyond that envelope is refused LimitExceeded{READ_REQUEST_BYTES} for its id, and the feed goes on.
     -- A SealedChanges request draws from the same 4 MiB envelope across all its interests.
     -- The stream's own credentials authorise the opening under Read and cursor controls under Write.

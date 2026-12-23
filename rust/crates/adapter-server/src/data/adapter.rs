@@ -2726,9 +2726,11 @@ mod tests {
                     ).await.unwrap().0
                 }
             };
-            decide(1, typed::Mutation::Define(TableDef {
+            let define = |added: Option<&str>| typed::Mutation::Define(TableDef {
                 table: table.clone(),
-                columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                columns: [ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }].into_iter()
+                    .chain(added.map(|name| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None }))
+                    .collect(),
                 indexes: vec![IndexDef {
                     name: "by_group".into(),
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
@@ -2736,7 +2738,8 @@ mod tests {
                 valid_mode: false.into(), expires: false,
                 place_by: None,
                 domain: None,
-            })).await;
+            });
+            decide(1, define(None)).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
                     table: Some(typed_wire::table_to_wire(&table)), places: vec![bytes::Bytes::from_static(b"home")],
@@ -2751,13 +2754,17 @@ mod tests {
                 staged: None,
                 section_after: None,
             };
-            let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
-                .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query], ..read() }).unwrap())
-                .await.unwrap().chunks;
-            let page = answer.next().await.unwrap().unwrap();
-            let Some(proto::read_footprint::Dependency::Derived(sealed)) =
-                page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
-            else { panic!("expected an authenticated total footprint"); };
+            let witnessed = async || {
+                let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
+                    .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query.clone()], ..read() }).unwrap())
+                    .await.unwrap().chunks;
+                let page = answer.next().await.unwrap().unwrap();
+                let Some(proto::read_footprint::Dependency::Derived(sealed)) =
+                    page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+                else { panic!("expected an authenticated total footprint"); };
+                (sealed, page.cut.as_ref().unwrap().position)
+            };
+            let (sealed, after) = witnessed().await;
             let port = feed(&writer).await;
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
@@ -2777,18 +2784,31 @@ mod tests {
             let cause = decide(2, put("chosen")).await.basis.position();
             let head = decide(3, put("other")).await.basis.position();
             assert!(head > cause);
-            let after = page.cut.as_ref().unwrap().position;
-            for through in [None, Some(cause)] {
+            let invalidated = async |interests: &InterestIndex, after: u64, through: Option<u64>, head: u64| {
                 let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                     database_id: to_wire(TENANT), through, ..Default::default()
                 }).unwrap();
-                let read_feed = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
+                let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
                 let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
                 assert_eq!(progress.through.as_ref().unwrap().position, through.unwrap_or(head));
-                assert_eq!(advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position))
-                    .collect::<Vec<_>>(), [(10, cause)], "the invalidation names its causing commit, not the head");
+                advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position)).collect::<Vec<_>>()
+            };
+            for through in [None, Some(cause)] {
+                assert_eq!(invalidated(&interests, after, through, head).await, [(10, cause)], "the invalidation names its causing commit, not the head");
+            }
+
+            let (sealed, later) = witnessed().await;
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
+            interests.register_target(11, Target::Witnessed(witness), 1, None).unwrap();
+            decide(4, put("another")).await;
+            let defined = decide(5, define(Some("note"))).await.basis.position();
+            let head = decide(6, put("chosen")).await.basis.position();
+            assert!(head > defined);
+            for through in [None, Some(defined)] {
+                assert_eq!(invalidated(&interests, later, through, head).await, [(10, cause), (11, defined)],
+                    "a definition is named by its own commit, and hides no earlier change");
             }
         }
 

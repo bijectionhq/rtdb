@@ -1,5 +1,5 @@
 {
-  "summary": "The verdict on a live witness: a conflict invalidates it at the earlier of its version and the judged cut, then the first change at its own version, then an expiry or the clock at the judged cut, and otherwise it stays stable until the sooner of the next expiry and the next move of the clock (judged). No invalidation names a cut past the judged one, and a stable witness is judged again only after now.",
+  "summary": "The verdict on a live witness: a conflict invalidates it at the earliest of its version, the first change and the judged cut, then the first change alone at its own version, then an expiry or the clock at the judged cut, and otherwise it stays stable until the sooner of the next expiry and the next move of the clock (judged). No invalidation names a cut past the judged one, and a stable witness is judged again only after now.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
@@ -11,6 +11,7 @@
     "proof::laws::a_page_through_the_cause_delivers_the_conflict": "verification/verus/live_verdict/laws.rs",
     "proof::live_verdict::judged": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
     "proof::laws::an_invalidation_names_no_later_cut": "verification/verus/live_verdict/laws.rs",
+    "proof::laws::an_earlier_change_is_named_before_a_conflict": "verification/verus/live_verdict/laws.rs",
     "proof::laws::a_stable_witness_saw_no_change": "verification/verus/live_verdict/laws.rs"
   },
   "controls": {
@@ -53,8 +54,25 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
-          "find": "return Verdict::Invalidated(if at <= through { at } else { through });",
-          "replace": "return Verdict::Invalidated(at);"
+          "find": "        let at = if at <= through { at } else { through };\n        return",
+          "replace": "        return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_conflict_hides_an_earlier_change": {
+      "defect": "A conflict names its own commit although a change ended the answer before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(first) if first < at => first,",
+          "replace": "Some(first) if first < at => at,"
         }
       ],
       "expect": [

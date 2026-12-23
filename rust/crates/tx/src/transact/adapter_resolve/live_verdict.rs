@@ -49,10 +49,11 @@ pub(crate) open spec fn earliest_cause(changes: Seq<Option<u64>>, through: u64, 
     &&& out == through || changes.contains(Some(out))
 }
 
-/// A conflict comes first, then the change that caused the invalidation, then the clock.
+/// A conflict invalidates at the earlier of its own commit and the first change, then a change alone does, then the clock.
 pub(crate) open spec fn verdict(seen: Observed, now: i64, through: u64) -> Verdict {
     if let Some(at) = seen.conflict {
-        Verdict::Invalidated(if at <= through { at } else { through })
+        let at = if at <= through { at } else { through };
+        Verdict::Invalidated(if let Some(first) = seen.change { if first < at { first } else { at } } else { at })
     } else if let Some(at) = seen.change {
         Verdict::Invalidated(at)
     } else if seen.lapsed || (seen.expiry matches Some(at) && at <= now) {
@@ -103,7 +104,11 @@ pub(crate) fn cause(changes: &[Option<u64>], through: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == verdict(seen, now, through)))]
 pub(crate) fn judged(seen: Observed, now: i64, through: u64) -> Verdict {
     if let Some(at) = seen.conflict {
-        return Verdict::Invalidated(if at <= through { at } else { through });
+        let at = if at <= through { at } else { through };
+        return Verdict::Invalidated(match seen.change {
+            Some(first) if first < at => first,
+            _ => at,
+        });
     }
     if let Some(at) = seen.change { return Verdict::Invalidated(at); }
     let expired = match seen.expiry {

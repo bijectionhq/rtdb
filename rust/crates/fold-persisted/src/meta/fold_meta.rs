@@ -806,6 +806,13 @@ impl DbHead {
 
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.index.defined_at(table) }
 
+    /// The version of the first definition of `table` after `after`, a drop included.
+    pub fn defined_after(&self, table: &TableRef, after: rtdb_value::coord::Version) -> Option<rtdb_value::coord::Version> {
+        self.index.definitions.tables.get(table)?.iter()
+            .filter(|defined| defined.basis.database_id() == self.head().basis.database_id())
+            .map(|defined| defined.basis.version()).find(|version| *version > after)
+    }
+
     /// An ordered definition edit can interrupt a retained projection without changing the table generation.
     pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_value::coord::Version, through: Basis) -> bool {
         self.index.definitions.tables.get(table).is_some_and(|history| history.iter().rev().any(|defined| {

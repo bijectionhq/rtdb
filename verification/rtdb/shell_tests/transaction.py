@@ -843,7 +843,7 @@ class TransactionShellTests(ShellCase):
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "let new_member = !indexed && writes", ("let new_member = writes",)),
             (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
-            (commits, "scope, owns)? else { return stale(conflict); };", ("scope, owns)? else { continue; };",)),
+            (commits, "causes.extend(ended);", ("let _ = ended;",)),
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
             (routing, "owns(&table, place, None)", ("true",)),
             (routing, "keys.retain(|key| owned_row(key));", ("",)),
@@ -949,7 +949,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
-            "if conflict.is_some() { return Ok(judge(None, false, None)); }", ("",),
+            "conflict: conflict.map(|at| at.0), change", ("conflict: None, change",),
         )
         caused = "a live invalidation names the earliest commit that caused it, and the judged cut only for the clock"
         for original, mutants in (
