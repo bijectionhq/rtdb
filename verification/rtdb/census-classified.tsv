@@ -103,13 +103,13 @@ rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file
 rust/crates/catalog/src/registry.rs	sketches_predate	shell	must_drop decides
 rust/crates/catalog/src/registry.rs	with_placement	shell	hold_placement decides; open callees: hold_placement (this file)
 rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
-rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
+rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name
 rust/crates/cell-due/src/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
 rust/crates/cell-due/src/due_queue.rs	next_generation	shell	draws one id
 rust/crates/cell-due/src/due_queue.rs	read_env	shell	one tagged read; decode_envelope decides what the bytes hold
 rust/crates/cell-due/src/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
 rust/crates/cell-due/src/due_queue.rs	retime	shell	passes the call to retime_occurrence without a generation; open callees: retime_occurrence (this file)
-rust/crates/cell-due/src/due_queue.rs	row_deadline_markers_of	shell	copies the markers and the deadlines of listed_row_deadlines; open callees: listed_row_deadlines (this file)
+rust/crates/cell-due/src/due_queue.rs	row_deadline_markers_of	shell	copies the markers and the deadlines of listed_row_deadlines
 rust/crates/cell-due/src/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
 rust/crates/cell-due/src/due_queue.rs	summaries	shell	one read of the summaries
 rust/crates/cell-due/src/due_runner.rs	apply_report	shell	passes the call to report_due; open callees: report_due (this file)
@@ -426,7 +426,6 @@ rust/crates/database/src/adapter.rs	adapter_answer	shell	copies the fields of th
 rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	passes the submission to the writer and copies its answer; open callees: adapter_submit_with_fences (writer/src/pipeline/writer.rs)
 rust/crates/database/src/adapter.rs	publish_publication	shell	passes the publication to the writer and copies its answer; open callees: publish_publication_with_edep (writer/src/pipeline/writer/ports.rs)
 rust/crates/database/src/adapter.rs	recorded_adapter_answer	shell	asks the writer for the receipt of the key and for its frame
-rust/crates/database/src/adapter.rs	recover_adapter_receipt_at	shell	passes the key and the fingerprint to the writer's anchored_receipt, which decides
 rust/crates/database/src/attached/driver.rs	detach	shell	sends one command and waits for its reply
 rust/crates/database/src/attached/driver.rs	try_reserve_open	shell	one try_acquire; each answer of the semaphore keeps its meaning
 rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (database/src/feeds/adapter_read.rs)
@@ -520,7 +519,7 @@ rust/crates/database/src/replica.rs	subscriber_count	shell	reads the receiver co
 rust/crates/database/src/serving.rs	adapter_abandon	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle inside serve; open callees: read_cut_opening (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
-rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation; open callees: adapter_exact_seal (database/src/adapter.rs)
+rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
 rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle inside serve
 rust/crates/database/src/serving.rs	adapter_publish	shell	passes the publication to the handle inside serve_keyed; open callees: serve_keyed (this file)
@@ -552,7 +551,6 @@ rust/crates/database/src/serving.rs	recorded_adapter_answer	shell	runs the call 
 rust/crates/database/src/serving.rs	redeem_adapter_conflict	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to the handle inside serve
 rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle inside serve
-rust/crates/database/src/serving.rs	reopen_adapter_frame	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
 rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
@@ -1025,7 +1023,7 @@ rust/crates/log/src/segment_log.rs	leased_head	shell	has_head_lease decides; jud
 rust/crates/log/src/segment_log.rs	names_active	shell	matches_observed_head decides
 rust/crates/log/src/segment_log.rs	names_owned	shell	owns_observed_head decides
 rust/crates/log/src/segment_log.rs	owned_head	shell	head_epoch decides; judged_head records its answer; open callees: head_epoch (this file)
-rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (log/src/append_capacity.rs)
+rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (this file)
 rust/crates/log/src/segment_log.rs	seal	shell	prepares the plain text and passes it to seal_plain; open callees: seal_plain (this file)
 rust/crates/log/src/segment_log.rs	send_group	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
 rust/crates/log/src/segment_log.rs	send_group_on	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
@@ -1129,6 +1127,7 @@ rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refus
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
 rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
 rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
+rust/crates/query-scan/src/fragment.rs	dispatch_reply	shell	dispatches the fragment once and retains the reply; open callees: dispatch (query-scan/src/scan_parts.rs), from_vec (keys/src/keyrings.rs)
 rust/crates/query/src/catalog_relation.rs	open_system_scan	shell	require_system_relation decides; then the cursor is made; open callees: require_system_relation (query/src/context/snapshot.rs)
 rust/crates/query/src/context.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (this file)
 rust/crates/query/src/context.rs	create_spill	shell	creates one spill file
