@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{read_ahead::ReadAhead, read_set::RowWindowAllowance};
+use super::{page_times::PageTimes, read_ahead::ReadAhead, read_set::RowWindowAllowance};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -1884,10 +1884,7 @@ pub(crate) struct KeyedPage {
     pub(crate) page: usize,
     pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
     pub(crate) iids: Option<(Iid, Iid)>,
-    pub(crate) max_system_from: Option<Timestamp>,
-    /// The page's valid-time bounds, `[least _valid_from, greatest _valid_to)`, widened outward; an erase is stored
-    /// over all of valid time. On a page that holds one IID they are that IID's summary on the page.
-    pub(crate) valid: Option<(Timestamp, Timestamp)>,
+    pub(crate) times: PageTimes,
 }
 
 impl KeyedPage {
@@ -1898,15 +1895,7 @@ impl KeyedPage {
         );
         self.iids = self.iids.zip(other.iids)
             .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
-        self.max_system_from = self.max_system_from.zip(other.max_system_from)
-            .map(|(left, right)| left.max(right));
-        self.valid = self.valid.zip(other.valid)
-            .map(|((from, to), (other_from, other_to))| (from.min(other_from), to.max(other_to)));
-    }
-
-    /// Whether the page may hold a version meeting `[from, to)`.
-    pub(crate) fn may_meet(&self, from: i64, to: i64) -> bool {
-        from < to && self.valid.is_none_or(|(lower, upper)| lower.0 < to && from < upper.0)
+        self.times = self.times.joined(other.times);
     }
 
     fn memory_bytes(&self) -> usize {
@@ -1927,7 +1916,7 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
         let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
         let valid = statistics.root_column("_valid_from").and_then(|column| column.min_timestamp())
             .zip(statistics.root_column("_valid_to").and_then(|column| column.max_timestamp()));
-        let leaf = KeyedPage { page: *data_page_index, keys, iids, max_system_from, valid };
+        let leaf = KeyedPage { page: *data_page_index, keys, iids, times: PageTimes { max_system_from, valid } };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
     }
     Ok(pages.into_values().collect())

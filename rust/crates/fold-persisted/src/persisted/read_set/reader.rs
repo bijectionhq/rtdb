@@ -1244,7 +1244,7 @@ impl<'a> Reader<'a> {
             .enumerate()
             .flat_map(|(trie, keyed)| {
                 matching_pages(&keyed.pages, iids)
-                    .map(move |page| (trie, page.page, page.iids, page.max_system_from))
+                    .map(move |page| (trie, page.page, page.iids, page.times.max_system_from))
             })
             .collect();
         if versions.visible() {
@@ -1312,7 +1312,7 @@ impl<'a> Reader<'a> {
             let mut collected = history.take_events();
             let mut read = BTreeSet::new();
             // Every version meeting the window: the pages whose valid bounds meet it.
-            for (trie, page) in candidates.iter().filter(|(_, page)| page.may_meet(from, to)) {
+            for (trie, page) in candidates.iter().filter(|(_, page)| page.times.may_meet(from, to)) {
                 read.insert((*trie, page.page));
                 self.read_iid_page(table, tries, keyed, *trie, page.page, iid, decoded, allowance.as_deref_mut(), open, &admitted, &mut collected).await?;
             }
@@ -1327,13 +1327,13 @@ impl<'a> Reader<'a> {
                     let than = numbered(&headers, edge.position)?.system_from;
                     let nearest = candidates.iter()
                         .filter(|(trie, page)| !read.contains(&(*trie, page.page)))
-                        .filter(|(_, page)| page.max_system_from.is_none_or(|newest| newest >= than))
+                        .filter(|(_, page)| page.times.may_reach(than))
                         .filter(|(_, page)| {
-                            let (lower, upper) = page.valid.map_or((i64::MIN, i64::MAX), |(lower, upper)| (lower.0, upper.0));
+                            let (lower, upper) = page.times.span();
                             edge.may_improve(lower, upper, found)
                         })
                         .min_by_key(|(_, page)| {
-                            let (lower, upper) = page.valid.map_or((i64::MIN, i64::MAX), |(lower, upper)| (lower.0, upper.0));
+                            let (lower, upper) = page.times.span();
                             match edge.side {
                                 rtdb_typed::changes::EdgeSide::After => lower.max(edge.from),
                                 rtdb_typed::changes::EdgeSide::Before => -(upper.min(edge.to).saturating_sub(1)),
@@ -1407,7 +1407,7 @@ impl<'a> Reader<'a> {
             let mut found = Vec::new();
             for trie in 0..tries.len() {
                 let pages: Vec<usize> = numbered(&keyed, trie)?.pages.iter()
-                    .filter(|page| page.may_meet(start, from) && page.max_system_from.is_none_or(|newest| newest >= shown.system_from))
+                    .filter(|page| page.times.may_meet(start, from) && page.times.may_reach(shown.system_from))
                     .filter(|page| page.iids.is_none_or(|(first, last)| first <= iid && iid <= last))
                     .map(|page| page.page)
                     .collect();
@@ -1506,7 +1506,7 @@ impl<'a> Reader<'a> {
             let source = numbered(tries, trie)?;
             let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
             let mut pages = matching_pages(&keyed_trie.pages, iids)
-                .map(|page| (page.page, page.iids, page.max_system_from))
+                .map(|page| (page.page, page.iids, page.times.max_system_from))
                 .collect::<Vec<_>>();
             if versions.visible() {
                 pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
@@ -1918,7 +1918,7 @@ mod batch_tests {
         let pages: Vec<_> = [Some((0, 3)), Some((3, 5)), None, Some((8, 9)), Some((1, 2)), Some((1, 7))]
             .into_iter().enumerate().map(|(page, bounds)| KeyedPage {
                 page, keys: None, iids: bounds.map(|(a, b)| (iid(a), iid(b))),
-                max_system_from: None, valid: None,
+                times: crate::persisted::page_times::PageTimes { max_system_from: None, valid: None },
             }).collect();
         for mask in 0..1024 {
             let probes: Vec<_> = (0..10).filter(|&n| mask & (1 << n) != 0).map(iid).collect();

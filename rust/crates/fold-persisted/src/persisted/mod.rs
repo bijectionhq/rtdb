@@ -4,6 +4,7 @@ pub mod cold_manifests;
 mod open_basis;
 pub mod history;
 mod page_reader;
+mod page_times;
 pub(crate) mod point_routes;
 mod read_ahead;
 mod read_set;
