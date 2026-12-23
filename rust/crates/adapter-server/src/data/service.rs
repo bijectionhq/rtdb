@@ -1078,7 +1078,7 @@ impl DataService {
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, index: CertifiedCut,
     ) -> Result<(ReadCall, Held), Status> {
         let CertifiedCut { basis, signed_cut } = index;
-        self.admit(admitted, name, Right::Read)?;
+        self.admit_needs(admitted, name, read_needs(false))?;
         let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
         let read = rtdb_database::ReplicaRead::from_read_index(basis);
         let target = ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
@@ -1173,7 +1173,7 @@ impl DataService {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(writer_epoch, exact, at_least) else {
             return self.at_writer(admitted, name, writer_epoch).await;
         };
-        self.admit(admitted, name, Right::Read)?;
+        self.admit_needs(admitted, name, read_needs(false))?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
                 ReaderTarget::Replica { attachment, hold } => (

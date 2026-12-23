@@ -50,6 +50,7 @@ mod cursor;
 mod descendant;
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
+use crate::data::{adapter::right_of, writer_step::read_needs};
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
@@ -408,7 +409,7 @@ impl FamilySubjects {
             .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
         let (selection, after) = Selection::open(&body)?;
         let capability = admitted.principal().capability().ok_or_else(protected)?;
-        authorize(admitted, &body.database, Right::Read, Some(self.ingress.pool()))?;
+        authorize(admitted, &body.database, right_of(read_needs(false).grant), Some(self.ingress.pool()))?;
         let grant = metadata
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
