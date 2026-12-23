@@ -59,6 +59,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How a damaged object is repaired from its recovery copy](damaged-object-repair-proposal.md) is a proposal, and only the incident is built.
 [What a commit keeps of the reaction state](reaction-checkpoints-proposal.md) is a proposal, and nothing in it is built.
 [How stored objects are read again to find damage](object-scrub-proposal.md) is a proposal, and nothing in it is built.
+[How a large index is cut into objects](index-section-form-proposal.md) is a proposal, and nothing in it is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
 [How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
 [Signed consent for Create and inherited Attach](placement-consent-proposal.md) is a proposal, and nothing in it is built.
