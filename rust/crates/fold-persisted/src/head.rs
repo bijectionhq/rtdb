@@ -538,37 +538,6 @@ impl HeadState {
         Ok(self.replacing_meta(meta))
     }
 
-    /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
-    /// starts with, `Cell::Home` for a row of a table no placement places.
-    fn census_for_places(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
-        use rtdb_value::cell::Cell;
-
-        let placed = self.snapshot().table_catalog().entries()
-            .filter(|entry| !self.snapshot().placement(&entry.table).is_home())
-            .map(|entry| crate::census::table_id(self.snapshot().lineage_keys(), &entry.table))
-            .collect::<BTreeSet<_>>();
-        let mut meta = self.meta.as_ref().clone();
-        meta.census_fold_mut().retain(|(table, iid)| {
-            let cell = if placed.contains(&table) { Cell::At(iid.cell()) } else { Cell::Home };
-            keep(cell)
-        })?;
-        Ok(self.clone().with_meta(Arc::new(meta)))
-    }
-
-    /// Both candidate censuses derive from the same head and range, including Home exactly once.
-    pub fn split_candidate(&self, receiver: rtdb_value::coord::SpaceId, range: rtdb_domain::cell::CellRange) -> Result<(Self, Self)> {
-        let (home, copy) = self.catalog().split_candidate(receiver, range)?;
-        let kept = self.census_for_places(|cell| !range.contains(cell))?.with_catalog(Arc::new(home));
-        let moved = self.census_for_places(|cell| range.contains(cell))?.with_zero_census_moments().with_catalog(Arc::new(copy));
-        Ok((kept, moved))
-    }
-
-    pub fn with_zero_census_moments(&self) -> Self {
-        let mut meta = self.meta.as_ref().clone();
-        meta.census_fold_mut().zero_moments();
-        self.clone().with_meta(Arc::new(meta))
-    }
-
     pub async fn read_census_snapshot(&self, digest: rtdb_value::hash::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
         self.catalog().read_census_snapshot(database, digest).await
@@ -1617,18 +1586,5 @@ mod tests {
         assert_eq!(meta.sketches_dropped, Some(rtdb_catalog::SketchDrop { at: Version(1_000), through: Timestamp(5) }));
         assert_eq!(dropped.snapshot().column_sketches(&docs()).map(BTreeMap::len), Some(0),
             "planning reads the table's sketches again once its log drops them for the erase");
-    }
-
-    #[test]
-    fn split_candidates_cannot_replace_the_held_read_or_double_count_home() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let (_, flushed) = flushed_head(&store);
-        let held = crate::read::read(&flushed, None, flushed.cut()).unwrap();
-        let (home, copy) = flushed.split_candidate(SpaceId([8; 32]), rtdb_domain::cell::CellRange::ALL).unwrap();
-        assert_eq!(home.meta.census_fold().aggregate(), flushed.meta.census_fold().aggregate());
-        assert!(crate::read::read(&home, None, home.cut()).is_err());
-        assert!(crate::read::read(&copy, None, copy.cut()).is_err());
-        assert_eq!(held.cut().basis, flushed.cut().basis);
-        assert!(flushed.catalog().require_stationary().is_ok());
     }
 }

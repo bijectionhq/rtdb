@@ -119,7 +119,6 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Resu
 }
 
 fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Result<Read> {
-    root.catalog().require_stationary()?;
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     partition_share::require_single_log_meta(&root.meta)?;
     root.meta.require_database_id(cut.basis)?;

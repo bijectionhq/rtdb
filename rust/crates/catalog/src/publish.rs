@@ -1,7 +1,7 @@
 //! The bounded catalog fold (3-storage-engine §2.8): per table, the live files, the lifetime of every file not yet
 //! `Removed`, and scalars in place of the applied-publication and erasure lists.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use imbl::OrdMap;
 use crate::{PublishRecord, proto::publication};
@@ -121,12 +121,6 @@ pub fn file_span(part: &[u8]) -> CellRange {
 /// The cells of `span` a file with mask `owned` is read at.
 pub fn owned_cells(owned: Option<&OwnedCells>, span: &CellRange) -> CellMask {
     owned.and_then(|owned| owned.owned.as_ref()).map_or_else(|| CellMask::of([*span]), |mask| mask.within(span))
-}
-
-/// `cells` as the mask of a file of `span`: `None` where they cover the span, the cells within it otherwise.
-fn normalized(cells: CellMask, span: &CellRange) -> Option<CellMask> {
-    let within = cells.within(span);
-    (!within.covers(span)).then_some(within)
 }
 
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
@@ -537,56 +531,15 @@ impl TableCat {
         Ok(next)
     }
 
-    /// One table of a birth's composition (SHARD-v2 R60 P1 §4, `compose(Birth)`): the child's table out of `listings`, each
-    /// a listing's table (home's image or a `P*` owner's root, at the birth's one `u`) with the cells of its share. No row is
-    /// copied and no file is rewritten:
-    ///
-    /// - each live file `f` is read at `owned(f) = ⋃_L (owned_L(f) ∩ share_L ∩ span(f))`: a listing's existing mask is
-    ///   honoured, since its rows outside it are another file's; `f` is not admitted where that is empty, and admitted
-    ///   whole, with no mask, where it covers `span(f)`;
-    /// - a name two listings hold is admitted once, under the lower `admitted` and `first` of the two and the `producer` of
-    ///   the listing that admitted it lower, so every file stays a file this child inherited and today's taint rule holds;
-    /// - a masked file's `mask_at` is `basis`, the child's first position: every publication the child plans is planned at
-    ///   or above it, so none is refused `InputMaskChanged` for a mask it was born with;
-    /// - `last_erase` and the history floor are the highest of the listings', and `flushed` too, the listings'
-    ///   versions being one line's.
-    ///
-    /// Removed lifetimes are not carried: the files a listing retired are that listing's database's to collect. A listing
-    /// whose table is retired gives nothing.
-    pub fn compose_birth(listings: &[(&TableCat, &CellMask)], basis: Version) -> Self {
-        let mut next = TableCat::default();
-        let mut cells: BTreeMap<ObjectName, CellMask> = BTreeMap::new();
-        for (listing, share) in listings.iter().filter(|(listing, _)| listing.retired.is_none()) {
-            next.flushed = next.flushed.max(listing.flushed);
-            next.floor = next.floor.max(listing.floor);
-            next.last_erase = next.last_erase.max(listing.last_erase);
-            for file in listing.live_files() {
-                let name = file.meta().object.name;
-                let Some(life) = listing.life_of(&name).copied() else { continue };
-                let span = file_span(&file.meta().part);
-                let contributed = owned_cells(listing.owned_of(&name), &span).intersect(share);
-                if contributed.is_empty() { continue; }
-                if let Some(held) = cells.get_mut(&name) {
-                    *held = held.union(&contributed);
-                    next.leaves.edit(&name, |leaf| {
-                        let Some(kept) = leaf.life.get_mut(&name) else { return };
-                        if life.admitted < kept.admitted {
-                            kept.admitted = life.admitted;
-                            kept.producer = life.producer;
-                        }
-                        kept.first = kept.first.min(life.first);
-                    });
-                    continue;
-                }
-                cells.insert(name, contributed);
-                next.leaves.admit(file.clone(), Life { removed: None, ..life });
-            }
-        }
-        for (name, read) in cells {
-            let Some(span) = next.live_file(&name).map(|file| file_span(&file.part)) else { continue };
-            if let Some(owned) = normalized(read, &span) {
-                next.leaves.edit(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: basis }); });
-            }
+    /// This table with each live file that reaches past `cells` read at them alone, as a stored mask page would list it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn masked_to(&self, cells: &CellMask, at: Version) -> Self {
+        let mut next = self.clone();
+        for file in self.live_files() {
+            let (name, span) = (file.meta().object.name, file_span(&file.meta().part));
+            let owned = cells.within(&span);
+            if owned.covers(&span) { continue; }
+            next.leaves.edit(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: at }); });
         }
         next
     }
@@ -962,7 +915,7 @@ mod tests {
     fn a_publication_over_an_input_whose_mask_changed_after_its_plan_is_refused() {
         let home = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap();
         let lower = CellMask::of([CellRange::new(0, Some(1 << 63)).unwrap()]);
-        let masked = TableCat::compose_birth(&[(&home, &lower)], Version(10));
+        let masked = home.masked_to(&lower, Version(10));
         assert_eq!(masked.owned_of(&name(1)), Some(&OwnedCells { owned: Some(lower), mask_at: Version(10) }));
         assert_eq!(masked.decide(Version(12), PRODUCER, &record(compact(9, &[1], 2))), Decision::InputMaskChanged(name(1)),
             "a job planned before the mask would write the rows that it now drops");

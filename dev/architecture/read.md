@@ -156,8 +156,6 @@ The [transaction boundary](transaction.md) retires the split interpreter.
 The [catalog](catalog.md) and its authenticated admissions determine whether the aligned Home log can supply a historical read.
 For a surviving database cut the single owner covers Home separately and every cell in [0, 2^64).
 A logical placement column changes the row key but creates no additional ordering authority.
-A proposed split must tile an independently known source range in recorded order.
-`read::partition_share::covers` advances one wide endpoint per piece, using constant space and rejecting duplicates before any mask union can hide them.
 
 `read_prefix` checks the root database and rejects retired admissions on both sides of a speculative read.
 `stage_decided` compares the actual predecessor metadata by reference and checks the transaction basis before queueing.

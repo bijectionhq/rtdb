@@ -2,17 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/catalog/src/publish.rs"
-      ],
-      "require": {
-        "a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)": "let\\s+contributed\\s*=\\s*owned_cells\\(listing\\.owned_of\\(&name\\),\\s*&span\\)\\.intersect\\(share\\);",
-        "a name two listings of a birth hold is read at the union of their cells (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(held\\)\\s*=\\s*cells\\.get_mut\\(&name\\)\\s*\\{\\s*\\*held\\s*=\\s*held\\.union\\(&contributed\\);",
-        "a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)": "next\\.leaves\\.admit\\(file\\.clone\\(\\),\\s*Life\\s*\\{\\s*removed:\\s*None,\\s*\\.\\.life\\s*\\}\\);",
-        "a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*normalized\\(read,\\s*&span\\)\\s*\\{\\s*next\\.leaves\\.edit\\(&name,\\s*\\|leaf\\|\\s*\\{\\s*leaf\\.masks\\.insert\\(name,\\s*OwnedCells\\s*\\{\\s*owned:\\s*Some\\(owned\\),\\s*mask_at:\\s*basis\\s*\\}\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
       ],
       "require": {
@@ -22,13 +11,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
       "require": {
-        "fork and publication refuse candidate images before changing identity or writing the top": "(?s)pub fn reincarnate\\([^\\n]*\\{\\s*self\\.require_stationary\\(\\)\\?;.*?fn top_page\\([^\\n]*\\{\\s*self\\.require_stationary\\(\\)\\?;\\s*if self\\.holds_masked_files\\(\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages/retained.rs"],
-      "require": {
-        "both halves of one exact split stay outside the stationary domain": "(?s)if self\\.root\\.split\\.is_some\\(\\).*?return Err\\(super::extension::missing_admission\\(\\)\\);.*?!covers\\(CellRange::ALL, parts\\).*?home\\.root\\.split = Some\\(SplitSide::Home\\(Arc::clone\\(&moved\\)\\)\\);.*?copy\\.root\\.split = Some\\(SplitSide::Receiver\\(moved\\)\\);"
+        "a catalog with a masked file writes no top page": "fn top_page\\([^\\n]*\\{\\s*if self\\.holds_masked_files\\(\\) \\{\\s*return Err\\(missing_admission\\(\\)\\);"
       }
     }
   ]

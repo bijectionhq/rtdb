@@ -127,7 +127,6 @@ pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFo
 pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
 /// A read at a cut older than the structural epoch history keeps.
 pub const STRUCTURAL_EPOCHS_RETIRED: Code = Code::new("rtdb.epochs/retired", Kind::NotFound(NotFoundKind::CutRetired));
-pub const SHARD_PLACES: Code = Code::new("rtdb.catalog/shard-places", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_READ_BOUND: Code =
     Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));

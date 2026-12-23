@@ -1293,20 +1293,20 @@ theorem coverage_controls :
 
 /-- The selected domain precedes masking. A failed or missing opening
 cannot be replaced by an empty run, even when every answer is hidden. -/
-theorem held_native_pages {Doc : Type} (placed places : Bool) (pending composed : List Nat)
+theorem held_native_pages {Doc : Type} (placed : Bool)
     (cut : Nat) (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List Doc)))))
-    (runs : List (List Doc)) (opened : openHeld placed places pending composed cut windows head = some runs)
+    (runs : List (List Doc)) (opened : openHeld placed cut windows head = some runs)
     (masked edited residual : Doc → Bool) (staged : List Doc)
     (position : List Doc → Doc → α) (order : Order α) (after : Option α)
     (image cursor : α → Nat) (base side limit bytes : Nat) (stop : Option α) :
     let corpus := (admittedRuns masked edited staged runs).flatten
     let hits := afterPosition order after ((corpus.filter residual).map (position corpus))
-    (placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    (placed = false ∧
       ∃ read, head = some (cut, read) ∧ ∃ parts, windows.mapM read = some parts ∧ parts.flatten = runs) ∧
     finishCharged order image cursor base side limit bytes stop
       (popWorst image limit (bytes - base) (retainBest order image limit (bytes - base) hits).reverse none) =
       eval order (.ranked base side stop) image cursor limit bytes hits := by
-  refine ⟨held_domain placed places pending composed cut windows head runs opened, ?_⟩
+  refine ⟨held_domain placed cut windows head runs opened, ?_⟩
   simp only [heap_frontier, eval, finishRanked]
 
 /-- Per posting, derive the hit stream from both signs and the pinned
@@ -1389,7 +1389,7 @@ retract it, be empty, fail, or have the same assertion masked on both
 signs. Only positive net multiplicity hydrates the nominated piece. -/
 theorem signed_window_pages :
     let read := fun (mask : List Nat) (cold : Option (List (List (Nat × Int)))) =>
-      (openHeld false false [] [] 9 [0]
+      (openHeld false 9 [0]
         (some (9, fun _ => cold.map (fun runs => [(2, 1)] :: runs)))).bind fun runs =>
         let hits := if 0 < weight (visibleSign mask) runs.flatten then [2] else []
         eval positionOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 4 hits
@@ -2032,7 +2032,7 @@ the encoded answer. The scorer sees even residual misses. The reference
 side uses the point histories directly, without posting decisions, heap
 state, a supplied output split or a cursor uniqueness premise. -/
 theorem selected_emission {Doc Event : Type} (named members : List Nat)
-    (admits whole : Nat → Bool) (placed places : Bool) (pending composed : List Nat)
+    (admits whole : Nat → Bool) (placed : Bool)
     (cut : Nat) (head : Option (Nat × (Nat → Option (List (List Event)))))
     (advance : List Doc → Event → List Doc) (owns : Event → Bool)
     (eligible edited residual : Doc → Bool) (staged : List Doc)
@@ -2040,12 +2040,12 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
     (image cursor : α → Nat) (base side limit bytes : Nat)
     (encode : List α × Option α → List UInt8) (page : List α × Option α)
     (sent : encodedPage encode bytes
-      ((openHeld placed places pending composed cut (rankedPlaces named members admits whole) head).bind
+      ((openHeld placed cut (rankedPlaces named members admits whole) head).bind
         fun runs =>
           let corpus := staged ++ runs.flatMap (signedPieces advance owns eligible edited)
           checkedRanked order image cursor base side limit bytes
             (afterPosition order after ((corpus.filter residual).map (score corpus)))) = some page) :
-    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    placed = false ∧
     (rankedPlaces named members admits whole).Nodup ∧
     ∃ read parts, head = some (cut, read) ∧
       (rankedPlaces named members admits whole).mapM read = some parts ∧
@@ -2063,18 +2063,18 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
            ∃ tail, tail ≠ [] ∧ hits.mergeSort order.le = page.1 ++ tail ∧
              afterPosition order (some last) (hits.mergeSort order.le) = tail) := by
   obtain ⟨selected, wire⟩ := (encoded_delivery _ _ _ _).mp sent
-  cases opened : openHeld placed places pending composed cut (rankedPlaces named members admits whole) head with
+  cases opened : openHeld placed cut (rankedPlaces named members admits whole) head with
   | none => simp [opened] at selected
   | some runs =>
-    obtain ⟨a, b, c, d, read, pin, parts, loaded, flat⟩ := held_domain _ _ _ _ _ _ _ _ opened
-    obtain ⟨_, _, _, _, other, pin', coverage⟩ :=
-      ranked_opening named members admits whole placed places pending composed cut head runs opened
+    obtain ⟨a, read, pin, parts, loaded, flat⟩ := held_domain _ _ _ _ _ opened
+    obtain ⟨_, other, pin', coverage⟩ :=
+      ranked_opening named members admits whole placed cut head runs opened
     have same := Option.some.inj (pin.symm.trans pin')
     have eq : read = other := congrArg Prod.snd same
     subst other
     subst runs
     simp only [opened, Option.bind_some, all_signed_pieces] at selected
-    refine ⟨a, b, c, d, ranked_places_once _ _ _ _, read, parts, pin, loaded, coverage, ?_, wire, ?_,
+    refine ⟨a, ranked_places_once _ _ _ _, read, parts, pin, loaded, coverage, ?_, wire, ?_,
       exact_emission _ _ _ _ _ _ _ _ _ selected⟩
     · dsimp only [checkedRanked] at selected
       split at selected
@@ -2116,11 +2116,11 @@ theorem selected_controls :
     let issue := fun (side : Nat) (xs : List Nat) =>
       checkedRanked positionOrder (fun _ => 2) (fun _ => 1) 1 side 2 6 xs
     domain = [1, 2] ∧
-    openHeld false false [] [] 9 domain
+    openHeld false 9 domain
       (some (9, fun p => if p = 1 then some [[7]] else none)) = none ∧
-    openHeld false false [] [] 9 domain
+    openHeld false 9 domain
       (some (9, fun p => if p = 1 then some [[7]] else some [])) = some [[7]] ∧
-    openHeld (α := Nat) true false [] [] 9 [] (some (9, fun _ => some [])) = none ∧
+    openHeld (α := Nat) true 9 [] (some (9, fun _ => some [])) = none ∧
     issue 0 [2, 1] = some ([1, 2], none) ∧ issue 2 [2, 1] = some ([1], some 1) ∧
     issue 2 [1, 1] = none ∧ issue 2 [1, 2, 2] = none ∧
     issue 2 [] = some ([], none) ∧ issue 6 [] = none ∧

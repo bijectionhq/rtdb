@@ -5128,8 +5128,6 @@ class TransactionShellTests(ShellCase):
     def test_signed_answers_retain_the_judges_head(self):
         for law, original, mutant in (
             ("the catalog selects the owner and resident inventory before reading signs",
-             "head.catalog().require_stationary()?;", ""),
-            ("the catalog selects the owner and resident inventory before reading signs",
              "!head.unresident([table]).is_empty()", "false"),
             ("indexed interest requires ownership before selection",
              "require_read_owner(head.fold(), cut.basis)?;\n    let mut admission = storage.read_budget()?;\n    let names = selection_tables",

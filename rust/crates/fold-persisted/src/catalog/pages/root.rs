@@ -22,7 +22,6 @@ use super::{
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
-use super::retained::SplitSide;
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_catalog::NoSuccessors;
@@ -77,7 +76,6 @@ pub(super) struct RootImage {
     pub(super) census: CensusPages,
     pub(super) schema_page: SchemaImage,
     pub(super) stats_page: StatsImage,
-    pub(super) split: Option<SplitSide>,
 }
 
 impl RootImage {
@@ -89,7 +87,6 @@ impl RootImage {
         Self {
             database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
-            split: None,
         }
     }
 
@@ -366,7 +363,7 @@ impl InstalledImage {
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
             database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
-            head, census, schema_page, stats_page, split: None,
+            head, census, schema_page, stats_page,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
     }
@@ -466,7 +463,6 @@ impl BoundedCatalog {
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
-        self.require_stationary()?;
         if child == self.root.database_id {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
         }
@@ -811,7 +807,6 @@ impl BoundedCatalog {
 
 
     fn top_page(&self, through: Lsn) -> Result<(Bytes, Digest)> {
-        self.require_stationary()?;
         if self.holds_masked_files() {
             return Err(missing_admission());
         }

@@ -1,4 +1,3 @@
-use rtdb_domain::cell::CellRange;
 use rtdb_store::ObjectRead;
 
 use rtdb_layout::FIXED;
@@ -1589,29 +1588,6 @@ fn refuses_retired_page_format(format: u32) {
     assert!(decode_top(&encode_top(&retired).unwrap()).is_err());
 }
 
-/// The registry with [`table`] placed by a column, so a merge moves cells of it.
-fn placed_registry() -> TableCatalog {
-    registry().with_placement(&table(), &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap()
-}
-
-
-/// The upper half of the cell space.
-fn upper_cells() -> CellMask { CellMask::of([rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap()]) }
-
-
-#[test]
-fn placed_references_without_authenticated_admission_are_refused() {
-    use crate::BaseHead;
-
-    let empty = BoundedCatalog::empty(
-        database_id(), registry(), rtdb_unit_store::memory::writer(), rtdb_keys::memory::object_name_key(),
-        PageCache::new(MemoryBudget::new(1 << 20)),
-    );
-    let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
-    let (_, unadmitted) = base.split_candidate(SpaceId([8; 32]), CellRange::ALL).unwrap();
-    assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
-}
-
 #[test]
 fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     let empty = BoundedCatalog::empty(database_id(), registry(), rtdb_unit_store::memory::writer(),
@@ -1635,63 +1611,13 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
 
 
 
-/// SHARD-v2 R60 P1 §4 (unrun): a file is not admitted where no listing's share reads a cell of it, a mask a listing
-/// already holds narrows what it gives, and a name two listings hold is admitted once at the lower admission and first.
-#[test]
-fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_listing_s_mask() {
-    let own = database_id();
-    let lower = CellMask::of([rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
-    let record = |event: CatalogEvent| match event { CatalogEvent::Publish(record) => record, _ => unreachable!("a flush") };
-    let early = TableCat::default().publish(Version(2), own, own, &record(flush(0, 1, 101))).unwrap();
-    fn edit_leaves(cat: &mut TableCat, edit: impl Fn(&mut Leaf)) {
-        let leaves = cat.leaves.by_prefix().iter().map(|(prefix, leaf)| {
-            let mut leaf = Arc::clone(leaf);
-            edit(Arc::make_mut(&mut leaf));
-            (prefix.clone(), leaf)
-        }).collect();
-        cat.leaves = TableLeaves::from_pages(leaves).unwrap();
-    }
-    let mut late = early.clone();
-    edit_leaves(&mut late, |leaf: &mut Leaf| { if let Some(life) = leaf.life.get_mut(&output(101).name) { life.admitted = Version(7); life.first = Version(3); } });
-    // A listing whose mask of 101 already excludes the upper cells gives none of them, whatever its share.
-    let mut masked = early.clone();
-    edit_leaves(&mut masked, |leaf: &mut Leaf| { leaf.masks.insert(output(101).name, OwnedCells { owned: Some(lower.clone()), mask_at: Version(2) }); });
-    let none = CellMask::default();
-    let born = TableCat::compose_birth(&[(&late, &none), (&masked, &upper_cells())], Version(9));
-    assert!(born.live_file(&output(101).name).is_none(), "neither share reads a cell of the file: it is not admitted");
-    let born = TableCat::compose_birth(&[(&late, &lower), (&early, &upper_cells())], Version(9));
-    let life = born.life_of(&output(101).name).unwrap();
-    let first = early.life_of(&output(101).name).unwrap().first.min(Version(3));
-    assert_eq!((life.admitted, life.first, life.removed), (Version(2), first, None), "the lower of the two, live");
-    assert_eq!(born.owned_of(&output(101).name), None, "the two shares cover the span: read whole");
-    let half = TableCat::compose_birth(&[(&early, &lower)], Version(9));
-    assert_eq!(half.owned_of(&output(101).name), Some(&OwnedCells { owned: Some(lower.clone()), mask_at: Version(9) }),
-        "a share short of the span masks the file at the birth's basis");
-}
-
 #[tokio::test]
-async fn only_the_held_whole_image_survives_every_interrupted_transfer_prefix() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let home = BoundedCatalog::empty(database_id(), placed_registry(), store, rtdb_keys::memory::object_name_key(), cache)
+async fn a_birth_takes_its_cap_from_the_files_of_its_source() {
+    let home = BoundedCatalog::empty(database_id(), registry(), rtdb_unit_store::memory::writer(),
+        rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
         .step(Version(2), &flush(0, 1, 101)).unwrap();
-    let receiver = SpaceId([7; 32]);
-    let child = SpaceId([4; 32]);
-    let range = CellRange::new(7, Some(13)).unwrap();
-    assert!(home.split_candidate(database_id(), range).is_err());
-    assert!(home.split_candidate(receiver, CellRange { start: 7, end: Some(7) }).is_err());
-    let (kept, copy) = home.split_candidate(receiver, range).unwrap();
-    for candidate in [&kept, &copy] {
-        assert!(candidate.require_stationary().is_err());
-        assert!(candidate.top_digest(Lsn(4)).is_err());
-        assert!(candidate.compose_birth(child, Version(5)).await.is_err());
-        assert!(candidate.empty_projection(Arc::clone(&candidate.store.objects)).await.is_err());
-        assert!(candidate.split_candidate(receiver, range).is_err());
-    }
-    let alone = home.compose_birth(child, Version(5)).await.unwrap();
-    assert_eq!(alone.cap_floor, Version(101), "home's image alone still bounds the cap");
+    assert_eq!(home.compose_birth(SpaceId([4; 32]), Version(5)).await.unwrap().cap_floor, Version(101));
 }
-
 
 #[tokio::test]
 async fn a_never_placed_catalog_writes_the_unmasked_format() {
@@ -1708,9 +1634,7 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
 
 
 #[tokio::test]
-async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
-    // SHARD-v2 R53, R57: a split receiver takes the giver's files by reference under its places; the filter is the
-    // file's, so a negative probe still proves a unit absent from the whole segment and so from the receiver's range of it.
+async fn a_forked_catalog_keeps_each_file_s_segment_unit_filter() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
     let filter = rtdb_catalog::SegmentUnits::default().finish().unwrap().filter;
@@ -1720,11 +1644,10 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
         outputs: vec![output(1)], drop_markers_below: None, absorbs_erase: None, horizon: None };
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
         .step(Version(3), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&publication, vec![file]).unwrap())).unwrap();
-    let range = CellRange::new(0x4000_0000_0000_0000, Some(0x6000_0000_0000_0000)).unwrap();
-    let (_, receiver) = giver.split_candidate(SpaceId([8; 32]), range).unwrap();
-    let held = receiver.tries(&table()).await.unwrap();
+    let child = giver.reincarnate(SpaceId([8; 32]), Version(3)).unwrap();
+    let held = child.tries(&table()).await.unwrap();
     assert_eq!(held.files().len(), 1);
-    assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
+    assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the inherited file keeps its filter");
 }
 
 

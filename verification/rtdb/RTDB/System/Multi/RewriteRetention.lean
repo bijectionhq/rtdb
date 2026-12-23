@@ -6,7 +6,7 @@ import RTDB.Reclaim.Compaction
 import RTDB.Reclaim.ReaderRetention
 import RTDB.Reclaim.PhysicalRetirement
 import RTDB.Erase.KeyringLease
-import RTDB.Repr.Catalog.Readmit
+import RTDB.Repr.Catalog.InputMask
 
 set_option autoImplicit false
 
@@ -209,18 +209,18 @@ theorem checkpoint_blocks_delete (db old tail digest : Nat) (s : Sweep) (head : 
   rw [TableCommit.l0_live] at input
   exact input
 
-open Repr.Catalog.Readmit.Masked
+open Repr.Catalog.InputMask
 
 /-- On the same plan, a newly stamped input and an intervening erase
 independently defeat admission. The scalar catalog decision does not
 inspect the placement mask. -/
-theorem fences {Db Cell : Type} (own : Db) (entry : Listing Db Cell)
+theorem fences {Cell : Type} (entry : Listing Cell)
     (mask : Cell → Bool) (changed : mask ≠ entry.owned)
-    (pending : List (Nat × (Cell → Bool))) (old tail digest mark : Nat)
+    (old tail digest mark : Nat)
     (later : (job digest).base < mark) (early : mark < 58) :
     Repr.Catalog.publish (TableCommit.l0Hot old tail) 58 (job digest) =
       (after old tail digest, .applied) ∧
-    publicationRefusal own (job digest).base pending (withMask entry mask mark) =
+    publicationRefusal (job digest).base (withMask entry mask mark) =
       some .inputMaskChanged ∧
     Repr.Catalog.decide { TableCommit.l0Hot old tail with erased := [mark] } 58
       (job digest) ≠ .applied := by

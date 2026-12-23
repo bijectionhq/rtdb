@@ -67,7 +67,6 @@ mod census_pages;
 mod census_shape;
 mod kept_page;
 mod masks;
-mod retained;
 mod sketch_images;
 mod tables;
 
@@ -506,7 +505,6 @@ impl BoundedCatalog {
     /// A writerless boundary can share its database with an earlier retained root.
     /// A concurrent creator can still win after discovery, so immutable collisions remain fatal.
     pub async fn empty_projection(&self, destination: Arc<UnitStore>) -> Result<Self> {
-        self.require_stationary()?;
         let (next, _) = self.admitted(&destination).await?;
         let mut empty = Self::empty(
             self.database_id(), self.schema.for_filtered_fork(), destination,

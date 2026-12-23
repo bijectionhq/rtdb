@@ -1,6 +1,5 @@
 import RTDB.Algebra.Fold
 import RTDB.Read.CutView
-import RTDB.Repr.Catalog.Readmit
 import RTDB.Read.SectionStatus
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Visibility
@@ -1434,36 +1433,28 @@ theorem every_admitted_window (cut : Nat) (windows : List Nat)
           exact ⟨part, found, fun run mem => List.mem_append.mpr (.inr (incl run mem))⟩
 
 open RTDB.Read.CutView.Historical
-open RTDB.Repr.Catalog.Readmit.Masked
 
 /-- Only the interpreter selected by the held catalog may supply a head.
-The two inputs are independent: admission families and retained movement state.
 A table leaf must be resident when a window is read. -/
-def openHeld (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+def openHeld (placed : Bool) (cut : Nat)
     (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List α))))) :=
-  if stationary places pending composed then
-    match singleLog placed with
-    | none => none
-    | some _ => openAdmitted false cut windows head
-  else none
+  match singleLog placed with
+  | none => none
+  | some _ => openAdmitted false cut windows head
 
-theorem held_domain (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+theorem held_domain (placed : Bool) (cut : Nat)
     (windows : List Nat) (head : Option (Nat × (Nat → Option (List (List α)))))
     (runs : List (List α))
-    (ok : openHeld placed places pending composed cut windows head = some runs) :
-    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    (ok : openHeld placed cut windows head = some runs) :
+    placed = false ∧
       ∃ read, head = some (cut, read) ∧
         ∃ parts, windows.mapM read = some parts ∧ parts.flatten = runs := by
   unfold openHeld at ok
-  split at ok
-  next stable =>
-    obtain ⟨hp, hq, hr⟩ := (stationary_iff places pending composed).mp stable
-    cases h : singleLog placed with
-    | none => simp [h] at ok
-    | some owner =>
-      exact ⟨((singleLog_iff placed owner).mp h).1, hp, hq, hr,
-        (admitted_requires_head false cut windows head runs (by simpa [h] using ok)).2⟩
-  next => contradiction
+  cases h : singleLog placed with
+  | none => simp [h] at ok
+  | some owner =>
+    exact ⟨((singleLog_iff placed owner).mp h).1,
+      (admitted_requires_head false cut windows head runs (by simpa [h] using ok)).2⟩
 
 /-- This is a necessary obligation on a future historical reader, never an
 admission path. The historical slots (region, owner, epoch) are fixed before
@@ -1513,31 +1504,28 @@ def leafRuns (flushed retired resident : Bool) (runs : List (List α)) :=
   if flushed && !retired && !resident then none else some runs
 
 theorem leaf_before_empty (cut window : Nat) :
-    openHeld false false [] [] cut [window]
+    openHeld false cut [window]
       (some (cut, fun _ => leafRuns (α := Nat) true false false [])) = none ∧
-    openHeld false false [] [] cut [window]
+    openHeld false cut [window]
       (some (cut, fun _ => leafRuns (α := Nat) true false true [])) = some [] := by
-  simp [openHeld, stationary, singleLog, admitted_windows, leafRuns]
+  simp [openHeld, singleLog, admitted_windows, leafRuns]
 
 /-- The selected window contains an assertion in the live section.
 Its independently advertised file can answer empty, retract the assertion,
 or fail to open or repair. The last case supplies no aggregate. -/
 theorem signed_window_outcomes :
     let total := fun (mask : List Nat) (file : Option (List (List (Nat × Int)))) =>
-      (openHeld false false [] [] 9 [0]
+      (openHeld false 9 [0]
         (some (9, fun _ => file.map (fun runs => [(2, 1)] :: runs)))).map
           (fun runs => Posting.weight (visibleSign mask) runs.flatten)
     total [] (some []) = some 1 ∧ total [] none = none ∧
     total [] (some [[(2, -1)]]) = some 0 ∧ total [2] (some []) = some 0 := by
   decide
 
-theorem stationary_before_selection :
+theorem authority_before_selection :
     let head := some (9, fun _ : Nat => some ([[1], [-1]] : List (List Int)))
-    openHeld false false [] [] 9 [0] head = some [[1], [-1]] ∧
-    openHeld false true [] [] 9 [] head = none ∧
-    openHeld false false [3] [] 9 [] head = none ∧
-    openHeld false false [] [3] 9 [] head = none ∧
-    openHeld true false [] [] 9 [] head = none := by decide
+    openHeld false 9 [0] head = some [[1], [-1]] ∧
+    openHeld true 9 [] head = none := by decide
 
 /-- A response-only observer sees exactly the same local assertion when
 the other owner is silent and when there is no other owner.
@@ -1597,15 +1585,15 @@ theorem ranked_places_once (named members : List Nat) (admits whole : Nat → Bo
 /-- The successful view must cover a qualifying place, even if its
 candidate stream is empty or every point fails a later test. -/
 theorem ranked_opening (named members : List Nat) (admits whole : Nat → Bool)
-    (placed places : Bool) (pending composed : List Nat) (cut : Nat)
+    (placed : Bool) (cut : Nat)
     (head : Option (Nat × (Nat → Option (List (List α))))) (runs : List (List α))
-    (ok : openHeld placed places pending composed cut (rankedPlaces named members admits whole) head = some runs) :
-    placed = false ∧ places = false ∧ pending = [] ∧ composed = [] ∧
+    (ok : openHeld placed cut (rankedPlaces named members admits whole) head = some runs) :
+    placed = false ∧
     ∃ read, head = some (cut, read) ∧
       ∀ p, (p ∈ named ∨ (p ∈ members ∧ admits p = true)) → whole p = true →
         ∃ localRuns, read p = some localRuns ∧ ∀ run ∈ localRuns, run ∈ runs := by
-  obtain ⟨a, b, c, d, read, h, parts, loaded, flat⟩ := held_domain _ _ _ _ _ _ _ _ ok
-  refine ⟨a, b, c, d, read, h, ?_⟩
+  obtain ⟨a, read, h, parts, loaded, flat⟩ := held_domain _ _ _ _ _ ok
+  refine ⟨a, read, h, ?_⟩
   intro p selected allowed
   apply every_admitted_window cut (rankedPlaces named members admits whole) read runs
   · rw [admitted_windows, loaded]

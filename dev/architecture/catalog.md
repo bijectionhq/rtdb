@@ -22,29 +22,6 @@ A fork starts a new version line for its own publications and preserves the line
 Readmission changes the current admission producer and preserves the source version line when it keeps the original bytes.
 `catalog/pages/compose.rs` owns the bounded catalog's birth composition.
 
-### Movement before publication
-
-The SHARD-v2 R57 cell split remains a passive catalog operation.
-The retired interpreter boundary in [Read](read.md) still excludes distributed serving.
-`split_candidate` borrows the frozen source, shares file descriptors and version line, clears the receiver's pruning frontiers and derives the two census filters from one interval.
-The half-open residuals and interval must cover the entire 64-bit domain in order.
-An allocation shared by the opposite sides distinguishes concurrent attempts even at equal cuts and with equal receiver names.
-It proves common origin only within this process.
-It cannot attest independently evolved tails or survive restart.
-
-`require_stationary` guards read capture, filtered projection, birth and top-page publication.
-Losing either side, failing a leaf load, or losing the caller's reply leaves the held source intact.
-A child cannot turn missing siblings into Home by supplying a shorter owner list.
-Restore rejects an alien top version line before opening dependencies, while inherited file lines remain intact.
-Only an independently admitted source checkpoint and ordered suffix can reopen after interruption.
-The existing reader, retention, mask and custody rules still apply.
-No durable ownership publisher, old-reader discharge or physical retirement follows from local composition.
-
-The movement guard takes constant time.
-The split retains one range allocation plus the two catalog views and census projections.
-Clearing pruning state scans table slots and partitioning census rows visits both projections.
-No attempt budget, settlement bound or progress promise applies to distributed placement.
-
 ## Reopening after a takeover
 
 `SeatLifecycle::open_writer` selects the physical cut and `Committed::from_cold` opens its catalog.

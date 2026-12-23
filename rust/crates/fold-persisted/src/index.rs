@@ -97,7 +97,6 @@ pub async fn materialize_total_clearance(
 /// Neither the returned postings nor an owner's lease establish the historical domain.
 pub fn require_read_owner(head: &HeadState, basis: rtdb_value::coord::Cut) -> Result<()> {
     crate::read::partition_share::require_single_log_meta(&head.meta)?;
-    head.catalog().require_stationary()?;
     if basis.database_id() != head.cut().basis.database_id() {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
     }
@@ -926,12 +925,6 @@ mod tests {
         require_read_owner(&head, at).unwrap();
         assert_eq!(require_read_owner(&head, Cut::new([2; 16], 2)).unwrap_err().code, crate::errors::FOREIGN_BASIS);
         assert_eq!(require_read_owner(&head, Cut::new([1; 16], 3)).unwrap_err().code, crate::errors::BASIS_AHEAD);
-        let lower = rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap();
-        let (giver, receiver) = head.catalog().split_candidate(SpaceId([4; 32]), lower).unwrap();
-        for candidate in [giver, receiver] {
-            let partial = head.clone().with_catalog(Arc::new(candidate));
-            assert!(require_read_owner(&partial, at).is_err());
-        }
         let moved = crate::history::test_admission::admit_retired_family(&head.meta).unwrap();
         assert!(require_read_owner(&head.clone().with_meta(Arc::new(moved)), at).is_err());
         require_read_owner(&head, at).unwrap();

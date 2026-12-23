@@ -1,4 +1,3 @@
-use rtdb_domain::cell::CellRange;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, PlacementClass}};
 
 use crate::history::DbHead;
@@ -6,21 +5,6 @@ use super::Suffix;
 
 /// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
 const TOP: u128 = 1 << 64;
-
-/// Check a historical partition in its recorded order, before coalescing masks.
-/// Unlike CellRange::tiles, sorting here would erase evidence of a reordered stream.
-/// The caller supplies the original extent independently of the candidate pieces.
-pub fn covers(domain: CellRange, parts: impl IntoIterator<Item = CellRange>) -> bool {
-    let mut next = u128::from(domain.start);
-    let stop = domain.end_wide();
-    if next >= stop { return false; }
-    for part in parts {
-        let end = part.end_wide();
-        if u128::from(part.start) != next || end <= next || end > stop { return false; }
-        next = end;
-    }
-    next == stop
-}
 
 /// Only the aligned log has a producer for historical ownership. Logical PlaceBy
 /// columns do not change that authority. Retired admissions include inherited ones.
@@ -90,20 +74,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn coverage_preserves_order_multiplicity_and_the_last_cell() {
-        let left = CellRange::new(0, Some(u64::MAX)).unwrap();
-        let right = CellRange::new(u64::MAX, None).unwrap();
-        let empty = CellRange { start: 0, end: Some(0) };
-        assert!(covers(CellRange::ALL, [left, right]));
-        assert!(covers(right, [right]));
-        assert!(!covers(CellRange::ALL, []));
-        assert!(!covers(CellRange::ALL, [left]));
-        assert!(!covers(CellRange::ALL, [right, left]));
-        assert!(!covers(CellRange::ALL, [left, left, right]));
-        assert!(!covers(CellRange::ALL, [empty, left, right]));
-        assert!(!covers(empty, []));
-        assert!(!covers(left, [CellRange::ALL]));
-        assert!(!covers(CellRange::ALL, [left, CellRange::new(42, None).unwrap()]));
+    fn a_share_that_reaches_the_top_holds_the_last_cell() {
         assert_eq!(PartitionShare::cells(u64::MAX, TOP).of_table(&PlacementClass::PlaceBy { column: "region".into() })
             .unwrap().unwrap().1, Iid([0xff; 16]));
     }

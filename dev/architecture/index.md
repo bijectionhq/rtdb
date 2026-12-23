@@ -316,7 +316,7 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   `maintained_keys` names declared indexes and live stages, so the writer derives their sections as writes apply and maintenance backfills earlier files while a stage is live.
   A live segment can publish a section only if it derived that index for every write of the table's generation in the segment.
   An incomplete live segment counts as missing until a writer flushes its rows and backfill attaches their sidecar.
-  A split inherits the giver's flushed descriptors by reference and a merge readmits those descriptors, including their sidecars.
+  A fork inherits its source's flushed descriptors by reference, including their sidecars.
   Prefetch makes the table's catalog resident at that basis and checks its retained files, durable live segments and speculative writes as one observation.
   Missing coverage returns an unrecorded, retryable `IndexBuilding` refusal.
   The writer reads coverage from the same admitted predecessor as the sections.

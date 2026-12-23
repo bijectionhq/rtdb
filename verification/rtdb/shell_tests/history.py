@@ -2040,25 +2040,14 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_birth_composes_its_listings_at_their_shares(self):
-        """SHARD-v2 R60 P1 §4: compose(Birth) reads each file at its listings' masks within their shares, keeps them inherited, and caps over home's image too."""
+    def test_a_birth_caps_over_every_table_and_a_masked_image_is_not_written(self):
         shell = "birth-compose"
         for law, original, replacement in (
-            ("a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4)",
-             "owned_cells(listing.owned_of(&name), &span).intersect(share)", "owned_cells(None, &span).intersect(share)"),
-            ("a name two listings of a birth hold is read at the union of their cells (SHARD-v2 R60 P1 §4)",
-             "*held = held.union(&contributed);", "*held = held.intersect(&contributed);"),
-            ("a birth keeps each file's listed lifetime, producer included, so every composed file stays inherited (SHARD-v2 R60 P1 §4)",
-             "Life { removed: None, ..life }", "Life { removed: None, producer: SpaceId([0; 32]), ..life }"),
-            ("a birth admits a file whole where its cells cover its span and masks it at the birth's basis otherwise (SHARD-v2 R60 P1 §4)",
-             "OwnedCells { owned: Some(owned), mask_at: basis }", "OwnedCells { owned: Some(owned), mask_at: Version(0) }"),
             ("a birth derives its cap from every active table of the stationary image",
              "let mut cap_floor = Version(0);\n        for table in self.tables() {",
              "let mut cap_floor = Version(0);\n        for table in self.tables().skip(1) {"),
-            ("both halves of one exact split stay outside the stationary domain",
-             "if self.root.split.is_some() {", "if false {"),
-            ("fork and publication refuse candidate images before changing identity or writing the top",
-             "self.require_stationary()?;\n        if self.holds_masked_files()", "if self.holds_masked_files()"),
+            ("a catalog with a masked file writes no top page",
+             "if self.holds_masked_files() {\n            return Err(missing_admission());", "if false {\n            return Err(missing_admission());"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

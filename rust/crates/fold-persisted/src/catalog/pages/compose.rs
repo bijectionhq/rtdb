@@ -10,8 +10,7 @@ impl BoundedCatalog {
         for table in self.tables() {
             if self.retirement(table).is_some() { continue; }
             let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
-            let masked = TableCat::compose_birth(&[(&cat, cells)], self.at());
-            next.tables.put_table(table, masked, &mut next.root, &next.store, &next.cache)?;
+            next.tables.put_table(table, cat.masked_to(cells, self.at()), &mut next.root, &next.store, &next.cache)?;
         }
         Ok(next)
     }
