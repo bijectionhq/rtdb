@@ -33,6 +33,9 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::funded::{FundedAllocation, FundedColumn, builder_overflow};
 
+mod bit_run;
+use bit_run::Filled;
+
 /// Common interface implemented by RTDB-owned funded Arrow column builders.
 pub trait FundedColumnBuilder {
     fn len(&self) -> usize;
@@ -112,8 +115,7 @@ impl<T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static> FundedBufferBui
 /// Serves both boolean value buffers and Arrow null validity bitmaps.
 pub struct FundedBitmapBuilder {
     bytes: FundedVec<u8>,
-    len: usize,
-    false_count: usize,
+    filled: Filled,
 }
 
 pub type FundedNullBufferBuilder = FundedBitmapBuilder;
@@ -122,112 +124,83 @@ impl FundedBitmapBuilder {
     pub fn new(credit: &Credit) -> Self {
         Self {
             bytes: FundedVec::new_in(credit.allocator()),
-            len: 0,
-            false_count: 0,
+            filled: Filled::none(),
         }
     }
 
     pub fn with_capacity(credit: &Credit, bits: usize) -> Result<Self> {
-        let byte_cap = bits.div_ceil(8);
         Ok(Self {
-            bytes: try_funded_vec_with_capacity(byte_cap, credit.allocator())?,
-            len: 0,
-            false_count: 0,
+            bytes: try_funded_vec_with_capacity(bit_run::bytes_for(bits), credit.allocator())?,
+            filled: Filled::none(),
         })
     }
 
     pub fn len(&self) -> usize {
-        self.len
+        self.filled.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.filled.len() == 0
     }
 
     pub fn false_count(&self) -> usize {
-        self.false_count
+        self.filled.clear()
     }
 
     pub fn append(&mut self, value: bool) -> Result<()> {
-        let byte_index = self.len >> 3;
-        let bit_offset = self.len & 7;
-        if bit_offset == 0 {
+        let at = self.filled.len();
+        let filled = self.filled.after(1, usize::from(!value), builder_overflow)?;
+        if at & 7 == 0 {
             try_push(&mut self.bytes, 0)?;
         }
         if value {
-            self.bytes[byte_index] |= 1u8 << bit_offset;
-        } else {
-            self.false_count += 1;
+            bit_run::set(&mut self.bytes, at);
         }
-        self.len = self.len.checked_add(1).ok_or_else(builder_overflow)?;
+        self.filled = filled;
+        Ok(())
+    }
+
+    /// Grows the bitmap to `bits` bits. The new ones are clear.
+    fn reach(&mut self, bits: usize) -> Result<()> {
+        let needed = bit_run::bytes_for(bits);
+        if needed > self.bytes.len() {
+            try_resize(&mut self.bytes, needed, 0)?;
+        }
         Ok(())
     }
 
     pub fn append_n(&mut self, count: usize, value: bool) -> Result<()> {
-        if count == 0 {
-            return Ok(());
-        }
-        let new_len = self.len.checked_add(count).ok_or_else(builder_overflow)?;
-        let needed_bytes = new_len.div_ceil(8);
-        if needed_bytes > self.bytes.len() {
-            try_resize(&mut self.bytes, needed_bytes, 0)?;
-        }
+        let from = self.filled.len();
+        let filled = self.filled.after(count, if value { 0 } else { count }, builder_overflow)?;
+        self.reach(filled.len())?;
         if value {
-            let mut pos = self.len;
-            while pos < new_len && (pos & 7) != 0 {
-                self.bytes[pos >> 3] |= 1u8 << (pos & 7);
-                pos += 1;
-            }
-            let full_start = pos >> 3;
-            let full_end = new_len >> 3;
-            if full_end > full_start {
-                self.bytes[full_start..full_end].fill(0xFF);
-                pos = full_end << 3;
-            }
-            while pos < new_len {
-                self.bytes[pos >> 3] |= 1u8 << (pos & 7);
-                pos += 1;
-            }
-        } else {
-            self.false_count += count;
+            bit_run::set_run(&mut self.bytes, from, filled.len());
         }
-        self.len = new_len;
+        self.filled = filled;
         Ok(())
     }
 
     pub fn append_slice(&mut self, bits: &[bool]) -> Result<()> {
-        if bits.is_empty() {
-            return Ok(());
-        }
-        let new_len = self.len.checked_add(bits.len()).ok_or_else(builder_overflow)?;
-        let needed_bytes = new_len.div_ceil(8);
-        if needed_bytes > self.bytes.len() {
-            try_resize(&mut self.bytes, needed_bytes, 0)?;
-        }
-        for &bit in bits {
-            if bit {
-                self.bytes[self.len >> 3] |= 1u8 << (self.len & 7);
-            } else {
-                self.false_count += 1;
-            }
-            self.len += 1;
-        }
+        let from = self.filled.len();
+        self.reach(self.filled.after(bits.len(), 0, builder_overflow)?.len())?;
+        let clear = bit_run::set_flags(&mut self.bytes, from, bits);
+        self.filled = self.filled.after(bits.len(), clear, builder_overflow)?;
         Ok(())
     }
 
     pub fn finish_boolean_buffer(self) -> (BooleanBuffer, Option<Arc<FundedAllocation>>) {
-        if self.len == 0 {
+        if self.is_empty() {
             drop(self.bytes);
             return (BooleanBuffer::new(Buffer::from(MutableBuffer::new(0)), 0, 0), None);
         }
         let (buffer, owner) = FundedAllocation::from_vec(self.bytes);
-        (BooleanBuffer::new(buffer, 0, self.len), owner)
+        (BooleanBuffer::new(buffer, 0, self.filled.len()), owner)
     }
 
     /// Freezes the validity bitmap into an optional Arrow [`NullBuffer`].
     /// When every appended slot is valid (`false_count == 0`), drops the bitmap immediately and returns `(None, None)`.
     pub fn finish_null_buffer(self) -> (Option<NullBuffer>, Option<Arc<FundedAllocation>>) {
-        if self.false_count == 0 {
+        if self.false_count() == 0 {
             drop(self.bytes);
             return (None, None);
         }
@@ -237,34 +210,39 @@ impl FundedBitmapBuilder {
 }
 
 /// Funded builder for Arrow `NullArray`.
-#[derive(Default)]
 pub struct FundedNullBuilder {
-    len: usize,
+    filled: Filled,
+}
+
+impl Default for FundedNullBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FundedNullBuilder {
     pub fn new() -> Self {
-        Self { len: 0 }
+        Self { filled: Filled::none() }
     }
 
     pub fn append_null(&mut self) -> Result<()> {
-        self.len = self.len.checked_add(1).ok_or_else(builder_overflow)?;
+        self.filled = self.filled.after(1, 1, builder_overflow)?;
         Ok(())
     }
 
     pub fn append_nulls(&mut self, count: usize) -> Result<()> {
-        self.len = self.len.checked_add(count).ok_or_else(builder_overflow)?;
+        self.filled = self.filled.after(count, count, builder_overflow)?;
         Ok(())
     }
 }
 
 impl FundedColumnBuilder for FundedNullBuilder {
     fn len(&self) -> usize {
-        self.len
+        self.filled.len()
     }
 
     fn finish(self) -> Result<FundedColumn> {
-        Ok(FundedColumn::from_parts(Arc::new(NullArray::new(self.len)), []))
+        Ok(FundedColumn::from_parts(Arc::new(NullArray::new(self.filled.len())), []))
     }
 }
 

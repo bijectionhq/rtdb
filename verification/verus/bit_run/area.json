@@ -1,0 +1,92 @@
+{
+  "summary": "The bitmap that every funded column builder of rtdb_columnar appends to: a set touches only the bits that it names (set, set_run, set_flags), a bitmap has bytes for exactly its bits (bytes_for), and the clear bits are counted without wrapping (Filled::after).",
+  "caller_sources": [
+    "rust/crates/columnar/src/builders.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bit_run::Filled::none": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::Filled::len": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::Filled::clear": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::Filled::after": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::bytes_for": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::set": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::set_run": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::bit_run::set_flags": "rust/crates/columnar/src/builders/bit_run.rs",
+    "proof::laws::a_run_reads_back": "verification/verus/bit_run/laws.rs",
+    "proof::laws::flags_read_back": "verification/verus/bit_run/laws.rs",
+    "proof::laws::set_bits_need_no_validity": "verification/verus/bit_run/laws.rs"
+  },
+  "controls": {
+    "a_neighbour_is_cleared": {
+      "defect": "Setting a bit replaces the other seven of its byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "bytes[at / 8] = byte | (1u8 << ((at % 8) as u8));",
+          "replace": "bytes[at / 8] = 1u8 << ((at % 8) as u8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "set",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_partial_byte_is_dropped": {
+      "defect": "A length that ends inside a byte gets no byte for its last bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "{ bits / 8 } else { bits / 8 + 1 }",
+          "replace": "{ bits / 8 } else { bits / 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "bytes_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clear_flag_is_not_counted": {
+      "defect": "A false flag is not counted, so a column with a null loses its validity bitmap.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "else { clear += 1; }",
+          "replace": "else { }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "set_flags",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_length_wraps": {
+      "defect": "A length past the address space is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "if bits > usize::MAX - self.len { return Err(refuse()); }",
+          "replace": "if false { return Err(refuse()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
