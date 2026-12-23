@@ -29,6 +29,11 @@ use super::keeper_time::{Elapsed, KeeperTime};
 use super::{KeeperBackend, KeeperSet, KeyReads, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
 use crate::keeper::{KeeperBoundary, Placement};
 
+/// The size of a preallocated log file of a simulated keeper. It holds the largest append, as the files of a real keeper do:
+/// a keeper that cannot take a record stops, and its writer then takes no further append.
+const PREALLOCATED_LOG: u64 = 20 << 20;
+const _: () = assert!(PREALLOCATED_LOG >= logkeeper_contract::MAX_APPEND_BYTES as u64 + (4 << 20));
+
 /// The first matching wire attempt, including refusals. Only a disk hit
 /// identifies a physical cut. A local sync says nothing about a quorum.
 #[derive(Clone, Debug)]
@@ -287,7 +292,7 @@ impl SimulatedKeepers {
             // Alternate buffered and preallocated 4 KiB O_DIRECT WAL modes across keepers so
             // simulated crashes exercise both buffered tail tears and multi-sector O_DIRECT tears.
             if idx % 2 == 1 {
-                cfg.wal_mode = SimWalMode::Prealloc { prealloc_bytes: 64 * 1024 };
+                cfg.wal_mode = SimWalMode::Prealloc { prealloc_bytes: PREALLOCATED_LOG };
             }
             slots.insert(
                 member.keeper,
