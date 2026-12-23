@@ -10,6 +10,10 @@
 //! is written only after its committed predecessor (`revision_follows`), a Cell publication only over an older barrier
 //! (`barrier_advances`), and a restore exposure moves only to a later family revision (`exposure_step`).
 //!
+//! A page of recovery buckets takes a bucket once, only while its epoch is free and nothing that expires by its expiry was
+//! destroyed there (`bucket_registration`). A bucket leaves the page once (`bucket_closure`), and its floor only rises
+//! (`bucket_floor`).
+//!
 //! `verification/verus/witness_record` mounts this file. The link area of the same name binds the family journal and the
 //! exposure to Lean `RTDB.Erase.FamilyHead`; the other rules have no Lean counterpart.
 
@@ -38,6 +42,16 @@ pub enum ExposureStep {
     Keep,
     /// The exposure moves to a later family revision.
     Move,
+    Refuse,
+}
+
+/// What the witness does with a request on a page of recovery buckets.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum PageStep {
+    /// The page already says what the request asks for.
+    Keep,
+    Write,
     Refuse,
 }
 
@@ -149,5 +163,51 @@ pub fn exposure_step(same: bool, held: u64, observed: u64) -> ExposureStep {
         ExposureStep::Move
     } else {
         ExposureStep::Refuse
+    }
+}
+
+/// The step for the registration of a bucket. `registered` is the live record of exactly this bucket: whether it has the
+/// policy window that the request names. `epoch_held` says that a live bucket of the database has the same epoch, and
+/// `closed` that a bucket which expired no earlier was destroyed on the page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Keep <==> registered == Some(true),
+        out is Write <==> registered is None && !epoch_held && !closed,
+))]
+pub fn bucket_registration(registered: Option<bool>, epoch_held: bool, closed: bool) -> PageStep {
+    match registered {
+        Some(true) => PageStep::Keep,
+        Some(false) => PageStep::Refuse,
+        None => if epoch_held || closed { PageStep::Refuse } else { PageStep::Write },
+    }
+}
+
+/// The step for the closure of a destroyed bucket. `registered` says that exactly this bucket is live on the page, and the
+/// other two are those of `bucket_registration`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Keep <==> !epoch_held && closed,
+        out is Write <==> registered && (epoch_held || !closed),
+))]
+pub fn bucket_closure(registered: bool, epoch_held: bool, closed: bool) -> PageStep {
+    if !epoch_held && closed {
+        PageStep::Keep
+    } else if registered {
+        PageStep::Write
+    } else {
+        PageStep::Refuse
+    }
+}
+
+/// The step for the restorable floor `floor` over `held`, the floor of the live bucket, `None` when it is not live.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Refuse <==> held is None,
+        out is Write <==> (held matches Some(held) && held < floor),
+))]
+pub fn bucket_floor(held: Option<u64>, floor: u64) -> PageStep {
+    match held {
+        None => PageStep::Refuse,
+        Some(held) => if held < floor { PageStep::Write } else { PageStep::Keep },
     }
 }

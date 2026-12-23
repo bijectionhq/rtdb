@@ -44,7 +44,7 @@ use super::{
         WriterGeneration, WriterJournal,
     },
 };
-use record_step::{ExposureStep, GrantStep, next_version, put_landed};
+use record_step::{ExposureStep, GrantStep, PageStep, next_version, put_landed};
 use crate::{
     errors::KEY_HOME,
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, HeadIdentity, retired_floor::{expired, raised}},
@@ -619,18 +619,14 @@ impl RecoveryWitness {
         Ok(live)
     }
 
+    /// Changes the page of `database` by `decide`, which says whether it changed anything.
     async fn change_page(
-        &self, cell: &str, database: Uuid, mut decide: impl FnMut(&mut BucketPage) -> Result<()> + Send,
-        done: impl Fn(&BucketPage) -> bool + Send,
+        &self, cell: &str, database: Uuid, mut decide: impl FnMut(&mut BucketPage) -> Result<bool> + Send,
     ) -> Result<()> {
         let page = bucket_page(database);
         update(self.registers(), &WitnessKey::buckets(cell, page), |read: Option<BucketPage>| {
             let mut held = BucketPage::checked(read, cell, page)?;
-            if done(&held) {
-                return Ok(Step::Done(()));
-            }
-            decide(&mut held)?;
-            Ok(Step::Write(held, ()))
+            Ok(if decide(&mut held)? { Step::Write(held, ()) } else { Step::Done(()) })
         }).await
     }
 
@@ -663,23 +659,36 @@ impl RecoveryWitness {
         };
         self.enrolled_cell(cell).await?;
         self.change_page(cell, bucket.database, |page| {
-            if page.closed(bucket) || page.holds_epoch(bucket) {
-                return Err(fault("The bucket generation was destroyed or registered with other coordinates"));
+            let registered = page.live_bucket(bucket).map(|live| live.window() == window);
+            match record_step::bucket_registration(registered, page.holds_epoch(bucket), page.closed(bucket)) {
+                PageStep::Keep => Ok(false),
+                PageStep::Write => {
+                    page.live.push(entry.clone());
+                    page.live.sort_by_key(|live| (live.bucket.database, live.bucket.epoch));
+                    Ok(true)
+                }
+                PageStep::Refuse => {
+                    Err(fault("The bucket generation was destroyed or registered with other coordinates"))
+                }
             }
-            page.live.push(entry.clone());
-            page.live.sort_by_key(|live| (live.bucket.database, live.bucket.epoch));
-            Ok(())
-        }, |page| page.live_bucket(bucket).is_some_and(|live| live.window() == window)).await
+        }).await
     }
 
     /// Raise a live bucket's restorable floor. A lower or equal floor is already applied.
     pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: u64) -> Result<()> {
         self.change_page(cell, bucket.database, |page| {
-            let live = page.live.iter_mut().find(|live| live.bucket == *bucket)
-                .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket is not live"))?;
-            live.restorable_floor = floor;
-            Ok(())
-        }, |page| page.live_bucket(bucket).is_some_and(|live| reaches(Some(live.restorable_floor), Some(floor)))).await
+            let live = page.live.iter_mut().find(|live| live.bucket == *bucket);
+            match (record_step::bucket_floor(live.as_ref().map(|live| live.restorable_floor), floor), live) {
+                (PageStep::Keep, _) => Ok(false),
+                (PageStep::Write, Some(live)) => {
+                    live.restorable_floor = floor;
+                    Ok(true)
+                }
+                (PageStep::Refuse, _) | (PageStep::Write, None) => {
+                    Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket is not live"))
+                }
+            }
+        }).await
     }
 
     /// Record a bucket generation's destruction: it leaves the live set, and nothing that expires by its expiry is
@@ -687,13 +696,17 @@ impl RecoveryWitness {
     pub async fn close_bucket(&self, cell: &str, destroyed: &DestroyedBucket) -> Result<()> {
         let bucket = destroyed.bucket();
         self.change_page(cell, bucket.database, |page| {
-            if page.live_bucket(bucket).is_none() {
-                return Err(fault("Bucket closure requires the exact live registration"));
+            let registered = page.live_bucket(bucket).is_some();
+            match record_step::bucket_closure(registered, page.holds_epoch(bucket), page.closed(bucket)) {
+                PageStep::Keep => Ok(false),
+                PageStep::Write => {
+                    page.live.retain(|live| live.bucket != *bucket);
+                    page.closed_through = Timestamp(raised(Some(page.closed_through.0), bucket.expires_at.0));
+                    Ok(true)
+                }
+                PageStep::Refuse => Err(fault("Bucket closure requires the exact live registration")),
             }
-            page.live.retain(|live| live.bucket != *bucket);
-            page.closed_through = Timestamp(raised(Some(page.closed_through.0), bucket.expires_at.0));
-            Ok(())
-        }, |page| !page.holds_epoch(bucket) && page.closed(bucket)).await
+        }).await
     }
 
     /// Record the confirmed shipment before the writer may fence and publish the Cold head. An

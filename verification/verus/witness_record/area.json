@@ -1,5 +1,5 @@
 {
-  "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers more and expires no earlier, so an expired newest publication rules out every older one (publication_advances). A put whose reply was lost is counted as applied only when the item reads back at the next version with its exact bytes (next_version, put_landed). The admitted loss retires the writer generation it expected while its grant runs (retires), a family revision follows its predecessor (revision_follows), a Cell publication advances the barrier (barrier_advances), and a restore exposure moves only to a later family revision (exposure_step).",
+  "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers more and expires no earlier, so an expired newest publication rules out every older one (publication_advances). A put whose reply was lost is counted as applied only when the item reads back at the next version with its exact bytes (next_version, put_landed). The admitted loss retires the writer generation it expected while its grant runs (retires), a family revision follows its predecessor (revision_follows), a Cell publication advances the barrier (barrier_advances), and a restore exposure moves only to a later family revision (exposure_step). A page of recovery buckets takes a bucket once and never after its destruction (bucket_registration, bucket_closure), and the restorable floor of a bucket only rises (bucket_floor).",
   "caller_sources": [
     "rust/crates/keys/src/family_head/recovery/witness.rs"
   ],
@@ -22,7 +22,13 @@
     "proof::record_step::exposure_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::only_the_recorded_loss_retires": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_exposure_never_goes_back": "verification/verus/witness_record/laws.rs",
-    "proof::laws::a_revision_follows_one_other": "verification/verus/witness_record/laws.rs"
+    "proof::laws::a_revision_follows_one_other": "verification/verus/witness_record/laws.rs",
+    "proof::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::bucket_closure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::bucket_floor": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::laws::a_closed_bucket_never_registers_again": "verification/verus/witness_record/laws.rs",
+    "proof::laws::an_unknown_bucket_closes_nothing": "verification/verus/witness_record/laws.rs",
+    "proof::laws::a_floor_never_goes_back": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
     "a_passed_grant_is_admitted": {
@@ -191,6 +197,74 @@
         {
           "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
           "function": "exposure_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_destroyed_bucket_registers_again": {
+      "defect": "A bucket that expired by the last destroyed one registers again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "if epoch_held || closed { PageStep::Refuse }",
+          "replace": "if epoch_held { PageStep::Refuse }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "bucket_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_bucket_takes_the_epoch": {
+      "defect": "Another bucket takes an epoch that a live one has.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "if epoch_held || closed { PageStep::Refuse }",
+          "replace": "if closed { PageStep::Refuse }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "bucket_registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unregistered_bucket_closes": {
+      "defect": "A bucket that the page does not hold is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "    } else if registered {\n        PageStep::Write",
+          "replace": "    } else if registered || !epoch_held {\n        PageStep::Write"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "bucket_closure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bucket_floor_goes_back": {
+      "defect": "A request with a lower floor is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "Some(held) => if held < floor {",
+          "replace": "Some(held) => if held != floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "bucket_floor",
           "category": "postcondition not satisfied"
         }
       ]

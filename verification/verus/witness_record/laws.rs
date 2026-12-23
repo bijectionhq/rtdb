@@ -1,5 +1,5 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
-use crate::record_step::{ExposureStep, GrantStep, exposure_step, grant_step, next_version, publication_advances, put_landed, retires, revision_follows};
+use crate::record_step::{ExposureStep, GrantStep, PageStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, put_landed, retires, revision_follows};
 use vstd::prelude::*;
 
 verus! {
@@ -107,6 +107,40 @@ pub fn one_read_settles_one_put(observed: Option<u64>, version: u64, holds_one: 
         let two = put_landed(next, Some((version, holds_two)));
         assert(!(one && two));
     }
+}
+
+/// Once a bucket's closure was written, its page keeps it closed: it never registers again, whatever window it names, and
+/// a second closure changes nothing.
+pub fn a_closed_bucket_never_registers_again() {
+    let again = bucket_registration(None, false, true);
+    let twice = bucket_closure(false, false, true);
+    assert(again is Refuse && twice is Keep);
+}
+
+/// A closure is written only for a registered bucket, so one that was never registered raises no page.
+pub fn an_unknown_bucket_closes_nothing(epoch_held: bool, closed: bool) {
+    let step = bucket_closure(false, epoch_held, closed);
+    assert(!(step is Write));
+}
+
+/// Over any run of requests, the restorable floor of a live bucket never goes back, and it covers every request.
+pub fn a_floor_never_goes_back(first: u64, floors: &[u64]) -> (out: u64)
+    ensures out >= first, forall |i: int| 0 <= i < floors@.len() ==> #[trigger] floors@[i] <= out,
+{
+    let mut held = first;
+    let mut at = 0usize;
+    while at < floors.len()
+        invariant at <= floors@.len(), held >= first, forall |i: int| 0 <= i < at ==> #[trigger] floors@[i] <= held,
+        decreases floors@.len() - at,
+    {
+        let floor = floors[at];
+        match bucket_floor(Some(held), floor) {
+            PageStep::Write => { held = floor; }
+            _ => {}
+        }
+        at = at + 1;
+    }
+    held
 }
 
 }
