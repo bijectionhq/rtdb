@@ -3274,7 +3274,7 @@ What closes the most: Q1 and Q2 carry nearly every other row. After them come th
 No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_specification` occurs in
 `rust/crates/{writer,log,fold-persisted,tx,reclaim-ledger,cell,typed,value}` or in the flagship areas
 (`retained_watch_ack`, `reclaim_kernel`, `segment_boundary`, `fold`, `quarantine_bound`,
-`dependencies/segment_collection`) (source scan, 22 Dec). `rust/crates/value/src/lex_native.rs` holds no `external_body`. It adds one `assume_specification`, that the library compares slices item by item, mounted by `change_reach`, `key_span`, `label_slots`, `ordered_selection`, `page_facts`, `primary_walk`, `seek_window` and `unit_set` and off this path (23 Dec). `rust/crates/format/src/iid_native.rs` holds no `external_body`. It adds one `assume_specification`, the value of `u128::from_be_bytes`, mounted by `iid_block` and `iid_bounds` and off this path (23 Dec). The only site under `verification/` is
+`dependencies/segment_collection`) (source scan, 22 Dec). `rust/crates/value/src/lex_native.rs` holds no `external_body`. It adds one `assume_specification`, that the library compares slices item by item, mounted by `change_reach`, `cow_range`, `key_span`, `label_slots`, `ordered_selection`, `page_facts`, `primary_walk`, `seek_window` and `unit_set` and off this path (23 Dec). `rust/crates/format/src/iid_native.rs` holds no `external_body`. It adds one `assume_specification`, the value of `u128::from_be_bytes`, mounted by `iid_block` and `iid_bounds` and off this path (23 Dec). The only site under `verification/` is
 `verification/verus/trie_leaf_merge/laws.rs:9` (`Ord::cmp` on arrays), off the flagship path. The floor is zero.
 
 ### Models stated twice

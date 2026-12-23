@@ -70,7 +70,8 @@ pub fn seal_regional_head(head: &mut wire::HeadEvidence, signer: &PoolSigner) ->
 
 /// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`.
 ///
-/// It does not show that the observation is fresh: the caller compares the challenge it sent and the observed time.
+/// It does not show that the observation is fresh. The head carries no challenge and no time of observation, so an old one
+/// passes too, and a caller can only refuse a version below the highest it has seen.
 pub fn verify_regional_head(
     head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey,
 ) -> Result<()> {
