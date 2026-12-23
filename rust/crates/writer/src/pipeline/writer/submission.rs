@@ -1404,13 +1404,7 @@ async fn stage_distinct_batch(
     }
     let append_context = database.seat.phase.serving().zip(database.db_log.seat()).map(|(writer, seat)| {
         let lower = writer.keeper_time.lower();
-        let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
-        let ceiling = Timestamp(
-            seat.writer
-                .propose_witness_ceiling(database.options.wall.now().as_micros())
-                .saturating_add(max_behind),
-        );
-        (lower, ceiling, writer.pipeline.meta())
+        (lower, append_ceiling(seat, database.options.wall.as_ref()), writer.pipeline.meta())
     });
     let requests = queued.iter_mut()
         .map(|work| decisions::DecisionInput {

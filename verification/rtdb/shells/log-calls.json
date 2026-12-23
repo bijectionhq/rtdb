@@ -133,7 +133,7 @@
       ],
       "require": {
         "a writer that asks the keepers for space appends a Beacon as a control": "async\\s+fn\\s+relieve_log\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Relief::Probe\\s+=>\\s+Box::pin\\(database\\.writes\\(\\)\\.append_control\\(epoch,\\s+Record::Beacon\\)\\)\\.await,",
-        "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
+        "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Append::undecided\\(version,\\s+at,\\s+writer_epoch\\.epoch,\\s+record\\)\\)\\s+\\}[\\s\\S]*?fn\\s+undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
       }
     },
     {

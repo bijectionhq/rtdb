@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a decided transaction's frame holds its transaction's entry alone": "let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{(?:(?!\\n\\}\\n)[\\s\\S])*?decision:\\s*Some\\(decision\\),(?:(?!\\n\\}\\n)[\\s\\S])*?record:\\s*Record::Beacon,\\s*fork:\\s*None,\\s*sections:\\s*rtdb_history::Entry::default\\(\\),"
+        "a decided transaction's frame holds its transaction's entry alone": "fn undecided\\((?:(?!\\n    \\}\\n)[\\s\\S])*?record,\\s*fork:\\s*None,\\s*sections:\\s*Default::default\\(\\),[\\s\\S]*?let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{\\s*family_mask_read,\\s*erased_series:[^\\n]*\\s*decision:\\s*Some\\(decision\\),\\s*automatic_expiries,\\s*\\.\\.Append::undecided\\(version, at, writer_epoch\\.epoch, Record::Beacon\\)\\s*\\}\\)\\)"
       }
     },
     {

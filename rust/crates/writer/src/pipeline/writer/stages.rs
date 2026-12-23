@@ -207,35 +207,9 @@ mod tests {
     }
 
     fn test_append(at: u64, epoch: u64) -> Append {
-        Append {
-            witness_ceiling: None,
-            decided_wall_us: None,
-            genesis: None,
-            idle_time: None,
-            version: Version(at),
-            at: Lsn(at),
-            entry: Entry {
-                epoch: WriterEpoch(epoch),
-                record: Record::Beacon,
-                fork: None,
-                sections: Default::default(),
-                witnessed: Vec::new(),
-                coordinates: FrameCoordinates::aligned(i64::try_from(at).unwrap()),
-            },
-            head_removals: Default::default(),
-            rewind: None,
-            automatic_expiries: BTreeMap::new(),
-            reaction_edits: false,
-            reaction_receipts: None,
-            erased_series: Vec::new(),
-            masked: Default::default(),
-            armed_expiry_micros: None,
-            admit_before: None,
-            family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
-            skip_deadline_decode: false,
-            decision: None,
-            _admission: None,
-        }
+        let mut write = Append::undecided(Version(at), Lsn(at), WriterEpoch(epoch), Record::Beacon);
+        write.entry.coordinates = FrameCoordinates::aligned(i64::try_from(at).unwrap());
+        write
     }
 
     #[test]

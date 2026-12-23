@@ -943,6 +943,12 @@ impl WriterCore {
         *self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(notify));
     }
 
+    /// Asks the placement to visit this writer. The lock is free while the callback runs.
+    fn notify_progress(&self) {
+        let notify = self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if let Some(notify) = notify { notify(); }
+    }
+
     /// Installs `state`, whose head `observed` produced. What a quorum acknowledged before the segment's end is recorded
     /// is served from an unended tail: its claim, on the segment `observed` names, is in a served log before any reader can
     /// see the position, or the position is not installed. A read-only seat of a process that writes nothing asks a pool
@@ -956,10 +962,7 @@ impl WriterCore {
         self.publish_exact_mirror();
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         if advanced {
-            let notify = self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-            if let Some(notify) = notify {
-                notify();
-            }
+            self.notify_progress();
         }
         Ok(())
     }

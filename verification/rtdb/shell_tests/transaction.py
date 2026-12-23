@@ -1836,8 +1836,8 @@ class TransactionShellTests(ShellCase):
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
             ("a decided transaction's frame holds its transaction's entry alone",
-             "            sections: rtdb_history::Entry::default(),\n            witnessed: Vec::new(),\n            coordinates: Default::default(),\n        },\n",
-             "            sections: entry,\n            witnessed: Vec::new(),\n            coordinates: Default::default(),\n        },\n"),
+             "        ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)\n",
+             "        entry,\n        ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)\n"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

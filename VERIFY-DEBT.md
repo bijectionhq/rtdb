@@ -5061,3 +5061,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The Verus area `page_step` states that the reclamation walk is sound and complete, and that a deleted row ends every posting.
   Nothing was compiled, proved or run. Owed: the Verus area `page_step` with its four controls, whose failure categories are guesses, `cargo test --locked -p rtdb-tx page_step` and `-p rtdb-tx sweep`, and the census.
 - refactor(query-operators): the flat aggregates have one loop over the rows a filter keeps (`for_each_kept`), one check of the argument's layout, one step for MIN and MAX and one emitter for numbers. The second DOUBLE extremum loop of the parallel path is gone; the shared one reports the winner's row. Its answers are the same by reading. The grouped COUNT tests the filter and the nulls on each row. Not run: a build, `cargo test --locked -p rtdb-query-operators vectorized` and `aggregate`, an aggregate benchmark, `check_inventory.py` and the census. The index tables are owed.
+- `refactor(writer)` gives an append that records no decision one constructor, the latest time of an append one function, and the visit of the placement one method.
+  The answers are the same.
+  Owes a build, `cargo test --locked -p rtdb-writer` over the group commit and append witness tests, clippy and the census.

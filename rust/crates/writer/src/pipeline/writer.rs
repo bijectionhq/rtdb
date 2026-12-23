@@ -430,6 +430,18 @@ impl Work {
         }
     }
 
+    /// Whether the append itself can witness the time of this write, asked before the write is ordered.
+    fn append_can_witness(
+        &self, durable: &ReadSet, seat: &rtdb_log::segment_log::SeatedLog,
+        wall: &dyn logkeeper_contract::effects::WallClock, meta: &rtdb_fold_persisted::history::DbHead,
+    ) -> bool {
+        // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
+        let lower = seat.witnessed.latest_safe_lower()
+            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
+            .max(meta.witnessed_lo().unwrap_or(Timestamp::MIN));
+        self.can_use_append_witness(durable, lower, append_ceiling(seat, wall), meta)
+    }
+
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
         wall: &dyn logkeeper_contract::effects::WallClock, features: &'static [&'static str],
@@ -440,13 +452,7 @@ impl Work {
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
         let append_witness = seat.is_some_and(|seat| {
-            let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
-            // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
-            let lower = seat.witnessed.latest_safe_lower()
-                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
-                .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
-            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind));
-            self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
+            self.append_can_witness(&durable, seat, wall, &snapshot.head().meta)
         });
         let stamp = async {
             let seat = seat.filter(|_| !self.force_stamped && !append_witness && self.can_prepare_time(&durable))?;
@@ -485,13 +491,7 @@ impl Work {
             _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
         };
         let append_witness = cohort.seat.as_ref().is_some_and(|seat| {
-            let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
-            // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
-            let lower = seat.witnessed.latest_safe_lower()
-                .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
-                .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
-            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind));
-            self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
+            self.append_can_witness(&durable, seat, wall, &snapshot.head().meta)
         });
         let stamp = async {
             if append_witness || !self.can_prepare_time(&durable) { return None; }
@@ -526,6 +526,12 @@ impl Work {
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
+}
+
+/// The latest time that a keeper can stamp an append sent now.
+fn append_ceiling(seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn logkeeper_contract::effects::WallClock) -> Timestamp {
+    let max_behind = i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX);
+    Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind))
 }
 
 /// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime when the writer's runtime port
@@ -722,10 +728,7 @@ impl Observations {
         self.status.send_replace(next);
         self.publish_snapshot(database);
         if wake_residency {
-            let notify = database.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-            if let Some(notify) = notify {
-                notify();
-            }
+            database.notify_progress();
         }
     }
 
@@ -3477,8 +3480,7 @@ impl Writes<'_> {
     pub(super) fn note_flush_pressure(&mut self) {
         if self.database.note_log_pressure() {
             self.database.applied.send_modify(|_| {});
-            let notify = self.database.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-            if let Some(notify) = notify { notify(); }
+            self.database.notify_progress();
         }
     }
 
@@ -3765,35 +3767,8 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
         writer.pipeline.next_generation();
-        Ok(Append {
-            genesis: None,
-            idle_time: None,
-            version: self.database.require_prefix()?.stream.version(at)?,
-            at,
-            admit_before: None,
-            witness_ceiling: None,
-            decided_wall_us: None,
-            family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
-            skip_deadline_decode: false,
-            decision: None,
-            _admission: None,
-            head_removals: Default::default(),
-            rewind: None,
-            automatic_expiries: BTreeMap::new(),
-            reaction_edits: false,
-            reaction_receipts: None,
-            erased_series: Vec::new(),
-            masked: Default::default(),
-            armed_expiry_micros: None,
-            entry: Entry {
-                epoch: writer_epoch.epoch,
-                record,
-                fork: None,
-                sections: Default::default(),
-                witnessed: Vec::new(),
-                coordinates: Default::default(),
-            },
-        })
+        let version = self.database.require_prefix()?.stream.version(at)?;
+        Ok(Append::undecided(version, at, writer_epoch.epoch, record))
     }
 
     pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
@@ -4053,6 +4028,41 @@ impl WriteView<'_> {
     }
 }
 
+impl Append {
+    /// The append of `record` at `at`, which records no decision and carries nothing beside the record.
+    fn undecided(version: Version, at: Lsn, epoch: WriterEpoch, record: Record) -> Self {
+        Self {
+            genesis: None,
+            idle_time: None,
+            version,
+            at,
+            admit_before: None,
+            witness_ceiling: None,
+            decided_wall_us: None,
+            family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
+            skip_deadline_decode: false,
+            decision: None,
+            _admission: None,
+            head_removals: Default::default(),
+            rewind: None,
+            automatic_expiries: BTreeMap::new(),
+            reaction_edits: false,
+            reaction_receipts: None,
+            erased_series: Vec::new(),
+            masked: Default::default(),
+            armed_expiry_micros: None,
+            entry: Entry {
+                epoch,
+                record,
+                fork: None,
+                sections: Default::default(),
+                witnessed: Vec::new(),
+                coordinates: Default::default(),
+            },
+        }
+    }
+}
+
 /// The places of instant series that the erase of `decision` took a sample from. `staged` is the head folded over it, which
 /// marks them at its `version`.
 fn erased_series(
@@ -4082,33 +4092,11 @@ fn stage_ordered(
     let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
-        genesis: None,
-        idle_time: None,
-        version,
-        at,
-        admit_before: None,
-        witness_ceiling: None,
-        decided_wall_us: None,
         family_mask_read,
-        skip_deadline_decode: false,
         erased_series: erased_series(&writer.pipeline, &decision, version),
-        masked: Default::default(),
         decision: Some(decision),
-        _admission: None,
-        head_removals: Default::default(),
-        rewind: None,
         automatic_expiries,
-        reaction_edits: false,
-        reaction_receipts: None,
-        armed_expiry_micros: None,
-        entry: Entry {
-            epoch: writer_epoch.epoch,
-            record: Record::Beacon,
-            fork: None,
-            sections: rtdb_history::Entry::default(),
-            witnessed: Vec::new(),
-            coordinates: Default::default(),
-        },
+        ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)
     }))
 }
 
