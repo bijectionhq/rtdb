@@ -2365,7 +2365,15 @@ impl BoundedSeats {
     async fn resolve_after(
         &self, granted_after: Option<Timestamp>, erase: &rtdb_fold_core::erasure::FamilyErase, position: u64,
     ) -> Result<crate::decide::Dispatched> {
-        use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame, request::{FamilyResolution, Request}};
+        let member = self.author.cut().basis.database_id();
+        self.resolve_part(granted_after, crate::request::FamilyResolution::new(member, erase.clone(), 0), position).await
+    }
+
+    /// Decides one part of a resolution.
+    async fn resolve_part(
+        &self, granted_after: Option<Timestamp>, resolution: crate::request::FamilyResolution, position: u64,
+    ) -> Result<crate::decide::Dispatched> {
+        use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame, request::Request};
         use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
         let head = self.author.head();
@@ -2373,7 +2381,7 @@ impl BoundedSeats {
         let time = GrantedTime { predecessor: granted_after, request: crate::system_time::TimeReq::Observed(now.0), lead: None };
         let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let request = Request::Resolve(FamilyResolution::new(head.cut().basis.database_id(), erase.clone(), 0));
+        let request = Request::Resolve(resolution);
         let mut reads = ReadSet::empty(head.cut());
         let mut budget = read_admission(4 << 20)?;
         loop {

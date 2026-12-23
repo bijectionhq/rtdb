@@ -378,6 +378,56 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
     Ok(())
 }
 
+/// Row 1 expired and no sweep removed it, and only the erase reaches it. Its count moves to what the total keeps.
+#[tokio::test]
+async fn an_erase_folds_an_expired_row_that_its_batch_does_not_name() -> Result<()> {
+    for batch in [Batch::Erase, Batch::EraseThenPut] {
+        let mut pairs = Pairs::opened("an expired row".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
+        let ops = pairs.next().ops(batch);
+        let writes = pairs.land(ops).await?;
+        let folded: Vec<_> = writes.iter().flatten().filter_map(|write| match write {
+            Write::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
+            _ => None,
+        }).collect();
+        assert_eq!(folded, [vec![row_key(PLACE, &[1])]], "{batch:?}: {:?}", pairs.answered);
+    }
+    Ok(())
+}
+
+/// The resolution of an ancestor's erase in one record, and in parts that name one row each. Row 1 has expired at the first
+/// record, and row 2 at the second.
+#[tokio::test]
+async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -> Result<()> {
+    use crate::{decide::Dispatched, request::FamilyResolution};
+
+    for (budget, expected) in [
+        (rtdb_typed::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
+        (1, vec![vec![1], vec![2]]),
+    ] {
+        let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
+        let erase = rtdb_fold_core::erasure::FamilyErase {
+            issuer: [1; 16], position: 9, units: [rtdb_value::unit_digest::UnitDigest::of(batches::UNIT).0].into(),
+        };
+        let first = pairs.position + 1;
+        let mut folded = Vec::new();
+        for part in 0..expected.len() as u64 {
+            let resolution = FamilyResolution { budget, ..FamilyResolution::new(BoundedSeats::DATABASE.0, erase.clone(), part) };
+            let granted_after = pairs.seats.author.cut().predecessor_time();
+            let Dispatched::Decided(append) = pairs.seats.resolve_part(granted_after, resolution, first + part).await?
+                else { panic!("part {part} appends") };
+            let TransactionRecord::Tx(tx) = append.record();
+            folded.extend(tx.effects().iter().filter_map(|effect| match effect {
+                Effect::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
+                _ => None,
+            }));
+            pairs.seats.adopt_and_replay_prepared(append, first + part).await?;
+        }
+        let expected: Vec<Vec<_>> = expected.iter().map(|ids| ids.iter().map(|id| row_key(PLACE, &[*id])).collect()).collect();
+        assert_eq!(folded, expected, "a budget of {budget}");
+    }
+    Ok(())
+}
+
 /// An erase of rows that no statistics count makes each build count their place under its own name, and its record tells no
 /// numbers. Each later record of the other build moves or corrects numbers that this one never saw.
 #[tokio::test]

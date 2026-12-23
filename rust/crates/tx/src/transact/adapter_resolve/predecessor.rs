@@ -275,16 +275,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let found = erasure::unit_versions(view, &predecessor.definitions, submit)?;
             predecessor.unit_versions = found.versions;
             predecessor.unnamed_versions = found.beyond;
-            let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
-                .map(|version| (version.table.clone(), version.key.clone()))
-                .filter(|key| predecessor.definitions.contains_key(&key.0) && !predecessor.rows.contains_key(key))
-                .collect();
-            let read_erased = all_read(missing_erased.into_iter().map(|key| {
-                let def = predecessor.definitions.get(&key.0).ok_or_else(invalid_record)?;
-                let rows = entity_rows(view, def, &key.1)?;
-                Ok((key, rows))
-            }))?;
-            predecessor.rows.extend(read_erased);
+            let erased = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
+            predecessor.read_rows(erased, assigned)?;
         }
         let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
@@ -409,7 +401,13 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 }
             }
         }
-        let missing_ids: Vec<_> = ids.into_iter()
+        self.read_rows(ids, assigned)
+    }
+
+    /// Reads those of `keys` that are not read yet, each with the version that a fold of its expiry at `assigned` names.
+    fn read_rows(&mut self, keys: BTreeSet<(TableName, Vec<u8>)>, assigned: Option<Timestamp>) -> Result<()> {
+        let view = self.view;
+        let missing_ids: Vec<_> = keys.into_iter()
             .filter(|key| !self.rows.contains_key(key) && self.definitions.contains_key(&key.0))
             .collect();
         let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| {

@@ -543,6 +543,7 @@ rule CommitTransaction {
 -- An inherited expiry carry uses the original ancestor erase time and the owner of the source cell at reflection.
 -- Embedded reflection selects the visible predecessor the ancestor mask ended and tests its deadline at the original ancestor erase time.
 -- An elapsed predecessor transfers only to expiry-folded projections.
+-- An erase by unit transfers each elapsed row that it ends, whether or not its batch names the row.
 -- An unexpired predecessor transfers only to projections that keep live erasures.
 -- Embedded reads and ordering use the reflected carries before member purge.
 -- Member purge materializes eligible transfers into retained snapshots before removing the source payloads.
