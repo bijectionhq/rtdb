@@ -1712,7 +1712,10 @@ pub struct RankedChangePage {
 /// Outcome of stepping [`MaintainedRankedState::step_page`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RankedStateStep {
-    /// Observable top-`limit` answer, truncation, and counters are completely unchanged.
+    /// The answer after the page has the digest of the answer before it. The digest covers the hits that the projection
+    /// shows, truncation, the counters and the joined pairs. It leaves out the text statistics, a fused hit that
+    /// `require_all` drops and a left hit without a pair. Over several groups it compares the two ends only, so an
+    /// answer that changes and changes back is quiet. To learn which commit changed the answer, step one group at a time.
     Quiet,
     /// Observable top-`limit` answer, truncation, or counters changed; carries O(1) updated digest.
     Changed {
@@ -5386,6 +5389,19 @@ mod tests {
         };
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].0.row.place, b"p2");
+
+        // One page compares its two ends. Each group alone names its change.
+        let mut back = clear_page(vec![RankedChangeEvent::Delete {
+            table: table("places"), id: r2.id.clone(), place: r2.place.clone(), before: vec![r2.clone()],
+        }]);
+        back.groups.extend(clear_page(vec![RankedChangeEvent::Put {
+            table: table("places"), after: RankedEntry { row: r2.clone(), origin: origin(2) }, before: vec![],
+        }]).groups);
+        assert_eq!(state.step_page(&back), RankedStateStep::Quiet);
+        for group in back.groups {
+            let page = RankedChangePage { restored: false, groups: vec![group] };
+            assert!(matches!(state.step_page(&page), RankedStateStep::Changed { .. }));
+        }
 
         // Before-image gap on Delete must poison with MissingPriorImage.
         let gap = state.step_page(&clear_page(vec![RankedChangeEvent::Delete {

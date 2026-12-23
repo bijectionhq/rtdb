@@ -5064,3 +5064,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - `refactor(writer)` gives an append that records no decision one constructor, the latest time of an append one function, and the visit of the placement one method.
   The answers are the same.
   Owes a build, `cargo test --locked -p rtdb-writer` over the group commit and append witness tests, clippy and the census.
+- fix(typed): a refusal inside an intermediate of a `MaintainedTree` now poisons the tree. Its laws about which commit changed an answer are read, not proved. Owes `cargo test --locked -p rtdb-typed maintained`, whose test of an overflow in an intermediate failed before by reading.

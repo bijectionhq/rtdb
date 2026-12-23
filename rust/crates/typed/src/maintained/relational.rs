@@ -992,7 +992,7 @@ impl MaintainedRelation {
                 }
                 Ok(BatchOutcome::Applied(group_deltas))
             },
-            Err(Refusal::Overflow) if allow_publish_overflow => {
+            Err(Refusal::Overflow) if allow_publish_overflow && self.groups.is_overflow_pending() => {
                 self.retained = used_bytes;
                 if used_bytes > self.spec.max_bytes {
                     return Err(Refusal::MemoryBound);
@@ -1298,7 +1298,7 @@ impl IntermediateNode {
                 max_rows,
                 live_rows,
             } => {
-                let group_deltas = node.apply(batch, false)?;
+                let group_deltas = node.apply_strict(batch)?;
                 let mut row_deltas: BTreeMap<JoinedRow, i64> = BTreeMap::new();
                 let mut row_count_delta: i128 = 0;
                 for (group, weight) in group_deltas {
@@ -1448,7 +1448,9 @@ impl RelationNode {
         count
     }
 
-    fn apply(&mut self, batch: &mut RelationBatch, is_root: bool) -> Result<Vec<(Group, i64)>, Refusal> {
+    /// The change of each input of this node. After a refusal an intermediate may hold a change that this node never
+    /// receives, so the caller discards the whole tree.
+    fn gather(&mut self, batch: &mut RelationBatch) -> Result<RelationBatch, Refusal> {
         let mut local = RelationBatch::new();
         for (ordinal, input) in self.inputs.iter_mut().enumerate() {
             match input {
@@ -1466,17 +1468,14 @@ impl RelationNode {
                 },
             }
         }
-        if local.is_empty() {
-            if self.relation.is_overflow_pending() {
-                return Err(Refusal::Overflow);
-            }
-            return Ok(Vec::new());
-        }
-        if is_root {
-            self.relation.apply_batch(local)
-        } else {
-            self.relation.apply_batch_strict(local)
-        }
+        Ok(local)
+    }
+
+    /// An intermediate node has no later batch that could take back an overflow, so it refuses for good.
+    fn apply_strict(&mut self, batch: &mut RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
+        let local = self.gather(batch)?;
+        if local.is_empty() { return Ok(Vec::new()); }
+        self.relation.apply_batch_strict(local)
     }
 }
 
@@ -1582,6 +1581,8 @@ impl MaintainedTree {
     /// A root publish-stage [`Refusal::Overflow`] leaves the tree unpoisoned
     /// (while refusing [`Self::snapshot_groups`] / [`Self::snapshot_groups_bytes`]
     /// with [`Refusal::Overflow`]) so a subsequent retraction recovers cleanly.
+    /// The deltas of the batch that recovers start from the groups published before the overflow. They may be empty,
+    /// and yet the answer is readable again, so a caller asks [`Self::is_overflow_pending`] before the batch.
     /// Intermediate overflow or any structural/memory refusal poisons the tree.
     pub fn apply_batch(&mut self, mut batch: RelationBatch) -> Result<Vec<(Group, i64)>, Refusal> {
         if self.poisoned {
@@ -1591,7 +1592,17 @@ impl MaintainedTree {
             self.poisoned = true;
             return Err(Refusal::InvalidPlan);
         }
-        match self.root.apply(&mut batch, true) {
+        let applied = match self.root.gather(&mut batch) {
+            Ok(local) if local.is_empty() => {
+                if self.is_overflow_pending() { Err(Refusal::Overflow) } else { Ok(Vec::new()) }
+            },
+            Ok(local) => self.root.relation.apply_batch(local),
+            Err(refusal) => {
+                self.poisoned = true;
+                return Err(refusal);
+            },
+        };
+        match applied {
             Ok(deltas) => {
                 match self.checked_retained_bytes() {
                     Ok(bytes) if bytes <= self.max_bytes => Ok(deltas),
@@ -2862,6 +2873,15 @@ mod tests {
             Group { key: vec![text("g1")], measures: vec![Value::Int64(1), Value::Int64(10)] },
             Group { key: vec![text("g2")], measures: vec![Value::Int64(1), Value::Int64(7)] },
         ]);
+
+        // An overflow that is taken back leaves the published groups as they were, so the deltas are empty.
+        let settled = tree.snapshot_groups().unwrap();
+        for (weight, answer) in [(1, Err(Refusal::Overflow)), (-1, Ok(vec![]))] {
+            let mut batch = RelationBatch::new();
+            batch.change(0, row(&[("id", text("4")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), weight).unwrap();
+            assert_eq!(tree.apply_batch(batch), answer);
+        }
+        assert_eq!(tree.snapshot_groups().unwrap(), settled);
 
         // 2. Child intermediate overflow MUST poison MaintainedTree (cannot keep parent in sync).
         let child_spec = RelationSpec {

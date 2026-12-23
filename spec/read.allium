@@ -2536,7 +2536,11 @@ entity ReadWithEpoch {
 -- Groups retract their prior answer and publish the final answer once per changed key, enforcing group, intermediate row and byte ceilings before publishing.
 -- Maintained group snapshots and ordered pages use the same group ordering and tie-breaking as fresh snapshot reductions.
 -- Null inputs retain the group but do not enter a numeric measure.
--- Integer overflow at publication, invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.
+-- Invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.
+-- Overflow at the publication of an intermediate poisons the whole tree, since its parent never receives the change.
+-- Overflow at the publication of the root is held: snapshots refuse until a later batch makes every group representable.
+-- The deltas of that batch start from the groups published before the overflow, so they may be empty although the answer is readable again.
+-- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.
 -- A negative net integer, floating, NaN or infinity contributor count is an invalid multiplicity; a signed intermediate sum is not.
