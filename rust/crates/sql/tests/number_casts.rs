@@ -5,7 +5,7 @@ use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::Result, logical::TimeUnit, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 async fn answer(expression: &str, arguments: Vec<Value>) -> Result<Value> {
@@ -76,4 +76,28 @@ async fn a_cast_to_real_refuses_a_value_that_it_cannot_hold() {
     assert_eq!(answer("CAST('-1e-45' AS REAL)", vec![]).await.unwrap(), Value::F32(-f32::from_bits(1)));
     assert_eq!(answer("CAST('-Infinity' AS REAL)", vec![]).await.unwrap(), Value::F32(f32::NEG_INFINITY));
     assert_eq!(answer("CAST(CAST('Infinity' AS DOUBLE PRECISION) AS REAL)", vec![]).await.unwrap(), Value::F32(f32::INFINITY));
+}
+
+#[tokio::test]
+async fn the_digits_of_a_temporal_type_cut_every_source_off() {
+    let instant = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let local = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None };
+    let day = 86_400_000_000;
+    for (expression, expected) in [
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIMESTAMP(3))", local(day + 1_234_000)),
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIMESTAMP(0))", local(day + 1_000_000)),
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIMESTAMP(6))", local(day + 1_234_567)),
+        ("CAST(TIMESTAMP '1969-12-31 23:59:59.999999' AS TIMESTAMP(3))", local(-1_000)),
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIMESTAMP(3) WITH TIME ZONE)", instant(day + 1_234_000)),
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.999999Z' AS TIMESTAMP(3))", local(day + 1_999_000)),
+        ("CAST(DATE '1970-01-02' AS TIMESTAMP(3))", local(day)),
+        ("CAST(TIME '00:00:01.234567' AS TIME(2))", Value::Time { value: 1_230_000, unit: TimeUnit::Microsecond, bit_width: 64 }),
+        ("CAST(TIMESTAMP '1970-01-02 00:00:01.234567' AS TIME(2))", Value::Time { value: 1_230_000, unit: TimeUnit::Microsecond, bit_width: 64 }),
+        ("CAST(DURATION 'PT1.987654S' AS DURATION(1))", Value::Duration { value: 1_900_000, unit: TimeUnit::Microsecond }),
+        ("CAST(DURATION 'PT-1.987654S' AS DURATION(1))", Value::Duration { value: -1_900_000, unit: TimeUnit::Microsecond }),
+        ("CAST(1.987654 AS DURATION(1))", Value::Duration { value: 1_900_000, unit: TimeUnit::Microsecond }),
+        ("CAST('PT-1.987654S' AS DURATION(1))", Value::Duration { value: -1_900_000, unit: TimeUnit::Microsecond }),
+    ] {
+        assert_eq!(answer(expression, vec![]).await.unwrap(), expected, "{expression}");
+    }
 }

@@ -59,7 +59,7 @@ impl CastPlan {
             volatile = volatile.combine(leg_vol);
         }
         if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-            || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+            || target.reads_session_zone()
         {
             volatile = volatile.combine(Volatility::Stable);
         }
@@ -76,7 +76,7 @@ impl CastPlan {
     pub fn deferred(source: &LogicalType, target: &CastTarget) -> Self {
         let mut volatile = Volatility::Immutable;
         if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-            || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+            || target.reads_session_zone()
         {
             volatile = volatile.combine(Volatility::Stable);
         }
@@ -190,7 +190,7 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         return leg_cast_volatility(leg, target);
     }
     if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-        || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
+        || target.reads_session_zone()
     {
         return Ok(Volatility::Stable);
     }
@@ -365,7 +365,9 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
         CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
+        CastTarget::SqlReal if !matches!(value, Value::Utf8(_)) && real(value).is_none() => Err(cast_err("Cannot cast value to float")),
         CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
+        CastTarget::SqlTemporal { target, digits } => cut_fraction(apply_cast_value(value, target, ctx)?, *digits),
         CastTarget::WithTemporalPrecision { target, precision } => {
             let source = value.logical_type();
             target.validate_source(&source)?;
@@ -770,6 +772,24 @@ fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Resu
     let precision = crate::fractional_precision(precision, false)?;
     let quantum = (unit.units_per_second() / 10i64.pow(precision)).max(1);
     ticks.div_euclid(quantum).checked_mul(quantum).ok_or_else(overflow)
+}
+
+/// Cuts a temporal value off at `digits` digits of a second: an instant and a time to the tick before, a duration toward zero.
+fn cut_fraction(value: Value, digits: u32) -> Result<Value> {
+    let precision = Some(i64::from(digits));
+    Ok(match value {
+        Value::Timestamp { value, unit, timezone } => Value::Timestamp { value: truncate_fraction(value, unit, precision)?, unit, timezone },
+        Value::Time { value, unit, bit_width } => Value::Time { value: truncate_fraction(value, unit, precision)?, unit, bit_width },
+        Value::Duration { value, unit } => {
+            let ticks = if value < 0 {
+                truncate_fraction(value.checked_neg().ok_or_else(overflow)?, unit, precision)?.checked_neg().ok_or_else(overflow)?
+            } else {
+                truncate_fraction(value, unit, precision)?
+            };
+            Value::Duration { value: ticks, unit }
+        }
+        other => other,
+    })
 }
 
 fn cast_to_time(value: &Value, unit: TimeUnit, precision: Option<i64>, ctx: &EvalContext<'_>) -> Result<Value> {

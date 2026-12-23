@@ -82,7 +82,8 @@
 -- A number of seconds cast to a duration is taken to the nearest nanosecond before the unit of the duration truncates it.
 -- That number is the shortest decimal that reads back as the REAL or DOUBLE.
 -- ROUND at a scale past the last digit of a floating value returns the value, also where the scaled value is past the integers that a double holds.
--- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
+-- An SQL cast to TIME(n), TIMESTAMP(n) or DURATION(n) cuts every source off at n digits of a second: an instant and a time at the last such tick that is not after it, a duration toward zero. It does not round, so no instant moves past the end of a period that held it.
+-- An n above nine is refused when the statement is bound, whatever the source is. An XTQL cast applies n to a text alone.
 -- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
 -- A bound of a period and the instant that CONTAINS tests are placed in the session zone when they are a date or a local timestamp.
 -- Timestamp arithmetic applies duration offsets to elapsed time.

@@ -27,32 +27,32 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
         D::Time { precision, with_time_zone } => {
             use rtdb_plan::CastTimezone;
-            let prec = precision.map(|p| i64::try_from(p).map_err(error)).transpose()?;
+            let digits = fraction_digits(*precision)?;
             let unit = precision_unit(*precision);
-            if *with_time_zone {
+            let target = if *with_time_zone {
                 let tz = timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()));
-                Ok(rtdb_plan::CastTarget::Timestamp { unit, timezone: tz, precision: prec })
+                rtdb_plan::CastTarget::Timestamp { unit, timezone: tz, precision: None }
             } else {
-                Ok(rtdb_plan::CastTarget::Time { unit, precision: prec })
-            }
+                rtdb_plan::CastTarget::Time { unit, precision: None }
+            };
+            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
         }
         D::Timestamp { precision, with_time_zone, .. } => {
             use rtdb_plan::CastTimezone;
+            let digits = fraction_digits(*precision)?;
             let tz = if *with_time_zone {
                 timezone.map_or(CastTimezone::Session, |zone| CastTimezone::Explicit(zone.into()))
             } else {
                 CastTimezone::Local
             };
-            Ok(rtdb_plan::CastTarget::Timestamp {
-                unit: precision_unit(*precision),
-                timezone: tz,
-                precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
-            })
+            let target = rtdb_plan::CastTarget::Timestamp { unit: precision_unit(*precision), timezone: tz, precision: None };
+            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
         }
-        D::Duration(precision) => Ok(rtdb_plan::CastTarget::Duration {
-            unit: precision_unit(*precision),
-            precision: precision.map(|p| i64::try_from(p).map_err(error)).transpose()?,
-        }),
+        D::Duration(precision) => {
+            let digits = fraction_digits(*precision)?;
+            let target = rtdb_plan::CastTarget::Duration { unit: precision_unit(*precision), precision: None };
+            Ok(rtdb_plan::CastTarget::sql_temporal(target, digits))
+        }
         D::Interval { leading, trailing, precision } => {
             use rtdb_plan::{IntervalField as F, IntervalQualifier};
             let Some(start) = leading else {
@@ -112,6 +112,11 @@ pub(crate) fn extract_field_name(field: ast::DateTimeField) -> Result<&'static s
         A::Epoch => "EPOCH",
         _ => return Err(error("Unsupported EXTRACT field syntax")),
     })
+}
+
+/// The digits of a second that a temporal type names, refused beyond nine whatever the source is.
+fn fraction_digits(precision: Option<u64>) -> Result<Option<u32>> {
+    precision.map(|digits| rtdb_plan::fractional_precision(i64::try_from(digits).unwrap_or(i64::MAX), false)).transpose()
 }
 
 fn precision_unit(precision: Option<u64>) -> TimeUnit {

@@ -835,6 +835,9 @@ fn cast_options<'work>(target: &crate::CastTarget, work: &'work ExplainWork) -> 
         | crate::CastTarget::Duration { precision: Some(precision), .. } => {
             Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(*precision), RenderPiece::Text("}")])?)
         }
+        crate::CastTarget::SqlTemporal { digits, .. } => {
+            Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(i64::from(*digits)), RenderPiece::Text("}")])?)
+        }
         crate::CastTarget::Interval(target) => {
             let mut values = ScratchVec::new(work);
             values.push(work.pieces(&[RenderPiece::Text(":start-field \""), RenderPiece::Text(target.start.name()), RenderPiece::Text("\"")])?)?;

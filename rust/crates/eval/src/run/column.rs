@@ -685,13 +685,7 @@ impl ProgramRun<'_> {
 
 fn output_type(node: &ProgramNode, ctx: &EvalContext<'_>) -> LogicalType {
     if let ProgramNode::Lowered(LoweredNode::Cast { plan, .. }) = node
-        && matches!(
-            plan.target,
-            CastTarget::Timestamp {
-                timezone: rtdb_lang::CastTimezone::Session,
-                ..
-            }
-        )
+        && plan.target.reads_session_zone()
     {
         return plan
             .target

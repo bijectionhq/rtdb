@@ -420,6 +420,9 @@ pub enum CastTarget {
     SqlInteger(SqlInteger),
     /// REAL as the target of an SQL cast. A value outside its range is refused, where XTQL gives an infinity or zero.
     SqlReal,
+    /// A temporal target of an SQL cast with its `n` digits of a second. They apply to every source, where XTQL applies
+    /// them to a text alone.
+    SqlTemporal { target: Box<CastTarget>, digits: u32 },
 }
 
 impl CastTarget {
@@ -480,6 +483,23 @@ impl CastTarget {
         }
     }
 
+    /// The temporal target of an SQL cast. `digits` is what [`fractional_precision`] admits.
+    pub fn sql_temporal(target: Self, digits: Option<u32>) -> Self {
+        match digits {
+            Some(digits) => Self::SqlTemporal { target: Box::new(target), digits },
+            None => target,
+        }
+    }
+
+    /// Whether an SQL cast to this target reads the zone of the session.
+    pub fn reads_session_zone(&self) -> bool {
+        match self {
+            Self::Timestamp { timezone: CastTimezone::Session, .. } => true,
+            Self::SqlTemporal { target, .. } => target.reads_session_zone(),
+            _ => false,
+        }
+    }
+
     /// Constructs a decimal cast target, checking RTDB's 64-digit precision limit.
     pub fn decimal(precision: Option<i64>, scale: Option<i64>) -> Result<Self> {
         Self::decimal_with_rounding(precision, scale, DecimalRounding::HalfUp)
@@ -524,6 +544,9 @@ impl CastTarget {
             Self::WithTemporalPrecision { target, precision } => Self::WithTemporalPrecision {
                 target: Box::new(target.bind_timezone(timezone)), precision: *precision,
             },
+            Self::SqlTemporal { target, digits } => Self::SqlTemporal {
+                target: Box::new(target.bind_timezone(timezone)), digits: *digits,
+            },
             other => other.clone(),
         }
     }
@@ -534,7 +557,7 @@ impl CastTarget {
             Self::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
             Self::SqlReal => LogicalType::Scalar(ScalarType::F32),
             Self::ExplicitLogical(ty) => ty.unencoded(),
-            Self::WithTemporalPrecision { target, .. } => target.logical_type(),
+            Self::WithTemporalPrecision { target, .. } | Self::SqlTemporal { target, .. } => target.logical_type(),
             Self::DecimalDefault(_) => default_decimal_type(),
             Self::Decimal {
                 precision,
@@ -679,6 +702,7 @@ impl CastTarget {
                 }
                 Ok(())
             }
+            Self::SqlTemporal { target, .. } => target.validate_source(source),
             Self::Interval(q) => q.validate_source(source),
             Self::DeferredInterval(q) => {
                 for leg in source.legs() {
@@ -762,7 +786,7 @@ impl CastTarget {
                 timezone: CastTimezone::Explicit(z),
                 ..
             } => z.capacity(),
-            Self::List(inner) | Self::WithTemporalPrecision { target: inner, .. } => inner.retained_bytes()?,
+            Self::List(inner) | Self::WithTemporalPrecision { target: inner, .. } | Self::SqlTemporal { target: inner, .. } => inner.retained_bytes()?,
             _ => 0,
         };
         base.checked_add(extra).ok_or_else(|| {
