@@ -10,7 +10,7 @@ use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::Result;
 use serde_json::json;
 
-use crate::{AuthConfig, Authenticator, OidcConfig, OidcTransport, PolicyGrant, Principal, Secret};
+use crate::{AuthConfig, Authenticator, Method, MethodRule, OidcConfig, OidcTransport, PolicyGrant, Principal, Secret};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IssuerAnswer {
@@ -26,10 +26,14 @@ pub struct TestIssuer {
 }
 
 impl TestIssuer {
-    /// Logs in the account `subject`, which may read and write each database. Its proof is asked for again after `proof_age`.
-    pub async fn login(monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, proof_age: Duration) -> (Arc<Self>, Arc<Principal>) {
-        let issuer = Arc::new(Self { answer: Mutex::new(IssuerAnswer::Vouches), asked: AtomicUsize::new(0) });
-        let config = OidcConfig {
+    pub fn vouching() -> Arc<Self> {
+        Arc::new(Self { answer: Mutex::new(IssuerAnswer::Vouches), asked: AtomicUsize::new(0) })
+    }
+
+    /// Takes the account `subject` from this provider by password. It may read and write each database, and its proof is asked for
+    /// again after `proof_age`.
+    pub fn config(proof_age: Duration) -> OidcConfig {
+        OidcConfig {
             issuer_url: "https://issuer.example".into(),
             issuer_anchors: TrustAnchors::new(vec![vec![1]]).unwrap(),
             endpoint_hosts: Vec::new(),
@@ -39,11 +43,16 @@ impl TestIssuer {
             client_secret: Secret::new("secret"),
             max_proof_age: proof_age,
             accepted_client_credentials: Default::default(),
-            rules: Vec::new(),
+            rules: vec![MethodRule::any(Method::Password)],
             grants: [("subject".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))].into())].into(),
-        };
+        }
+    }
+
+    /// Logs in the account of [`Self::config`].
+    pub async fn login(monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, proof_age: Duration) -> (Arc<Self>, Arc<Principal>) {
+        let issuer = Self::vouching();
         let authenticator = Authenticator::open(
-            AuthConfig::OpenIdConnect(config), MemoryBudget::new(8 << 20), monotonic,
+            AuthConfig::OpenIdConnect(Self::config(proof_age)), MemoryBudget::new(8 << 20), monotonic,
             Some(OidcTransport { http: Arc::clone(&issuer) as Arc<dyn HttpExchange>, wall }),
         ).await.unwrap();
         let principal = authenticator.verify_password("login", "secret").await.unwrap();

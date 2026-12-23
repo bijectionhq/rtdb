@@ -79,6 +79,8 @@ pub struct Grpc {
     pub configured_realm: Option<rtdb_domain::names::CellName>,
     pub tls: Option<rustls::ServerConfig>,
     pub auth: Option<AuthConfig>,
+    /// The identity provider that `auth` names; absent, the node reaches none.
+    pub issuer: Option<Arc<rtdb_auth::test_issuer::TestIssuer>>,
 }
 
 /// What `rtdb.v1.Rtdb` serves beside this node's catalog.
@@ -213,7 +215,11 @@ impl Running {
                 auth_config, memory, monotonic, None, realm.clone(),
                 grpc.trust_roots.clone().expect("a configured realm has recorded policy roots"),
             ).await,
-            None => Authenticator::open(auth_config, memory, monotonic, None).await,
+            None => {
+                let issuer = setup.grpc.as_ref().and_then(|grpc| grpc.issuer.clone());
+                let transport = issuer.map(|http| rtdb_auth::OidcTransport { http, wall: Arc::clone(&node_clock) });
+                Authenticator::open(auth_config, memory, monotonic, transport).await
+            }
         }.unwrap();
         let mut services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };

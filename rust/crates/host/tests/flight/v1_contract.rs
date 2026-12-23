@@ -835,6 +835,116 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     running.stop().await;
 }
 
+/// The driver holds the answer before its second batch until the proof of the caller's account is too old.
+#[tokio::test]
+async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame() {
+    use rtdb_auth::test_issuer::{IssuerAnswer, TestIssuer};
+    use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
+    use rtdb_session::serving::Attachment;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const PROOF_AGE: Duration = Duration::from_secs(1);
+
+    struct HeldFrame {
+        inner: Arc<Attachment>,
+        issuer: Arc<TestIssuer>,
+        then: IssuerAnswer,
+        frames: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ExactReplicaRead for HeldFrame {
+        fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
+        fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
+        fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.inner.placed().read_tokens() }
+
+        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
+            self.inner.query().admit(at, now, cancellation).await
+        }
+
+        async fn clear_erased_since(
+            &self, basis: &rtdb_database::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<rtdb_database::delivery::cleared::Cleared<()>> {
+            // The schema and the first batch go before.
+            if self.frames.fetch_add(1, Ordering::SeqCst) == 2 {
+                self.issuer.answers(self.then);
+                tokio::time::sleep(PROOF_AGE + Duration::from_millis(100)).await;
+            }
+            self.inner.placed().clear_erased_since(basis, cancellation).await
+        }
+    }
+
+    #[derive(Default)]
+    struct Resolver(std::sync::Mutex<Option<ExactReplicaAttachment>>);
+    impl std::fmt::Debug for Resolver {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Resolver") }
+    }
+    impl ExactReplicaResolver for Resolver {
+        fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment> {
+            self.0.lock().unwrap().as_ref().filter(|item| item.target.database == database).cloned()
+        }
+    }
+
+    for (then, ends) in [(IssuerAnswer::Vouches, false), (IssuerAnswer::Refuses, true)] {
+        let resolver = Arc::new(Resolver::default());
+        let issuer = TestIssuer::vouching();
+        let grpc = support::Grpc {
+            native: Some(support::Native { exact_replicas: Some(resolver.clone()), ..Default::default() }),
+            auth: Some(AuthConfig::OpenIdConnect(TestIssuer::config(PROOF_AGE))), issuer: Some(Arc::clone(&issuer)),
+            ..Default::default()
+        };
+        let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &["writer-db"]).await;
+        let inner = running.serving("writer-db");
+        let id = inner.placed().database_id();
+        let storage = inner.placed().files().clone();
+        *resolver.0.lock().unwrap() = Some(ExactReplicaAttachment {
+            target: ExactReplicaTarget {
+                database: "replica-only".into(), id, birth_key: id.to_vec(),
+                cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
+                access: rtdb_database::serving::AttachmentAccess::Open, installation: uuid::Uuid::new_v4(), instance: uuid::Uuid::new_v4(),
+            },
+            read: Arc::new(HeldFrame { inner, issuer, then, frames: AtomicUsize::new(0) }),
+            storage,
+            memory: Arc::clone(&running.cell.memory),
+            cpu: None,
+        });
+
+        let mut writer = V1::connect_with_database(&running.server, Some("login:secret"), Some("writer-db")).await;
+        let rows = [1, 2].map(|id| v1::Row {
+            cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(id * 10))].into(), ..Default::default()
+        });
+        let put = v1::op::Op::Put(v1::Put { table: "items".into(), rows: rows.into(), if_absent: false });
+        let written = writer.transact(v1::TransactRequest {
+            retry_key: v1_retry_key(1), ops: vec![v1::Op { op: Some(put) }], ..Default::default()
+        }).await.unwrap().basis.unwrap();
+
+        let mut reader = V1::naming(&running.server, Some("login:secret"), "replica-only").await;
+        let mut answer = reader.query_stream(v1::QueryRequest {
+            source: Some(v1::Source {
+                at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(written)) }), layer: v1::Layer::Merged as i32,
+            }),
+            sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+            ..Default::default()
+        }).await.unwrap().into_inner();
+        let (mut messages, mut refused, mut whole) = (Vec::new(), None, false);
+        while let Some(frame) = answer.next().await {
+            match frame.map(|frame| frame.frame) {
+                Ok(Some(v1::query_frame::Frame::ArrowIpc(message))) => messages.push(message),
+                Ok(Some(v1::query_frame::Frame::Trailer(_))) => whole = true,
+                Ok(None) => panic!("a frame without content"),
+                Err(status) => { refused = Some(status); break; }
+            }
+        }
+        let read = ints(&ipc_batches(messages));
+        assert_eq!((read.len(), whole), if ends { (1, false) } else { (2, true) }, "{then:?}");
+        assert_eq!(refused.is_some(), ends, "{then:?}");
+        if let Some(refused) = refused {
+            error(refused, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
+        }
+        running.stop().await;
+    }
+}
+
 /// Two reads of one cut claim the same rows. Their claims can differ in the current valid time alone: a linearizable read
 /// takes the node's clock, and a read of an exact basis the time of its cut.
 async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expected: &Option<v1::Claim>) {
