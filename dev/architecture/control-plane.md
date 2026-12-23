@@ -1701,6 +1701,8 @@ The order then stands unsettled and already names who asked, and nodes already s
 Repeating the request, by any operator, answers the same generation, creates nothing and settles the order.
 The first order of a generation stays, so a repeat never replaces who asked first.
 A repeat that comes after a later rotation is refused with the newest generation, and settles the older order.
+If that later rotation comes after Control recorded the order, the refusal also says that the outcome is unknown, because a node that gave no answer can have run the order.
+A late, lost or contradictory answer leaves the order unsettled with an unknown outcome, and a definite refusal of the key home ends the request at the first node.
 Drain acknowledges acceptance by the node supervisor, which owns graceful shutdown and its deadline.
 For a flush Control passes the configured account credential and the operator's observed source address to the node.
 The node checks the configured account and database Control grant before resolving the name in its pool.

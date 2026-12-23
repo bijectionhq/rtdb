@@ -9,6 +9,7 @@ mod balancer;
 pub(crate) mod administration;
 mod fence_recovery;
 pub use fence_recovery::CensusDrop;
+mod kek_rotation;
 mod partner_node;
 mod pool_kek;
 mod reclamation;

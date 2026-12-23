@@ -2,6 +2,7 @@
 
 use crate::pool_kek::{PoolKekAnswer, PoolKekRequest};
 
+use super::kek_rotation::{Asked, Ending, Told, asked, ending, replaced_by};
 use super::*;
 
 impl ControlPlane {
@@ -10,13 +11,13 @@ impl ControlPlane {
         let (cell, records) = (self.desk.cell(), self.desk.records());
         records.log_pool(pool).await?;
         let generation = self.newest_pool_kek(pool, budget).await?;
-        let created_by = match generation.checked_sub(1) {
+        let created_by = match replaced_by(generation) {
             Some(replaced) => records.pool_kek_order(cell, pool, replaced).await?,
             None => None,
         };
-        Ok(Reply::PoolKek {
-            pool: pool.clone(), generation, created_by, unsettled: records.pool_kek_order(cell, pool, generation).await?,
-        })
+        // A rotation can end between the two reads, and its order is then settled.
+        let unsettled = records.pool_kek_order(cell, pool, generation).await?.filter(|order| order.settled.is_none());
+        Ok(Reply::PoolKek { pool: pool.clone(), generation, created_by, unsettled })
     }
 
     /// Replaces KEK generation `replaces` of `pool`.
@@ -32,34 +33,40 @@ impl ControlPlane {
         let newest = self.newest_pool_kek(pool, budget).await?;
         self.require_operator(operator).await?;
         let by = operator.caller.principal();
-        if newest != replaces && Some(newest) != replaces.checked_add(1) {
-            return Err(self.other_pool_kek(pool, replaces, newest, by).await?);
+        match asked(newest, replaces) {
+            Asked::Runs => {}
+            Asked::Passed => {
+                self.settle_passed(pool, replaces, by).await?;
+                return Err(other_pool_kek(pool, replaces, newest));
+            }
+            Asked::Ahead => return Err(other_pool_kek(pool, replaces, newest)),
         }
         records.order_pool_kek(cell, pool, replaces, by, self.wall.now().as_millis()).await?;
-        match self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await
+        let told = match self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await
             .map_err(Anomaly::with_prior_use_unknown)?
         {
-            PoolKekAnswer::Replaced { by: successor } if Some(successor) == replaces.checked_add(1) => {
+            PoolKekAnswer::Replaced { by } => Told::Replaced { by },
+            PoolKekAnswer::Other { newest } => Told::Other { newest },
+            PoolKekAnswer::Newest { .. } => Told::Unasked,
+        };
+        match ending(told, replaces) {
+            Ending::Stands => {
                 let order = records.settle_pool_kek(cell, pool, replaces, by, self.wall.now().as_millis()).await
                     .map_err(Anomaly::with_prior_use_unknown)?
                     .ok_or_else(|| unexpected_pool_kek().with_prior_use_unknown())?;
                 Ok(Reply::PoolKekRotated { order })
             }
-            // Another rotation came between the read and this one.
-            PoolKekAnswer::Other { newest } => Err(self.other_pool_kek(pool, replaces, newest, by).await?),
-            PoolKekAnswer::Newest { .. } | PoolKekAnswer::Replaced { .. } => Err(unexpected_pool_kek().with_prior_use_unknown()),
+            Ending::Passed { newest } => {
+                self.settle_passed(pool, replaces, by).await.map_err(Anomaly::with_prior_use_unknown)?;
+                Err(other_pool_kek(pool, replaces, newest).with_prior_use_unknown())
+            }
+            Ending::Unknown => Err(unexpected_pool_kek().with_prior_use_unknown()),
         }
     }
 
-    /// The refusal of a request that names another generation than the newest one. A later generation than the named
-    /// one proves that an order for the named one took effect, so an order that stood unsettled is settled here.
-    async fn other_pool_kek(&self, pool: &Pool, replaces: u32, newest: u32, by: &str) -> Result<Anomaly> {
-        if newest > replaces {
-            self.desk.records().settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await?;
-        }
-        Ok(Anomaly::from_code(rtdb_cell_records::errors::POOL_KEK_GENERATION, format!(
-            "The newest KEK of pool {pool} is generation {newest}, so the request to replace generation {replaces} changed nothing",
-        )))
+    /// Settles the order to replace `replaces`, if one stands unsettled: a later rotation proves that it took effect.
+    async fn settle_passed(&self, pool: &Pool, replaces: u32, by: &str) -> Result<()> {
+        self.desk.records().settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await.map(drop)
     }
 
     async fn newest_pool_kek(&self, pool: &Pool, budget: &DispatchBudget) -> Result<u32> {
@@ -88,6 +95,13 @@ impl ControlPlane {
         }
         Err(failure.unwrap_or_else(dispatch_unavailable))
     }
+}
+
+/// The refusal of a request that names neither the newest generation nor the one just replaced.
+fn other_pool_kek(pool: &Pool, replaces: u32, newest: u32) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::POOL_KEK_GENERATION, format!(
+        "The newest KEK of pool {pool} is generation {newest}, so generation {replaces} cannot be replaced",
+    ))
 }
 
 fn unexpected_pool_kek() -> Anomaly {

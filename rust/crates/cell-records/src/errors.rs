@@ -130,7 +130,8 @@ pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Forb
 pub const POOL: Code = Code::new("rtdb.multi/pool", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN: Code = Code::new("rtdb.directory/pool-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
-/// A rotation named a KEK generation that is not the pool's newest one, or that no other can follow. It changed nothing.
+/// A rotation named a KEK generation that is not the pool's newest one, or that no other can follow. It changed nothing,
+/// unless the error says that the outcome is unknown: a later rotation then came after its order was recorded.
 pub const POOL_KEK_GENERATION: Code = Code::new("rtdb.cell/pool-kek-generation", Kind::Conflict(ConflictKind::Conflict));
 /// An operator's statement that a keeper's store is destroyed is empty or too long.
 pub const DESTROYED_STORE_STATEMENT: Code = Code::new("rtdb.cell/destroyed-store-statement", Kind::Incorrect(IncorrectKind::Invalid));

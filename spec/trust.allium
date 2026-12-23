@@ -717,6 +717,8 @@ rule PoolKekRotationNamesWhatItReplaces {
     -- A node takes this request only from Control and only for its own pool.
     -- The first order of a generation stands, and the first request that is told of the successor settles it.
     -- After a node or Control ended in between, a repeat by any operator finds or finishes the same successor and settles the order.
+    -- If a later rotation comes after the order was recorded, Control settles the order, refuses the request and says that its outcome is unknown.
+    -- A node's answer that does not prove the successor leaves the order unsettled and the outcome unknown.
     -- A rotation wraps no existing segment key again and retires no KEK, so it alone does not answer a compromised key.
     when: PoolKekRotationRequested(operator, pool, replaces)
     requires: operator.certificate.class == operator_identity and operator.certificate.cell == pool.cell
