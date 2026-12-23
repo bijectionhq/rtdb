@@ -254,6 +254,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "preparedresult_projects_parameters_answers_true": {
+      "defect": "A statement that writes counts as a query whose parameters are projected.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Query { parameter_projection, .. } => *parameter_projection,\n            Self::Dml { .. } => false,",
+          "replace": "Self::Query { parameter_projection, .. } => *parameter_projection,\n            Self::Dml { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "function": "projects_parameters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "preparedresult_confines_iid_scan_answers_true": {
+      "defect": "A statement that writes counts as a query whose scan can be confined to a range of row ids.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Query { iid_scan_confinable, .. } => *iid_scan_confinable,\n            Self::Dml { .. } => false,",
+          "replace": "Self::Query { iid_scan_confinable, .. } => *iid_scan_confinable,\n            Self::Dml { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "function": "confines_iid_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

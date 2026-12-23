@@ -425,6 +425,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "limit_end_always_none": {
+      "defect": "A statement with a time limit tells that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "find": "pub(super) fn end(self) -> Option<Tick> { self.0 }",
+          "replace": "pub(super) fn end(self) -> Option<Tick> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

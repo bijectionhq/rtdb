@@ -72,6 +72,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "attachmentaccess_is_hidden_always_true": {
+      "defect": "Every attachment counts as hidden, one that the whole node may open included.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "matches!(self, Self::Closed)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "is_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
