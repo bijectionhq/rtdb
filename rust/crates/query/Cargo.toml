@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Statements whose delivery nothing judges, which only tests start.
+test-support = []
+
 [dependencies]
 logkeeper-contract.workspace = true
 rtdb-delivery.workspace = true
@@ -45,6 +49,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-query = { path = ".", features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-layout.workspace = true
 arrow-ipc.workspace = true

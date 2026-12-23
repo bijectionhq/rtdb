@@ -108,6 +108,7 @@ prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-query = { workspace = true, features = ["test-support"] }
 mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }

@@ -5100,6 +5100,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-pg-codec",
  "rtdb-plan",
+ "rtdb-query",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-read-tiers",

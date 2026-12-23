@@ -306,7 +306,9 @@ impl MaterializedDelivery {
 }
 
 impl QueryContext {
-    /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
+    /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone. Nothing judges
+    /// its delivery, so only tests build one; a serving path names its guard to [`QueryContext::hosted`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(
         catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>,
         timezone: impl Into<String>, reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions,
@@ -315,7 +317,8 @@ impl QueryContext {
         Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, reader_scope, options, parent_cancellation)
     }
     /// A statement on a [`QueryHost::detached`] host observed through `observation`, cancelled by `parent_cancellation`
-    /// alone.
+    /// alone, for tests as [`QueryContext::new`] is.
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::too_many_arguments)]
     pub fn observed(
         catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>,
