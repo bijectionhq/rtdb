@@ -238,6 +238,12 @@ impl<C: LaneCursor> LaneProgress<C> {
 
     pub fn advance(&self, layout: Layout, lane: &Lane<C>, through: C, at: Version) -> Result<Self> {
         Self::require_consumed_prefix(lane, through, at)?;
+        Ok(Self { revisions: Some(self.revision(layout, lane.guard.start, at)), ..self.passed(lane, through) })
+    }
+
+    /// Moves the frontiers of `lane` up to `through`, where the lane is owed nothing up to there. Its guard stays, since no edit
+    /// of a host moved it and no firing is pending that could name an older frontier.
+    pub fn passed(&self, lane: &Lane<C>, through: C) -> Self {
         let mut frontiers = Vec::new();
         for &(window, after) in &self.frontiers {
             let Some(inside) = intersection(window, lane.range) else {
@@ -254,10 +260,9 @@ impl<C: LaneCursor> LaneProgress<C> {
                 push_run(&mut frontiers, right, after);
             }
         }
-        let revisions = Some(self.revision(layout, lane.guard.start, at));
-        let mut advanced = Self { frontiers, revisions, retired: Vec::new() };
-        advanced.retired = self.retired.iter().copied().filter(|&(cursor, hash)| cursor > advanced.frontier_at(hash)).collect();
-        Ok(advanced)
+        let mut passed = Self { frontiers, revisions: self.revisions.clone(), retired: Vec::new() };
+        passed.retired = self.retired.iter().copied().filter(|&(cursor, hash)| cursor > passed.frontier_at(hash)).collect();
+        passed
     }
 
     /// Retires the exact refused sources of one pending firing without consuming any frontier. The lane's guard moves

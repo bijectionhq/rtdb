@@ -1406,7 +1406,11 @@ Any other change of the definition from before the floor is not told.
 
 A reaction without a key held no history before and holds none now.
 If the floor passes the cursor that its host keeps, the next page is refused as `EXPIRED`, also if nothing of the reaction lies in between, and the host has to start again from the table.
-The embedded engine keeps its earlier rule for now.
+The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.
+There a lane stops at every definition of its table, so after `reclaim` it states a loss also for a harmless change of the definition.
+A lane below the floor gives its wake up only with a named loss.
+The advice above to take a checkpoint before the upgrade holds here too: a record in which an earlier build advanced a lane to a version before its wake is refused as an invalid reaction edit, and nothing is changed or damaged.
+After a crash the journal is not empty, so open the database once with the earlier build and take the checkpoint there.
 
 === A lapsed cursor pin of the embedded feed is an answer
 

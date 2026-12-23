@@ -568,7 +568,7 @@ impl MemoryDatabase {
     }
 
     /// Raise the retained floor and synchronously discard snapshots and change groups below it.
-    /// A live feed hold, keyed lane or linked child clamps the floor to its own cut.
+    /// A live feed hold, a keyed lane with a pending wake or a linked child clamps the floor to its own cut.
     ///
     /// The commit at the floor is still told to a cursor inside it, unless it erased rows: then its changes go too, such a
     /// cursor has expired, and the keys of the rows go with them. A cursor pin or a reaction lane that stands inside the

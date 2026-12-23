@@ -1283,6 +1283,7 @@ impl MemoryDatabase {
         let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
+        // A lane that is pending at the cap would have to tell again what lies below the floor.
         if let Some(after) = retained.reaction_history_after().filter(|after| after.0 < self.retention.floor) {
             self.retained(after.0)?;
         }

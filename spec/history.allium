@@ -760,8 +760,10 @@ entity FeedPin {
     -- A fork inherits the count at its selected cut and starts its own receipt line at its birth cut.
     -- Consuming the wake or withdrawing the enrollment releases the hold.
     -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
-    -- The embedded engine still holds for each enrolled keyed lane, with or without a wake.
-    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, keyed lane holds and linked fork births.
+    -- The embedded engine holds by the same rule, and a wake moves an idle lane too. There the lane stops at every definition of its table, also at one that changes nothing for it: which one did is not in the snapshot, and an engine that replays the journal under another floor has to move the lane alike.
+    -- A snapshot of it opens with a pending lane below the floor, and such a lane consumes its wake only by naming the loss.
+    -- Its restore refuses a cut at which such a lane is pending, by R60. The cut at which the lane has named the loss is restorable.
+    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, the frontiers of keyed lanes with a wake and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.

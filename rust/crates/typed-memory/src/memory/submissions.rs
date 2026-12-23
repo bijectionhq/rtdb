@@ -318,6 +318,7 @@ impl MemoryDatabase {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };
+        self.require_retained_lanes(&decided.arm.reactions).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         self.state.admit_declarations(decided.applied_writes(), &erased).map_err(&incompatible)?;
         let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)?;
         let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;

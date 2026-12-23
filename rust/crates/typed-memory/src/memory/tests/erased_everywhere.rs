@@ -205,11 +205,11 @@ fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
 }
 
 #[test]
-fn a_reaction_lane_before_or_inside_the_erase_keeps_the_key_until_the_reaction_is_withdrawn() {
+fn a_reaction_lane_keeps_the_key_until_it_has_read_the_erase() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{
         changes::{WriterChangeCursor, lanes::{LaneCommit, LaneCount, LaneGuard}},
-        submit::reaction::{OwedWork, ReactionInterest, ReactionLaneMutation, ReactionMutation},
+        submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
     };
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -229,18 +229,16 @@ fn a_reaction_lane_before_or_inside_the_erase_keeps_the_key_until_the_reaction_i
     };
     advance(&mut db, 3, Version(2), WriterChangeCursor::commit(Version(2)));
     let id = erase(&mut db, 4);
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(2), "the lane has not read the erase");
+    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(3), "the erase woke the lane, which has not read it");
     assert!(!purged(&db, &id));
 
     let through = db.writer_change_cursor(inside(4)).unwrap();
     advance(&mut db, 5, Version(3), through);
     assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
-    assert!(!purged(&db, &id), "the lane stands inside the erase");
-    assert_eq!(db.writer_change_cursor(inside(4)).unwrap(), through);
+    assert!(purged(&db, &id), "the lane has read the erase and is owed nothing");
 
-    apply(&mut db, 6, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: OwedWork::GiveUp })]);
-    db.reclaim(Version(4)).unwrap();
-    assert!(purged(&db, &id));
+    apply(&mut db, 6, vec![named(KEPT, b"unit/kept")]);
+    assert_eq!(db.state.reaction_history_after(), Some(Version(5)), "the next wake moves the lane out of the commit that is told no more");
 }
 
 /// The drop of a table answers with the key of each row whose deadline it ended.

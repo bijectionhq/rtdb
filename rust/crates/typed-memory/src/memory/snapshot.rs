@@ -249,7 +249,7 @@ impl MemoryDatabase {
         }
         for at in EndedRows::at_floor(&history).drop_from(&mut history) { member.remember(at, &history[&at]); }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
-        if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        if !input.is_empty() { return Err(invalid()); }
         family.recall_keys(DatabaseId(id), &history);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,
@@ -297,7 +297,7 @@ impl MemoryDatabase {
         }
         for at in EndedRows::at_floor(&history).drop_from(&mut history) { member.remember(at, &history[&at]); }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
-        if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
+        if !input.is_empty() { return Err(invalid()); }
         family.recall_keys(DatabaseId(id), &history);
         Ok(Self {
             id, key, row_iids, birth, head, retention, binding_proposal_window: window,

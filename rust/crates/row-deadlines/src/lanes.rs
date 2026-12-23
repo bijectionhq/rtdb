@@ -265,7 +265,7 @@ impl RowDeadlineIndex<'_> {
             if lane.guard().revised_at >= at { continue; }
             // The enrollment knew the definition of its own commit.
             let Some(through) = goes_on_from(lane.retained_after().version().max(entry.enrolled_at)) else { continue; };
-            progress = progress.advance(layout, &lane, WriterChangeCursor::commit(through), at)?;
+            progress = progress.passed(&lane, WriterChangeCursor::commit(through));
         }
         if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }
         self.write_reaction_progress(roots, address, &progress).await
@@ -634,7 +634,8 @@ mod tests {
         let (moved, firing) = f.arm(&index, moved, Version(2), RIGHT, at, Uuid::from_u128(9)).await;
         assert_eq!(held(moved, 0).await.unwrap(), Some(Version(91)), "the idle lane beside it holds nothing");
         let woken = index.reaction_firing_lane(moved, &firing, OWNER, at).await.unwrap().lane;
-        assert_eq!((woken.retained_after(), woken.guard().revised_at), (WriterChangeCursor::commit(Version(91)), at));
+        assert_eq!((woken.retained_after(), woken.guard().revised_at), (WriterChangeCursor::commit(Version(91)), Version(2)),
+            "no host edited the lane");
 
         // The wake of the older layout is of a lane that the new one merges, so it holds for its place and nothing passes it.
         let merged = index.stage_repartition(moved, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(93)).await.unwrap();

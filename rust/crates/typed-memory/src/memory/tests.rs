@@ -7209,21 +7209,189 @@ impl TwoValues {
         assert!(matches!(apply(&mut self.db, time, vec![Mutation::Reaction(ReactionMutation::Lane(edit))]), Evidence::Applied { .. }));
     }
 
-    fn erase(&mut self, unit: &[u8]) -> u64 {
+    fn erase(&mut self, unit: &[u8]) -> u64 { self.commit(erase_unit(unit)) }
+
+    fn commit(&mut self, op: Mutation) -> u64 {
         let time = u8::try_from(self.db.cut().system_time.0 + 1).unwrap();
-        assert!(matches!(apply(&mut self.db, time, vec![erase_unit(unit)]), Evidence::Applied { .. }));
+        assert!(matches!(apply(&mut self.db, time, vec![op]), Evidence::Applied { .. }));
         self.db.head
     }
+
+    /// Both lanes without a wake, past every change.
+    fn consumed() -> Self {
+        let mut rows = Self::new();
+        rows.advance(0, 5, false);
+        rows.advance(UPPER, 5, false);
+        assert!(rows.woken().is_empty());
+        rows
+    }
+
+    /// Raises the floor to the head, past the frontier of both lanes.
+    fn forget_history(&mut self) {
+        let head = Version(self.db.head);
+        assert_eq!(self.db.reclaim(head).unwrap().basis.version(), head, "a lane without a wake holds nothing");
+    }
+
+    fn wake_lower(&mut self) -> u64 {
+        let [lower, _] = split_bodies();
+        self.commit(put(2, &lower, b"fixture/c"))
+    }
+}
+
+/// The definition of the table with one more column, which leaves its rows, its generation and its label column.
+fn widened_definition() -> Mutation {
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    Mutation::Define(def)
+}
+
+#[test]
+fn a_quiet_lane_goes_on_past_the_floor_and_is_told_only_the_change_that_wakes_it() {
+    let mut rows = TwoValues::consumed();
+    rows.erase(b"fixture/nobody");
+    rows.forget_history();
+    let woke = rows.wake_lower();
+    assert_eq!(rows.woken(), [(0, false)]);
+    let lane = rows.firings().remove(0).1;
+    assert_eq!(lane.retained_after(), ChangeCursor::Commit(Version(woke - 1)));
+    assert_eq!(lane.guard().revised_at, Version(6), "no host edited the lane since it consumed its first wake");
+
+    let mut reopened = TwoValues {
+        db: MemoryDatabase::from_full_snapshot_bytes([9; 32], &rows.db.export_full_snapshot_bytes().unwrap()).unwrap(), reaction: rows.reaction,
+    };
+    for rows in [&mut rows, &mut reopened] {
+        rows.advance(0, woke, false);
+        assert!(rows.woken().is_empty());
+        rows.forget_history();
+    }
+}
+
+#[test]
+fn a_quiet_lane_stops_at_a_definition_and_loses_nothing_that_is_retained() {
+    let mut rows = TwoValues::consumed();
+    rows.commit(widened_definition());
+    let woke = rows.wake_lower();
+    assert_eq!(rows.db.state.reaction_history_after(), Some(Version(5)));
+    assert_eq!(rows.woken(), [(0, false)]);
+    rows.advance(0, woke, false);
+    rows.forget_history();
+}
+
+/// The record of the consume of the lower lane, decided on `rows`.
+fn decided_consume(rows: &mut TwoValues, through: u64, lost: Option<rtdb_typed::changes::LostHistory>) -> DecidedSubmit {
+    use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
+
+    let (firing, lane) = rows.firings().remove(0);
+    let commit = LaneCommit::Advance { lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(through)), lost };
+    let edit = ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit };
+    let request = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(rows.db.id)).bytes(), retry_key: perpetual_key(90),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![Mutation::Reaction(ReactionMutation::Lane(edit))],
+    };
+    let time = Timestamp(rows.db.cut().system_time.0 + 1);
+    rows.db.submit_ordered_recording(&request, [4; 32], &DecisionVisibility::unrestricted(), time,
+        &reservation::Order { attempt: None }, None, None, None).expect("no epoch was asked for").1.expect("a recorded consume")
+}
+
+/// The deciding engine keeps its floor, and the installing one was opened from a snapshot, which raises it to the head.
+#[test]
+fn a_consume_installs_on_an_engine_with_a_higher_floor() {
+    let mut live = TwoValues::consumed();
+    live.commit(widened_definition());
+    let db = MemoryDatabase::from_snapshot_bytes([9; 32], &live.db.export_snapshot_bytes().unwrap()).unwrap();
+    let mut reopened = TwoValues { db, reaction: live.reaction };
+    assert!(reopened.db.retention.floor > live.db.retention.floor);
+    let woke = live.wake_lower();
+    assert_eq!(reopened.wake_lower(), woke);
+
+    let consumed = decided_consume(&mut live, woke, None);
+    reopened.woken();
+    reopened.db.install_decided(&consumed).unwrap();
+    for rows in [&mut live, &mut reopened] { assert!(rows.woken().is_empty()); }
+    assert!(live.db.state.reaction_progress.iter().eq(reopened.db.state.reaction_progress.iter()));
+}
+
+#[test]
+fn a_named_loss_installs_on_an_engine_with_a_lower_floor() {
+    use rtdb_typed::changes::{LossReason, LostHistory};
+
+    let (mut live, mut behind) = (TwoValues::consumed(), TwoValues::consumed());
+    for rows in [&mut live, &mut behind] { rows.commit(widened_definition()); }
+    live.forget_history();
+    let floor = live.db.retention.floor;
+    for rows in [&mut live, &mut behind] {
+        rows.erase(b"fixture/nobody");
+        rows.wake_lower();
+    }
+
+    let gives_up = decided_consume(&mut live, floor, Some(LostHistory { through: Version(floor), reason: LossReason::BelowFloor }));
+    behind.woken();
+    behind.db.install_decided(&gives_up).unwrap();
+    assert!(live.db.state.reaction_progress.iter().eq(behind.db.state.reaction_progress.iter()));
+    assert_eq!(live.woken(), [(0, false)], "the change is still owed");
+    assert_eq!(behind.woken(), [(0, false)]);
+}
+
+#[test]
+fn a_quiet_lane_states_the_loss_where_nothing_shows_that_it_is_owed_nothing() {
+    use rtdb_value::error::{Kind, NotFoundKind};
+
+    let restored = |rows: &mut TwoValues| {
+        let (head, time) = (rows.db.head, Timestamp(rows.db.cut().system_time.0 + 1));
+        rows.db.restore(head, time).unwrap();
+    };
+    let defined = |rows: &mut TwoValues| { rows.commit(widened_definition()); };
+    for hides in [&restored as &dyn Fn(&mut TwoValues), &defined] {
+        let mut rows = TwoValues::consumed();
+        hides(&mut rows);
+        rows.forget_history();
+        let woke = rows.wake_lower();
+        assert_eq!(rows.woken(), [(0, true)]);
+
+        let (firing, lane) = rows.firings().remove(0);
+        let bytes = rows.db.export_full_snapshot_bytes().unwrap();
+        MemoryDatabase::from_full_snapshot_bytes([9; 32], &bytes).expect("a lane below the floor opens again");
+        let silent = rtdb_typed::changes::lanes::LaneCommit::Advance {
+            lane: lane.guard(), firing, through: rtdb_typed::changes::WriterChangeCursor::commit(Version(woke)), lost: None,
+        };
+        let edit = rtdb_typed::submit::reaction::ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit: silent };
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(rows.db.id)).bytes(), retry_key: perpetual_key(90),
+            guards: Vec::new(), alternative: None, within: None,
+            ops: vec![Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Lane(edit))],
+        };
+        let time = Timestamp(rows.db.cut().system_time.0 + 1);
+        assert!(matches!(rows.db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), time), Err(Refusal::Reaction(_))),
+            "a loss is not passed in silence");
+        assert_eq!(rows.db.restore(woke, time).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired),
+            "a restore opens no lane below the floor again");
+        rows.advance(0, woke, true);
+        assert!(rows.woken().is_empty());
+        let (head, time) = (rows.db.head, Timestamp(rows.db.cut().system_time.0 + 1));
+        rows.db.restore(head, time).expect("the lane has named its loss at this cut");
+    }
+}
+
+#[test]
+fn a_wake_of_an_older_layout_keeps_the_frontier_of_its_whole_place() {
+    use rtdb_typed::changes::lanes::LaneCount;
+
+    let mut rows = TwoValues::new();
+    rows.advance(0, 5, false);
+    let owed = rows.db.state.reaction_history_after();
+    let reaction = rows.reaction;
+    commit_embedded_repartition(&mut rows.db, reaction, Version(2), LaneCount::ONE);
+    rows.wake_lower();
+    assert_eq!(rows.db.state.reaction_history_after(), owed);
 }
 
 const UPPER: u32 = 1 << 31;
 
 #[test]
 fn an_erase_of_a_row_that_had_two_key_values_wakes_each_lane_and_ends_its_page() {
-    let mut consumed = TwoValues::new();
-    consumed.advance(0, 5, false);
-    consumed.advance(UPPER, 5, false);
-    assert!(consumed.woken().is_empty());
+    let mut consumed = TwoValues::consumed();
     consumed.erase(b"fixture/a");
     assert_eq!(consumed.woken(), [(0, true), (UPPER, true)]);
 
@@ -8106,7 +8274,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
 }
 
 #[test]
-fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
+fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{
         changes::{WriterChangeCursor, lanes::{LaneCommit, LaneCount, LaneGuard}},
@@ -8136,12 +8304,14 @@ fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     assert!(matches!(apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
         reaction, place, commit: advance,
     }))]), Evidence::Applied { .. }));
-    assert_eq!(db.reclaim(Version(3)).unwrap().basis.version(), Version(2));
+    assert_eq!(db.reclaim(Version(3)).unwrap().basis.version(), Version(3), "a lane that is owed nothing holds nothing");
     assert_eq!(db.restore(2, Timestamp(4)).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired));
     assert_eq!(db.cut().basis.version(), Version(3));
 
-    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
-    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
+    apply(&mut db, 4, vec![put(1, "again", b"fixture/a")]);
+    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(3));
+    apply(&mut db, 5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
+    assert_eq!(db.reclaim(Version(5)).unwrap().basis.version(), Version(5));
 }
 
 #[test]

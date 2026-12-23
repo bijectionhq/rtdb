@@ -405,7 +405,7 @@ The other way was to answer purged at once and to put a stand-in without the key
 - Each `Unchanged` guard of the table from before the erase would be refused once.
 - The digests need a new form of the snapshot.
 
-The price of the floor is time: a fork, a pin or a reaction lane that stays below the erase delays the purge until it moves on or ends.
+The price of the floor is time: a fork, a pin or a reaction lane with a pending wake that stays below the erase delays the purge until it moves on or ends.
 Bijection's embedded store reclaims to its head at each checkpoint, and an erase asks for a checkpoint, so its long history window does not count there.
 
 ## What an address still tells
