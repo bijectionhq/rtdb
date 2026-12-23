@@ -882,8 +882,8 @@ async fn set_authority<P: ChangeFeedPort>(
         {
             return Err(proto::refusal::Reason::Forbidden(proto::Empty {}));
         }
-    } else {
-        assert!(interests.register_authority(handle, admission, Some(charge)));
+    } else if !interests.register_authority(handle, admission, Some(charge)) {
+        return Err(proto::refusal::Reason::Internal(proto::Empty {}));
     }
     Ok(lapses_at)
 }

@@ -1433,7 +1433,7 @@ impl DataService {
                 ));
                 (cutoff, None)
             }
-            None => (None, None),
+            None => return Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied)),
         };
         let mut metadata = MetadataMap::new();
         let routed = if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
@@ -1487,6 +1487,8 @@ impl DataService {
                     service.check_read(&admitted, &database)?;
                     handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
                     trace_page(&service, &database, &reply);
+                } else if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) {
+                    Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied))?;
                 }
                 yield reply;
             }
