@@ -5,7 +5,6 @@ use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
 use crate::record_effect::{Effect, KeptCount};
-use crate::valid_time::{Written, written};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
 use super::*;
@@ -1118,6 +1117,8 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
 
 /// The valid time of a row write that commits at `time`: from then on where it names none, and never empty.
 pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
+    use crate::valid_time::{Written, written};
+
     match written(valid, time) {
         // The interval refuses reversed bounds.
         Written::Over(from, to) | Written::Reversed(from, to) => Interval::new(from, to),
