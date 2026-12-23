@@ -60,7 +60,7 @@ fn invalid() -> Anomaly {
 fn commitment_digest(commitment: &proto::PublicationReplyCommitment) -> Result<[u8; 32]> {
     if commitment.database_id.len() != 16 || commitment.receipt_key.len() != 32 || commitment.manifest.len() != 32
         || commitment.reply_sha256.len() != 32 || commitment.length == 0
-        || (!commitment.request_sha256.is_empty() && commitment.request_sha256.len() != 32)
+        || commitment.request_sha256.len() != 32
     {
         return Err(invalid());
     }
@@ -76,6 +76,10 @@ pub fn seal(commitment: &mut proto::PublicationReplyCommitment, cell: &str, pool
     Ok(())
 }
 
+/// Verifies the pool signer's seal over `commitment`, and answers the cell and pool it signed for the caller to compare.
+///
+/// It does not show that the commitment answers the caller's request, nor that page bytes belong to it: [`check_request`]
+/// and [`open`] do.
 pub fn verify(commitment: &proto::PublicationReplyCommitment, slot: &PoolSignerSlot) -> Result<PublicationReplySeal> {
     let statement = Signed::<PublicationReplySeal>::from_bytes(&commitment.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.commitment != commitment_digest(commitment)? {
@@ -131,6 +135,10 @@ mod tests {
             request_sha256: Bytes::copy_from_slice(&request_digest(&changed)), ..commitment.clone()
         };
         assert!(verify(&wrong_request, &signer.slot()).is_err());
+        let mut unnamed = proto::PublicationReplyCommitment { request_sha256: Bytes::new(), ..commitment.clone() };
+        assert!(verify(&unnamed, &signer.slot()).is_err());
+        assert!(open(&unnamed, bytes).is_err());
+        assert!(seal(&mut unnamed, "cell", "pool", &signer).is_err());
         commitment.manifest = Bytes::from_static(&[3; 32]);
         assert!(verify(&commitment, &signer.slot()).is_err());
     }
