@@ -532,8 +532,9 @@ A cold member does its share of an erase in a wake, early enough for the purge t
 - **When it fails.** The next hourly review tries again. An incident is raised from the deadline margin on.
 
 A member that is awake flushes and drops through a maintenance due, which its hourly reviews arm.
-A suspended member is woken for this too, but only from its own pool.
-If the issuer lives in another pool, the due waits there until the member is resumed.
+A suspended member is woken for this too, and stays suspended.
+If the issuer lives in another pool, its reviews ask the member's pool for a maintenance pass.
+A maintenance pass of a suspended member does nothing but this: it looks for an erase whose share is due (`Collector::writer_due`), wakes the member for the erase alone, and looks again an hour later. The rest of the pass waits for the resume.
 From a day before the deadline margin the follow-up drives the member at every review, whatever holds the erase.
 Inside the margin it does the same, and raises `rtdb_erasure_images_held_late_total` for what is still held.
 The issuer's follow-up also reviews the regions that the family was lost from ([storage](storage.md)), and stays armed until each has a recorded destruction.

@@ -50,6 +50,10 @@ pub const METRICS: [(&str, Code); 1] = [(RESTORE_UNFINISHED_TOTAL, rtdb_log::err
 /// How long the due of a restore fails before an operator is told.
 const RESTORE_UNFINISHED_AFTER: Millis = 3_600_000;
 
+/// How often the maintenance pass of a suspended database looks for an erase that needs its writer, as often as the issuer's
+/// follow-up reviews it.
+const SUSPENDED_PASS_EVERY: Millis = 3_600_000;
+
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
 /// by [`NodeDueExecutor`].
 #[async_trait]
@@ -64,6 +68,9 @@ pub trait PoolDueWork: Send + Sync {
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>>;
     /// Executes the pass at the current writer on behalf of the durable due claim.
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
+    /// Wakes the suspended `db` for the erases alone that its writer is due for, and parks it again. The pool of an issuer
+    /// that sits elsewhere can only ask for a maintenance pass, and this is all of it that a suspended database takes.
+    async fn wake_suspended_for_erases(&self, db: Db) -> Result<()>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`, once its birth is settled at the witnessed
@@ -251,15 +258,21 @@ impl NodePoolDueWork {
             Err(error) => return Err(log_error(error)),
         };
         match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => {
-                let turn = self.wake_turn(member);
-                let _turn = turn.lock().await;
-                if !writer_helps().await? { return Ok(()); }
-                mover.prune_parked_history(member).await
-            }
+            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await,
             (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await,
             _ => Ok(()),
         }
+    }
+
+    /// Wakes the parked `member` for its erases and parks it again, unless `writer_helps` denies it. That is asked once no
+    /// other review here is waking the member, so that it sees what such a wake left.
+    async fn wake_parked(
+        &self, mover: &crate::agent::mover::Mover, member: Db, writer_helps: impl Future<Output = Result<bool>> + Send,
+    ) -> Result<()> {
+        let turn = self.wake_turn(member);
+        let _turn = turn.lock().await;
+        if !writer_helps.await? { return Ok(()); }
+        mover.prune_parked_history(member).await
     }
 
     /// Passes `done` on. Where the newest root of a relative of `db` does not open, it first arms the collection of each such
@@ -367,6 +380,16 @@ impl PoolDueWork for NodePoolDueWork {
             Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
         peers.maintain(db, work).await
+    }
+
+    async fn wake_suspended_for_erases(&self, db: Db) -> Result<()> {
+        let log = self.log.database(db.0);
+        let head = log.head().await.map_err(log_error)?;
+        // One that is still being suspended has a writer, which resolves the erase as it parks.
+        let (Head::Cold(..), Some(mover)) = (&head.value, &self.family_peers) else { return Ok(()) };
+        let storage = self.databases.collection().erasure(self.databases.opener());
+        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
+        self.wake_parked(mover, db, collector.writer_due(db.0)).await
     }
 
     async fn erase(&self, db: Db) -> Result<()> {
@@ -1019,6 +1042,12 @@ impl DueExecutor for NodeDueExecutor {
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
         match self.classify_head(db).await? {
             HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db, work).await,
+            HeadFireState::Suspended if matches!(work, MaintenanceWork::Pass) => {
+                self.work.wake_suspended_for_erases(db).await?;
+                // The rest of the pass waits for the resume, and another erase can come before it.
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
+            }
             HeadFireState::Suspended => Ok(FireOutcome::Deferred),
             HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
             HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),

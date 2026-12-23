@@ -1609,6 +1609,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A visit that ends with the erase owed arms its next review no later than the start of that margin.
 -- A visit also drives what a quiet member still owes, from an instant of that member. Its instants lie 12 hours apart at a phase that its id gives, and the first one that is at least one hour after the erase counts, so the share starts within 13 hours and before the purge target. No review is armed past that start.
 -- From then on each visit collects, and it wakes a parked member only where the member's newest root does not show the erase yet. One wake resolves every erase the member owes by then, so the later reviews of all of them find that root and wake nobody (RTDB.Erase.Deadline.erases_before_one_instant_share_it).
+-- A suspended member is woken for its erases alone and stays suspended. Where the issuer sits in another pool, the maintenance due that its review asks for does this in the member's pool, by the same times and the same finding, and comes back each hour until the resume.
 -- A wake that failed is tried again by the next hourly review. From a day before the margin a visit drives the member whatever holds the erase.
 -- These transient observations authorize no receipt or deletion.
 -- An archive records the historical observation and closes admission for its position.

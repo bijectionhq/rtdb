@@ -1656,7 +1656,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked member is woken only for an erase its newest root does not show",
-            "if !writer_helps().await? { return Ok(()); }", ("",),
+            "if !writer_helps.await? { return Ok(()); }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a listed timer is cleared only at the write it was listed at",

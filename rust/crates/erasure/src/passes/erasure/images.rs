@@ -16,7 +16,7 @@ use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::{Basis, Lsn};
 
 use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
-use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *};
+use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// What holds a member's state from before an erase.
@@ -360,6 +360,30 @@ impl Collector {
         let resolutions = self.resolutions(member, issuer, position).await?;
         Ok(resolved(&image, &resolutions, &closed)?
             .is_none_or(|reflected_at| image.reservation_register().holds_turn_from(reflected_at)))
+    }
+
+    /// Whether a wake of `member` is due for an erase of its own or of a database it descends from. It is the rule of the
+    /// follow-up `DestroyFrames` ([`Drive`]), judged from the records alone, for a pool that holds the member and not the issuer.
+    /// A day before the incident whatever holds the erase is tried again, but only in a member that the erase's pass covered:
+    /// one born after the erase settled owes it nothing.
+    pub async fn writer_due(&self, member: Uuid) -> Result<bool> {
+        let now = self.time.witness_scope().await?;
+        let mut issuers = self.ancestors(member).await?;
+        issuers.insert(member);
+        for issuer in issuers {
+            for position in self.storage.purge_positions(issuer).await?.0 {
+                let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { continue };
+                if evidence.frames_destroyed(member) && evidence.images_retired(member) { continue; }
+                let Standing::Owed { drive, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { continue };
+                let due = match drive {
+                    Drive::Waits => false,
+                    Drive::Pressing if evidence.covered.contains_key(&member) => true,
+                    Drive::Unresolved | Drive::Pressing => self.awaits_writer(issuer, position, member).await?,
+                };
+                if due { return Ok(true); }
+            }
+        }
+        Ok(false)
     }
 
     /// The database state of `owner`'s root published through `at`.

@@ -2196,6 +2196,10 @@ async fn one_wake_serves_every_erase_that_a_parked_member_owes() {
         assert!(collector.awaits_writer(DATABASE, position, CHILD).await.unwrap(), "the child sleeps since before erase {position}");
         assert!(!collector.awaits_writer(DATABASE, position, DATABASE).await.unwrap(), "the issuer published past erase {position}");
     }
+    // What the pool of a suspended member asks before it wakes it, when the issuer sits in another one.
+    assert!(!collector.writer_due(CHILD).await.unwrap(), "the child's share has not started");
+    cell.advance_by(14 * 3_600_000_000);
+    assert!(collector.writer_due(CHILD).await.unwrap(), "every member's share starts within 13 hours");
 
     let mut child = cell.writer(CHILD, 1).await;
     child.refresh().await.unwrap();
@@ -2204,6 +2208,7 @@ async fn one_wake_serves_every_erase_that_a_parked_member_owes() {
     for &position in &positions {
         assert!(!collector.awaits_writer(DATABASE, position, CHILD).await.unwrap(), "the wake resolved erase {position}");
     }
+    assert!(!collector.writer_due(CHILD).await.unwrap(), "one wake paid both erases");
 }
 
 /// Unrun. The birth root of a filtered fork keeps the fork's selection, which names rows. A fork that never woke wrote no
