@@ -17,7 +17,7 @@ use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
-mod bounded_add;
+pub mod bounded_add;
 mod fence;
 mod unique;
 pub mod write_gate;

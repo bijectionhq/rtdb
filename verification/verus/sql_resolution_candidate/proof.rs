@@ -69,6 +69,24 @@ fn a_fitting_add_is_not_clamped(current: i64, requested: i64, minimum: i64, maxi
     assert(next as int == current as int + requested as int);
 }
 
+// A replay accepts what a clamping add states of itself, whatever the counter held.
+fn a_clamped_add_replays(current: i64, requested: i64, minimum: i64, maximum: i64) {
+    let (_, delta) = bounded_add::clamped(current, requested, minimum, maximum);
+    let accepted = bounded_add::may_apply(false, requested, delta);
+    assert(bounded_add::clamped_delta(current, requested, minimum, maximum) == delta as int);
+    assert(accepted);
+}
+
+// A replay accepts the counter that a refusing add leaves.
+fn a_checked_add_replays(current: i64, delta: i64, minimum: i64, maximum: i64) {
+    if let Some(next) = bounded_add::checked(current, delta, minimum, maximum) {
+        let stated = bounded_add::may_apply(true, delta, delta);
+        let accepted = bounded_add::may_reach(delta, next, minimum, maximum);
+        assert(bounded_add::counter_sum_is_bounded(current, delta, minimum, maximum));
+        assert(stated && accepted);
+    }
+}
+
 }
 
 fn main() {}

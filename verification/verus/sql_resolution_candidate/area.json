@@ -1,5 +1,5 @@
 {
-  "summary": "The typed counter admits exactly the sums within its inclusive bounds, and a clamping add applies all of a request that fits and otherwise exactly what reaches the bound it moves toward.",
+  "summary": "The typed counter admits exactly the sums within its inclusive bounds, and a clamping add applies all of a request that fits and otherwise exactly what reaches the bound it moves toward. A replay accepts what some counter gives, and nothing else.",
   "flags": [
     "--edition=2024",
     "--no-external-by-default"
@@ -13,7 +13,11 @@
     "proof::a_clamped_add_moves_toward_the_request": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::a_clamped_add_never_leaves_its_bounds": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::a_clamped_add_stops_only_at_a_bound": "verification/verus/sql_resolution_candidate/proof.rs",
-    "proof::a_fitting_add_is_not_clamped": "verification/verus/sql_resolution_candidate/proof.rs"
+    "proof::a_fitting_add_is_not_clamped": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::bounded_add::may_apply": "rust/crates/typed/src/judge/bounded_add.rs",
+    "proof::bounded_add::may_reach": "rust/crates/typed/src/judge/bounded_add.rs",
+    "proof::a_clamped_add_replays": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::a_checked_add_replays": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
     "zero_delta_drops_a_bound_carrier": {
@@ -98,6 +102,60 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_record_states_more_than_it_asked": {
+      "defect": "A record states a greater effect than its add asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "0 <= effective && effective <= requested",
+          "replace": "0 <= effective"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "function": "may_apply",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusing_add_states_a_part": {
+      "defect": "An add that is refused where it does not fit states a part of itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": "    if refuses { return effective == requested; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "function": "may_apply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_leaves_an_unreachable_counter": {
+      "defect": "A record leaves a counter that no counter reaches by its add.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "find": " && i64::MIN as i128 <= before && before <= i64::MAX as i128;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "function": "may_reach",
+          "category": "assertion failed"
+        }
+      ]
     }
-  }
+  },
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+  ]
 }

@@ -4,6 +4,7 @@ use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::retry_identity::same_slot;
 use super::*;
+use rtdb_typed::judge::bounded_add;
 use super::licence::{By, Change, licensed};
 
 use crate::transact::erasure_ids as erasures;
@@ -237,8 +238,7 @@ pub(in crate::transact) fn check_record(
                     let add = adds.next().ok_or_else(invalid_record)?;
                     let refuses = spec.overflow == rtdb_index::total::Overflow::Refuse;
                     if add.mutation_ordinal as usize != ordinal
-                        || !(spec.delta.min(0)..=spec.delta.max(0)).contains(&add.effective_delta)
-                        || refuses && add.effective_delta != spec.delta
+                        || !bounded_add::may_apply(refuses, spec.delta, add.effective_delta)
                     {
                         return Err(invalid_record());
                     }
@@ -544,7 +544,7 @@ fn check_condition_adds(
         let adapter::Write::Put { table, row } = write else { return Err(invalid_record()) };
         let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()) };
         if result.effective_delta != add.delta || table != &add.table || row.place != add.place || row.id != add.id
-            || !row.live_at(time.0) || !(add.min..=add.max).contains(next) || next.checked_sub(add.delta).is_none()
+            || !row.live_at(time.0) || !bounded_add::may_reach(add.delta, *next, add.min, add.max)
         {
             return Err(invalid_record());
         }
