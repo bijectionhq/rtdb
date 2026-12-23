@@ -1,1 +1,88 @@
 path	item	status	reason
+rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of logkeeper_proto::member_address its code
+rust/crates/net/src/lib.rs	poll_peer_expiry	shell	polls the expiry of the stream, if there is one; open and deciding: poll (this file)
+rust/crates/net/src/lib.rs	require_member_address	shell	logkeeper_proto::member_address decides; its error gets a code
+rust/crates/net/src/lib.rs	with_guard	shell	keeps a guard with the stream
+rust/crates/net/src/listen.rs	accepted	shell	one atomic load
+rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
+rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
+rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
+rust/crates/net/src/tls/mod.rs	choose	shell	calls the chooser that the caller gave
+rust/crates/net/src/tls/mod.rs	hello	shell	reads the client hello from rustls
+rust/crates/net/src/tls/mod.rs	server_handshake	shell	runs the given handshake and copies the chain, name and protocol that rustls reports; open and deciding: handshake (cell/src/edge/ingress.rs)
+rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through tokio-rustls
+rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
+rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
+rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
+rust/crates/s3/src/blob_store.rs	completed	shell	decodes the token and passes its facts to verify_owned_upload; open and deciding: decode_token (this file), verify_owned_upload (this file)
+rust/crates/s3/src/blob_store.rs	describe_sdk_error	shell	formats the status, code and message of an SDK error
+rust/crates/s3/src/blob_store.rs	get_if_changed	shell	passes the known tag to read_conditional; open and deciding: read_conditional (this file)
+rust/crates/s3/src/blob_store.rs	get_tagged	shell	turns the result of one unconditional read into an option; open and deciding: read_conditional (this file)
+rust/crates/s3/src/blob_store.rs	head	shell	drops the operation from what head_with_operation returns; open and deciding: head_with_operation (this file)
+rust/crates/s3/src/blob_store.rs	map_write_error	shell	logkeeper_net::s3_conditional_busy decides whether the write is retryable; every other error goes to map_multipart_error; open and deciding: map_multipart_error (this file)
+rust/crates/s3/src/blob_store.rs	observe_head	shell	passes the call to head in the foreground context
+rust/crates/s3/src/blob_store.rs	observe_read	shell	passes the call to read_observed in the foreground context; open and deciding: read_observed (this file)
+rust/crates/s3/src/blob_store.rs	open_provider	shell	probes the bucket and hands the store to OpenedProvider::from_probed; open and deciding: open_probed (this file), from_probed (blob/src/spaces.rs)
+rust/crates/s3/src/blob_store.rs	open_retirement	shell	probes the bucket and hands the store to RetirementHandle::new; open and deciding: open_probed (this file)
+rust/crates/s3/src/blob_store.rs	read	shell	drops the version from what read_observed returns; open and deciding: read_observed (this file)
+rust/crates/s3/src/blob_store.rs	sdk_denied	shell	passes the status and the service code to logkeeper_net::s3_denied, which decides
+rust/crates/s3/src/blob_store.rs	sdk_status	shell	reads the status of the raw response
+rust/crates/s3/src/blob_store.rs	sha256_b64	shell	one base64 call over the digest
+rust/crates/s3/src/key_bucket.rs	context	shell	copies the encryption context into the map of the SDK
+rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider
+rust/crates/s3/src/lib.rs	open_retirement	shell	passes the call to blob_store::open_retirement
+rust/crates/s3/src/witness_registers.rs	get	shell	one consistent GetItem; decode_item decides what the item holds; open and deciding: table_name (erase-ledger/src/erase_ledger.rs), decode_item (this file)
+rust/crates/store-fs/src/blob_store.rs	held	shell	takes the shared file lock of a holder, or builds the store from its parts; open and deciding: lock_file (this file), from_probe (blob/src/namespace.rs)
+rust/crates/store-fs/src/blob_store.rs	lock	shell	takes the process mutex and then one exclusive file lock
+rust/crates/store-fs/src/blob_store.rs	open	shell	opens the lock file or probes the root, and passes the result on; open and deciding: open_probed (this file), from_probed (blob/src/spaces.rs), lock_file (this file)
+rust/crates/store-fs/src/blob_store.rs	prepare_stage	shell	writes one stage file and syncs it before it is handed on; open and deciding: write_stage (this file), sync (writer/src/pipeline/writer.rs)
+rust/crates/store-fs/src/durability.rs	link	shell	one link through Disk of the law
+rust/crates/store-fs/src/durability.rs	rename	shell	one rename through Disk of the law
+rust/crates/store-fs/src/durability.rs	sync_directory	shell	opens one directory and passes it to sync_file; open and deciding: sync_file (this file), open_for_sync (store-fs/src/directory_io.rs)
+rust/crates/store-fs/src/durability.rs	sync_entry	shell	passes the parents of a publication to sync_publication_parents and turns its error into an I/O error; open and deciding: sync_publication_parents (this file)
+rust/crates/store-fs/src/durability.rs	synchronize_directory	shell	puts the path into the error of sync_directory
+rust/crates/store-fs/src/member_directory.rs	drop	shell	one closedir call
+rust/crates/store-fs/src/member_directory.rs	identity	shell	reads the device and inode of one metadata call
+rust/crates/store-fs/src/member_directory.rs	name	shell	copies the name of a directory entry; open and deciding: from_vec (keys/src/keyrings.rs)
+rust/crates/store-fs/src/member_directory.rs	open_directory	shell	walks to the directory and has the walk confirm it; open and deciding: walk_directory (this file), confirm (this file)
+rust/crates/store/src/fork_upload/staging.rs	key	shell	passes the child and the attempt to RegisterFamily::key
+rust/crates/store/src/fork_upload/staging.rs	new	shell	builds the family handle and its key prefix; RegisterFamily::prefix checks the components; open and deciding: prefix (store/src/register.rs)
+rust/crates/store/src/fork_upload/staging.rs	obligation	shell	pairs an upload with the key of its attempt
+rust/crates/store/src/fork_upload/staging.rs	observe	shell	one register read
+rust/crates/store/src/fork_upload/staging.rs	observe_identified	shell	one register read
+rust/crates/store/src/fork_upload/staging.rs	prepare	shell	one conditional create; a lost create becomes the pending error
+rust/crates/store/src/fork_upload/staging.rs	start	shell	one compare-and-swap at the tag that prepare returned; a lost swap becomes the pending error; open and deciding: cas (store/src/register.rs)
+rust/crates/store/src/register.rs	cas_update	shell	turns the answer of the caller's step into an update action for update; open and deciding: update (this file)
+rust/crates/store/src/register.rs	create	shell	one conditional create of the register space; open and deciding: register_object_key (this file), check_family (this file)
+rust/crates/store/src/register.rs	decode_envelope	shell	returns the value that decode_envelope_with_id accepts; open and deciding: decode_envelope_with_id (this file)
+rust/crates/store/src/register.rs	encode_envelope	shell	passes a fresh write id to encode_envelope_with_id; open and deciding: fresh (this file)
+rust/crates/store/src/register.rs	encode_envelope_with_id	shell	one serde_json call over the envelope
+rust/crates/store/src/register.rs	from	shell	turns the outcome of one conditional create or replace into a CAS outcome, case for case
+rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the register space; open and deciding: register_object_key (this file)
+rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides
+rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open and deciding: check_family (this file), list (this file)
+rust/crates/store/src/register.rs	or_contended	shell	passes on the outcome of cas_update and turns Contended into its error
+rust/crates/store/src/register.rs	prepare_create	shell	stamps a fresh write id and encodes the envelope after the family check; open and deciding: check_family (this file), fresh (this file)
+rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open and deciding: check_family (this file)
+rust/crates/store/src/register.rs	read	shell	drops the write id from what read_identified returns
+rust/crates/store/src/register.rs	read_identified	shell	one tagged read; decode_envelope_with_id decides whether the bytes are a value of the family; open and deciding: check_family (this file), decode_envelope_with_id (this file)
+rust/crates/store/src/register.rs	read_if_changed	shell	drops the write id from what read_if_changed_identified returns
+rust/crates/store/src/register.rs	read_if_changed_identified	shell	one conditional read; decode_envelope_with_id decides whether changed bytes are a value of the family; open and deciding: check_family (this file), read_tagged (this file), decode_envelope_with_id (this file)
+rust/crates/store/src/register.rs	replace	shell	one conditional replace of the register space; open and deciding: register_object_key (this file)
+rust/crates/store/src/register.rs	replace_observed	shell	passes the observed tag to cas; open and deciding: cas (this file)
+rust/crates/store/src/register.rs	serialize	shell	passes the inner value to serde
+rust/crates/store/src/register.rs	with_read_context	shell	passes the context to ReadContextSource::overlay
+rust/crates/store/src/value_envelope.rs	encode_value	shell	one serde_json call over the envelope
+rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
+rust/crates/wire/src/admission.rs	try_from	shell	passes the version and payload to from_versioned, which decides; open and deciding: from_versioned (value/src/admission.rs)
+rust/crates/wire/src/error_codec.rs	encode_code	shell	builds the anomaly and passes it to encode_anomaly; open and deciding: encode_anomaly (this file)
+rust/crates/wire/src/error_codec.rs	encode_error_bytes	shell	one prost encoding of what encode_anomaly gives; open and deciding: encode_anomaly (this file)
+rust/crates/wire/src/grpc.rs	anomaly	shell	passes the kind and the detail to as_status
+rust/crates/wire/src/grpc.rs	as_status	shell	pairs grpc_code of the kind with the detail
+rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly; open and deciding: encode_anomaly (wire/src/error_codec.rs)
+rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
+rust/crates/wire/src/grpc/pool.rs	set_target	shell	writes the encoded pool target into one metadata entry
+rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
+rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
+rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
+rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message

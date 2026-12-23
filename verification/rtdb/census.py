@@ -722,13 +722,19 @@ def census(repo: Repo):
     if repo.scope.get("mechanical_glue"):
         certify(rows, repo.scope["mechanical_glue"], repo.root, files,
                 [u["prefix"] for u in repo.units if u["tier"] == "trusted"])
+    certified, needed = set(), set()
     for r in rows:
         if r.get("reviewed") is None:
             continue
+        # A review is found by its item, or by "*" for its whole file.
+        entry = next(e for e in ((r["path"], r["name"]), (r["path"], "*")) if e in manual)
         if r["status"] == "glue":
-            stale.append((r["path"], r["name"]))  # certified: the review says nothing more
+            certified.add(entry)
         elif r["status"] == "open":
             r["status"], r["basis"] = "shell", SHELL_BASIS + r["reviewed"]
+            needed.add(entry)
+    # Several functions of a file can share a name: the review stays while one needs it.
+    stale += sorted(certified - needed)
     return rows, stale
 
 
@@ -752,7 +758,12 @@ def scoreboard(name: str, rows, issues=None) -> str:
     by = dict(zip(STATUSES, counts))
     kernel = [r for r in rows if r["tier"] == "kernel"]
     kc, ki, kp = score(tally(kernel))
+    # Two numbers beside the strict one. A reviewed shell is no decision left to prove, so it
+    # leaves the first denominator; the second says how much rests on a review and no proof.
+    deciding = in_scope - by["shell"]
     return (f"{name}: covered {covered}/{in_scope} in scope = {pct:.2f}% "
+            f"[decisions covered {covered}/{deciding} = {100.0 * covered / deciding if deciding else 0.0:.2f}%; "
+            f"shells reviewed {by['shell']}/{in_scope} = {100.0 * by['shell'] / in_scope if in_scope else 0.0:.2f}%] "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
             f"trusted {by['trusted']}, open {by['open']}, reviewed shell {by['shell']}; "
             f"out of scope {by['out-of-scope']}; "

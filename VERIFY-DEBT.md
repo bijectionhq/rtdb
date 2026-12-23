@@ -1192,6 +1192,19 @@ Written, not run (no cargo, no terraform under the owner rule):
 - The certificate, Cell manifest, peer and protobuf contracts are hard cutovers.
   Generated protobuf outputs await regeneration through an authorized build.
 
+## Reviewed shells
+
+The rows with status `shell` in `verification/rtdb/census-classified.tsv` rest on one reading of the source, and on no proof.
+The function carries out or translates the answer of the rule that its reason names, passes a call on, or makes one external call.
+Where the callee that decides is itself open, the reason names it, and the decision is still owed there.
+The callees behind "open and deciding" were found by name in the text of the crate, not by the compiler.
+The order of the calls of a shell rests on the same reading and on tests, which were not run.
+A shell stays in scope and is not covered, so the strict percentage does not count it.
+A row speaks for every open function of its name in the file, and all of them were read.
+A review does not follow later edits: read the row again when its function changes.
+Owed: `python3 verification/rtdb/census.py`, which has not run since the first row.
+It may name a row as stale because `glue.py` certifies the function; delete such a row.
+
 ## RG-833 recovery wiring (lane rg-833-wire)
 
 - Built: no. Nothing below was compiled, run, generated or planned.
