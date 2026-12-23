@@ -222,6 +222,12 @@ fn create_and_alter_table_refuse_the_erasure_attachment_column() {
 }
 
 #[test]
+fn a_primary_key_declaration_names_the_key_every_row_has() {
+    let statement = prepare("CREATE TABLE docs (_id BIGINT PRIMARY KEY, email TEXT)", &Fixture, &PrepareOptions::default()).unwrap().statement;
+    assert!(matches!(statement, Statement::Ddl(rtdb_plan::Ddl::CreateTable { .. })));
+}
+
+#[test]
 fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     let sql = r#"CREATE TABLE docs (_id TEXT, "ExactName" BIGINT, effective TIMESTAMPTZ, tags TEXT[], dynamic)"#;
     let statement = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement;
@@ -240,6 +246,8 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
         "CREATE TABLE docs (v BIGINT, V TEXT)",
         "CREATE TABLE docs (_valid_from TIMESTAMPTZ)",
         "CREATE TABLE docs (v TEXT NOT NULL)",
+        "CREATE TABLE docs (_id BIGINT, email TEXT PRIMARY KEY)",
+        "CREATE TABLE docs (_id BIGINT PRIMARY KEY, email TEXT PRIMARY KEY)",
         "CREATE TABLE docs (v imaginary_type)",
     ] {
         assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");

@@ -30,6 +30,12 @@ It names each lost region whose copies an erase waited for, with the digest of t
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
 
+=== `PRIMARY KEY` on a column other than `_id`
+
+`CREATE TABLE` refuses `PRIMARY KEY` on a column other than `_id`.
+Before, it accepted the clause and dropped it, so two rows could hold one value of that column.
+A table that an earlier build created this way has no such key: look for duplicates before you rely on one.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.

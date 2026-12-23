@@ -472,6 +472,9 @@ impl<'input> StatementBinder<'_, 'input> {
                         if col.nullable == Some(false) {
                             return Err(error("CREATE TABLE does not support NOT NULL column constraints"));
                         }
+                        if col.primary_key && name != "_id" {
+                            return Err(error("CREATE TABLE supports PRIMARY KEY only on _id, which keys every row"));
+                        }
                         if !seen.insert(name.clone()) {
                             return Err(error("CREATE TABLE repeats a column"));
                         }
