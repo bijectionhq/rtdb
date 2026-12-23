@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn delivery_realization_refuses_false_maintained_and_contradictory_completeness_claims() {
         let scan = public_scan("customer");
-        let group = compose_group(
+        let mut group = compose_group(
             &scan,
             GroupSpec {
                 by: vec!["customer".into()],
@@ -1755,6 +1755,8 @@ mod tests {
             },
         )
         .unwrap();
+        // A read of an index alone follows no change, so only a maintained view can certify silence.
+        group.dependency.maintenance = Maintenance::DeltaMaintained;
         let admitted = AdmittedPlan::admit(
             RequestedProperties {
                 multiplicity: Multiplicity::Unique,
@@ -1939,14 +1941,14 @@ mod tests {
 
     #[test]
     fn ranked_join_top_k_maintenance_admits_exact_and_refuses_approximate_or_plain_join() {
-        let right_public = Properties::index_scan(
-            vec!["docId".to_owned()],
-            false,
-            ValidTime::Atemporal,
-            Disclosure::PUBLIC,
-            true,
-            Some(20),
-        );
+        let followed = |leading: &str, disclosure| {
+            let mut scan = Properties::index_scan(
+                vec![leading.to_owned()], false, ValidTime::Atemporal, disclosure, true, Some(20),
+            );
+            scan.dependency.maintenance = Maintenance::DeltaMaintained;
+            scan
+        };
+        let right_public = followed("docId", Disclosure::PUBLIC);
         let join_spec = JoinSpec {
             mode: Mode::Inner,
             right_unique: true,
@@ -1958,7 +1960,7 @@ mod tests {
         };
 
         // Positive: exact text, exact vector, and exact fused left rankings composed with a
-        // plain public right index produce LeftMajorRightIndex + uncalibrated RankedLookahead
+        // followed public right index produce LeftMajorRightIndex + uncalibrated RankedLookahead
         // and pass `can_use_ranked_top_k_maintenance()`.
         for (kind, approx) in [
             (RankOrder::TextBm25, Approximation::Exact),
@@ -1970,6 +1972,14 @@ mod tests {
             assert_eq!(joined.order, Order::LeftMajorRightIndex);
             assert_eq!(joined.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
             assert_eq!(joined.can_use_ranked_top_k_maintenance(), Ok(()));
+
+            // A right index that the view does not follow leaves nothing to maintain.
+            let snapshot = Properties::index_scan(
+                vec!["docId".to_owned()], false, ValidTime::Atemporal, Disclosure::PUBLIC, true, Some(20),
+            );
+            let joined = compose_join(&left, &snapshot, join_spec).unwrap();
+            assert_eq!(joined.dependency.maintenance, Maintenance::SnapshotOnly);
+            assert_eq!(joined.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::UnsupportedRankOrder));
         }
 
         // A cursor across a frozen fusion does not make its legs exact.
@@ -1998,14 +2008,7 @@ mod tests {
 
         // Adverse 2: plain index-to-index streaming equijoin (`DeltaMaintained`, not ranked)
         // stays refused with `UnsupportedRankOrder`.
-        let plain_left = Properties::index_scan(
-            vec!["id".to_owned()],
-            false,
-            ValidTime::Atemporal,
-            Disclosure::PUBLIC,
-            true,
-            Some(20),
-        );
+        let plain_left = followed("id", Disclosure::PUBLIC);
         let plain_joined = compose_join(&plain_left, &right_public, join_spec).unwrap();
         assert_eq!(
             plain_joined.can_use_ranked_top_k_maintenance(),
@@ -2014,14 +2017,7 @@ mod tests {
 
         // Adverse 3: exact left ranking joined with a protected or expiring right partner
         // is refused by disclosure / expiry checks.
-        let right_protected = Properties::index_scan(
-            vec!["docId".to_owned()],
-            false,
-            ValidTime::Atemporal,
-            Disclosure { per_row_admitted: true, ..Disclosure::PUBLIC },
-            true,
-            Some(20),
-        );
+        let right_protected = followed("docId", Disclosure { per_row_admitted: true, ..Disclosure::PUBLIC });
         let exact_left = Properties::ranked(
             RankOrder::TextBm25,
             Approximation::Exact,

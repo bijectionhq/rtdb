@@ -2402,7 +2402,8 @@ mod tests {
             let expected = snapshot_oracle(rows);
             assert_eq!(live.len(), expected.len());
             for (got, want) in live.iter().zip(&expected) {
-                assert_eq!(got.key, want.key);
+                // One group holds rows of two scales here, which no column admits. It shows the scale of a row it met first.
+                assert_eq!(GroupKey::from_values(got.key.clone()), GroupKey::from_values(want.key.clone()));
                 assert_eq!(&got.measures[..4], want.measures.as_slice());
             }
             assert_eq!(rel.checked_retained_bytes(), rel.measure_retained_bytes());

@@ -282,29 +282,7 @@ impl Tuples {
     }
 
     /// The tuples that pass one of [`stages`], in their order. The others' fields are returned, and
-    /// their slots stay charged with the window's allocation.
-    pub fn retain(self, predicate: &TuplePredicate<TupleColumn>, budget: &mut impl Admission) -> Self {
-        if predicate.is_trivial() {
-            return self;
-        }
-        let predicate = predicate.clone().map(&|named: TupleColumn| column(named.relation, &named.field));
-        let mut dropped = 0u64;
-        let mut kept_rows = Vec::with_capacity(self.rows.len());
-        let mut kept_present = Vec::with_capacity(self.present.len());
-        for (row, mask) in self.rows.into_iter().zip(self.present) {
-            if predicate.holds(&|name: &String| row.get(name).unwrap_or(&NULL)) {
-                kept_rows.push(row);
-                kept_present.push(mask);
-            } else {
-                dropped = dropped.saturating_add(fields_bytes(&row) as u64);
-            }
-        }
-        let held = self.held.saturating_sub(dropped);
-        budget.release(dropped);
-        Self { rows: kept_rows, present: kept_present, held }
-    }
-
-    /// Like [`Self::retain`], propagating checked scalar expression errors and releasing the window on refusal.
+    /// their slots stay charged with the window's allocation. A scalar error refuses and releases the window.
     pub fn retain_checked(self, predicate: &TuplePredicate<TupleColumn>, budget: &mut impl Admission) -> Result<Self> {
         if predicate.is_trivial() {
             return Ok(self);
@@ -543,6 +521,7 @@ mod tests {
         query::{
             Group,
             equijoin::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, JoinedRow, Mode, Resume, SIDE_LIMIT, Side, page},
+            tuple_expr::{ScalarExpr, ScalarOp},
             tuple_predicate::{Operand, TuplePredicate},
         },
         read::Admission,
@@ -753,8 +732,11 @@ mod tests {
         let window = Tuples::base(vec![row(&[("a", Value::Int64(1))]), row(&[("a", Value::Int64(2))])], budget).unwrap();
         let held = budget.charged();
         let window = window.extend(1, vec![(0, None), (1, Some(row(&[("x", text("kept"))])))], budget).unwrap();
-        // The unmatched partner reads as null.
-        let window = window.retain(&equals(1, "x", Value::Null), budget);
+        // The unmatched partner reads as null, which no comparison selects.
+        let absent = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::IsNull, args: vec![ScalarExpr::Column(TupleColumn { relation: 1, field: "x".to_owned() })],
+        });
+        let window = window.retain_checked(&absent, budget).unwrap();
         assert_eq!(window.rows(), [row(&[("0.a", Value::Int64(1))])]);
         assert!(budget.charged() < 2 * held);
         window.release(budget);
