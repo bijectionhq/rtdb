@@ -2,7 +2,13 @@
 #![recursion_limit = "256"]
 
 use rtdb_database::feeds::engine_equivalence::{self, Page, Reference};
-use rtdb_typed::{query::Query, submit::{Evidence, Submit}};
+use rtdb_typed::{
+    changes::{ChangeCursor, ChangeLimits, Changes, Selected},
+    interest::Selection,
+    query::Query,
+    recorded_answer::AnswerObservation,
+    submit::{Evidence, Submit},
+};
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use rtdb_value::{
     coord::{TimedCut, Version},
@@ -28,16 +34,26 @@ impl Reference for Embedded {
         self.0.check_structural_epochs(at, expected)
     }
 
-    async fn read(&self, query: &Query, at: Option<u64>, record: bool, max_page_bytes: Option<u64>) -> rtdb_value::error::Result<Page> {
+    async fn read(
+        &self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_page_bytes: Option<u64>,
+    ) -> rtdb_value::error::Result<Page> {
         let options = ReadOptions { max_page_bytes, omit_recorded_answers: !record };
         let mut read = self.0.read_with_options(
-            std::slice::from_ref(query), at, &ReaderScope::Unrestricted, 128 << 20, options, self.cut().system_time, None,
+            std::slice::from_ref(query), at, scope, 128 << 20, options, self.cut().system_time, None,
         ).await.map_err(|refusal| refusal.reason)?;
         Ok(Page {
             cut: read.cut,
             answer: read.result.answers.pop().unwrap().answer,
-            recorded: read.recorded_answers.iter().map(Option::is_some).collect(),
+            recorded: read.recorded_answers.into_iter().map(|held| held.map(AnswerObservation::guard)).collect(),
         })
+    }
+
+    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Vec<(u64, Selected)> {
+        let page = self.0.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), selection, scope).unwrap();
+        let Changes::Page { groups, .. } = page else { panic!("an open feed") };
+        groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| {
+            (group.at.0, Selected { change: event.change, replaced: event.replaced })
+        })).collect()
     }
 }
 
@@ -74,6 +90,26 @@ fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
 #[test]
 fn callers_limited_to_labels_get_one_decision() {
     engine_equivalence::callers_limited_to_labels_get_one_decision::<Embedded>();
+}
+
+#[test]
+fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place() {
+    engine_equivalence::a_folding_total_tells_a_reader_of_labels_nothing_of_another_place::<Embedded>();
+}
+
+#[test]
+fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row() {
+    engine_equivalence::a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row::<Embedded>();
+}
+
+#[test]
+fn a_feed_follows_a_row_through_a_change_of_its_label() {
+    engine_equivalence::a_feed_follows_a_row_through_a_change_of_its_label::<Embedded>();
+}
+
+#[test]
+fn a_unique_claim_tells_nothing_of_a_hidden_holder() {
+    engine_equivalence::a_unique_claim_tells_nothing_of_a_hidden_holder::<Embedded>();
 }
 
 #[test]

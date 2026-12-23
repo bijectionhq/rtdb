@@ -8,8 +8,10 @@ use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, See
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
 use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
 use rtdb_typed::{
+    changes::{ChangeAction, RowChange, Selected},
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
+    interest::{ChangeProjection, Selection},
+    model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
     submit::{Alternative, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
@@ -29,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{AdapterReadEvidence, decode_wire_batch_to_rows};
-use crate::{DatabaseHandle, serving::{CommittedReadOutcome, HostedDatabase}};
+use crate::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}, serving::{CommittedReadOutcome, HostedDatabase}};
 
 const ID: Uuid = Uuid::from_bytes([7; 16]);
 const PLACE: &[u8] = b"one";
@@ -79,14 +81,23 @@ pub trait Reference {
     fn control(&mut self, cut: TimedCut);
     fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence;
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
-    fn read(&self, query: &Query, at: Option<u64>, record: bool, max_bytes: Option<u64>)
+    fn read(&self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_bytes: Option<u64>)
         -> impl Future<Output = Result<Page>>;
+    /// The changes after `after`, each at its position, as `scope` is given them.
+    fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Vec<(u64, Selected)>;
 }
 
 pub struct Page {
     pub cut: TimedCut,
     pub answer: Answer<AdapterRow>,
-    pub recorded: Vec<bool>,
+    /// The guard over each recorded answer.
+    pub recorded: Vec<Option<Guard>>,
+}
+
+/// One answer as a guard of each engine: each seals its own.
+struct HeldAnswer {
+    hosted: Guard,
+    embedded: Guard,
 }
 
 struct InMemoryHostedHarness<R> {
@@ -184,9 +195,28 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         self.submit_as(&DecisionVisibility::unrestricted(), ops, guards, None).await
     }
 
-    /// Decides one submission of one caller on both engines, which must answer alike.
     async fn submit_as(
         &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, alternative: Option<Alternative>,
+    ) -> Evidence {
+        self.decide(visibility, ops, guards.clone(), guards, alternative).await
+    }
+
+    /// Whether the answer that `scope` holds still stands at the head.
+    async fn stands(&mut self, scope: &ReaderScope, held: &HeldAnswer) -> bool {
+        let decided = self.decide(
+            &scope.clone().for_decision(), vec![], vec![held.hosted.clone()], vec![held.embedded.clone()], None,
+        ).await;
+        match decided {
+            Evidence::Validated { .. } => true,
+            Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) => false,
+            decided => panic!("a guard alone holds or fails: {decided:?}"),
+        }
+    }
+
+    /// Decides one submission of one caller on both engines, which must answer alike.
+    async fn decide(
+        &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, embedded: Vec<Guard>,
+        alternative: Option<Alternative>,
     ) -> Evidence {
         self.serial += 1;
         let time = i64::from(self.serial) * 1_000_000;
@@ -210,18 +240,18 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             Err(error) => panic!("submit {} {error:?}", self.serial),
         };
         let captured = self.hosted.applied_head().await.unwrap().unmasked();
-        // An unrecorded conflict leaves no typed entry, but a flush can publish a control at the same time.
+        // A decision that is not recorded leaves no typed entry, but a flush can publish a control at the same time.
         let predecessor = match &actual {
             Evidence::Applied { head, .. } => head.cut.through.0 - 1,
-            Evidence::Unrecorded(_) => captured.cut().basis.position(),
-            Evidence::Refused(_) | Evidence::Validated { .. } => panic!("unexpected submit outcome {actual:?}"),
+            Evidence::Unrecorded(_) | Evidence::Validated { .. } => captured.cut().basis.position(),
+            Evidence::Refused(_) => panic!("unexpected submit outcome {actual:?}"),
         };
         for position in self.embedded.cut().basis.position() + 1..=predecessor {
             let control = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
             self.embedded.control(control);
         }
-        let judged_at = if matches!(actual, Evidence::Unrecorded(_)) { Timestamp(time) } else { decided_at };
-        let expected = self.embedded.submit(&request, visibility, judged_at);
+        let judged_at = if matches!(actual, Evidence::Unrecorded(_) | Evidence::Validated { .. }) { Timestamp(time) } else { decided_at };
+        let expected = self.embedded.submit(&Submit { guards: embedded, ..request }, visibility, judged_at);
         // The hosted digest commits to the encoded log frame, the embedded digest to the judged batch.
         let decision = |mut evidence: Evidence| {
             if let Evidence::Applied { batch_digest, .. } = &mut evidence { *batch_digest = [0; 32]; }
@@ -237,12 +267,24 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     }
 
     async fn page(&self, query: Query, at: Option<u64>, record: bool) -> Result<Answer<AdapterRow>> {
-        let scope = ReaderScope::Unrestricted;
-        let memory = self.embedded.read(&query, at, record, None).await;
+        self.page_as(&ReaderScope::Unrestricted, query, at, record).await.map(|(answer, _)| answer)
+    }
+
+    /// The answer at the head that `scope` reads, and a guard over it.
+    async fn held(&self, scope: &ReaderScope, query: &Query) -> (Answer<AdapterRow>, HeldAnswer) {
+        let (answer, held) = self.page_as(scope, query.clone(), None, true).await.unwrap();
+        (answer, held.expect("a recorded answer"))
+    }
+
+    /// Reads one page of one reader on both engines, which must answer alike.
+    async fn page_as(
+        &self, scope: &ReaderScope, query: Query, at: Option<u64>, record: bool,
+    ) -> Result<(Answer<AdapterRow>, Option<HeldAnswer>)> {
+        let memory = self.embedded.read(&query, at, scope, record, None).await;
         let hosted = self.hosted.adapter_read_columnar_bounded(
-            vec![query], at, AdapterReadEvidence::None, &scope, &CancellationToken::new(), false, None, None, record,
+            vec![query], at, AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, record,
         ).await;
-        let memory = match memory {
+        let mut memory = match memory {
             Ok(read) => read,
             Err(error) => {
                 let Err(refusal) = hosted else { panic!("only embedded refused {:?}", error) };
@@ -256,7 +298,16 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         assert_eq!(memory.recorded.len(), usize::from(record));
         assert_eq!(rows.recorded_answers.len(), memory.recorded.len());
         assert_eq!(rows.recorded_answers.first().is_some_and(Option::is_some), record);
-        assert_eq!(memory.recorded.first().copied().unwrap_or(false), record);
+        assert_eq!(memory.recorded.first().is_some_and(Option::is_some), record);
+        let held = match (rows.recorded_answers.first().cloned().flatten(), memory.recorded.pop().flatten()) {
+            (Some(recorded), Some(embedded)) => {
+                let tokens = self.hosted.read_tokens();
+                let hosted = rows.hold_answer(&tokens, &recorded).await.unwrap().guard();
+                rows.confirm_answers(&tokens).await.unwrap();
+                Some(HeldAnswer { hosted, embedded })
+            }
+            _ => None,
+        };
         let answer = rows.answers.pop().unwrap();
         let actual = match rows.columnar_answers.remove(&0) {
             Some(page) => {
@@ -266,8 +317,70 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             None => answer.answer,
         };
         assert_eq!(actual, memory.answer);
-        Ok(actual)
+        Ok((actual, held))
     }
+
+    /// The changes of the place [`PLACE`] of `def` after `after`, which both engines must give `scope` alike.
+    async fn followed(&self, def: &TableDef, after: u64, scope: &ReaderScope) -> Vec<(u64, Selected)> {
+        use rtdb_value::{ordered::StructFields, place::{place_key_range, split_key}, time::Interval, value::Value as Cell};
+
+        let selection = Selection {
+            table: def.table.clone(), places: [PLACE.to_vec()].into(), families: BTreeSet::new(), filter: None,
+            projection: ChangeProjection::Full,
+        };
+        let request = AdapterChangesRequest {
+            columns: None, table: def.table.table_ref(), ranges: vec![place_key_range(PLACE).unwrap()], pinned_rows: BTreeMap::new(),
+            after, after_event: None, scan_events: None, through: None, scope: scope.clone(),
+        };
+        let AdapterChanges::Touches { touches, times, .. } =
+            self.hosted.adapter_changes(request, &CancellationToken::new()).await.unwrap() else { panic!("an open feed") };
+        let defined = Defined::fresh(def.clone());
+        let mut hosted = Vec::new();
+        // A page drops the touches that show this reader nothing.
+        for touch in touches.iter().filter(|touch| !touch.withheld && (touch.visible || !touch.before.is_empty())) {
+            let row = |valid: Interval, cells: &StructFields<Cell>| -> Row {
+                rtdb_tx::typed::cells::projected_row(&defined, &touch.key, valid, cells, None, |_| Ok(())).unwrap()
+            };
+            let action = match &touch.change {
+                AdapterChange::Put { cells, valid } => ChangeAction::Put(row(*valid, cells)),
+                AdapterChange::Delete => ChangeAction::Delete,
+                change => panic!("a put or a delete: {change:?}"),
+            };
+            let (place, id) = split_key(&touch.key).unwrap();
+            let change = RowChange {
+                table: def.table.clone(), place: place.to_vec(), id: id.to_vec(), action,
+                before: touch.before.iter().map(|(valid, cells)| row(*valid, cells)).collect(),
+            };
+            let selected = change.select_valid(
+                &selection, ValidSelect::All, touch.visible, times[&touch.at].0, Some(def), touch.origin, |row: Row| row,
+            ).unwrap();
+            hosted.extend(selected.map(|selected| (touch.at, selected)));
+        }
+        assert_eq!(hosted, self.embedded.changes(after, &selection, scope));
+        hosted
+    }
+}
+
+fn reader(labels: &[&[u8]]) -> ReaderScope {
+    let labels: BTreeSet<Vec<u8>> = labels.iter().map(|label| label.to_vec()).collect();
+    ReaderScope::scoped(rtdb_value::labels::LabelScope { read: labels.clone(), write: labels })
+}
+
+/// [`define`] with a label in each row, which decides who may read it.
+fn labelled() -> TableDef {
+    let Mutation::Define(mut def) = define(false) else { unreachable!() };
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    def
+}
+
+fn governed(def: TableDef, column: &str) -> Mutation {
+    Mutation::DefineGoverned { def, visibility: rtdb_value::labels::Visibility { column: column.into() } }
+}
+
+fn put_labelled(id: u32, seq: i64, label: &[u8]) -> Mutation {
+    let Mutation::Put { table, mut row } = put(id, seq, None) else { unreachable!() };
+    row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
+    Mutation::Put { table, row }
 }
 
 fn table() -> TableName { TableName::new("app", "records").unwrap() }
@@ -319,7 +432,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
         for max_page_bytes in [0, 1] {
             let query = scan(2, None, false);
             let scope = ReaderScope::Unrestricted;
-            let Err(memory) = pair.embedded.read(&query, None, true, Some(max_page_bytes)).await
+            let Err(memory) = pair.embedded.read(&query, None, &scope, true, Some(max_page_bytes)).await
                 else { panic!("embedded read exceeded its page ceiling") };
             let Err(hosted) = pair.hosted.adapter_read_columnar_bounded(
                 vec![query], None, AdapterReadEvidence::None, &scope, &CancellationToken::new(), false, Some(max_page_bytes), None, true,
@@ -619,6 +732,183 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
     });
 }
 
+/// The total counts what a reader of one place may see, also after it expires, and only a write that it may see ends the answer.
+pub fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place<R: Reference>() {
+    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire, PLACE as BY_PLACE};
+
+    const OTHER: &[u8] = b"two";
+    // Each submission takes one second, and the eighth is the first after this.
+    const SOON: i64 = 7_500_000;
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.expires = true;
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
+        } }];
+        let event = |id, place: &[u8], expires| {
+            let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
+            row.place = place.to_vec();
+            row.expires = Some(Instant::At(expires));
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![governed(def, BY_PLACE)]).await;
+        pair.apply(vec![event(1, PLACE, SOON), event(2, PLACE, SOON), event(3, OTHER, SOON)]).await;
+
+        let mut query = scan(1, None, false);
+        query.predicate.places.insert(OTHER.to_vec());
+        query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
+        let total = |count| Answer::Total { count, sums: vec![] };
+        let one = reader(&[PLACE]);
+        let (answer, held) = pair.held(&one, &query).await;
+        assert_eq!(answer, total(2));
+        pair.apply(vec![event(4, OTHER, SOON)]).await;
+        assert!(pair.stands(&one, &held).await, "a hidden event does not end the answer");
+        pair.apply(vec![event(5, PLACE, SOON)]).await;
+        assert!(!pair.stands(&one, &held).await);
+
+        let (answer, held) = pair.held(&one, &query).await;
+        assert_eq!(answer, total(3));
+        pair.apply(vec![event(6, OTHER, SOON)]).await;
+        assert!(pair.stands(&one, &held).await, "the total keeps what expires");
+        pair.apply(vec![event(7, OTHER, 10 * SOON)]).await;
+        let (every, _) = pair.held(&ReaderScope::Unrestricted, &query).await;
+        assert_eq!((pair.held(&one, &query).await.0, every), (total(3), total(7)));
+    });
+}
+
+/// A guard that could tell of a hidden row is refused whether the row is there or not. Only at a key that the caller writes does the
+/// refusal say that an unreadable row is there, and the write alone says the same.
+pub fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row<R: Reference>() {
+    const OTHER: &[u8] = b"two";
+    const HIDDEN: u32 = 1;
+    const MISSING: u32 = 9;
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        pair.apply(vec![governed(labelled(), "label")]).await;
+        let since = pair.apply(vec![put_labelled(HIDDEN, 10, OTHER), put_labelled(2, 20, PLACE)]).await;
+        let one = reader(&[PLACE]);
+        let caller = one.clone().for_decision();
+        let absent = |id| Guard::Absent { predicate: point(id).predicate };
+        let protected = || Evidence::Unrecorded(Refusal::ProtectedRowUnreadable);
+        for id in [HIDDEN, MISSING] {
+            for guard in [absent(id), Guard::Unchanged { predicate: point(id).predicate, since }] {
+                assert_eq!(pair.submit_as(&caller, vec![], vec![guard.clone()], None).await, protected(), "row {id}: {guard:?}");
+            }
+        }
+        for guards in [vec![], vec![absent(HIDDEN)]] {
+            assert_eq!(pair.submit_as(&caller, vec![put_labelled(HIDDEN, 11, PLACE)], guards, None).await, protected());
+        }
+        let written = pair.submit_as(&caller, vec![put_labelled(MISSING, 90, PLACE)], vec![absent(MISSING)], None).await;
+        assert!(written.applied_primary(), "{written:?}");
+
+        let page = scan(10, None, false);
+        let ids = |answer: Answer<AdapterRow>| {
+            let Answer::Rows { rows, .. } = answer else { panic!("rows") };
+            rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.id.try_into().unwrap())).collect::<Vec<_>>()
+        };
+        let (answer, held) = pair.held(&one, &page).await;
+        assert_eq!(ids(answer), [2, MISSING]);
+        pair.apply(vec![put_labelled(HIDDEN, 11, OTHER), put_labelled(3, 30, OTHER)]).await;
+        assert!(pair.stands(&one, &held).await, "hidden writes do not end the answer");
+        pair.apply(vec![put_labelled(2, 20, OTHER)]).await;
+        assert!(!pair.stands(&one, &held).await, "a row left the answer");
+
+        let (answer, held) = pair.held(&one, &page).await;
+        assert_eq!(ids(answer), [MISSING]);
+        pair.apply(vec![put_labelled(3, 30, PLACE)]).await;
+        assert!(!pair.stands(&one, &held).await, "a row came into the answer");
+        assert_eq!(ids(pair.held(&one, &page).await.0), [3, MISSING]);
+    });
+}
+
+/// A row that loses the label of its reader ends there as a delete, and one that gains it begins as a put. Neither names the image
+/// that the reader may not see.
+pub fn a_feed_follows_a_row_through_a_change_of_its_label<R: Reference>() {
+    use rtdb_typed::changes::Replaced;
+
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let def = labelled();
+        let delete = |id: u32| Mutation::Delete {
+            table: table(), place: PLACE.to_vec(), id: id.to_be_bytes().to_vec(), units: BTreeSet::new(),
+        };
+        let start = pair.apply(vec![governed(def.clone(), "label")]).await;
+        let mut at = Vec::new();
+        for change in [
+            put_labelled(1, 10, PLACE), put_labelled(1, 11, OTHER), put_labelled(1, 12, OTHER), put_labelled(1, 13, PLACE), delete(1),
+            put_labelled(2, 20, OTHER), delete(2),
+        ] {
+            at.push(pair.apply(vec![change]).await);
+        }
+        let whole = vec![
+            (at[0], None, Some(10)), (at[1], Some(10), Some(11)), (at[2], Some(11), Some(12)), (at[3], Some(12), Some(13)),
+            (at[4], Some(13), None), (at[5], None, Some(20)), (at[6], Some(20), None),
+        ];
+        let seq = |row: &Row| {
+            let Value::Int64(seq) = row.columns["seq"] else { panic!("a sequence") };
+            seq
+        };
+        for flushed in [false, true] {
+            if flushed { assert!(pair.writer.flush().await.unwrap().is_some()); }
+            for (scope, expected) in [
+                (reader(&[PLACE]), vec![
+                    (at[0], None, Some(10)), (at[1], Some(10), None), (at[3], None, Some(13)), (at[4], Some(13), None),
+                ]),
+                (reader(&[OTHER]), vec![
+                    (at[1], None, Some(11)), (at[2], Some(11), Some(12)), (at[3], Some(12), None),
+                    (at[5], None, Some(20)), (at[6], Some(20), None),
+                ]),
+                (reader(&[PLACE, OTHER]), whole.clone()),
+                (reader(&[b"three"]), vec![]),
+                (ReaderScope::PublicOnly, vec![]),
+                (ReaderScope::Unrestricted, whole.clone()),
+            ] {
+                let followed = pair.followed(&def, start, &scope).await;
+                let shown = followed.iter().map(|(at, Selected { change, .. })| {
+                    assert!(change.before.len() <= 1);
+                    let put = match &change.action { ChangeAction::Put(row) => Some(seq(row)), _ => None };
+                    (*at, change.before.first().map(seq), put)
+                }).collect::<Vec<_>>();
+                assert_eq!(shown, expected, "{scope:?}, flushed {flushed}");
+                assert!(scope == ReaderScope::Unrestricted || followed.iter().all(|(_, change)| change.replaced == Replaced::NotStated),
+                    "a reader of labels is not told whether it sees every image");
+            }
+        }
+    });
+}
+
+/// A claim over a tuple that a hidden row may hold is refused whether one holds it or not. A tuple that names a label of the
+/// caller is decided by the rows of that label alone.
+pub fn a_unique_claim_tells_nothing_of_a_hidden_holder<R: Reference>() {
+    use rtdb_typed::{model::{IndexDef, IndexKind}, submit::UniqueCondition};
+
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let mut def = labelled();
+        def.indexes = [("by_seq", vec!["seq"]), ("by_label", vec!["label", "seq"])].into_iter().map(|(name, columns)| IndexDef {
+            name: name.into(), kind: IndexKind::Ordered { columns: columns.into_iter().map(str::to_owned).collect() },
+        }).collect();
+        pair.apply(vec![governed(def, "label")]).await;
+        pair.apply(vec![put_labelled(1, 10, OTHER), put_labelled(2, 20, PLACE)]).await;
+        let caller = reader(&[PLACE]).for_decision();
+        let unique = |index: &str, values| Mutation::RequireUnique(UniqueCondition {
+            table: table(), index: index.into(), place: PLACE.to_vec(), values,
+        });
+        let seq = |seq| vec![Value::Int64(seq)];
+        let label = |label: &[u8], seq| vec![Value::Binary(label.to_vec()), Value::Int64(seq)];
+        for (index, values) in [
+            ("by_seq", seq(10)), ("by_seq", seq(20)), ("by_seq", seq(99)), ("by_label", label(OTHER, 10)), ("by_label", label(OTHER, 99)),
+        ] {
+            let answer = pair.submit_as(&caller, vec![unique(index, values.clone())], vec![], None).await;
+            assert_eq!(answer, Evidence::Unrecorded(Refusal::ConstraintAboveWriter), "{index} {values:?}");
+        }
+        let claim = |value| vec![unique("by_label", label(PLACE, value)), put_labelled(3, value, PLACE)];
+        assert_eq!(pair.submit_as(&caller, claim(20), vec![], None).await,
+            Evidence::Unrecorded(Refusal::Duplicate { table: table(), index: "by_label".into(), mutation: Some(0) }));
+        let claimed = pair.submit_as(&caller, claim(10), vec![], None).await;
+        assert!(claimed.applied_primary(), "{claimed:?}");
+    });
+}
+
 pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
     use rtdb_typed::{
         model::{IndexDef, IndexKind, PLACE as BY_PLACE},
@@ -716,7 +1006,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
                 page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
             };
-            let embedded = ranked(pair.embedded.read(&query, None, false, None).await.unwrap().answer);
+            let embedded = ranked(pair.embedded.read(&query, None, &ReaderScope::Unrestricted, false, None).await.unwrap().answer);
             let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
                 vec![query], None, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false, None, None, false,
             ).await.unwrap() else { panic!("unconditional read") };
@@ -918,7 +1208,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
         loop {
             let query = make_query(after.take(), true);
             let scope = ReaderScope::Unrestricted;
-            let memory = pair.embedded.read(&query, Some(cut), false, None).await.unwrap();
+            let memory = pair.embedded.read(&query, Some(cut), &scope, false, None).await.unwrap();
             let CommittedReadOutcome::Read(hosted) = pair.hosted.adapter_read_columnar_bounded(
                 vec![query],
                 Some(cut),
