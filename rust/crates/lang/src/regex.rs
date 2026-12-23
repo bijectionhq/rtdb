@@ -57,7 +57,33 @@ pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool)
     Some(regex)
 }
 
-/// Binary LIKE applies the wildcard substitutions to the hexadecimal text.
+/// SQL LIKE over BINARY: `%` is any number of bytes, `_` is one byte, and every other byte is itself.
+pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
+    let (mut at, mut next) = (0, 0);
+    // The last `%`: where its bytes end so far, and the pattern after it.
+    let mut open: Option<(usize, usize)> = None;
+    while let Some(byte) = input.get(at) {
+        match pattern.get(next) {
+            Some(b'%') => {
+                next += 1;
+                open = Some((at, next));
+            }
+            Some(wanted) if *wanted == b'_' || wanted == byte => {
+                at += 1;
+                next += 1;
+            }
+            _ => {
+                let Some((end, after)) = open else { return false };
+                at = end + 1;
+                next = after;
+                open = Some((at, after));
+            }
+        }
+    }
+    pattern.iter().skip(next).all(|byte| *byte == b'%')
+}
+
+/// XTQL `like` over BINARY applies the wildcard substitutions to the hexadecimal text.
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
     use rtdb_value::ordered_hex::hex_bytes;
 
@@ -359,6 +385,32 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::error::{BusyKind, Kind};
+
+    #[test]
+    fn a_binary_pattern_matches_what_its_definition_matches() {
+        fn defined(input: &[u8], pattern: &[u8]) -> bool {
+            match pattern.split_first() {
+                None => input.is_empty(),
+                Some((b'%', rest)) => (0..=input.len()).any(|taken| defined(&input[taken..], rest)),
+                Some((wanted, rest)) => input.split_first().is_some_and(|(byte, tail)| (*wanted == b'_' || wanted == byte) && defined(tail, rest)),
+            }
+        }
+        fn words(alphabet: &[u8], longest: usize) -> Vec<Vec<u8>> {
+            let mut all = vec![Vec::new()];
+            let mut last = all.clone();
+            for _ in 0..longest {
+                last = last.iter().flat_map(|word| alphabet.iter().map(move |byte| [word.as_slice(), &[*byte]].concat())).collect();
+                all.extend(last.iter().cloned());
+            }
+            all
+        }
+        let inputs = words(&[0, b'%'], 5);
+        for pattern in words(&[0, b'%', b'_'], 5) {
+            for input in &inputs {
+                assert_eq!(bytes_like(input, &pattern), defined(input, &pattern), "{input:?} {pattern:?}");
+            }
+        }
+    }
 
     #[test]
     fn query_patterns_apply_flags_and_admit_compilation() {

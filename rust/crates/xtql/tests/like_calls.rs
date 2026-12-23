@@ -26,6 +26,7 @@ async fn xtql_generic_like_and_ilike_share_native_pattern_and_null_contracts() {
         (r#"(like "a.b" "a.b")"#,V::Bool(true)),
         (r#"(like "axb" "a.b")"#,V::Bool(false)),
         (r#"(ilike "ı" "I")"#,V::Bool(true)),
+        (r#"(like #bytes "1003" #bytes "1253")"#,V::Bool(true)),
         ("(like (cast (/ 1 0) #xt/type :utf8) nil)",V::Null),
         ("(ilike nil (cast (/ 1 0) #xt/type :utf8))",V::Null),
     ] { assert_eq!(project(source).await.unwrap(),expected,"{source}"); }

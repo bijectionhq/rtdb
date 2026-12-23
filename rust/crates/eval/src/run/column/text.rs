@@ -238,7 +238,7 @@ impl ProgramRun<'_> {
                                 .is_match(&text)
                         }
                         (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => {
-                            rtdb_lang::regex::binary_like(&text, &pattern, ctx.allocation)?
+                            rtdb_lang::regex::bytes_like(&text, &pattern)
                         }
                         _ => {
                             return Err(text_mismatch(

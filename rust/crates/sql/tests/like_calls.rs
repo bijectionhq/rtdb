@@ -39,7 +39,15 @@ async fn sql_like_uses_java_pattern_semantics_and_ignores_escape_expressions() {
     }
     assert_eq!(query("SELECT CAST(1/0 AS VARCHAR) LIKE NULL,NULL ILIKE CAST(1/0 AS VARCHAR)",vec![]).await.unwrap(),[vec![V::Null,V::Null]]);
     assert_eq!(query("SELECT CHARACTER_LENGTH('x' LIKE NULL)",vec![]).await.unwrap(),[vec![V::Null]]);
-    assert_eq!(query("SELECT $1 LIKE $2",vec![V::Binary(vec![15]),V::Binary(vec![2,95])]).await.unwrap(),[vec![V::Bool(true)]]);
+    for (input,pattern,matches) in [
+        (vec![0x10,0x03],vec![0x12,0x53],false), (vec![15],vec![2,95],false), (vec![2,15],vec![2,95],true), (vec![2,1,15],vec![2,95],false),
+        (vec![0x25],vec![0x25],true), (vec![],vec![0x25],true), (vec![],vec![95],false), (vec![],vec![],true),
+        (vec![0xff,0,0xfe],vec![0xff,0x25,0xfe],true), (vec![0xff,0,0xfd],vec![0xff,0x25,0xfe],false), (vec![0x0a],vec![95],true),
+    ] {
+        let sides = vec![V::Binary(input),V::Binary(pattern)];
+        assert_eq!(query("SELECT $1 LIKE $2,$1 NOT LIKE $2",sides.clone()).await.unwrap(),[vec![V::Bool(matches),V::Bool(!matches)]],"{sides:?}");
+    }
+    assert_eq!(query("SELECT X'1003' LIKE X'1253',X'100353' LIKE X'102553'",vec![]).await.unwrap(),[vec![V::Bool(false),V::Bool(true)]]);
     assert!(query("SELECT $1 ILIKE $2",vec![V::Binary(vec![15]),V::Binary(vec![2,95])]).await.is_err());
     let context = context();
     for source in ["SELECT 1 LIKE 'x'","SELECT like('x','x')","SELECT ilike('x','x')"] {

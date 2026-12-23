@@ -39,7 +39,8 @@
 -- Equal projected values alone do not equate elapsed time, memory charges or reader obligations.
 
 -- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
--- Binary LIKE applies wildcard substitutions to hexadecimal text.
+-- SQL LIKE over BINARY compares bytes: % stands for any number of bytes, _ for one byte, and every other byte for itself. There is no escape.
+-- XTQL like over BINARY applies the wildcard substitutions to the hexadecimal text.
 -- ILIKE is text-only and matches all four forms of dotted and dotless I.
 -- SQL scalar comparisons coerce text literals to the temporal operand type.
 -- COALESCE joins the non-null types of reachable operands through the first guaranteed non-null operand.

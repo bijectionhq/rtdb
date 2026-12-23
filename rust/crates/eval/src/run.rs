@@ -596,7 +596,7 @@ impl<'a> ProgramRun<'a> {
                                     Some(regex.is_match(text))
                                 }
                                 (Value::Binary(text), Some(Value::Binary(pattern))) if !case_insensitive => {
-                                    Some(rtdb_lang::regex::binary_like(text, pattern, ctx.allocation)?)
+                                    Some(rtdb_lang::regex::bytes_like(text, pattern))
                                 }
                                 _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
                                     "LIKE requires matching text or binary operands")),

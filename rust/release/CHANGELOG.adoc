@@ -291,6 +291,11 @@ Compute again: a column or a key that a statement filled from such a cast. Two i
 `CAST(16777217 AS INTEGER) + CAST(0 AS REAL)` was the `REAL` 16777216, and is 16777217.
 The described type of the result changes from `float4` to `float8`, so a client that binds a column of four bytes must change.
 Compute again: a column that a statement filled from such an expression. It holds a `REAL`, and new rows hold a `DOUBLE`.
+* `LIKE` over `BINARY` compares bytes, where it compared the hexadecimal text.
+`X'1003' LIKE X'1253'` was true and is false, because the text `1253` held the digits `25` of a `%`.
+One `_` stands for one byte, and stood for half a byte.
+An XTQL `like` answers as before.
+Compute again: rows that a statement chose with `LIKE` over a `BINARY` column.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.
