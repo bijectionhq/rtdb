@@ -4037,6 +4037,13 @@ verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writ
 rust/crates/writer/src/pipeline/fences.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
+rust/crates/index/src/derive/claim.rs	run_claim	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/area.json	-	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/area.json	run_claim	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/laws.rs	run_claim	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
+verification/verus/run_claim/proof.rs	run_claim	verus	keep	r-w4-query	RTDB.Read.RunDerivation (claims, unclaimed, an_unrefused_rebuild_owns_each_event_once)	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/area.json	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 verification/verus/settled_run/area.json	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active

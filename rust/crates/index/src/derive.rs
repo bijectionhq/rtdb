@@ -8,6 +8,7 @@ use crate::{
     section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice},
 };
 
+pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod coverage;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

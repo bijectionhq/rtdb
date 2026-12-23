@@ -16,9 +16,13 @@ event of each row in commit order and keeps the entries of the events that the r
 * `a_table_of_replayed_runs`: so the premise `Table.whole` of `OrderedPostings.a_seek_loses_no_row` holds of runs whose
   sections are derived in either way.
 
-The step here is one version at one valid instant, as in `PairedEntries`. Read and not proved here: `derive_file` refuses
-a run with an event that the history lacks, shows twice or shows otherwise, so a run owns the events that it holds, and
-both paths give `derive_event` the image of the same put. The history is the retained one. A merge that drops versions
+* `an_unrefused_rebuild_owns_each_event_once`: a rebuild that `derive_file` does not refuse owns the events that the run
+  holds, each as often as the run holds it.
+
+The step here is one version at one valid instant, as in `PairedEntries`. Read and not proved here: a piece (row version and
+valid start) tells two retained events apart, a fingerprint tells two contents of one event apart, `derive_events` asks
+once about each event of the history, `derive_file` refuses a run that still holds an unclaimed event at the end, and both
+paths give `derive_event` the image of the same put. The history is the retained one. A merge that drops versions
 replays what it keeps (`PairedEntries.a_merge_keeps_every_count`).
 -/
 
@@ -118,6 +122,74 @@ theorem the_runs_share_out_the_entries {State Event Out : Type} (step : State �
     rw [whole]
     exact parts.trans (List.Perm.append_left _ later)
 
+/-! ## The events that a rebuild owns -/
+
+/-- What a rebuild does with one event of the history. -/
+inductive Claim where
+  | owned
+  | elsewhere
+  | refused
+deriving DecidableEq
+
+/-- Rust `derive::claim::claims`, by link area `run_claim`. -/
+def claims (held unclaimed same : Bool) : Claim :=
+  if held then if unclaimed && same then .owned else .refused else .elsewhere
+
+/-- The events of the run that a walk over the history leaves unclaimed, or nothing where the walk is refused. `derive_file`
+starts with all events of the run. -/
+def unclaimed {Event Piece : Type} [DecidableEq Event] [DecidableEq Piece] (piece : Event → Piece) (run : List Event) :
+    List Event → List Event → Option (List Event)
+  | waits, [] => some waits
+  | waits, event :: rest =>
+    match claims (decide (piece event ∈ run.map piece)) (decide (piece event ∈ waits.map piece)) (decide (event ∈ waits)) with
+    | .owned => unclaimed piece run (waits.erase event) rest
+    | .elsewhere => unclaimed piece run waits rest
+    | .refused => none
+
+theorem an_owned_event_waited {held waited same : Bool} (is : claims held waited same = .owned) : same = true := by
+  revert is
+  cases held <;> cases waited <;> cases same <;> decide
+
+theorem an_event_elsewhere_is_not_held {held waited same : Bool} (is : claims held waited same = .elsewhere) :
+    held = false := by
+  revert is
+  cases held <;> cases waited <;> cases same <;> decide
+
+theorem the_owned_and_the_waiting_are_the_run {Event Piece : Type} [DecidableEq Event] [DecidableEq Piece]
+    (piece : Event → Piece) (run : List Event) : ∀ (history waits left : List Event), (∀ event ∈ waits, event ∈ run) →
+      unclaimed piece run waits history = some left →
+        ((history.filter fun event => decide (event ∈ run)) ++ left).Perm waits
+  | [], waits, left, _, ends => by
+    have is : waits = left := Option.some.inj ends
+    rw [is]
+    exact List.Perm.refl left
+  | event :: rest, waits, left, within, ends => by
+    unfold unclaimed at ends
+    cases claim : claims (decide (piece event ∈ run.map piece)) (decide (piece event ∈ waits.map piece))
+        (decide (event ∈ waits)) with
+    | refused => simp [claim] at ends
+    | elsewhere =>
+      simp only [claim] at ends
+      have out : event ∉ run := fun held =>
+        of_decide_eq_false (an_event_elsewhere_is_not_held claim) (List.mem_map_of_mem held)
+      rw [List.filter_cons_of_neg (by simpa using out)]
+      exact the_owned_and_the_waiting_are_the_run piece run rest waits left within ends
+    | owned =>
+      simp only [claim] at ends
+      have here : event ∈ waits := of_decide_eq_true (an_owned_event_waited claim)
+      have later := the_owned_and_the_waiting_are_the_run piece run rest (waits.erase event) left
+        (fun other held => within other (List.mem_of_mem_erase held)) ends
+      rw [List.filter_cons_of_pos (by simpa using within event here), List.cons_append]
+      exact (List.Perm.cons event later).trans (List.perm_cons_erase here).symm
+
+/-- A rebuild that is not refused owns exactly the events that the run holds, each as often as the run holds it. So `owns`
+in `emitted` is membership in the run. -/
+theorem an_unrefused_rebuild_owns_each_event_once {Event Piece : Type} [DecidableEq Event] [DecidableEq Piece]
+    (piece : Event → Piece) (run history : List Event) (whole : unclaimed piece run run history = some []) :
+    (history.filter fun event => decide (event ∈ run)).Perm run := by
+  have all := the_owned_and_the_waiting_are_the_run piece run history run [] (fun _ held => held) whole
+  rwa [List.append_nil] at all
+
 /-! ## The entries of a table -/
 
 variable {Version : Type}
@@ -209,7 +281,11 @@ theorem a_rebuild_without_the_older_events_revives_a_version :
       emitted (write 1) (fun edit => decide (edit.written = 2)) none [⟨2, true⟩] = [(⟨1, 2, true⟩ : Entry Nat)] := by
   constructor <;> rfl
 
+/-- Without the last check a run keeps an event that the history lacks, and its entry is missing. -/
+theorem an_unclaimed_event_is_lost : unclaimed (fun event : Nat => event) [1, 2] [1, 2] [2, 3] = some [1] := by decide
+
 #print axioms a_rebuild_is_the_write
+#print axioms an_unrefused_rebuild_owns_each_event_once
 #print axioms the_runs_share_out_the_entries
 #print axioms a_table_of_replayed_runs
 

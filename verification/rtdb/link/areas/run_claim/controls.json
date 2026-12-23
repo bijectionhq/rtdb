@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_event_is_claimed_twice",
+    "file": "rust/crates/index/src/derive/claim.rs",
+    "find": "    } else if unclaimed && same {",
+    "replace": "    } else if same {",
+    "theorem": "link_claims_spec"
+  }
+]

@@ -1,0 +1,51 @@
+{
+  "summary": "Which events of the retained history a rebuilt run owns. An event that the run holds is owned once or the rebuild is refused, and an event of another run emits nothing.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/index/derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::claims": "rust/crates/index/src/derive/claim.rs",
+    "proof::laws::a_held_event_is_owned_or_refused": "verification/verus/run_claim/laws.rs",
+    "proof::laws::a_claimed_event_is_not_claimed_again": "verification/verus/run_claim/laws.rs",
+    "proof::laws::an_event_of_another_run_is_left": "verification/verus/run_claim/laws.rs"
+  },
+  "controls": {
+    "an_event_is_claimed_twice": {
+      "defect": "The history shows an event twice and the run emits its entries twice, so the version counts twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/claim.rs",
+          "find": "    match (held, unclaimed && same) {",
+          "replace": "    match (held, same) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/claim.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_event_is_left_to_another_run": {
+      "defect": "The history shows an event otherwise than the run, and the rebuilt section lacks its entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/claim.rs",
+          "find": "        (true, false) => Claim::Refused,",
+          "replace": "        (true, false) => Claim::Elsewhere,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/claim.rs",
+          "function": "claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
-use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::VersionId, section::{IndexDelta, Section}};
+use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage, claim::{Claim, claims}}, projection::VersionId, section::{IndexDelta, Section}};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, time::{EventOp, Interval, RowVersion}, timestamp::Timestamp};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
@@ -66,13 +66,19 @@ pub fn derive_file<'a, I: ProjectableImage>(
     let mut derived = derive_events(
         std::slice::from_ref(target), histories.values().flatten(),
         |event| {
-            let Some(slot) = owned.get_mut(&piece(event)) else { return Ok(false); };
-            let original = slot.take().ok_or_else(inconsistent)?;
+            let slot = owned.get_mut(&piece(event));
+            let held = slot.is_some();
+            let original = slot.and_then(Option::take);
             // Recency and physical field order can differ between the file and the history read.
-            if original.retained_history_fingerprint()? != event.retained_history_fingerprint()? {
-                return Err(inconsistent());
+            let same = match original {
+                Some(original) => original.retained_history_fingerprint()? == event.retained_history_fingerprint()?,
+                None => false,
+            };
+            match claims(held, original.is_some(), same) {
+                Claim::Owned => Ok(true),
+                Claim::Elsewhere => Ok(false),
+                Claim::Refused => Err(inconsistent()),
             }
-            Ok(true)
         },
         image,
     )?;
