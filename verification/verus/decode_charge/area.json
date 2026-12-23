@@ -1,0 +1,53 @@
+{
+  "summary": "The memory that decoding a time series block takes is the exact sum, saturating at u64, of its timestamps, and for each column its name, validity, decoded cells and payload, the payload twice where it is decompressed first (of, plus, column, bytes). laws.rs shows that a column's share covers its decoded form in every value type together with the decompressed payload.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::decode_charge::DecodeCharge::of": "rust/crates/format/src/timeseries/decode_charge.rs",
+    "proof::decode_charge::DecodeCharge::plus": "rust/crates/format/src/timeseries/decode_charge.rs",
+    "proof::decode_charge::DecodeCharge::column": "rust/crates/format/src/timeseries/decode_charge.rs",
+    "proof::decode_charge::DecodeCharge::bytes": "rust/crates/format/src/timeseries/decode_charge.rs",
+    "proof::laws::a_decoded_column_is_covered": "verification/verus/decode_charge/laws.rs",
+    "proof::laws::a_charge_covers_each_of_its_columns": "verification/verus/decode_charge/laws.rs"
+  },
+  "controls": {
+    "a_decompressed_payload_is_not_counted": {
+      "defect": "The buffer that a payload is decompressed into is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "let scratch = if packed { raw as u64 } else { 0 };",
+          "replace": "let scratch = if packed { 0 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_that_is_too_large_wraps": {
+      "defect": "A sum past u64 wraps around to a small charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "self.bytes.saturating_add(more)",
+          "replace": "self.bytes.wrapping_add(more)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

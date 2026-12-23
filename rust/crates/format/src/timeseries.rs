@@ -38,11 +38,13 @@ use crate::zone_map::{
     label_mask, salted_unit_tag, unit_mask,
 };
 
+mod decode_charge;
 mod header_rule;
 mod retraction_cut;
 mod value_tag;
 
 pub use value_tag::TimeSeriesValueType;
+use decode_charge::DecodeCharge;
 
 const MAGIC: &[u8; 8] = b"RTDBTS03";
 /// Magic (8), row count (4), column count (2), primary value type (1), block flags (1),
@@ -59,6 +61,8 @@ const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
 const MAX_DECOMPRESSED_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ROARING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RETRACT_DELTAS: usize = 1_048_576;
+/// What a decoded block takes beside its rows.
+const BLOCK_OVERHEAD_BYTES: usize = 256;
 /// A version and the length of a bitmap.
 const MIN_RETRACT_DELTA_BYTES: usize = 9;
 
@@ -1080,7 +1084,7 @@ impl TimeSeriesBlock {
         self.timestamps.len() * std::mem::size_of::<i64>()
             + cols_bytes
             + self.retractions.estimated_memory_bytes()
-            + 256
+            + BLOCK_OVERHEAD_BYTES
     }
 
     #[inline]
@@ -1595,16 +1599,8 @@ impl TimeSeriesBlock {
     /// excess space declared for decompression. Immutable block admission
     /// can retain this to reserve scratch before a later decode.
     pub fn decode_with_payload_size(bytes: &[u8]) -> Result<(Self, u64)> {
-        let parsed = Parsed::of(bytes, None)?;
-        let row_count = parsed.timestamps.len();
-        let mut columns = Vec::with_capacity(parsed.columns.len());
-        for raw_col in parsed.columns {
-            let values = TimeSeriesColumn::decode_raw(raw_col.value_type, row_count, &raw_col.payload)?;
-            columns.push((raw_col.name, values, raw_col.validity));
-        }
-        let mut block = Self::new_bundle(parsed.timestamps, columns)?;
-        block.retractions = parsed.retractions;
-        Ok((block, parsed.payload_bytes))
+        let extents = TimeSeriesExtents::read(bytes)?;
+        Ok((extents.decode()?, extents.payload_bytes()))
     }
 
     /// The live, non-null rows of the primary `Float64` column of `bytes` within inclusive `[t0, t1]`,
@@ -1621,21 +1617,24 @@ impl TimeSeriesBlock {
         if !header.overlaps(t0, t1) {
             return Ok((Vec::new(), Vec::new()));
         }
-        let parsed = Parsed::of(bytes, Some((t0, t1)))?;
-        let mut timestamps = parsed.timestamps;
-        let primary = parsed
+        let extents = TimeSeriesExtents::read(bytes)?;
+        let row_count = header.row_count as usize;
+        let (rows, mut timestamps) = crate::dod::scan(
+            extents.timestamps, Some((t0, t1)), Some((row_count, header.first, header.last)),
+        )?;
+        let primary = extents
             .columns
             .first()
             .ok_or_else(|| invalid("TimeSeriesBlock has no primary column"))?;
-        let lo = parsed.first_row;
-        let mut values = crate::alp::AlpBlock::selected(
-            &primary.payload, header.row_count as usize, lo..lo + timestamps.len(),
-        )?;
+        let validity = primary.validity(row_count)?;
+        let retractions = extents.retractions()?;
+        let lo = rows.start;
+        let mut values = crate::alp::AlpBlock::selected(&primary.payload()?, row_count, lo..lo + timestamps.len())?;
         let mut live = 0;
         for offset in 0..values.len() {
             let idx = lo + offset;
-            let valid = primary.validity.as_ref().is_none_or(|valid| valid.holds(idx));
-            if valid && !parsed.retractions.is_retracted(idx) {
+            let valid = validity.as_ref().is_none_or(|valid| valid.holds(idx));
+            if valid && !retractions.is_retracted(idx) {
                 timestamps[live] = timestamps[offset];
                 values[live] = values[offset];
                 live += 1;
@@ -1694,37 +1693,53 @@ impl TimeSeriesHeader {
     }
 }
 
-struct ParsedColumn<'a> {
-    name: String,
+/// One stored column: its declared lengths and its bytes as they are stored.
+struct ColumnExtent<'a> {
+    name: &'a str,
+    name_len: u16,
     value_type: TimeSeriesValueType,
-    validity: Option<PackedBits>,
-    payload: std::borrow::Cow<'a, [u8]>,
+    validity: Option<&'a [u8]>,
+    /// The length of the payload before compression.
+    raw_len: u32,
+    packed: bool,
+    payload: &'a [u8],
 }
 
-/// The parsed sections of an `RTDBTS03` block with column payloads decompressed (or skipped when `primary_only`).
-struct Parsed<'a> {
-    first_row: usize,
-    payload_bytes: u64,
-    timestamps: Vec<i64>,
-    columns: Vec<ParsedColumn<'a>>,
-    retractions: RetractionBitmap,
+impl<'a> ColumnExtent<'a> {
+    fn validity(&self, rows: usize) -> Result<Option<PackedBits>> {
+        self.validity
+            .map(|bytes| bits_from_le_bytes(bytes, rows)
+                .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap length differs from its rows")))
+            .transpose()
+    }
+
+    fn payload(&self) -> Result<std::borrow::Cow<'a, [u8]>> {
+        if !self.packed { return Ok(std::borrow::Cow::Borrowed(self.payload)); }
+        zstd::bulk::decompress(self.payload, self.raw_len as usize)
+            .map(std::borrow::Cow::Owned)
+            .map_err(|e| invalid(format!("TimeSeriesBlock zstd decompression failed: {e}")))
+    }
 }
 
-impl<'a> Parsed<'a> {
-    fn of(bytes: &'a [u8], range: Option<(i64, i64)>) -> Result<Self> {
-        let primary_only = range.is_some();
+/// The sections of an `RTDBTS03` block, each inside its bytes, before a timestamp is unpacked or a column decompressed.
+///
+/// A reader reserves [`Self::decoding_bytes`] and decodes after that.
+pub struct TimeSeriesExtents<'a> {
+    header: TimeSeriesHeader,
+    timestamps: &'a [u8],
+    columns: Vec<ColumnExtent<'a>>,
+    retractions: Option<&'a [u8]>,
+}
+
+impl<'a> TimeSeriesExtents<'a> {
+    pub fn read(bytes: &'a [u8]) -> Result<Self> {
         let header = TimeSeriesHeader::peek(bytes)?;
-        let row_count = header.row_count as usize;
-        let column_count = header.column_count as usize;
         let mut rest = &bytes[HEADER_LEN..];
-
-        let ts_slice = field::take(&mut rest, header.ts_len as usize)
+        let timestamps = field::take(&mut rest, header.ts_len as usize)
             .ok_or_else(|| invalid("TimeSeriesBlock timestamps truncated"))?;
-        let (rows, timestamps) = crate::dod::scan(ts_slice, range, Some((row_count, header.first, header.last)))?;
 
-        let mut payload_bytes = 0u64;
-        let mut columns = Vec::with_capacity(if primary_only { 1 } else { column_count });
-        for col_idx in 0..column_count {
+        let mut columns = Vec::with_capacity(usize::from(header.column_count));
+        for col_idx in 0..header.column_count {
             let name_len = field::u16_le(&mut rest)
                 .ok_or_else(|| invalid("TimeSeriesBlock column name length truncated"))?;
             if name_len == 0 {
@@ -1745,68 +1760,83 @@ impl<'a> Parsed<'a> {
                 return Err(invalid("Unknown TimeSeriesBlock column flags"));
             }
 
-            let skip_decode = primary_only && col_idx > 0;
             let validity = if (col_flags & COL_FLAG_HAS_VALIDITY) != 0 {
-                let byte_len = row_count.div_ceil(64)
+                let byte_len = (header.row_count as usize).div_ceil(64)
                     .checked_mul(8)
                     .ok_or_else(|| invalid("TimeSeriesBlock validity size overflow"))?;
-                let val_slice = field::take(&mut rest, byte_len)
-                    .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap truncated"))?;
-                if skip_decode {
-                    None
-                } else {
-                    Some(bits_from_le_bytes(val_slice, row_count)
-                        .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap length differs from its rows"))?)
-                }
+                Some(field::take(&mut rest, byte_len)
+                    .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap truncated"))?)
             } else {
                 None
             };
 
-            let uncompressed_len = if (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0 {
+            let packed = (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0;
+            let unpacked_len = if packed {
                 let len = field::u32_le(&mut rest)
-                    .ok_or_else(|| invalid("TimeSeriesBlock uncompressed length truncated"))? as usize;
-                if !count_admits(0, len, MAX_DECOMPRESSED_PAYLOAD_BYTES) {
+                    .ok_or_else(|| invalid("TimeSeriesBlock uncompressed length truncated"))?;
+                if !count_admits(0, len as usize, MAX_DECOMPRESSED_PAYLOAD_BYTES) {
                     return Err(invalid("TimeSeriesBlock decompressed payload exceeds limit"));
                 }
                 Some(len)
             } else {
                 None
             };
-
             let payload_len = field::u32_le(&mut rest)
-                .ok_or_else(|| invalid("TimeSeriesBlock payload length truncated"))? as usize;
-            let payload_slice = field::take(&mut rest, payload_len)
+                .ok_or_else(|| invalid("TimeSeriesBlock payload length truncated"))?;
+            let payload = field::take(&mut rest, payload_len as usize)
                 .ok_or_else(|| invalid("TimeSeriesBlock payload truncated"))?;
-
-            if skip_decode {
-                continue;
-            }
-            payload_bytes = payload_bytes.saturating_add(uncompressed_len.unwrap_or(payload_len) as u64);
-            let payload = match uncompressed_len {
-                Some(uncomp) => std::borrow::Cow::Owned(
-                    zstd::bulk::decompress(payload_slice, uncomp)
-                        .map_err(|e| invalid(format!("TimeSeriesBlock zstd decompression failed: {e}")))?,
-                ),
-                None => std::borrow::Cow::Borrowed(payload_slice),
-            };
-            columns.push(ParsedColumn {
-                name: name.to_owned(),
-                value_type,
-                validity,
-                payload,
-            });
+            let raw_len = unpacked_len.unwrap_or(payload_len);
+            columns.push(ColumnExtent { name, name_len, value_type, validity, raw_len, packed, payload });
         }
 
         let retractions = if (header.flags & BLOCK_FLAG_HAS_RETRACTIONS) != 0 {
-            RetractionBitmap::decode(row_count, &mut rest)?
+            Some(rest)
+        } else if rest.is_empty() {
+            None
         } else {
-            RetractionBitmap::new(row_count)
+            return Err(invalid("Trailing bytes in TimeSeriesBlock"));
         };
+        Ok(Self { header, timestamps, columns, retractions })
+    }
 
+    /// The column payloads before compression, as they are declared.
+    fn payload_bytes(&self) -> u64 {
+        self.columns.iter().fold(0, |total, column| total.saturating_add(u64::from(column.raw_len)))
+    }
+
+    /// The memory that [`Self::decode`] takes, from the declared lengths alone ([`decode_charge`]).
+    pub fn decoding_bytes(&self) -> usize {
+        let rows = self.header.row_count;
+        let block = DecodeCharge::of(rows)
+            .plus((BLOCK_OVERHEAD_BYTES + self.retractions.map_or(0, <[u8]>::len)) as u64);
+        let charge = self.columns.iter().fold(block, |charge, column| {
+            charge.column(column.name_len, rows, column.raw_len, column.validity.is_some(), column.packed)
+        });
+        usize::try_from(charge.bytes()).unwrap_or(usize::MAX)
+    }
+
+    pub fn decode(&self) -> Result<TimeSeriesBlock> {
+        let TimeSeriesHeader { row_count, first, last, .. } = self.header;
+        let rows = row_count as usize;
+        let (_, timestamps) = crate::dod::scan(self.timestamps, None, Some((rows, first, last)))?;
+        let mut columns = Vec::with_capacity(self.columns.len());
+        for column in &self.columns {
+            let values = TimeSeriesColumn::decode_raw(column.value_type, rows, &column.payload()?)?;
+            columns.push((column.name.to_owned(), values, column.validity(rows)?));
+        }
+        let mut block = TimeSeriesBlock::new_bundle(timestamps, columns)?;
+        block.retractions = self.retractions()?;
+        Ok(block)
+    }
+
+    fn retractions(&self) -> Result<RetractionBitmap> {
+        let rows = self.header.row_count as usize;
+        let Some(mut rest) = self.retractions else { return Ok(RetractionBitmap::new(rows)); };
+        let retractions = RetractionBitmap::decode(rows, &mut rest)?;
         if !rest.is_empty() {
             return Err(invalid("Trailing bytes in TimeSeriesBlock"));
         }
-        Ok(Self { first_row: rows.start, timestamps, columns, retractions, payload_bytes })
+        Ok(retractions)
     }
 }
 
@@ -2460,6 +2490,8 @@ mod tests {
         assert_eq!(decoded, block);
         assert_eq!(payload, 65536 + 3 + 1024 + 2);
         assert!(payload > 3 * encoded.len() as u64);
+        let declared = TimeSeriesExtents::read(&encoded).unwrap().decoding_bytes();
+        assert!(declared as u64 >= decoded.estimated_memory_bytes() as u64 + payload, "both copies are counted");
     }
 
     #[test]

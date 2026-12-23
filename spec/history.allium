@@ -426,6 +426,8 @@
 -- A validity bitmap has one bit for each row, and the offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
+-- Loading a persisted block reserves its decompressed payloads and decoded columns from the reader's budget, by the lengths that the block declares, before the first column is decompressed.
+-- A block that does not fit the budget at that moment is refused as over budget, and the same block loads where there is room.
 -- An inline transaction block binds its creation version and exact stored bytes, and must decode to the canonical sample columns and matching summaries.
 -- Recover the slot chains and uncompressed column extents from that admitted block without relying on reproducing a compressor output.
 -- An `RTDBTS03` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps, so a range read skips a block outside its range from its 36-byte header alone.

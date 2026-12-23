@@ -19,7 +19,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
     timeseries::{
-        CutRetractionDelta, RoaringBitmap, TimeSeriesBlock, TimeSeriesValue, VersionedRetractions,
+        CutRetractionDelta, RoaringBitmap, TimeSeriesBlock, TimeSeriesExtents, TimeSeriesValue, VersionedRetractions,
     },
     zone_map::{
         PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
@@ -126,25 +126,31 @@ impl PersistedTimeSeriesBlock {
     }
 
     /// Loads and decodes the immutable `RTDBTS03` block without mutating its retractions in place.
+    /// The declared lengths are reserved before the first column is decompressed, and the decoded block keeps its own.
     pub async fn load_raw(
         &self,
         storage: &Arc<BufferPool>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
         let key = match &self.source {
-            BlockSource::Inline(bytes) => {
-                let block = TimeSeriesBlock::decode(bytes)?;
-                let reservation = memory.reserve(block.estimated_memory_bytes())?;
-                return Ok((block, reservation));
-            }
+            BlockSource::Inline(bytes) => return Self::decode_within(bytes, memory),
             BlockSource::Object(key) => key,
         };
         storage.record_batch_requested();
         let lease = storage
             .scan_known_range(key, self.encoded_bytes, 0..self.encoded_bytes, memory)
             .await?;
-        let block = TimeSeriesBlock::decode(lease.as_slice())?;
-        let reservation = memory.reserve(block.estimated_memory_bytes())?;
+        Self::decode_within(lease.as_slice(), memory)
+    }
+
+    fn decode_within(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
+        let extents = TimeSeriesExtents::read(bytes)?;
+        let mut reservation = memory.reserve(extents.decoding_bytes())?;
+        let block = extents.decode()?;
+        let held = block.estimated_memory_bytes();
+        if let Some(own) = Arc::get_mut(&mut reservation) {
+            if held <= own.bytes() { own.shrink_to(held)?; } else { own.grow_to(held)?; }
+        }
         Ok((block, reservation))
     }
 
@@ -2154,6 +2160,25 @@ mod tests {
                 .unwrap();
         }
         (store, storage, MemoryBudget::new(16 << 20))
+    }
+
+    #[tokio::test]
+    async fn a_block_is_funded_from_its_declared_lengths_before_it_is_decompressed() {
+        let cell = vec![7; 1 << 20];
+        let block = TimeSeriesBlock::from_bytes(vec![1], std::slice::from_ref(&cell)).unwrap();
+        let (store, storage, memory) = persist(std::slice::from_ref(&block)).await;
+        let entry = &store.blocks()[0];
+        assert!(entry.encoded_bytes < 1 << 16);
+
+        let room_for_one_copy = MemoryBudget::new((1 << 20) + (1 << 19));
+        let refused = entry.load_raw(&storage, &room_for_one_copy).await.unwrap_err();
+        assert!(refused.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+        assert_eq!(room_for_one_copy.used_bytes(), 0);
+
+        let (loaded, charge) = entry.load_raw(&storage, &memory).await.unwrap();
+        assert_eq!(loaded, block);
+        assert!(memory.peak_bytes() >= 2 << 20);
+        assert_eq!(charge.bytes(), block.estimated_memory_bytes());
     }
 
     #[tokio::test]
