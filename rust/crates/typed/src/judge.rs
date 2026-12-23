@@ -1848,9 +1848,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
                     .ok_or(Refusal::CounterBound { mutation })?;
-                if let Some(column) = governed {
-                    judged.require_write_label(row.visibility_label(column))?;
-                }
+                judged.require_row_write(governed, &row)?;
                 unclosed(view, &closing, &row.units, mutation)?;
                 let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {
                     return Err(Refusal::CounterType { mutation });
