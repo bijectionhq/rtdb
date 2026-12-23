@@ -205,6 +205,7 @@ pub fn classify(effect: OutcomeEffect, retry: Retry, prior_unknown: bool, interr
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Fate {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == turn_spec(self),
@@ -219,6 +220,7 @@ impl Fate {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Audience {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == withholds_spec(self, private),
@@ -231,6 +233,7 @@ impl Audience {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Standing {
     /// Marks a send before its first poll: dropping an outstanding send runs no reply handler.
     #[cfg_attr(verus_keep_ghost, verus_spec(prior => ensures
@@ -273,6 +276,7 @@ impl Standing {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Outcome<T, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

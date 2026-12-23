@@ -26,6 +26,7 @@ impl ByteSum {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands_for(bytes as nat)))]
     pub fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }

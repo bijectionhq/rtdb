@@ -9,6 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DAY: i64 = 86_400_000_000_000;
 
 /// How far the end lies from the start in each field of the calendar.

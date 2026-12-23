@@ -65,6 +65,7 @@ pub struct Limit {
     pub after_ns: u64,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WriteState {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

@@ -14,6 +14,7 @@
 use vstd::prelude::*;
 
 /// No later row is linked. A row never gets this number.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const END: u32 = u32::MAX;
 
 #[derive(Clone, Copy)]

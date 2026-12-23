@@ -14,6 +14,7 @@
 use vstd::prelude::*;
 
 /// The slots of a new table.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const FIRST_SIZE: usize = 64;
 
 /// Cells by hash. A `C` with a value that no cell has costs no room for a free slot.
