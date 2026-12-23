@@ -308,6 +308,11 @@ rule ReadTotal {
 -- Replay refuses an identity that no known build gave to a maintained index, one index under two identities, and numbers of its own identity that do not continue what is held.
 -- An erase of typed rows that no checkpoint counts makes each build count the place under its own identity, and the record keeps no numbers.
 -- So replay leaves out what a later record of another build moves or corrects there, and holds no checkpoint of that place under either identity.
+-- Replay of a lineage mask does the same, so a mask that another build recorded over such a place never stops it.
+-- Numbers of a typed index that is no longer declared are left out the same way, whatever identity they name, because no write reads them again.
+-- A root of an older build can count a place under two identities, because that build did not know this one and left its numbers behind.
+-- The next write to the table forgets what is held under this build's identity then, and counts the rows of each place again.
+-- Until that write, a ranking at such a place reads the numbers that were left behind.
 -- Retained reads select the latest publication of each axis at or before their pinned cut.
 -- Restore keeps images through its surviving cap and derives the live corpus again before the first successor update.
 -- Installing a root that admits the epoch schema requires its authenticated checkpoint section.

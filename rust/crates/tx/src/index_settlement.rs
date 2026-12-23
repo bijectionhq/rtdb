@@ -174,6 +174,9 @@ mod tests {
         live::TransactionBuffer,
         sections::{SqlTextWriteProjections, TextEraseSources, TextWriteProjections},
     };
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_index::projection::VersionId;
+    use rtdb_text_epochs::epochs::SourceErase;
     use rtdb_format::{
         derived::IndexDeclaration,
         event::{StoredEvent, StoredOperation},
@@ -187,13 +190,14 @@ mod tests {
         id::{Iid, TableRef},
         ordered::StructFields,
         position::{TransactionKey, TxId},
+        schema::Schema,
         time::Interval,
         timestamp::Timestamp,
         value::Value as Stored,
     };
 
     use super::*;
-    use crate::typed::cells;
+    use crate::typed::{cells, derive::TextIndexes};
 
     #[test]
     fn settle_write_composes_typed_and_sql_index_derivation_at_one_predecessor() -> Result<()> {
@@ -393,6 +397,49 @@ mod tests {
             assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE);
             assert_eq!(refused.context.get("index").and_then(|index| index.as_str()), Some(name));
         }
+
+        // A root of an older build counts a place under its own name and left the numbers of this build behind.
+        let mut left_behind = base.meta.advance(now)?;
+        for (own, other, place) in [(&typed_target.key, &typed_other, &b"home"[..]), (&sql_target.key, &sql_other, &b""[..])] {
+            for name in [own, other] {
+                left_behind.install_text_epochs(name.clone(), place.to_vec(), meta.text_epochs(own, place).unwrap().clone());
+            }
+        }
+        let (mut typed_again, mut sql_again) = (TextWriteProjections::new(), SqlTextWriteProjections::new());
+        settle_write(&write, now.basis.position(), &histories, &base, &mut left_behind, None, TextPublication::Author {
+            writes: &mut typed_again, sql: &mut sql_again, erases: &mut TextEraseSources::new(),
+        }, None)?;
+        assert_eq!((&typed_again, &sql_again), (&typed_writes, &sql_writes), "each place is counted from its rows again");
+        assert!(left_behind.text_epochs(&typed_other, b"home").is_none() && left_behind.text_epochs(&sql_other, b"").is_none());
+
+        // A lineage mask of another build corrects numbers that this one never saw.
+        let definitions = BTreeMap::from([(defined.def.table.clone(), defined.clone())]);
+        let mut held = meta.admit_schemas(
+            SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &rtdb_fold_persisted::catalog::roots::base_inventory(),
+        )?;
+        let indexes = TextIndexes::of(&definitions, &held, now.system_time.0);
+        let mask = TimedCut { basis: Cut::new([1; 16], now.basis.position() + 1), system_time: now.system_time };
+        let corrects = |name: &SectionKey, place: &[u8]| {
+            let at = (name.clone(), place.to_vec());
+            let version = VersionId { iid: [1; 16], system_from: before.system_time.0, version: before.basis.position(), ordinal: 0 };
+            TextEraseCorrections::from_transitions(mask, BTreeMap::from([(at.clone(), BTreeMap::new())]),
+                BTreeMap::from([(at, SourceErase { retired: [version].into(), changes: BTreeMap::new() })]))
+        };
+        let foreign = corrects(&typed_other, b"home")?;
+        let erases = [([9; 16], 7)];
+        assert!(held.with_corrected_lineage_mask(mask.basis.version(), &erases, foreign.clone()).is_err());
+        for own in [corrects(&typed_target.key, b"elsewhere")?, corrects(&sql_target.key, b"elsewhere")?] {
+            assert_eq!(indexes.foldable(&mut held, &own)?, own, "this build's own numbers are never left out");
+        }
+        let left = indexes.foldable(&mut held, &foreign)?;
+        assert!(!left.has_sources() && held.text_epochs(&typed_target.key, b"home").is_none());
+        let masked = held.with_corrected_lineage_mask(mask.basis.version(), &erases, left)?;
+        assert_eq!(masked.applied_erase_mask([9; 16]), Some(7));
+
+        // The index is not declared any more, so no name tells what is held of it.
+        let mut dropped = meta.clone();
+        let left = TextIndexes::default().foldable(&mut dropped, &foreign)?;
+        assert!(!left.has_sources() && dropped.text_epochs(&typed_target.key, b"home").is_none());
         Ok(())
     }
 }

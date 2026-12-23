@@ -361,6 +361,13 @@ impl DbHead {
             || masks.inherited_through(|ancestor| self.erasure().applied_erase_mask(ancestor))
     }
 
+    /// Whether some place is counted under both `left` and `right`.
+    pub fn counts_text_place_under_both(&self, left: &SectionKey, right: &SectionKey) -> bool {
+        let images = &self.index.text_epochs.images;
+        images.range((left.clone(), Vec::new())..).take_while(|((held, _), _)| held == left)
+            .any(|((_, place), _)| images.contains_key(&(right.clone(), place.clone())))
+    }
+
     /// Forgets the statistics of a text projection that the record at this head begins to maintain ([`TextEpochs::begin`]).
     pub fn begin_text_statistics(&mut self, key: &SectionKey) {
         self.index_mut().text_epochs.begin(key);

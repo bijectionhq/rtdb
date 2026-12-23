@@ -152,6 +152,8 @@ enum CensusTransition {
     Lineage {
         census: rtdb_fold_persisted::census::CensusFold,
         series: rtdb_fold_persisted::history::InstantSeriesManifest,
+        /// Read only where the mask corrects text statistics that are not held here.
+        text: crate::typed::derive::TextIndexes,
     },
 }
 
@@ -1886,7 +1888,9 @@ impl Committed {
                 let census = head.load_lineage_mask_census(snapshot, &masks).await?;
                 let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
                 let series = head.meta.instant_series().close_at(version, &closed)?;
-                CensusTransition::Lineage { census, series }
+                let evidence = sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
+                let text = self.transactions.text_index_names(&self.buffers, evidence.as_ref()).await?;
+                CensusTransition::Lineage { census, series, text }
             }
             _ => return Err(invalid("A census snapshot must accompany one control transition")),
         };
@@ -1915,11 +1919,14 @@ impl Committed {
         &mut self, version: Version, erases: &[([u8; 16], u64)],
         correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>,
     ) -> Result<()> {
-        let CensusTransition::Lineage { census, series } = self.take_prepared_fold(version)? else {
+        let CensusTransition::Lineage { census, series, text } = self.take_prepared_fold(version)? else {
             return Err(invalid("The prepared census has no lineage projection"));
         };
         let head = self.transactions.head().clone();
         let head = if let Some(evidence) = correction {
+            let mut held = (**head.meta).clone();
+            let evidence = text.foldable(&mut held, &evidence)?;
+            let head = head.with_meta(Arc::new(held));
             let meta = head.meta.with_corrected_lineage_mask(version, erases, evidence)?.with_census_fold(census);
             head.with_meta(Arc::new(meta))
         } else {

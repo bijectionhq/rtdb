@@ -1634,6 +1634,24 @@ impl TransactState {
         Ok(())
     }
 
+    /// The names of the typed text indexes at this head, for a control record whose `evidence` corrects numbers that are not
+    /// held here. Any other record needs none.
+    pub(crate) async fn text_index_names(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, evidence: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    ) -> Result<crate::typed::derive::TextIndexes> {
+        use crate::typed::{cells, derive};
+
+        let meta = &self.head.meta;
+        if evidence.is_none_or(|evidence| derive::unheld_corrections(meta, evidence).next().is_none()) { return Ok(Default::default()); }
+        let registry = cells::definitions();
+        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        let reads = prefetch(self.head(), buffers, &BTreeSet::from([whole_table(&registry)]), self.head.cut(), &mut admission).await?;
+        let definitions = derive::registry_definitions(
+            reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
+        )?;
+        Ok(derive::TextIndexes::of(&definitions, meta, self.head.cut().system_time.0))
+    }
+
     fn index_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
         tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, definition)| definition)
             .or_else(|| self.head.meta.table(table))
@@ -1739,6 +1757,7 @@ impl TransactState {
                             })
                             && !text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
                             && (begun.contains(&target.key)
+                                || derive::name_left_behind(&self.head.meta, &target.key, &target.projection)
                                 || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())))
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);

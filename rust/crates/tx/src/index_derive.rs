@@ -15,7 +15,7 @@ use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionI
 use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, keep_only_name, key_terms, labelled_corpus_deltas, recorded_name, statistics_label};
+use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label};
 use crate::record_effect::Effect;
 
 const HOME: &[u8] = b"";
@@ -36,7 +36,7 @@ pub(crate) fn needs_epoch_rows(
             // A record of another build carries the index under that build's name, and nothing is counted for this build's.
             if text_writes.is_some_and(|updates| recorded_name(&target.key, &target.projection, updates.sql_projections())
                 .is_some_and(|name| name != target.key || updates.covers_sql(&name, place))) { continue; }
-            if begun.contains(&target.key) || meta.current_text_checkpoint(&target.key, place, visibility)
+            if begun.contains(&target.key) || name_left_behind(meta, &target.key, &target.projection) || meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
                 return Ok(true);
@@ -107,6 +107,11 @@ pub(crate) fn derive_write<'a>(
         for target in text {
             let name = recorded.and_then(|updates| recorded_name(&target.key, &target.projection, updates));
             let carried = recorded.zip(name).and_then(|(updates, name)| updates.get(&name).map(|places| (name, places)));
+            let only_seeds = carried.as_ref().is_none_or(|(name, places)| *name != target.key
+                || places.values().all(|edit| matches!(edit, SqlTextWriteEdit::Initialize(_))));
+            if author_forgot(&target.key, only_seeds, text_erase) {
+                forget_name_left_behind(meta, &target.key, &target.projection);
+            }
             if let Some((name, places)) = &carried {
                 keep_only_name(meta, &target.key, &target.projection, name);
                 consumed.insert(name.clone());
