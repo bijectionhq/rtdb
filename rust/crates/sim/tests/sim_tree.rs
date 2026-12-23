@@ -50,8 +50,8 @@ use rtdb_effects::{
         BranchLineage, BranchStep, EdgeBitmap, ExtremityTracker, FRONTIER_CORPUS_VERSION,
         FaultMutation, FrontierCorpus, FrontierRecord, METRIC_MAX_BRANCH_DEPTH,
         METRIC_MAX_PENDING_WAL_TAIL, METRIC_MAX_RETRIES, METRIC_MAX_SIMDISK_CRASHES,
-        METRIC_MAX_SKEW_MICROS, METRIC_MAX_UNCOLLECTED_TOMBSTONES, sancov_is_compiled,
-        sancov_reset, sancov_snapshot_into, shrink_lineage,
+        METRIC_MAX_SKEW_MICROS, METRIC_MAX_UNCOLLECTED_TOMBSTONES, SemanticHasher, StateDeduper,
+        log2_bucket, sancov_is_compiled, sancov_reset, sancov_snapshot_into, shrink_lineage,
     },
 };
 use rtdb_host::{
@@ -1079,6 +1079,41 @@ impl DistributedUniverse {
             + self.corrupt_checks.min(2) * 2
     }
 
+    /// Canonical 64-bit semantic state hash over abstract distributed cluster topology and fault
+    /// state — completely independent of pointer addresses, raw row values, or wall timestamps.
+    fn semantic_state_hash(&self) -> u64 {
+        let mut h = SemanticHasher::new();
+        let (latest_ver, _) = self.oracle.latest_committed();
+        let disk_stats = self.cell.keepers().disk_stats();
+        h.write_u64(log2_bucket(latest_ver));
+        h.write_u64(log2_bucket(self.next_key.max(0) as u64));
+        h.write_u64(u64::from(self.active_features));
+        h.write_u64(u64::from(self.precursor_mask()));
+        h.write_u64(
+            log2_bucket(u64::from(self.failover_count))
+                | (log2_bucket(u64::from(self.keeper_crashes)) << 6)
+                | (log2_bucket(u64::from(self.lose_ack_settled)) << 12)
+                | (log2_bucket(u64::from(self.skew_fences)) << 18)
+                | (log2_bucket(u64::from(self.erasure_cycles)) << 24)
+                | (log2_bucket(u64::from(self.corrupt_checks)) << 30),
+        );
+        h.write_u64(
+            log2_bucket(self.erased_ephemeral_keys.len() as u64)
+                | (log2_bucket(self.oracle.in_doubt_values.len() as u64) << 8)
+                | (log2_bucket(self.pending_wal_peak.max(0) as u64) << 16)
+                | (log2_bucket(self.max_skew_micros.max(0) as u64) << 24)
+                | (log2_bucket(self.max_retries.max(0) as u64) << 32)
+                | (log2_bucket(self.typed_shadow.cut().basis.position()) << 40),
+        );
+        h.write_u64(
+            log2_bucket(disk_stats.crashes)
+                | (log2_bucket(disk_stats.torn_wal_submissions) << 8)
+                | (log2_bucket(disk_stats.pending_dir_ops_dropped) << 16)
+                | (log2_bucket(disk_stats.write_faults + disk_stats.sync_faults) << 24),
+        );
+        h.finish()
+    }
+
     fn state_hash(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         h = fnv_mix(h, self.step_count as u64);
@@ -1777,6 +1812,7 @@ impl DistributedUniverse {
 
 struct DistFrontierEntry {
     universe: DistributedUniverse,
+    semantic_hash: u64,
     feature_mask: u32,
     precursor_mask: u32,
     progress: u32,
@@ -1792,10 +1828,14 @@ fn dist_frontier_score_fields(
     progress: u32,
     tree_depth: u32,
     novelty_bonus: f64,
+    state_weight: f64,
     visits: u32,
     freq: &[u64; DIST_FEATURE_COUNT],
 ) -> f64 {
-    let mut score = (progress as f64) * 0.25 + novelty_bonus * 0.30 + (tree_depth as f64) * 1.1;
+    let mut score = (progress as f64) * 0.25
+        + novelty_bonus * 0.30
+        + state_weight * 0.75
+        + (tree_depth as f64) * 1.1;
     for (idx, &count) in freq.iter().enumerate() {
         let bit = 1u32 << idx;
         if (feature_mask & bit) != 0 {
@@ -1806,16 +1846,22 @@ fn dist_frontier_score_fields(
             score += 4.0 / ((count + 1) as f64);
         }
     }
-    score / (1.0 + 1.25 * (visits as f64))
+    let dedup_factor = 0.25 + 0.75 * state_weight;
+    (score * dedup_factor) / (1.0 + 1.25 * (visits as f64))
 }
 
-fn dist_frontier_score(entry: &DistFrontierEntry, freq: &[u64; DIST_FEATURE_COUNT]) -> f64 {
+fn dist_frontier_score(
+    entry: &DistFrontierEntry,
+    freq: &[u64; DIST_FEATURE_COUNT],
+    deduper: &StateDeduper,
+) -> f64 {
     dist_frontier_score_fields(
         entry.feature_mask,
         entry.precursor_mask,
         entry.progress,
         entry.tree_depth,
         entry.novelty_bonus,
+        deduper.weight_for(entry.semantic_hash),
         entry.visits,
         freq,
     )
@@ -1871,6 +1917,9 @@ struct DistRunStats {
     covered_edges: usize,
     covered_buckets: usize,
     edge_digest: u64,
+    unique_semantic_states: u64,
+    suppressed_duplicate_states: u64,
+    state_deduper_digest: u64,
     extremity_watermarks: BTreeMap<String, i64>,
     disk_stats: SimDiskStats,
     buggify_fires: u64,
@@ -1902,6 +1951,7 @@ fn run_distributed_linear_search(master_seed: u64, budget_bursts: usize) -> Dist
     let mut freq = [0u64; DIST_FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
+    let mut state_deduper = StateDeduper::new();
     let mut disk_totals = SimDiskStats::default();
     let buggify_sweep = BuggifySweepStats::new();
     let mut bursts_done = 0usize;
@@ -1911,6 +1961,7 @@ fn run_distributed_linear_search(master_seed: u64, budget_bursts: usize) -> Dist
     while bursts_done < budget_bursts {
         let root_seed = fnv_mix(master_seed, traj + 1);
         let mut u = DistributedUniverse::bootstrap(root_seed);
+        let _ = state_deduper.observe(u.semantic_state_hash());
         let run_len = 2.min(budget_bursts - bursts_done);
         for local in 0..run_len {
             let step_seed = fnv_mix(root_seed ^ 0x114e_a700, local as u64 + 1);
@@ -1924,6 +1975,7 @@ fn run_distributed_linear_search(master_seed: u64, budget_bursts: usize) -> Dist
             record_dist_features(&mut freq, sf);
             let _ = global_edges.merge_and_score(&branch_edges);
             let _ = record_dist_extremities(&mut extremities, &step_u, 1, &ds);
+            let _ = state_deduper.observe(step_u.semantic_state_hash());
             disk_totals.add(&ds);
             buggify_sweep.merge(&report);
             state_hash = fnv_mix(state_hash, step_u.state_hash());
@@ -1946,6 +1998,9 @@ fn run_distributed_linear_search(master_seed: u64, budget_bursts: usize) -> Dist
         covered_edges: global_edges.covered_edges(),
         covered_buckets: global_edges.covered_buckets(),
         edge_digest: global_edges.digest(),
+        unique_semantic_states: state_deduper.unique_states(),
+        suppressed_duplicate_states: state_deduper.suppressed_duplicates(),
+        state_deduper_digest: state_deduper.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
         disk_stats: disk_totals,
         buggify_fires: buggify_sweep.total_fires(),
@@ -1964,6 +2019,7 @@ fn run_distributed_cow_tree(
     let mut freq = [0u64; DIST_FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
+    let mut state_deduper = StateDeduper::new();
     let mut disk_totals = SimDiskStats::default();
     let buggify_sweep = BuggifySweepStats::new();
     let mut frontier: Vec<DistFrontierEntry> = Vec::with_capacity(MAX_FRONTIER);
@@ -1987,7 +2043,10 @@ fn run_distributed_cow_tree(
 
     // Phase 1: Bootstrap ONE root distributed cluster mid-run checkpoint (Depth 0).
     let root_universe = DistributedUniverse::bootstrap(root_seed);
+    let root_semantic_hash = root_universe.semantic_state_hash();
+    let _ = state_deduper.observe(root_semantic_hash);
     frontier.push(DistFrontierEntry {
+        semantic_hash: root_semantic_hash,
         feature_mask: 0,
         precursor_mask: root_universe.precursor_mask(),
         progress: root_universe.stage_progress(),
@@ -2007,8 +2066,8 @@ fn run_distributed_cow_tree(
             .enumerate()
             .filter(|(_, e)| e.tree_depth < max_depth && e.visits < 3)
             .max_by(|(_, a), (_, b)| {
-                let sa = dist_frontier_score(a, &freq);
-                let sb = dist_frontier_score(b, &freq);
+                let sa = dist_frontier_score(a, &freq, &state_deduper);
+                let sb = dist_frontier_score(b, &freq, &state_deduper);
                 sa.total_cmp(&sb)
                     .then_with(|| a.tree_depth.cmp(&b.tree_depth))
                     .then_with(|| a.visits.cmp(&b.visits).reverse())
@@ -2019,7 +2078,10 @@ fn run_distributed_cow_tree(
             // Re-seed if all existing frontier nodes are saturated.
             let next_root_seed = fnv_mix(master_seed ^ 0x5eed_9999, wave + 1);
             let next_root = DistributedUniverse::bootstrap(next_root_seed);
+            let next_semantic_hash = next_root.semantic_state_hash();
+            let _ = state_deduper.observe(next_semantic_hash);
             frontier.push(DistFrontierEntry {
+                semantic_hash: next_semantic_hash,
                 feature_mask: 0,
                 precursor_mask: next_root.precursor_mask(),
                 progress: next_root.stage_progress(),
@@ -2072,6 +2134,8 @@ fn run_distributed_cow_tree(
             let hit_new = record_dist_features(&mut freq, step_features);
             let edge_nov = global_edges.merge_and_score(&branch_edges);
             let ext_nov = record_dist_extremities(&mut extremities, &child, child_depth, &ds);
+            let child_semantic_hash = child.semantic_state_hash();
+            let state_nov = state_deduper.observe(child_semantic_hash);
             disk_totals.add(&ds);
             buggify_sweep.merge(&report);
             state_hash = fnv_mix(state_hash, child.state_hash());
@@ -2088,9 +2152,13 @@ fn run_distributed_cow_tree(
                 || gained_precursor
                 || gained_progress
                 || edge_nov.is_novel()
-                || ext_nov > 0.0;
+                || ext_nov > 0.0
+                || state_nov.is_new;
 
-            if discovered_novelty && child_depth <= max_depth {
+            if discovered_novelty
+                && child_depth <= max_depth
+                && (!state_nov.skip_frontier || hit_new)
+            {
                 let child_lineage = parent_lineage.extend(BranchStep {
                     depth: child_depth,
                     step_offset: parent_step,
@@ -2101,11 +2169,12 @@ fn run_distributed_cow_tree(
                 let progress = child.stage_progress();
                 new_children.push(DistFrontierEntry {
                     universe: child,
+                    semantic_hash: child_semantic_hash,
                     feature_mask,
                     precursor_mask: child_precursors,
                     progress,
                     tree_depth: child_depth,
-                    novelty_bonus: edge_nov.score + ext_nov,
+                    novelty_bonus: edge_nov.score + ext_nov + state_nov.weight,
                     lineage: child_lineage,
                     visits: 0,
                 });
@@ -2116,18 +2185,19 @@ fn run_distributed_cow_tree(
             if frontier.len() < MAX_FRONTIER {
                 frontier.push(entry);
             } else {
-                let candidate_score = dist_frontier_score(&entry, &freq);
+                let candidate_score = dist_frontier_score(&entry, &freq, &state_deduper);
                 let worst_idx = frontier
                     .iter()
                     .enumerate()
                     .min_by(|(_, a), (_, b)| {
-                        dist_frontier_score(a, &freq)
-                            .total_cmp(&dist_frontier_score(b, &freq))
+                        dist_frontier_score(a, &freq, &state_deduper)
+                            .total_cmp(&dist_frontier_score(b, &freq, &state_deduper))
                             .then_with(|| a.tree_depth.cmp(&b.tree_depth))
                     })
                     .map(|(i, _)| i)
                     .unwrap();
-                if candidate_score > dist_frontier_score(&frontier[worst_idx], &freq)
+                if candidate_score
+                    > dist_frontier_score(&frontier[worst_idx], &freq, &state_deduper)
                     || entry.tree_depth > frontier[worst_idx].tree_depth
                 {
                     frontier[worst_idx] = entry;
@@ -2149,7 +2219,8 @@ fn run_distributed_cow_tree(
         .map(|entry| FrontierRecord {
             suite: "sim_tree".into(),
             depth: entry.tree_depth,
-            rarity_score_milli: (dist_frontier_score(entry, &freq).max(0.0) * 1000.0) as u64,
+            rarity_score_milli: (dist_frontier_score(entry, &freq, &state_deduper).max(0.0)
+                * 1000.0) as u64,
             feature_mask: u64::from(entry.feature_mask),
             edge_count: global_edges.covered_edges() as u64,
             lineage: entry.lineage.clone(),
@@ -2193,6 +2264,9 @@ fn run_distributed_cow_tree(
             covered_edges: global_edges.covered_edges(),
             covered_buckets: global_edges.covered_buckets(),
             edge_digest: global_edges.digest(),
+            unique_semantic_states: state_deduper.unique_states(),
+            suppressed_duplicate_states: state_deduper.suppressed_duplicates(),
+            state_deduper_digest: state_deduper.digest(),
             extremity_watermarks: extremities.max_watermarks().clone(),
             disk_stats: disk_totals,
             buggify_fires: buggify_sweep.total_fires(),
@@ -2217,12 +2291,19 @@ fn distributed_cow_multiverse_replays_bit_for_bit_identically() {
     assert_eq!(run_a.max_depth_reached, run_b.max_depth_reached);
     assert_eq!(run_a.depth_histogram, run_b.depth_histogram);
     assert_eq!(run_a.disk_stats, run_b.disk_stats);
+    assert_eq!(run_a.unique_semantic_states, run_b.unique_semantic_states);
+    assert_eq!(
+        run_a.suppressed_duplicate_states,
+        run_b.suppressed_duplicate_states
+    );
+    assert_eq!(run_a.state_deduper_digest, run_b.state_deduper_digest);
+    assert!(run_a.unique_semantic_states > 0);
     if !sancov_is_compiled() {
         assert_eq!(run_a.edge_digest, run_b.edge_digest);
     }
 
     eprintln!(
-        "sim_tree determinism verified: seed={seed:#018x} bursts={} cow_forks={} (mean={:.1}us median={:.1}us) max_depth={} hist={:?} unique={}/{} rare_hits={} edges={} buckets={} hash={:#018x}",
+        "sim_tree determinism verified: seed={seed:#018x} bursts={} cow_forks={} (mean={:.1}us median={:.1}us) max_depth={} hist={:?} unique={}/{} rare_hits={} edges={} buckets={} unique_semantic_states={} suppressed_duplicate_states={} hash={:#018x}",
         run_a.bursts,
         run_a.cow_forks,
         run_a.mean_fork_us(),
@@ -2234,6 +2315,8 @@ fn distributed_cow_multiverse_replays_bit_for_bit_identically() {
         run_a.rare_compound_hits(),
         run_a.covered_edges,
         run_a.covered_buckets,
+        run_a.unique_semantic_states,
+        run_a.suppressed_duplicate_states,
         run_a.final_state_hash,
     );
 }
@@ -2259,7 +2342,7 @@ fn distributed_cow_multiverse_beats_linear_search_on_compound_faults() {
         run_distributed_cow_tree(master_seed, budget, max_depth, frontier_env_path.as_deref());
 
     eprintln!(
-        "sim_tree Linear: bursts={} wall={:.2}s unique={}/{} rare_hits={} max_depth={} edges={} buckets={}",
+        "sim_tree Linear: bursts={} wall={:.2}s unique={}/{} rare_hits={} max_depth={} edges={} buckets={} unique_semantic_states={} suppressed_duplicate_states={}",
         lin.bursts,
         lin.wall_dur.as_secs_f64(),
         lin.unique_features(),
@@ -2268,9 +2351,11 @@ fn distributed_cow_multiverse_beats_linear_search_on_compound_faults() {
         lin.max_depth_reached,
         lin.covered_edges,
         lin.covered_buckets,
+        lin.unique_semantic_states,
+        lin.suppressed_duplicate_states,
     );
     eprintln!(
-        "sim_tree CoW Multiverse: bursts={} cow_forks={} (mean={:.1}us median={:.1}us) wall={:.2}s unique={}/{} rare_hits={} max_depth={} hist={:?} edges={} buckets={} sancov={}",
+        "sim_tree CoW Multiverse: bursts={} cow_forks={} (mean={:.1}us median={:.1}us) wall={:.2}s unique={}/{} rare_hits={} max_depth={} hist={:?} edges={} buckets={} unique_semantic_states={} suppressed_duplicate_states={} sancov={}",
         tree.bursts,
         tree.cow_forks,
         tree.mean_fork_us(),
@@ -2283,6 +2368,8 @@ fn distributed_cow_multiverse_beats_linear_search_on_compound_faults() {
         tree.depth_histogram,
         tree.covered_edges,
         tree.covered_buckets,
+        tree.unique_semantic_states,
+        tree.suppressed_duplicate_states,
         sancov_is_compiled(),
     );
     eprintln!("sim_tree Extremities: {:?}", tree.extremity_watermarks);
@@ -2435,6 +2522,8 @@ fn sim_tree_seeded_fleet_sweep() {
     let mut total_cow_forks = 0usize;
     let mut max_depth_overall = 0u32;
     let mut max_edges_overall = 0usize;
+    let mut total_unique_semantic_states = 0u64;
+    let mut total_suppressed_duplicate_states = 0u64;
 
     for &seed in &seeds {
         let (stats, buggify) =
@@ -2442,6 +2531,8 @@ fn sim_tree_seeded_fleet_sweep() {
         total_cow_forks += stats.cow_forks;
         max_depth_overall = max_depth_overall.max(stats.max_depth_reached);
         max_edges_overall = max_edges_overall.max(stats.covered_edges);
+        total_unique_semantic_states += stats.unique_semantic_states;
+        total_suppressed_duplicate_states += stats.suppressed_duplicate_states;
         disk_totals.add(&stats.disk_stats);
         for (site, s) in buggify.snapshot() {
             let report = BuggifyReport {
@@ -2505,6 +2596,8 @@ fn sim_tree_seeded_fleet_sweep() {
             "cow_forks": total_cow_forks,
             "max_depth_reached": max_depth_overall,
             "edge_coverage": max_edges_overall,
+            "unique_semantic_states": total_unique_semantic_states,
+            "suppressed_duplicate_states": total_suppressed_duplicate_states,
             "sancov_compiled": sancov_is_compiled(),
             "sometimes_hits": sometimes_map,
             "coverage_min_seeds": 1,

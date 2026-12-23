@@ -10,8 +10,8 @@ use std::{
 use rtdb_effects::guidance::{
     BranchLineage, BranchStep, EdgeBitmap, ExtremityTracker, FaultMutation, FrontierCorpus,
     FrontierRecord, METRIC_MAX_BRANCH_DEPTH, METRIC_MAX_PINNED_CUTS, METRIC_MAX_RETRIES,
-    METRIC_MAX_UNCOLLECTED_TOMBSTONES, sancov_is_compiled, sancov_reset, sancov_snapshot_into,
-    shrink_lineage,
+    METRIC_MAX_UNCOLLECTED_TOMBSTONES, SemanticHasher, StateDeduper, StateNovelty, log2_bucket,
+    sancov_is_compiled, sancov_reset, sancov_snapshot_into, shrink_lineage,
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
 use rtdb_typed::{
@@ -774,6 +774,76 @@ impl Universe {
             .map(|s| s.oracle.diverged_writes.min(2))
             .sum::<u32>();
         p
+    }
+
+    /// Canonical 64-bit semantic state hash over abstract engine topology and lifecycle state
+    /// (active branch count/depth bucket, pinned-cut count bucket, uncollected-tombstone bucket,
+    /// live-row count bucket, erasure/purge flags, history-span bucket) — completely independent
+    /// of pointer addresses, branch IDs, retry counters, wall clocks, or raw payload bytes.
+    fn semantic_state_hash(&self) -> u64 {
+        let mut h = SemanticHasher::new();
+        let active_branches = self.branches.len() as u64;
+        let max_depth = self
+            .branches
+            .iter()
+            .map(|s| u64::from(s.oracle.depth_in_lineage))
+            .max()
+            .unwrap_or(0);
+        h.write_u64(active_branches | (log2_bucket(max_depth) << 4));
+        h.write_u64(u64::from(self.precursor_mask()));
+        h.write_bool(self.fired_divergence_compound);
+
+        let mut branch_sigs: Vec<u64> = Vec::with_capacity(self.branches.len());
+        for (idx, slot) in self.branches.iter().enumerate() {
+            let o = &slot.oracle;
+            let truth = o.head_truth();
+            let live_notes: u64 = truth
+                .notes
+                .values()
+                .map(|tl| tl.visible_slice_count(o.closed_mask) as u64)
+                .sum();
+            let live_ledger: u64 = truth
+                .ledger
+                .values()
+                .map(|tl| tl.visible_slice_count(o.closed_mask) as u64)
+                .sum();
+            let uncollected_tombstones = u64::from(o.closed_mask.count_ones())
+                + (o.pending_ancestral_erases.len() as u64)
+                + u64::from(o.purged_ancestral_units.count_ones());
+            let history_span = o.head.saturating_sub(o.floor);
+
+            let flags = u64::from(idx == 0)
+                | (u64::from(o.closed_mask != 0) << 1)
+                | (u64::from(!o.pending_ancestral_erases.is_empty()) << 2)
+                | (u64::from(o.purged_ancestral_units != 0) << 3)
+                | (u64::from(o.forked_from_historical_cut) << 4)
+                | (u64::from(o.erased_after_fork) << 5)
+                | (u64::from(o.pin_clamped_once) << 6)
+                | (u64::from(o.observed_unpinned_cut.is_some()) << 7)
+                | (u64::from(o.pin_released_for_reclaim.is_some()) << 8)
+                | (u64::from(o.pin_waterfall_stage & 0x3) << 9)
+                | (u64::from(o.lifecycle_stage.min(7)) << 11)
+                | (u64::from(o.linked_parent.is_some()) << 14)
+                | (u64::from(!o.live_children_births.is_empty()) << 15);
+
+            let mut bh = SemanticHasher::new();
+            bh.write_u64(flags);
+            bh.write_u64(log2_bucket(u64::from(o.depth_in_lineage)));
+            bh.write_u64(log2_bucket(o.pins.len() as u64));
+            bh.write_u64(log2_bucket(uncollected_tombstones));
+            bh.write_u64(log2_bucket(live_notes + live_ledger));
+            bh.write_u64(log2_bucket(history_span));
+            bh.write_u64(log2_bucket(u64::from(o.diverged_writes)));
+            branch_sigs.push(bh.finish());
+        }
+        // Keep root first and sort child branch signatures so slot permutations collapse.
+        if branch_sigs.len() > 2 {
+            branch_sigs[1..].sort_unstable();
+        }
+        for sig in branch_sigs {
+            h.write_u64(sig);
+        }
+        h.finish()
     }
 
     fn state_hash(&self) -> u64 {
@@ -2444,6 +2514,7 @@ fn canonicalize_row(row: Row) -> CanonicalRow {
 
 struct FrontierEntry {
     universe: Universe,
+    semantic_hash: u64,
     feature_mask: u32,
     precursor_mask: u32,
     progress: u32,
@@ -2541,10 +2612,11 @@ fn frontier_score_fields(
     progress: u32,
     tree_depth: u32,
     novelty_bonus: f64,
+    state_weight: f64,
     visits: u32,
     freq: &[u64; FEATURE_COUNT],
 ) -> f64 {
-    let mut score = (progress as f64) * 0.08 + novelty_bonus * 0.35;
+    let mut score = (progress as f64) * 0.08 + novelty_bonus * 0.35 + state_weight * 0.75;
     // Encourage recursive tree climbing across depths 1 -> 4+ while keeping novelty primary.
     score += (tree_depth as f64) * 0.45;
     for (idx, &count) in freq.iter().enumerate() {
@@ -2557,16 +2629,22 @@ fn frontier_score_fields(
             score += 4.5 / ((count + 1) as f64);
         }
     }
-    score / (1.0 + 1.25 * (visits as f64))
+    let dedup_factor = 0.25 + 0.75 * state_weight;
+    (score * dedup_factor) / (1.0 + 1.25 * (visits as f64))
 }
 
-fn frontier_score(entry: &FrontierEntry, freq: &[u64; FEATURE_COUNT]) -> f64 {
+fn frontier_score(
+    entry: &FrontierEntry,
+    freq: &[u64; FEATURE_COUNT],
+    deduper: &StateDeduper,
+) -> f64 {
     frontier_score_fields(
         entry.feature_mask,
         entry.precursor_mask,
         entry.progress,
         entry.tree_depth,
         entry.novelty_bonus,
+        deduper.weight_for(entry.semantic_hash),
         entry.visits,
         freq,
     )
@@ -2587,6 +2665,9 @@ struct RunStats {
     covered_edges: usize,
     covered_buckets: usize,
     edge_digest: u64,
+    unique_semantic_states: u64,
+    suppressed_duplicate_states: u64,
+    state_deduper_digest: u64,
     extremity_watermarks: BTreeMap<String, i64>,
 }
 
@@ -2626,6 +2707,9 @@ fn record_features(freq: &mut [u64; FEATURE_COUNT], mask: u32) -> bool {
 fn maybe_insert_frontier(
     frontier: &mut Vec<FrontierEntry>,
     universe: &Universe,
+    semantic_hash: u64,
+    state_nov: StateNovelty,
+    deduper: &StateDeduper,
     step_features: u32,
     hit_new: bool,
     tree_depth: u32,
@@ -2640,10 +2724,16 @@ fn maybe_insert_frontier(
     if universe.step_depth > MAX_FRONTIER_DEPTH || tree_depth > max_tree_depth {
         return;
     }
+    // Suppress structurally-identical duplicate frontiers once past `max_visits_per_state`
+    // (unless a brand-new coverage feature fired or this unlocks a deeper frontier tier).
+    let has_deeper_slot = frontier.iter().all(|e| e.tree_depth < tree_depth);
+    if state_nov.skip_frontier && !hit_new && !has_deeper_slot {
+        return;
+    }
     let mask = universe.active_features | step_features;
     let precursor_mask = universe.precursor_mask();
     let progress = universe.stage_progress();
-    if mask == 0 && precursor_mask == 0 && novelty_bonus <= 0.0 {
+    if mask == 0 && precursor_mask == 0 && novelty_bonus <= 0.0 && !state_nov.is_new {
         return;
     }
     let candidate_score = frontier_score_fields(
@@ -2652,16 +2742,16 @@ fn maybe_insert_frontier(
         progress,
         tree_depth,
         novelty_bonus,
+        state_nov.weight,
         0,
         freq,
     );
-    let has_deeper_slot = frontier.iter().all(|e| e.tree_depth < tree_depth);
     let should_insert = if hit_new || has_deeper_slot || frontier.len() < MAX_FRONTIER {
         true
     } else {
         let min_existing = frontier
             .iter()
-            .map(|e| frontier_score(e, freq))
+            .map(|e| frontier_score(e, freq, deduper))
             .fold(f64::INFINITY, f64::min);
         candidate_score > min_existing * 1.01
     };
@@ -2683,6 +2773,7 @@ fn maybe_insert_frontier(
         precursor_mask,
         progress,
         universe: snap,
+        semantic_hash,
         feature_mask: mask,
         visits: 0,
     };
@@ -2718,8 +2809,8 @@ fn maybe_insert_frontier(
                 let pa = is_unique_rare_holder(a);
                 let pb = is_unique_rare_holder(b);
                 pa.cmp(&pb).then_with(|| {
-                    let sa = frontier_score(a, freq);
-                    let sb = frontier_score(b, freq);
+                    let sa = frontier_score(a, freq, deduper);
+                    let sb = frontier_score(b, freq, deduper);
                     sa.total_cmp(&sb).then_with(|| b.step_depth.cmp(&a.step_depth))
                 })
             })
@@ -2734,6 +2825,7 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
     let mut freq = [0u64; FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
+    let mut state_deduper = StateDeduper::new();
     let mut steps_done = 0usize;
     let mut trajectories = 0usize;
     let mut state_hash = 0xcbf2_9ce4_8422_2325u64;
@@ -2758,6 +2850,7 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
             let cur_loc = universe_location_id(&universe, 0, step_features);
             branch_edges.record_transition(prev_loc, cur_loc);
             prev_loc = cur_loc;
+            let _ = state_deduper.observe(universe.semantic_state_hash());
             steps_done += 1;
             if (local_step + 1) % CHILD_BURST_STEPS == 0 {
                 universe.verify_all_invariants(&mut rng);
@@ -2784,6 +2877,9 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
         covered_edges: global_edges.covered_edges(),
         covered_buckets: global_edges.covered_buckets(),
         edge_digest: global_edges.digest(),
+        unique_semantic_states: state_deduper.unique_states(),
+        suppressed_duplicate_states: state_deduper.suppressed_duplicates(),
+        state_deduper_digest: state_deduper.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
     }
 }
@@ -2798,6 +2894,7 @@ fn run_cow_tree_explorer_with_options(
     let mut freq = [0u64; FEATURE_COUNT];
     let mut global_edges = EdgeBitmap::new();
     let mut extremities = ExtremityTracker::new();
+    let mut state_deduper = StateDeduper::new();
     let mut frontier: Vec<FrontierEntry> = Vec::with_capacity(MAX_FRONTIER);
     let mut steps_done = 0usize;
     let mut branches_explored = 0usize;
@@ -2852,6 +2949,8 @@ fn run_cow_tree_explorer_with_options(
         universe.verify_all_invariants(&mut rng);
         let edge_nov = global_edges.merge_and_score(&branch_edges);
         let ext_nov = record_universe_extremities(&mut extremities, &universe, rec.depth.min(max_tree_depth));
+        let semantic_hash = universe.semantic_state_hash();
+        let state_nov = state_deduper.observe(semantic_hash);
         state_hash = fnv_mix(state_hash, universe.state_hash());
         branches_explored += 1;
         let clamped_depth = rec.depth.min(max_tree_depth);
@@ -2860,6 +2959,9 @@ fn run_cow_tree_explorer_with_options(
         maybe_insert_frontier(
             &mut frontier,
             &universe,
+            semantic_hash,
+            state_nov,
+            &state_deduper,
             features_acc,
             hit_new || edge_nov.is_novel() || ext_nov > 0.0,
             clamped_depth,
@@ -2899,13 +3001,18 @@ fn run_cow_tree_explorer_with_options(
             let cur_loc = universe_location_id(&universe, 0, step_features);
             branch_edges.record_transition(prev_loc, cur_loc);
             prev_loc = cur_loc;
+            let semantic_hash = universe.semantic_state_hash();
+            let state_nov = state_deduper.observe(semantic_hash);
             steps_done += 1;
-            if step_features != 0 || (local_step + 1) % 10 == 0 {
+            if step_features != 0 || state_nov.is_new || (local_step + 1) % 10 == 0 {
                 let edge_nov = global_edges.merge_and_score(&branch_edges);
                 let ext_nov = record_universe_extremities(&mut extremities, &universe, 0);
                 maybe_insert_frontier(
                     &mut frontier,
                     &universe,
+                    semantic_hash,
+                    state_nov,
+                    &state_deduper,
                     step_features,
                     hit_new || edge_nov.is_novel() || ext_nov > 0.0,
                     0,
@@ -2939,8 +3046,8 @@ fn run_cow_tree_explorer_with_options(
             .enumerate()
             .filter(|(_, e)| e.tree_depth < max_tree_depth && e.visits < 4)
             .max_by(|(_, a), (_, b)| {
-                let sa = frontier_score(a, &freq);
-                let sb = frontier_score(b, &freq);
+                let sa = frontier_score(a, &freq, &state_deduper);
+                let sb = frontier_score(b, &freq, &state_deduper);
                 sa.total_cmp(&sb)
                     .then_with(|| a.visits.cmp(&b.visits).reverse())
                     .then_with(|| a.tree_depth.cmp(&b.tree_depth))
@@ -2962,13 +3069,18 @@ fn run_cow_tree_explorer_with_options(
                 let cur_loc = universe_location_id(&universe, 0, sf);
                 branch_edges.record_transition(prev_loc, cur_loc);
                 prev_loc = cur_loc;
+                let semantic_hash = universe.semantic_state_hash();
+                let state_nov = state_deduper.observe(semantic_hash);
                 steps_done += 1;
-                if sf != 0 {
+                if sf != 0 || state_nov.is_new {
                     let edge_nov = global_edges.merge_and_score(&branch_edges);
                     let ext_nov = record_universe_extremities(&mut extremities, &universe, 0);
                     maybe_insert_frontier(
                         &mut frontier,
                         &universe,
+                        semantic_hash,
+                        state_nov,
+                        &state_deduper,
                         sf,
                         hit_new || edge_nov.is_novel() || ext_nov > 0.0,
                         0,
@@ -3036,6 +3148,13 @@ fn run_cow_tree_explorer_with_options(
 
             let mut best_child_features = 0u32;
             let mut child_hit_new = false;
+            let mut last_semantic_hash = child.semantic_state_hash();
+            let mut last_state_nov = StateNovelty {
+                is_new: false,
+                visit_count: 1,
+                weight: 1.0,
+                skip_frontier: false,
+            };
             for _ in 0..burst {
                 let sf = child.step(&mut rng, profile);
                 let is_new = record_features(&mut freq, sf);
@@ -3044,6 +3163,8 @@ fn run_cow_tree_explorer_with_options(
                 let cur_loc = universe_location_id(&child, mutation.tag(), sf);
                 branch_edges.record_transition(prev_loc, cur_loc);
                 prev_loc = cur_loc;
+                last_semantic_hash = child.semantic_state_hash();
+                last_state_nov = state_deduper.observe(last_semantic_hash);
                 steps_done += 1;
             }
 
@@ -3066,7 +3187,8 @@ fn run_cow_tree_explorer_with_options(
                 || gained_precursor
                 || gained_progress
                 || edge_nov.is_novel()
-                || ext_nov > 0.0;
+                || ext_nov > 0.0
+                || last_state_nov.is_new;
 
             if discovered_novelty && child_depth <= max_tree_depth {
                 let child_lineage = parent_lineage.extend(BranchStep {
@@ -3078,6 +3200,9 @@ fn run_cow_tree_explorer_with_options(
                 maybe_insert_frontier(
                     &mut frontier,
                     &child,
+                    last_semantic_hash,
+                    last_state_nov,
+                    &state_deduper,
                     best_child_features,
                     child_hit_new || edge_nov.is_novel() || ext_nov > 0.0,
                     child_depth,
@@ -3106,7 +3231,8 @@ fn run_cow_tree_explorer_with_options(
         .map(|entry| FrontierRecord {
             suite: "vopr_tree".into(),
             depth: entry.tree_depth,
-            rarity_score_milli: (frontier_score(entry, &freq).max(0.0) * 1000.0) as u64,
+            rarity_score_milli: (frontier_score(entry, &freq, &state_deduper).max(0.0) * 1000.0)
+                as u64,
             feature_mask: u64::from(entry.feature_mask),
             edge_count: global_edges.covered_edges() as u64,
             lineage: entry.lineage.clone(),
@@ -3150,6 +3276,9 @@ fn run_cow_tree_explorer_with_options(
         covered_edges: global_edges.covered_edges(),
         covered_buckets: global_edges.covered_buckets(),
         edge_digest: global_edges.digest(),
+        unique_semantic_states: state_deduper.unique_states(),
+        suppressed_duplicate_states: state_deduper.suppressed_duplicates(),
+        state_deduper_digest: state_deduper.digest(),
         extremity_watermarks: extremities.max_watermarks().clone(),
     }
 }
@@ -3171,17 +3300,26 @@ fn antithesis_tree_replays_bit_for_bit_identically() {
     assert_eq!(run_a.rare_compound_hits(), run_b.rare_compound_hits());
     assert_eq!(run_a.max_tree_depth_reached, run_b.max_tree_depth_reached);
     assert_eq!(run_a.depth_histogram, run_b.depth_histogram);
+    assert_eq!(run_a.unique_semantic_states, run_b.unique_semantic_states);
+    assert_eq!(
+        run_a.suppressed_duplicate_states,
+        run_b.suppressed_duplicate_states
+    );
+    assert_eq!(run_a.state_deduper_digest, run_b.state_deduper_digest);
+    assert!(run_a.unique_semantic_states > 0);
     if !sancov_is_compiled() {
         assert_eq!(run_a.edge_digest, run_b.edge_digest);
     }
     eprintln!(
-        "Determinism verified: seed={seed:#018x} steps={} branches={} cow_forks={} max_depth={} edges={} buckets={} hash={:#018x} unique={}/{} rare_hits={}",
+        "Determinism verified: seed={seed:#018x} steps={} branches={} cow_forks={} max_depth={} edges={} buckets={} unique_semantic_states={} suppressed_duplicate_states={} hash={:#018x} unique={}/{} rare_hits={}",
         run_a.steps,
         run_a.branches_explored,
         run_a.cow_forks,
         run_a.max_tree_depth_reached,
         run_a.covered_edges,
         run_a.covered_buckets,
+        run_a.unique_semantic_states,
+        run_a.suppressed_duplicate_states,
         run_a.final_state_hash,
         run_a.unique_features(),
         FEATURE_COUNT,
@@ -3365,11 +3503,20 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
     };
 
     eprintln!(
-        "Linear: {} steps in {:.3}s ({:.0} steps/s), unique_features={}/{}, rare_compound_hits={}, edges={} buckets={}",
-        lin.steps, t_lin, lin_sps, u_lin, FEATURE_COUNT, r_lin, lin.covered_edges, lin.covered_buckets
+        "Linear: {} steps in {:.3}s ({:.0} steps/s), unique_features={}/{}, rare_compound_hits={}, edges={} buckets={}, unique_semantic_states={}, suppressed_duplicate_states={}",
+        lin.steps,
+        t_lin,
+        lin_sps,
+        u_lin,
+        FEATURE_COUNT,
+        r_lin,
+        lin.covered_edges,
+        lin.covered_buckets,
+        lin.unique_semantic_states,
+        lin.suppressed_duplicate_states,
     );
     eprintln!(
-        "CoW Tree: {} steps ({} branches, {} CoW forks, {:.2} us/fork, max_depth={}, hist={:?}) in {:.3}s ({:.1} branches/s), unique_features={}/{}, rare_compound_hits={} ({:.1}x rare hits!), edges={} buckets={}",
+        "CoW Tree: {} steps ({} branches, {} CoW forks, {:.2} us/fork, max_depth={}, hist={:?}) in {:.3}s ({:.1} branches/s), unique_features={}/{}, rare_compound_hits={} ({:.1}x rare hits!), edges={} buckets={}, unique_semantic_states={}, suppressed_duplicate_states={}",
         tree.steps,
         tree.branches_explored,
         tree.cow_forks,
@@ -3384,6 +3531,8 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
         mult,
         tree.covered_edges,
         tree.covered_buckets,
+        tree.unique_semantic_states,
+        tree.suppressed_duplicate_states,
     );
     eprintln!(
         "CoW Fork latency detail: mean={:.2} us/fork median={:.2} us/fork across {} forks (sancov={})",
