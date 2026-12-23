@@ -272,6 +272,13 @@ impl ControlRecords {
         self.next_create_name(cell, pool, name, database, current.as_ref().map(|current| &current.value)).await.map(drop)
     }
 
+    /// Whether `db` ended in `pool`, which claimed `name` for it and never bound it. Its claim no longer keeps the name, although
+    /// its route and its birth record stay until its disposal.
+    async fn ended_unbound(&self, pool: &Pool, name: &str, db: Db) -> Result<bool> {
+        let serves_nothing = self.name(pool, name).await?.is_none_or(|held| matches!(held.value, NameRecord::Dropped { .. }));
+        Ok(serves_nothing && self.dropped(pool, db).await?.is_some())
+    }
+
     /// The binding that reserves `name` for the birth of `database`. `None` when `current` already does.
     async fn next_create_name(
         &self, cell: &Cell, pool: &Pool, name: &str, database: Db, current: Option<&RouteNameBinding>,
@@ -299,12 +306,24 @@ impl ControlRecords {
                     previous_generation: *previous_generation, generation: *generation,
                 }
             }
+            Some(RouteNameBinding::Claiming { database: ended, pool: claimed, generation })
+                if *ended != database && self.ended_unbound(claimed, name, *ended).await? =>
+            {
+                RouteNameBinding::Claiming { database, pool: pool.clone(), generation: next_name_generation(*generation)? }
+            }
+            Some(RouteNameBinding::Replacing {
+                previous, successor: ended, pool: claimed, predecessor: Predecessor::Retained, previous_generation, generation,
+            }) if *ended != database && self.ended_unbound(claimed, name, *ended).await? => RouteNameBinding::Replacing {
+                previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
+                previous_generation: *previous_generation, generation: next_name_generation(*generation)?,
+            },
             Some(RouteNameBinding::Bound { database: chosen, .. }) if *chosen == database => return Ok(None),
             Some(RouteNameBinding::Bound { database: previous, generation }) => {
                 if let Some(route) = self.read_route(cell, *previous).await?
                     && !self.name(&route.value.pool, name).await?.is_some_and(|held| {
                         matches!(held.value, NameRecord::Dropped { db } if db == *previous)
                     })
+                    && !self.ended_unbound(&route.value.pool, name, *previous).await?
                 {
                     return Err(name_taken(name));
                 }
@@ -440,7 +459,10 @@ impl ControlRecords {
                     let old = self.read_route(cell, *database).await?;
                     let old_pool = old.as_ref().map(|route| &route.value.pool);
                     let can_replace = match authority {
-                        NameAuthority::Local { vacant } => old_pool.is_none() || (!vacant && old_pool == Some(pool)),
+                        NameAuthority::Local { vacant } => match old_pool {
+                            None => true,
+                            Some(old) => (!vacant && old == pool) || self.ended_unbound(old, name, *database).await?,
+                        },
                         NameAuthority::Succession { lost } => *database == lost && old_pool.is_none_or(|old| old == pool),
                         NameAuthority::Directory => true,
                     };
@@ -498,6 +520,17 @@ impl ControlRecords {
                     let bound = RouteNameBinding::Bound { database: db, generation: *generation };
                     if self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &bound).await?.applied().is_some() {
                         return Ok(route);
+                    }
+                }
+                Some(RouteNameBinding::Claiming { database: ended, pool: claimed, .. }
+                    | RouteNameBinding::Replacing { successor: ended, pool: claimed, .. })
+                    if matches!(authority, NameAuthority::Local { .. }) && *ended != db
+                        && self.ended_unbound(claimed, name, *ended).await? =>
+                {
+                    self.require_name_publication_pool(cell, pool, db).await?;
+                    let held = current.as_ref().map(|current| &current.value);
+                    if let Some(next) = self.next_create_name(cell, pool, name, db, held).await? {
+                        self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &next).await?;
                     }
                 }
                 Some(_) => return Err(name_taken(name)),
@@ -1024,5 +1057,36 @@ mod tests {
         records.record_drop(&pool, db, &unbound).await.unwrap();
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
         assert_eq!(records.drop_target(&cell, "orders").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_an_ended_birth_claimed_and_never_bound_can_be_created_again_before_its_disposal() {
+        let (records, cell, pool) = records();
+        let [stopped, second, third, fourth] = [11, 12, 13, 14].map(|id| Db(Uuid::from_u128(id)));
+        let unbound = super::super::DropRecord::stamp(0, std::time::Duration::from_secs(60),
+            super::super::DropOrigin::default(), super::super::DropHolds::Unbound);
+        let taken = crate::errors::NAME_TAKEN;
+
+        records.claim_route(&cell, "orders", &pool, stopped, true).await.unwrap();
+        assert_eq!(records.require_create_name(&cell, &pool, "orders", second).await.unwrap_err().code, taken, "its birth can still finish");
+        assert_eq!(records.bind_name(&cell, &pool, "orders", second, RouteClaim::Claim).await.unwrap_err().code, taken);
+        records.record_drop(&pool, stopped, &unbound).await.unwrap();
+        records.require_create_name(&cell, &pool, "orders", second).await.unwrap();
+        records.bind_name(&cell, &pool, "orders", second, RouteClaim::Claim).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), Some((pool.clone(), second)));
+        assert_eq!(records.bind_name(&cell, &pool, "orders", stopped, RouteClaim::Claim).await.unwrap_err().code, taken, "the ended one stays out");
+
+        // A birth that stopped between its reservation and its route, first over a dropped name and then over none.
+        records.drop_name(&pool, "orders", second).await.unwrap();
+        for name in ["orders", "invoices"] {
+            records.reserve_create_name(&cell, &pool, name, third).await.unwrap();
+            assert_eq!(records.reserve_create_name(&cell, &pool, name, fourth).await.unwrap_err().code, taken);
+        }
+        records.record_drop(&pool, third, &unbound).await.unwrap();
+        records.reserve_create_name(&cell, &pool, "orders", fourth).await.unwrap();
+        for name in ["orders", "invoices"] {
+            records.bind_name(&cell, &pool, name, fourth, RouteClaim::Claim).await.unwrap();
+            assert_eq!(records.bound_database(&cell, name).await.unwrap(), Some((pool.clone(), fourth)));
+        }
     }
 }

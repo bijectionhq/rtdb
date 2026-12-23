@@ -485,7 +485,8 @@ It still ends a born database whose name another one holds, or whose pool is clo
 Control arms that timer before it writes the birth record, so no record is left without an end. It takes the timer's deadline from the time of the pool's keepers. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.
 It also refuses an id whose head slot is used or fenced before it writes a record (`ActDispatcher::arm_birth`).
 `CreateInstallation` with a `database_id` follows the same rule. The same administrator repeats the call and gets the installation.
-Without a `database_id`, and for the operator's `create`, every order plans a new id, so no later order can ask for the first one. The caller orders the create again. If the name is then taken, an earlier attempt has finished.
+Without a `database_id`, and for the operator's `create`, every order plans a new id, so no later order can ask for the first one. The caller orders the create again. If the name is then taken, an earlier attempt has finished or can still finish.
+Once an attempt that never bound its name has ended, the name is free, although the disposal of what it left can wait for days or for a legal hold.
 A genesis declaration fixes its name, id and pool for good, so the timer names a born genesis database and leaves an unborn one to the control process, which repeats the declaration at every start.
 An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
 A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
