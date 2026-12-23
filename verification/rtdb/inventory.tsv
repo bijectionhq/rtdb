@@ -7733,3 +7733,8 @@ verification/verus/sql_key_order/area.json	sql_key_order	verus	keep	r-w4-query	R
 verification/verus/sql_key_order/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 verification/verus/sql_key_order/proof.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 verification/verus/sql_key_order/laws.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
+rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	sketch_drop	verus	keep	r-w1-core	RTDB.Multi.RootSketches.{stale, raised}: a table's sketches are dropped for an inherited erase its last drop does not cover, and no drop lowers the cover (sketch_drop)	design	active
+rust/crates/query-operators/src/row_chains.rs	take_once	verus	keep	r-w4-query	RTDB.Query.Semantics the_index_answers_intersectAll/the_index_answers_exceptAll over OuterJoin standsFor, takenAfter (link take_once)	design	active
+verification/verus/row_chains/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
+verification/verus/sql_key_order/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
+verification/verus/take_once/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Semantics the_index_answers_intersectAll/the_index_answers_exceptAll over OuterJoin standsFor, takenAfter (link take_once)	design	active
