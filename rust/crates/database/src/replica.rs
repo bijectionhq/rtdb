@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use logkeeper_contract::{Lsn, SegmentId};
 use logkeeper_contract::effects::{Monotonic, Tick};
-use rtdb_effects::plaintext_hold::{LastSeen, PlaintextPlace, fits};
+use rtdb_effects::{HeldSince, plaintext_hold::{LastSeen, PlaintextPlace, fits}};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
@@ -354,11 +354,12 @@ const LOG_POLL: Duration = Duration::from_secs(5);
 /// How long the replica pauses after a transient catch-up failure before it reads the log again.
 const RETRY_AFTER: Duration = Duration::from_millis(100);
 /// A replica that could not read the end of its log for this long, or was fenced this long ago, drops what it decoded
-/// and ends. It cannot learn of an erasure any more. Its holder follows the database afresh.
+/// and ends. It cannot learn of an erasure any more. Its holder follows the database afresh. The time that the host was
+/// suspended counts.
 const UNREAD_FOR: Duration = Duration::from_secs(600);
 /// How long pushed positions may stand for the end of the log before the replica reads the end itself.
 const HEAD_READ_EVERY: Duration = Duration::from_secs(60);
-const _: () = assert!(fits(UNREAD_FOR, PlaintextPlace::Follower));
+const _: () = assert!(fits(UNREAD_FOR.saturating_add(LastSeen::LOOK_EVERY), PlaintextPlace::Follower));
 /// A claim a pool node keeps is asked again once this much of its lease has passed.
 const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
@@ -558,10 +559,11 @@ impl Replica {
         let mut retry_at: Option<Tick> = None;
         let clock = Arc::clone(&self.monotonic);
         loop {
+            let shown = self.shown;
             // Before the turn, so neither a queue of commands nor a read that hangs keeps the rows past their time.
             let turn = tokio::select! {
                 biased;
-                () = clock.sleep_until(self.shown.ends()) => Turn::Unread,
+                () = shown.over(clock.as_ref()) => Turn::Unread,
                 turn = self.turn(&mut retry_at) => turn,
             };
             match turn {
@@ -705,9 +707,9 @@ impl Replica {
 
     async fn catch_up(&mut self, target: Option<Lsn>) -> Result<()> {
         self.observed = self.follower.db_log().observe();
-        let started = self.monotonic.now();
+        let started = HeldSince::now(self.monotonic.as_ref());
         // A fetch up to a pushed position says nothing of what the log holds past it, such as a later erase.
-        if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, started)) {
+        if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, self.monotonic.as_ref())) {
             if rtdb_effects::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
             }
@@ -726,7 +728,7 @@ impl Replica {
     /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
     async fn progress(&mut self) -> Result<(Basis, u64)> {
         self.observed = self.follower.db_log().observe();
-        let started = self.monotonic.now();
+        let started = HeldSince::now(self.monotonic.as_ref());
         match self.follower.catch_up_head().await.map(drop) {
             Ok(()) => self.last_seen.saw(started),
             // A successor's erases are not in this segment, so its prefix keeps the age it had.
@@ -778,7 +780,7 @@ impl ReplicaHandle {
     async fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Result<Self> {
         let FollowerSeed { follower, observed, services } = seed;
         let ended = follower.db_log().seat().is_none();
-        let last_seen = LastSeen::new(monotonic.now(), UNREAD_FOR, PlaintextPlace::Follower);
+        let last_seen = LastSeen::new(HeldSince::now(monotonic.as_ref()), UNREAD_FOR, PlaintextPlace::Follower);
         let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
         let initial = AppliedHead::of(&follower, &services, ended, claimed.standing);
         let db_log = follower.db_log().clone();
@@ -997,7 +999,7 @@ mod tests {
         let after = |ticks, suspended| After(start, ticks, suspended);
         let asked = after(Duration::ZERO, Duration::ZERO);
         let kept = Claimed {
-            position: Lsn(4), standing: ServedStanding::Asked(rtdb_effects::HeldSince::now(&asked)), renew_at: start + CLAIM_RENEW_AFTER,
+            position: Lsn(4), standing: ServedStanding::Asked(HeldSince::now(&asked)), renew_at: start + CLAIM_RENEW_AFTER,
         };
         assert!(kept.covers(Lsn(4), &asked));
         assert!(!kept.covers(Lsn(5), &asked));

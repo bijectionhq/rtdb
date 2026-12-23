@@ -36,6 +36,12 @@ The number is about processes that run: `Step.tick` lets time pass a limit only 
 suspended, or whose clearing task stalls, keeps its bytes until it runs again, and no number covers those. It uses no
 segment key then (`SegmentKeyCopies.recorded_hold`).
 
+What a process does after it wakes differs by place. A follower dates its rows by a clock that counts the suspend, so the
+suspend spends their hold: it adds to the bound only the time it slept since the last look that kept the rows, and the
+rows go within one look of the wake (`dated_copy_is_gone`). A leased key and a judged read count it too. The page cache,
+the unread writers and an answer that nobody pulls count running time only, so after a wake they can keep a copy for the
+rest of their period.
+
 Freed memory is the exception, and the host is what bounds it: **the host gives freed pages to no other process
 unzeroed, takes no image of the memory of a running node (no core dump, snapshot or hibernation), and has no swap or
 encrypts it under a key that a restart loses.** Under that assumption a freed copy is readable only inside its own process
@@ -69,8 +75,8 @@ stop reaching it.
 - `leaseCache`: `L_KEY + KEY_WATCH` (35 s) and the clock-rate margin.
 - `query`: 30 s for an answer that nobody pulls and 15 s for its connection to go, on a clock that runs half as fast.
 - `catalogCache`: `PAGE_AGE` (600 s), and 60 s for the clock rate and one turn of the timer.
-- `follower`: `UNREAD_FOR` (600 s) from the start of the read that the published head shows, one poll of the task and the
-  clock rate. `dated_copy_is_gone` is that count.
+- `follower`: `UNREAD_FOR` (600 s) from the start of the read that the published head shows, `LastSeen::LOOK_EVERY` (5 s)
+  between two looks, one poll of the task and the clock rate. `dated_copy_is_gone` is that count.
 - `writerLive`: `SEAT_UNREAD_FOR` (600 s), the 5 s between two looks and one act that has the turn (`ACT_TIMEOUT`, 120 s).
 - `segmentKey`: `KEY_COPY_HOLD` (35 s) and the clock-rate margin. -/
 def seconds : Place → Nat
@@ -225,13 +231,22 @@ have shown it an erase (link area `plaintext_hold`). -/
 def stillHeld (age hold : Nat) : Bool := decide (age < hold)
 
 /-- **An owner that dates its rows by the start of its reads** holds no erased row longer than `hold + late` after the
-erase. `missed`: a read that began after the erase shows it, and the owner then drops the row. `looked`: the owner still
-held the row at `looked` by `stillHeld`, and it looks again and drops at most `late` afterwards. -/
-theorem dated_copy_is_gone {erased seen looked dropped hold late : Nat} (missed : seen ≤ erased) (after : seen ≤ looked)
-    (held : stillHeld (looked - seen) hold = true) (next : dropped ≤ looked + late) :
-    dropped < erased + hold + late := by
+erase, and the time `slept` that its host was suspended for since its last look. Every instant is on a clock that counts a
+suspend. `missed`: a read that began after the erase shows it, and the owner then drops the row. `looked`: the owner still
+held the row at `looked` by `stillHeld`, and it looks again and drops at most `late` of running time afterwards. A suspend
+before `looked` is in the age that `stillHeld` judged, so it lengthens nothing. -/
+theorem dated_copy_is_gone {erased seen looked dropped hold late slept : Nat} (missed : seen ≤ erased)
+    (after : seen ≤ looked) (held : stillHeld (looked - seen) hold = true) (next : dropped ≤ looked + late + slept) :
+    dropped < erased + hold + late + slept := by
   have young := of_decide_eq_true held
   omega
+
+/-- **Control.** An owner that judges the age by running time alone (`ran`) finds the row young after an hour's suspend,
+though its host has not slept since that look. -/
+theorem running_time_outlives_a_suspend :
+    ∃ erased seen looked ran dropped, seen ≤ erased ∧ seen ≤ looked ∧ ran ≤ looked - seen ∧ stillHeld ran 600 = true ∧
+      dropped ≤ looked + 5 ∧ ¬ dropped < erased + 600 + 5 :=
+  ⟨0, 0, 4199, 599, 4199, by decide⟩
 
 /-- **Control.** A fetch up to a pushed position, or a read of a fenced segment, does not show an erase after it. An owner
 that dates its rows by such a read (`seen` after `erased`) keeps the row for as long as the reads go on. -/
