@@ -3020,7 +3020,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, proof, original, (replacement,))
         for law, original, replacement in (
             ("disposal records the end of a database before its birth record goes",
-             "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at)).await?;", ""),
+             "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at, access)).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
              "records.record_unborn(cell, db, &unborn).await?;", ""),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
@@ -3035,7 +3035,10 @@ class ControlPlaneShellTests(ShellCase):
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }", ""),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
-             ".filter(|ended| ended.was_born_with(db, birth_key))", ""),
+             "ended.audience(db, &realm, member), covered)", "rtdb_cell_records::told_end::AudienceRead::Admits, covered)"),
+            ("an end is read only after the birth admits the caller and its grant covers the kept key",
+             "Some(access) => covers(&access.pool, birth_key)?,", "Some(_) => true,"),
+            ("the kept end holds a digest of the birth key and no name", "Members(BTreeSet<[u8; 32]>)", "Members(BTreeSet<TenantSelector>)"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "if !covers(&route.value.pool, &birth_key)? { return Ok(None); }", ""),
         ):

@@ -20,6 +20,7 @@ use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_cell_records::standing::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;
@@ -314,11 +315,12 @@ impl HeadAccess {
     }
 
     /// How `database` ended, for the holder of a grant. While its registers stand, the end is read from its own head, for a
-    /// caller whom the birth admits and whose grant `covers` the route's pool and the key it was born with. Disposal leaves
-    /// only a digest of that key and no audience. So then the end goes to every caller that proves the key itself
-    /// (`named_key`), also to one that the birth did not admit, who was told nothing until then.
-    /// `None` tells nothing: the database was never born, its birth stands and is closed to the caller, it has not ended, or
-    /// its head names no end.
+    /// caller whom the birth admits and whose grant `covers` the route's pool and the key it was born with. Disposal keeps
+    /// the pool and digests of the audience and of that key, and they are judged in the same way. A digest of the key can
+    /// only be compared, so the caller names the key too (`named_key`). It admits nobody by itself: it is the id wherever
+    /// the creator named none.
+    /// `None` tells nothing: the database was never born, it is closed to the caller, it has not ended, its head names no
+    /// end, or its end was recorded before the audience was kept.
     pub async fn told_end(
         &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
         covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
@@ -333,9 +335,14 @@ impl HeadAccess {
         };
         let (Some(named), Some(route)) = (named, route) else {
             let Some(birth_key) = named_key else { return Ok(None) };
-            return Ok(records.ended(&self.cell, db).await?
-                .filter(|ended| ended.was_born_with(db, birth_key))
-                .map(|ended| NameGone::of_end(db, &ended.end)));
+            let Some(ended) = records.ended(&self.cell, db).await? else { return Ok(None) };
+            let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
+            let covered = match &ended.access {
+                Some(access) => covers(&access.pool, birth_key)?,
+                None => false,
+            };
+            let heard = hears_end(ended.was_born_with(db, birth_key), ended.audience(db, &realm, member), covered);
+            return Ok(heard.then(|| NameGone::of_end(db, &ended.end)));
         };
         let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
         if !covers(&route.value.pool, &birth_key)? { return Ok(None); }
@@ -968,6 +975,42 @@ mod tests {
         host.logs().end(db.0).await.unwrap();
         assert_eq!(gone(access.binding(db.0, None, |_| Ok(true)).await), NameGone::Dropped);
         assert_eq!(gone(access.owner_feed_binding(db.0, None, Some("stopped")).await), NameGone::Dropped);
+    }
+
+    #[tokio::test]
+    async fn after_disposal_the_birth_key_alone_tells_no_other_tenant_and_no_other_pool_of_the_end() {
+        use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+        use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let realm = CellName::try_from(cell.to_string()).unwrap();
+        let tenant = |cell, byte| TenantMember::CapabilityKey { cell, key_digest: [byte; 32] };
+        let audience = TenantSelectors::provision(TenantSelector::from_member(&realm, tenant(&realm, 1)).unwrap(), None).unwrap();
+        let (db, old) = (Db(Uuid::from_u128(47)), Db(Uuid::from_u128(48)));
+        let birth = NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        let admitted = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(audience, Default::default()));
+        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, EndedAt::default(), EndedAccess::of(db, &pool, &admitted));
+        records.record_end(&cell, db, &ended).await.unwrap();
+        let mut unrecorded = EndedDatabase::of(old, &birth, DatabaseEnd::Dropped, EndedAt::default(), EndedAccess::of(old, &pool, &admitted));
+        unrecorded.access = None;
+        records.record_end(&cell, old, &unrecorded).await.unwrap();
+        let access = HeadAccess::new(registers, Arc::new(OnePool(host.logs().observer_pool())), None, cell);
+
+        // Neither birth named a key, so whoever knows the id names the right one.
+        let told = async |db: Db, member, granted: &str| {
+            access.told_end(db.0, member, |pool, _| Ok(pool.as_str() == granted), Some(db.0.as_bytes())).await.unwrap()
+        };
+        let own = Some(tenant(&realm, 1));
+        assert_eq!(told(db, own, pool.as_str()).await, Some(NameGone::Dropped));
+        assert_eq!(told(db, Some(tenant(&realm, 2)), pool.as_str()).await, None, "another tenant");
+        assert_eq!(told(db, None, pool.as_str()).await, None);
+        assert_eq!(told(db, own, "elsewhere").await, None, "a grant of another pool");
+        assert_eq!(told(old, own, pool.as_str()).await, None, "a record that names no audience");
+        assert_eq!(told(Db(Uuid::from_u128(49)), own, pool.as_str()).await, None, "an unknown id has the same answer");
     }
 
     #[tokio::test]

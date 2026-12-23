@@ -1315,8 +1315,9 @@ async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason
 }
 
 #[tokio::test]
-async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_id_and_birth_key() {
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase};
+async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_grant_that_names_its_birth() {
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_database::serving::AttachmentAccess;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
 
@@ -1326,8 +1327,14 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
     let issue = route_feed_chains(&fixture, store).await;
     let gone_db = Db(Uuid::from_u128(77));
     let birth = NamedRecord { feed_key: b"birth-key".to_vec(), ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap()) };
-    registers.control_records()
-        .record_end(&Cell::new(fixture.heads.access.cell()), gone_db, &EndedDatabase::of(gone_db, &birth, DatabaseEnd::Dropped, EndedAt::default())).await.unwrap();
+    let cell = Cell::new(fixture.heads.access.cell());
+    let end = async |db: Db, admitted: Option<AttachmentAccess>| {
+        let access = EndedAccess::of(db, &Pool::new("pool"), &admitted.clone().unwrap_or_default());
+        let mut ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, EndedAt::default(), access);
+        if admitted.is_none() { ended.access = None; }
+        registers.control_records().record_end(&cell, db, &ended).await.unwrap();
+    };
+    end(gone_db, Some(AttachmentAccess::Open)).await;
 
     let named = |id: [u8; 16], birth_key: &[u8]| Coverage::Database { id, birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
     let asked = DatabaseId(gone_db.0.into_bytes());
@@ -1346,12 +1353,23 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
         assert_eq!(other.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
         assert_eq!(directory_refusals(&other, asked).await, [(); 3].map(|()| Reason::Unauthorized(Default::default())));
     }
+    // The birth key alone admits nobody: neither to a database that was closed to the caller, nor to one whose record keeps
+    // no audience.
+    for (n, admitted) in [(78, Some(AttachmentAccess::Closed)), (79, None)] {
+        let db = Db(Uuid::from_u128(n));
+        end(db, admitted).await;
+        let asked = DatabaseId(db.0.into_bytes());
+        let guessed = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
+        assert_eq!(guessed.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(guessed.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(directory_refusals(&guessed, asked).await, [(); 3].map(|()| Reason::Unauthorized(Default::default())));
+    }
 }
 
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::{Ending, LossEvidence};
-    use rtdb_cell_records::records::{DatabaseEnd, EndedAt, EndedDatabase};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -1445,13 +1463,13 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
         assert_eq!(ask(coverage, rights, live.0).await.0, Err(unknown.clone()));
     }
 
-    // Disposal leaves no audience. The grant that names the closed database and its birth key hears the end from then on.
+    // Disposal opens no database: the grant that names the closed one and its birth key still hears nothing.
     let cell = Cell::new(fixture.heads.access.cell());
     let birth = names.named(&cell, closed).await.unwrap().unwrap().value;
-    names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped, EndedAt::default())).await.unwrap();
+    let access = EndedAccess::of(closed, &pool, &names.ended_audience(&cell, closed).await.unwrap().unwrap());
+    names.record_end(&cell, closed, &EndedDatabase::of(closed, &birth, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
     names.forget_named(&cell, closed).await.unwrap();
-    let told = Err(gone(GoneCause::Dropped));
-    assert_eq!(ask(named(closed.0, closed.0.as_bytes()), read, closed.0).await, (told.clone(), told));
+    assert_eq!(ask(named(closed.0, closed.0.as_bytes()), read, closed.0).await, (Err(unknown.clone()), Err(unknown.clone())));
     assert_eq!(ask(Coverage::Cell, read, closed.0).await, (Err(unknown.clone()), Err(unknown)));
 }
 

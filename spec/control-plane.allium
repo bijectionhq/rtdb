@@ -1470,7 +1470,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An operator's drop also ends a database whose birth claimed the name and stopped before it bound it.
 -- An operator's act by name and a pool's read by name answer by that rule. A caller whom the birth or the capability does not admit gets the answer of an unknown name.
 -- A data read or a write that finds no database answers Gone without a cause, also for an id that never existed. That is no proof of an end, and the refusal's documentation sends the caller to Cell/Route.
--- Cell/Route tells the end to a grant that names the id and the birth key, at any node of the cell and at any later time. Only Dropped proves a drop, and Unauthorized proves nothing.
+-- Cell/Route tells the end to a member of the birth's audience, at any node of the cell and at any later time. After disposal its grant has to cover the pool of the End and to name the id and the birth key. Only Dropped proves a drop, and Unauthorized proves nothing.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
 -- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives.
@@ -3164,12 +3164,13 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- Control collects unselected staged terminal evidence for this database and preserves any predecessor key selected by its committed End for retained replay.
     -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.
     -- Before the cell-scope binding goes, the control replica records how the database ended, in a create-only record that nothing deletes.
-    -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
+    -- The record holds ids, digests of the birth key and of each member of the audience, the pool of the End and the end, and no database name, label or key.
     -- It also holds the version of the head with the End, the last position, the deadline of a drop and when it was written, by the clock of the control replica. A record from before that was kept says nothing of them.
-    -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
+    -- Its end is told only to a member of that audience whose grant covers the pool and names the id and the key it was born with, and every other caller gets the answer of an unknown database.
+    -- The birth key tells one incarnation from another and never admits a caller by itself, because it is the id where the creator named none.
     -- A head, seal history or sealed read that refuses the grant of such a caller tells the same end as a route question.
     -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.
-    -- The record keeps no audience. A grant that names the id and the birth key is told the end from then on, also when the birth did not admit its holder.
+    -- A record from before the audience was kept tells its end to no grant.
     -- No second birth record is written under an id with a recorded end.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed

@@ -101,7 +101,7 @@ No operation changes the audience or the statement of an existing database, and 
 A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry answers the same.
 A replay keeps three cases apart. `ForkIdSpent`: no fork exists under the id and none will. `Gone` with `Dropped`, `Ended` or `Lost`: the fork was born and ended so. `NoDecision`: neither is known yet, and the caller asks again.
 A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
-If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end still answers a grant that names its id and birth key.
+If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.
 `ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
 When the parent opens no fork edge any more and no birth image of the child stands, the act fences that slot first, as the reservation timer does.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
@@ -207,20 +207,22 @@ A drop record goes about a day after the legal erasure bound, and register dispo
 Before it does, it records the end for good (`EndedDatabase`, written once by the control process and never deleted), so an owner who asks years later still learns it.
 A stop between the two leaves the birth record, and the repeat finds the same record.
 That record is what stays of a database after its deletion, also when an installation is deleted.
-It holds the id, the id of the database it was forked from, a digest of the birth key, and the end. It holds no name, label or key, and no erase reaches it.
+It holds the id, the id of the database it was forked from, a digest of the birth key, the end, and who may hear it (`EndedAccess`): the pool of the End, and the audience of the birth as one digest for each member. It holds no database name, label or key, and no erase reaches it.
+Somebody who can read the registers and guesses a member can check the guess against its digest.
 It also says where and when the database ended (`EndedAt`): the version of the head that holds the End, the last position, the drop's `unreadable_by`, and when the control process recorded the end by its own clock.
 For a drop it says when the drop was admitted at the earliest (`dropped_at_micros`, the keepers' witnessed time that `DropRecord.admitted_at_micros` keeps), and whether somebody ordered it or RTDB ended a database that no name served.
 Nobody may calculate that time from the deadline, because the bound that was configured then is not kept.
 A record from before one of these fields stays without it for good, because the birth record that proved the rest is gone.
 A build from before one of them cannot read a record that has it. It refuses the question about that database with an error and never with another end, so an older node answers again only after its upgrade.
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
-Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
+After disposal the end is told to a member of that audience whose grant covers that pool and names exactly this id and its birth key, with the right to read (`told_end::hears_end`). Every other caller gets the answer of an unknown database.
+The birth key tells one incarnation from another. It is no secret and admits nobody by itself: a database that was created without one was born with its own id as the key, and a holder of a wide grant can narrow it to any id.
 While the birth record still stands, the end is read from the head, and every grant that could read the database is told of it: the birth admits the caller, and the grant covers the pool and the birth key with the right to read. An interval or a whole-cell grant counts there, and after disposal it does not, because a digest cannot be compared with an interval.
 Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`).
 Head, seal history and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`).
 A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/Route`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
-The recorded end keeps no audience. After disposal a grant that names the id and the birth key is told the end even if the birth never admitted its holder, who got `Unauthorized` until then.
-A grant has to carry the feed key that the database was born with. A database created without one was born with its own id as the key, so there the id alone is enough.
+A record from before the audience was kept tells its end to no grant, because nothing says any more whose the database was. An operator still reads it from the registers, or from the head.
+The audience of a fork is that of its attach. A fork that nobody attached has none, so its end is told to no grant after disposal.
 An id with a recorded end takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
 A declared loss ends the lost log for good. The successor starts at once.
 The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.

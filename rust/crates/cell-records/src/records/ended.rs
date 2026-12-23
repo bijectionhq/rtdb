@@ -1,8 +1,12 @@
-//! What stays of a database after disposal deleted its birth record: how it ended, for whoever still proves its birth key
-//! or reaches the database it was forked from.
+//! What stays of a database after disposal deleted its birth record: how it ended, for whoever its birth admitted and for
+//! whoever reaches the database it was forked from.
+
+use rtdb_database::serving::AttachmentAccess;
+use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
 
 use super::*;
 use crate::standing::TerminalDecision;
+use crate::told_end::AudienceRead;
 
 /// How a database ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +70,7 @@ impl EndedAt {
 /// The end of a disposed database (`ControlFamily::EndedDatabase`). Register disposal writes it before it deletes the birth
 /// record, and nothing changes or deletes it, so an owner who asks late still learns the end. A later end of a child or of a
 /// successor is in the record of that one. A lost database keeps its birth record, so none is written for it. The record
-/// outlives every erase, so it holds ids and a digest, and no name, label or key.
+/// outlives every erase, so it holds ids, the name of the pool and digests, and no database name, label or key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EndedDatabase {
@@ -78,18 +82,71 @@ pub struct EndedDatabase {
     /// `None` in a record that was written before this was kept. Nothing can add it later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<EndedAt>,
+    /// Who may hear the end. `None` in a record that was written before this was kept, whose end no grant is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<EndedAccess>,
+}
+
+/// What a grant has to cover, and whom it has to belong to, to be told the end of a disposed database. The birth key is no
+/// such proof: it is the id itself wherever the creator named none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndedAccess {
+    /// The pool whose head held the End.
+    pub pool: Pool,
+    audience: EndedAudience,
+}
+
+/// The audience of the birth. A member is kept as a digest under the id of the database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum EndedAudience {
+    Open,
+    Closed,
+    Members(BTreeSet<[u8; 32]>),
+}
+
+impl EndedAccess {
+    pub fn of(db: Db, pool: &Pool, admitted: &AttachmentAccess) -> Self {
+        let audience = match admitted {
+            AttachmentAccess::Open => EndedAudience::Open,
+            AttachmentAccess::Closed => EndedAudience::Closed,
+            AttachmentAccess::Restricted { identities, .. } =>
+                EndedAudience::Members(identities.selectors().map(|member| member_digest(db, member)).collect()),
+        };
+        Self { pool: pool.clone(), audience }
+    }
+
+    /// Whether the birth of `db` in `realm` admitted `member`.
+    fn admits(&self, db: Db, realm: &CellName, member: Option<TenantMember<'_>>) -> bool {
+        match &self.audience {
+            EndedAudience::Open => true,
+            EndedAudience::Closed => false,
+            EndedAudience::Members(members) => member.and_then(|member| TenantSelector::from_member(realm, member))
+                .is_some_and(|member| members.contains(&member_digest(db, &member))),
+        }
+    }
 }
 
 impl EndedDatabase {
-    pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd, at: EndedAt) -> Self {
+    pub fn of(db: Db, birth: &NamedRecord, end: DatabaseEnd, at: EndedAt, access: EndedAccess) -> Self {
         let birth_key = rtdb_log::feed_key::at_birth(&birth.feed_key, db.0);
         Self {
             birth_key: birth_key_digest(db, &birth_key), forked_from: birth.fork_source.as_ref().map(|source| source.parent), end,
-            at: Some(at),
+            at: Some(at), access: Some(access),
         }
     }
 
-    /// Whether `db` was born with `birth_key`.
+    /// Whether the birth of `db` in `realm` admitted `member`, as far as this record tells.
+    pub fn audience(&self, db: Db, realm: &CellName, member: Option<TenantMember<'_>>) -> AudienceRead {
+        match &self.access {
+            None => AudienceRead::Unrecorded,
+            Some(access) if access.admits(db, realm, member) => AudienceRead::Admits,
+            Some(_) => AudienceRead::Refuses,
+        }
+    }
+
+    /// Whether `db` was born with `birth_key`. That tells one incarnation from another, and admits nobody.
     pub fn was_born_with(&self, db: Db, birth_key: &[u8]) -> bool { self.birth_key == birth_key_digest(db, birth_key) }
 }
 
@@ -98,6 +155,25 @@ fn birth_key_digest(db: Db, birth_key: &[u8]) -> [u8; 32] {
     digest.update(b"rtdb/ended-database/birth-key/v1\0");
     digest.update(db.0.as_bytes());
     digest.update(birth_key);
+    digest.finalize().into()
+}
+
+/// Every part has its length before it, so no two members run together.
+fn member_digest(db: Db, member: &TenantSelector) -> [u8; 32] {
+    let (kind, parts): (u8, [&[u8]; 3]) = match member {
+        TenantSelector::Local { realm, subject, incarnation } =>
+            (0, [realm.as_str().as_bytes(), subject.as_bytes(), incarnation.as_bytes().as_slice()]),
+        TenantSelector::Oidc { issuer, subject } => (1, [issuer.as_bytes(), subject.as_bytes(), b"".as_slice()]),
+        TenantSelector::CapabilityKey { cell, key_digest } => (2, [cell.as_str().as_bytes(), key_digest.as_slice(), b"".as_slice()]),
+    };
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb/ended-database/member/v1\0");
+    digest.update(db.0.as_bytes());
+    digest.update([kind]);
+    for part in parts {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
     digest.finalize().into()
 }
 
@@ -199,19 +275,31 @@ mod tests {
             ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
         };
         let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80, ..EndedAt::default() };
-        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, at);
+        let selector = |subject: &str| TenantSelector::Oidc { issuer: "https://login.example".into(), subject: subject.into() };
+        let audience = rtdb_domain::tenant::TenantSelectors::provision(selector("ada"), None).unwrap();
+        let realm = CellName::try_from("c1".to_owned()).unwrap();
+        let admitted = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(audience, Default::default()));
+        let access = EndedAccess::of(db, &Pool::new("p1"), &admitted);
+        let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, at, access.clone());
         records.record_end(&cell, db, &ended).await.unwrap();
-        records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended, EndedAt::default())).await.unwrap();
+        records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended, EndedAt::default(), access.clone())).await.unwrap();
         assert_eq!(records.ended(&cell, db).await.unwrap(), Some(ended.clone()));
         assert_eq!((ended.forked_from, ended.end.clone()), (Some(parent), DatabaseEnd::Dropped));
         assert!(ended.was_born_with(db, b"customer-key"));
         assert!(!ended.was_born_with(db, b"other") && !ended.was_born_with(parent, b"customer-key"));
         let stored = serde_json::to_string(&ended).unwrap();
-        assert!(!stored.contains("orders") && !stored.contains("customer"), "it outlives an erase: {stored}");
+        assert!(!stored.contains("orders") && !stored.contains("customer") && !stored.contains("ada") && !stored.contains("login"),
+            "it outlives an erase: {stored}");
+        assert_eq!(serde_json::from_str::<EndedDatabase>(&stored).unwrap(), ended);
+        let member = |subject| Some(TenantMember::Oidc { issuer: "https://login.example", subject });
+        assert_eq!(ended.audience(db, &realm, member("ada")), AudienceRead::Admits);
+        assert_eq!(ended.audience(db, &realm, member("eve")), AudienceRead::Refuses);
+        assert_eq!(ended.audience(parent, &realm, member("ada")), AudienceRead::Refuses, "no digest links two databases");
+        assert_eq!(ended.audience(db, &realm, None), AudienceRead::Refuses);
         assert_eq!(records.create_named(&cell, db, &birth).await.unwrap_err().code, crate::errors::PLANNED_ENDED, "a spent id takes no second birth record");
         assert!(records.named(&cell, db).await.unwrap().is_none());
         // A birth without a feed key has its id for one.
-        let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped, at);
+        let plain = EndedDatabase::of(db, &NamedRecord { feed_key: Vec::new(), ..birth }, DatabaseEnd::Dropped, at, access);
         assert!(plain.was_born_with(db, db.0.as_bytes()));
     }
 
@@ -220,7 +308,9 @@ mod tests {
         let digest = serde_json::to_string(&[7_u8; 32]).unwrap();
         let old = format!(r#"{{"birth_key":{digest},"end":"dropped"}}"#);
         let read: EndedDatabase = serde_json::from_str(&old).unwrap();
-        assert_eq!((read.end.clone(), read.at), (DatabaseEnd::Dropped, None));
+        assert_eq!((read.end.clone(), read.at, read.access.clone()), (DatabaseEnd::Dropped, None, None));
+        let realm = CellName::try_from("c1".to_owned()).unwrap();
+        assert_eq!(read.audience(Db(uuid::Uuid::from_u128(1)), &realm, None), AudienceRead::Unrecorded);
         assert_eq!(serde_json::to_string(&read).unwrap(), old);
         let placed = r#"{"head_version":4,"position":9,"unreadable_by_micros":70,"recorded_at_millis":80}"#;
         let read: EndedAt = serde_json::from_str(placed).unwrap();

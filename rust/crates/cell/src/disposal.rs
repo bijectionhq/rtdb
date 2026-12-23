@@ -663,12 +663,14 @@ impl RegisterDisposer<'_> {
     /// Disposes the registers of `db`, proven dropped in `pool`: its name, route, fork and timer registers in `pool` and in
     /// every pool it has left, then its cell-scope binding. A pool that still names `db` as its own is never touched, and
     /// the cell-scope binding then stays. How `db` ended is recorded for good before the binding goes, so a crash between
-    /// the two leaves the binding, and the repeat finds the same record.
+    /// the two leaves the binding, and the repeat finds the same record. The record keeps who may hear the end, which is read
+    /// before the attach of a fork ends.
     async fn dispose_registers(
         &self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>,
         end: Option<(DatabaseEnd, EndedAt)>,
     ) -> Result<()> {
         let records = self.0.control_records();
+        let admitted = records.ended_audience(cell, db).await?;
         let prefix = rtdb_cell_records::records::ControlFamily::NameIndex.prefix(cell.as_str(), &[&db.to_string()])?;
         let mut after: Option<String> = None;
         let mut named_elsewhere = None;
@@ -708,7 +710,8 @@ impl RegisterDisposer<'_> {
             records.record_unborn(cell, db, &unborn).await?;
         }
         if let (Some(birth), Some((end, at))) = (&birth, end) {
-            records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at)).await?;
+            let access = rtdb_cell_records::records::EndedAccess::of(db, pool, &admitted.unwrap_or_default());
+            records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at, access)).await?;
         }
         rtdb_cell_records::fences::FenceEnrollments::new(records.store().clone(), cell.clone())
             .remove_disposed(rtdb_value::coord::DatabaseId::from_uuid(db.0)).await?;
@@ -1018,7 +1021,8 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     assert_eq!(ended.at, Some(EndedAt {
         head_version: 2, position: 5, unreadable_by_micros: Some(10), dropped_at_micros: Some(4), ordered: Some(false), recorded_at_millis: 80,
     }));
-    assert!(ended.was_born_with(db, db.0.as_bytes()), "whoever proves the birth key learns the end");
+    assert!(ended.was_born_with(db, db.0.as_bytes()));
+    assert_eq!(ended.access.as_ref().map(|access| &access.pool), Some(&pool), "a grant has to cover the pool of the end");
     let decided = Head::End {
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: logkeeper_contract::EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(b"successor") },

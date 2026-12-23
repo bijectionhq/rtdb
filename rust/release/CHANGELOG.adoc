@@ -37,10 +37,12 @@ A deployment outside Terraform applies the output of `rtdb iam-policy cell` and 
 A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
 
 * the record of a drop that says when it was admitted. An earlier node refuses such a drop, and its due items wait.
-* what is kept of a disposed database (`EndedDatabase`) with the place, the time and the kind of its drop. An earlier node answers a question about that database with an error.
+* what is kept of a disposed database (`EndedDatabase`) with the place, the time and the kind of its drop, and with who may hear of it. An earlier node answers a question about that database with an error.
 * the receipt of an ended census member that says how it had ended. An earlier Control process refuses the page of the census with it, and a repeat of the disposal.
 
 A drop from before this release never tells when it was admitted.
+The end of a database that was disposed of before this release is told to no capability any more, because nothing says whose the database was.
+An earlier node still tells it to every capability that names the id and the birth key, which is the id itself where the creator named none.
 
 IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.
 Its rights to the key home and to the registers are now managed policies.

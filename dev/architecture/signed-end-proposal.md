@@ -8,6 +8,7 @@ Build the basic form, and let the deleting system require form A: it also sees t
 The two false `DROPPED` answers that were found were wrong decisions in RTDB, and every pool runs the same decision, so a second pool would have signed both. Only a look at the head, past that decision, would have stopped them.
 The head look also works in a cell with one pool, and it can begin before RTDB signs anything; its price is a read grant on the heads and a reader of their format.
 No caller label is told in any form, neither as text nor as a digest.
+The birth key guards against mistaking one incarnation of an id for another. It is never the authority to ask, for the signed end, for the drop record or for "disposal settled".
 
 What Bijection asks for agrees with this: the look at the head, its own recorded order, and the kind of the end.
 It withdrew its wish for the signature of a second pool.
@@ -33,7 +34,7 @@ The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other st
 |---|---|
 | cell, answering pool, signer version | who says it |
 | database id | whose end it is |
-| birth key digest | which birth: the digest that `EndedDatabase` keeps, never the key |
+| birth key digest | which birth: the digest that `EndedDatabase` keeps, never the key. It proves nothing about who asks |
 | cause | `DROPPED`, `ENDED` or `LOST` |
 | head version and position | which End, and the last position; absent in a record from before `EndedAt` |
 | `unreadable_by` | for `DROPPED`: by when the data is unreadable; absent where the drop carried none |
@@ -44,7 +45,10 @@ The signature has its own domain, `rtdb.cell.v1/database-end/v1`, so no other st
 
 These rules hold in every form:
 
-- It is told to exactly the callers that `HeadAccess::told_end` answers today. Every other caller gets the plain `Unauthorized`.
+- It is told to exactly the callers that `HeadAccess::told_end` answers. Every other caller gets the plain `Unauthorized`, which is also the answer for an unknown id.
+- Who may ask follows from the grant and from the audience of the birth: the caller is a member of it, and its grant covers the cell, the pool and the database with the right to read. After disposal `EndedAccess` keeps the pool and the audience for that.
+- The birth key is compared as well, so that an answer about one incarnation is not taken for another. It admits nobody. Nearly every database is born without one, and then the key is the 16 bytes of the id, which is no secret.
+- A record from before `EndedAccess` gives no statement at all, because it does not say whose the database was. Its owner needs form A below.
 - RTDB never signs "unknown", "not found" or "not yet". A caller that gets no statement knows nothing, and deletes nothing.
 - Only a cause that `rtdb_cell_records::told_end` gives is signed, so a name or a missing record is never signed as a drop.
 - A request without a challenge is refused. The caller judges challenge and age as it does for a signed head (`Asked::judge`). The message is a separate one.
@@ -129,7 +133,7 @@ The case comes from Bijection: somebody else's order dropped a database before B
 Bijection's own order is then refused as gone, so it never gets a receipt of its own.
 Two persons would accept the record of the drop in place of the receipt, so they must be able to read it and show it later.
 
-The read takes the database id and the birth key. It is told to exactly the callers that `HeadAccess::told_end` answers, and every other caller gets the plain `Unauthorized`.
+The read takes the database id and the birth key. The key only says which incarnation is meant. The answer goes to exactly the callers that `HeadAccess::told_end` answers, by their grant and the audience of the birth, and every other caller gets the plain `Unauthorized`.
 Its answer is part of the signed end and under the same signature. Two statements could be combined from two databases or two moments.
 
 | Field | Where it stands while the drop record exists | Where it stands afterwards |
@@ -158,7 +162,7 @@ Two choices remain.
 | What must be kept | nothing | the digest in `EndedDatabase`, which outlives every erase and holds no label today |
 
 A plain digest is no protection, and the database id as salt does not help, because the asker knows the id.
-A digest under the birth key hides the label from a later reader of the statement who has no birth key. It does not hide it from the asker, who has the key and can try names without limit.
+A digest under the birth key hides nothing where the key is the id, which is nearly always. Elsewhere it hides the label from a reader without the key, and not from the asker, who can try names without limit.
 Only a comparison by RTDB could count the tries: the asker sends one label and hears yes or no. That is a second read, with a limit to choose and to keep.
 
 A matching label also proves little. Whoever orders a drop chooses the label freely, so it is no evidence of who ordered it.
@@ -175,7 +179,7 @@ The disposal of a member settled before the erase was ordered. The erase then pa
 
 ### Form a: a signed statement by database id
 
-The caller asks by database id and birth key, under the grant of `HeadAccess::told_end`, with a challenge.
+The caller asks by database id, with a challenge, and it is judged as for the signed end: by its grant and by the audience of the birth. It names the birth key too, only so that the statement is about the incarnation it means.
 
 | Field | Meaning |
 |---|---|

@@ -1,7 +1,8 @@
 {
-  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Premise: a terminal End that names no database is a drop, and disposal records a drop only from such an End.",
+  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Who hears the end that disposal kept: never by the birth key alone. Premises: a terminal End that names no database is a drop, and disposal records a drop only from such an End; the adapter judges the coverage and the kept digests name the audience of the birth.",
   "caller_sources": [
-    "rust/crates/cell/src/head_evidence.rs"
+    "rust/crates/cell/src/head_evidence.rs",
+    "rust/crates/cell/src/head_access.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,7 +13,11 @@
     "proof::laws::a_drop_needs_its_proof": "verification/verus/told_end/laws.rs",
     "proof::laws::data_that_lives_on_is_no_drop": "verification/verus/told_end/laws.rs",
     "proof::laws::a_dropped_head_is_told": "verification/verus/told_end/laws.rs",
-    "proof::laws::a_pending_loss_waits_for_its_seal": "verification/verus/told_end/laws.rs"
+    "proof::laws::a_pending_loss_waits_for_its_seal": "verification/verus/told_end/laws.rs",
+    "proof::told_end::hears_end": "rust/crates/cell-records/src/told_end.rs",
+    "proof::laws::the_birth_key_alone_admits_nobody": "verification/verus/told_end/laws.rs",
+    "proof::laws::an_unrecorded_audience_hears_nothing": "verification/verus/told_end/laws.rs",
+    "proof::laws::an_admitted_reader_hears_the_end": "verification/verus/told_end/laws.rs"
   },
   "controls": {
     "a_name_without_a_birth_is_a_drop": {
@@ -79,6 +84,57 @@
         {
           "file": "rust/crates/cell-records/src/told_end.rs",
           "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_birth_key_admits": {
+      "defect": "Whoever names the birth key hears the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
+          "replace": "same_birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "hears_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_record_admits": {
+      "defect": "A record without an audience tells its end to every grant that covers it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
+          "replace": "same_birth && !matches!(audience, AudienceRead::Refuses) && covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "hears_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_pool_hears_the_end": {
+      "defect": "A grant of another pool hears the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "same_birth && matches!(audience, AudienceRead::Admits) && covered",
+          "replace": "same_birth && matches!(audience, AudienceRead::Admits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "hears_end",
           "category": "postcondition not satisfied"
         }
       ]

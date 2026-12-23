@@ -3,6 +3,8 @@
 //! A reader takes `DROPPED` for the proof that the data goes, and deletes what it keeps. So only a recorded drop is told as
 //! one: an End that is a drop, or the record that disposal keeps of it. What the name of the database says is no such
 //! proof. A name is free before a birth binds it, after it passed on, and after a birth whose database ended in any way.
+//!
+//! [`hears_end`] decides who is told the end that disposal kept.
 
 #![allow(unexpected_cfgs)]
 
@@ -42,6 +44,17 @@ pub enum LossRead {
     /// Declared, and not known to be sealed.
     Pending,
     Decided,
+}
+
+/// What the kept record of an ended database says of the caller.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AudienceRead {
+    /// It keeps no audience.
+    Unrecorded,
+    /// The birth admitted the caller.
+    Admits,
+    Refuses,
 }
 
 /// What the name of the database says now.
@@ -101,6 +114,16 @@ pub fn read_end(kind: EndKind) -> EndRead {
         EndKind::Lost { succeeded: true } => EndRead::Lost,
         EndKind::Lost { succeeded: false } => EndRead::Unexplained,
     }
+}
+
+/// Whether a caller hears the end that disposal kept. `same_birth` says that the caller named the key the database was born
+/// with, `covered` that its grant reads that database in its pool. The key tells one incarnation from another and is no
+/// secret, since it is the id itself wherever the creator named none. So it admits nobody.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_birth && audience is Admits && covered,
+))]
+pub fn hears_end(same_birth: bool, audience: AudienceRead, covered: bool) -> bool {
+    same_birth && matches!(audience, AudienceRead::Admits) && covered
 }
 
 /// The End of the head decides where it was read. `loss` and `name` count only without it.

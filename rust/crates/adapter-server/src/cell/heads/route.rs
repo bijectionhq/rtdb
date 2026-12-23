@@ -203,8 +203,8 @@ impl NodeHeads {
     }
 
     /// What the holder of a grant is told of a database that does not serve it here: how it ended, if the grant may read it,
-    /// and otherwise the answer of an unknown database. Once disposal deleted the birth record, every grant that names this
-    /// id and the key it was born with is told, and no other. Nothing then tells whom the birth admitted, so that is not asked.
+    /// and otherwise the answer of an unknown database. The birth has to admit the caller, also after disposal, and then only
+    /// a grant that names this id and the key it was born with is told. That key is no secret and admits nobody by itself.
     async fn end_or_unknown(
         &self, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime,
     ) -> Reason {

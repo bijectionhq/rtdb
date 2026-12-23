@@ -79,7 +79,7 @@ pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
-pub use ended::{DatabaseEnd, EndedAt, EndedDatabase, UnbornBirth};
+pub use ended::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, UnbornBirth};
 pub use fork::{DiscardedBirth, ENDED_ATTACH_KEPT_MILLIS, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};
@@ -1113,6 +1113,20 @@ impl ControlRecords {
             None => rtdb_database::serving::AttachmentAccess::Closed,
         };
         Ok(Some(DatabaseBinding { birth: named, access }))
+    }
+
+    /// Whom `db` admitted by the time it ended. A disposal that ran before ended the attach of a fork, and the record of that
+    /// attach still names the audience. `None` where no birth record stands.
+    pub async fn ended_audience(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_database::serving::AttachmentAccess>> {
+        let Some(DatabaseBinding { birth, access }) = self.binding(cell, db).await? else { return Ok(None) };
+        if let Some(pool) = birth.fork_reservation_pool.as_ref()
+            && let Some(ForkDisposition::Ended { binding, .. }) = self.fork_disposition(pool, db).await?.map(|disposition| disposition.value)
+        {
+            let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
+            return Ok(Some(rtdb_database::serving::AttachmentAccess::from_birth(
+                realm, TenantAccess::restricted(binding.audience, binding.ceilings))));
+        }
+        Ok(Some(access))
     }
 
     /// Records the birth of `db`, create-only. An id with a recorded end takes no second record: its birth would be refused, and until
