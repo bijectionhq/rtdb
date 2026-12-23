@@ -518,7 +518,7 @@ An unborn one keeps its id, its name and its pool for 7 days from the first requ
 Each review of a birth that still waits puts it into the gauges `rtdb_births_awaited` and `rtdb_births_awaited_oldest_age_seconds` of its node (`AwaitedBirths`).
 After the 7 days, or at the next review once the pool drains, the timer fences the unborn id for good, and disposal frees the name. The caller then begins again under a new id.
 It still ends a born database whose name another one holds, or whose pool is closed.
-Control arms that timer before it writes the birth record, so no record is left without an end. It takes the timer's deadline from the time of the pool's keepers. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.
+Control arms that timer before it writes the birth record, so no record is left without an end. It reads the pool again between the two: a pool drains before the scan that lets it retire, so either that scan finds the timer or the reservation finds the drain. It takes the timer's deadline from the time of the pool's keepers. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.
 It also refuses an id whose head slot is used or fenced before it writes a record (`ActDispatcher::arm_birth`).
 `CreateInstallation` with a `database_id` follows the same rule. The same administrator repeats the call and gets the installation.
 Without a `database_id`, and for the operator's `create`, every order plans a new id, so no later order can ask for the first one. The caller orders the create again. If the name is then taken, an earlier attempt has finished or can still finish.

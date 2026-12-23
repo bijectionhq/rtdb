@@ -2336,6 +2336,7 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A birth that ended before its name was bound keeps the name from nobody. The next create takes it before the disposal of the ended one.
     -- An unborn one keeps its id, name and pool for 7 days from the first request, and the timer stays armed. Then, or once its pool drains, the id is fenced for good and disposal frees the name.
     -- The timer is armed before the birth record is written. A taken name, and an id whose head slot is used or fenced, are refused before the record.
+    -- The pool is read again after the timer is armed. A pool that drains or is closed by then is refused PoolClosed, and nothing is recorded.
     -- A first claim that meets a birth of its own reservation is dispatched again as a retry.
     -- It ends a born database whose name is taken, and any unnamed birth whose pool is closed or whose caller did not choose the id.
     -- CreateInstallation with a chosen id is continued in the same way. Without one, and for the operator's create, each order plans a new id and is given again.
@@ -2567,6 +2568,8 @@ rule RetirePoolAtTheSettledRouteTip {
     -- A declared loss records the same hold before its End, because the lost segment stays on this pool's keepers after the route is gone.
     -- Each leaving writes the hold anew, and a release removes only the hold that it read before it found the pool empty, so a release that lands late leaves the hold of a later leaving.
     -- A pool with such a hold refuses PoolNotEmpty too, and this check follows the one of the route references.
+    -- A pool with an armed timer refuses PoolNotEmpty. The timer of a reserved birth stays armed until the birth is finished or its id is fenced, so no pool closes over a birth that is only reserved.
+    -- The pool drains before the scan that lets it close, and a reservation reads the drain after it armed its timer, so one of the two sees the other.
     -- PoolClosed is a permanent closure and is published in RouteChanges without a database identity.
     -- RouteSnapshot retains closures after their journal entries expire.
     when: PoolRetired(pool, journal, position)

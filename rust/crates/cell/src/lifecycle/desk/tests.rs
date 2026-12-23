@@ -583,6 +583,37 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
     assert_eq!(asked("alice", "sunday-2", "billing").await, PLANNED_ENDED);
 }
 
+/// The pool drains, and finds nothing that needs it, before the timer of the birth is armed.
+struct DrainsBeforeTheTimer(ControlRecords);
+#[async_trait]
+impl ActDispatcher for DrainsBeforeTheTimer {
+    async fn arm_birth(&self, pool: &Pool, _db: Db, _budget: &DispatchBudget) -> Result<()> {
+        self.0.retire_route_pool(&Cell::new("c1"), pool).await.map(drop)
+    }
+    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+        panic!("unexpected act {act:?}")
+    }
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+        panic!("unexpected read {read:?}")
+    }
+}
+
+#[tokio::test]
+async fn no_birth_is_reserved_in_a_pool_that_retires_before_its_timer_is_armed() {
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    let dispatcher = Arc::new(DrainsBeforeTheTimer(records.clone()));
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(32)));
+    records.require_open_route_pool(&cell, &pool).await.unwrap();
+
+    let birth = rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+    let refused = desk.reserve_birth(&pool, db, &birth).await.unwrap_err();
+
+    assert_eq!(refused.code, rtdb_cell_records::errors::POOL_CLOSED);
+    assert!(records.named(&cell, db).await.unwrap().is_none());
+}
+
 /// Every first claim is refused, as where a later key already bore the database.
 struct BornElsewhere(parking_lot::Mutex<Vec<IdClaim>>);
 #[async_trait]

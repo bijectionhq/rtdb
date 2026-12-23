@@ -1499,6 +1499,8 @@ class ControlPlaneShellTests(ShellCase):
              'self.dispatcher.arm_birth(pool, db, &DispatchBudget::standard(&self.monotonic)).await?;', ('',)),
             ("the timer of a birth is armed before its record, which is written in time for it",
              '() = self.monotonic.sleep(crate::lifecycle::BIRTH_RECORDED_WITHIN) =>', ('() = std::future::pending() =>',)),
+            ("the timer of a birth is armed before its record, which is written in time for it",
+             'self.records.require_open_route_pool(&self.cell, pool).await?;\n            self.records.create_named(', ('self.records.create_named(',)),
             ("the unbound timer spends no id under which nothing was recorded",
              '&& !self.heads.birth_began(db).await?', ('', '&& self.heads.birth_began(db).await?',)),
             ("the unbound timer spends no id under which nothing was recorded",

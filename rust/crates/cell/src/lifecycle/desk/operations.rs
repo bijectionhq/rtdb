@@ -80,9 +80,13 @@ impl LifecycleDesk {
 
     /// Reserves the birth of `db` in `pool`: arms the timer that ends it if no attempt finishes it, then writes its birth
     /// `record`, unless one stands. An attempt that stalls between the two writes no record that the timer can no longer find.
+    ///
+    /// The pool is read again between the two. A pool drains before the scan that lets it retire, so either that scan finds the
+    /// timer or this read finds the drain, and no birth is recorded in a retired pool.
     pub(crate) async fn reserve_birth(&self, pool: &Pool, db: Db, record: &NamedRecord) -> Result<()> {
         let reserved = async {
             self.dispatcher.arm_birth(pool, db, &DispatchBudget::standard(&self.monotonic)).await?;
+            self.records.require_open_route_pool(&self.cell, pool).await?;
             self.records.create_named(&self.cell, db, record).await.map(drop)
         };
         // Polled first, so an attempt that slept past its bound writes nothing.
