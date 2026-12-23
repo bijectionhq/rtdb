@@ -41,7 +41,7 @@
     "proof::float_frame::page_parts": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::decimal_parts": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::a_stored_frame_is_in_parts": "rust/crates/format/src/series_pack/float_frame.rs",
-    "proof::float_frame::entry_length": "rust/crates/format/src/series_pack/float_frame.rs",
+    "proof::float_frame::laid_out_length": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::same_entries": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::one_more_entry": "rust/crates/format/src/series_pack/float_frame.rs",
     "proof::float_frame::one_reading": "rust/crates/format/src/series_pack/float_frame.rs",

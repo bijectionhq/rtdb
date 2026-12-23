@@ -28,6 +28,7 @@
     "proof::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
     "proof::laws::a_filter_never_denies_what_it_was_built_from": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::bit_of_the_tail": "rust/crates/format/src/packed_bits.rs",
+    "proof::filter_frame::laid_out_length": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::same_words": "rust/crates/format/src/trie/filter_frame.rs",
     "proof::filter_frame::one_more_word": "rust/crates/format/src/trie/filter_frame.rs",

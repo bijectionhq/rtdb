@@ -4435,6 +4435,7 @@ verification/verus/term_walk/laws.rs	term_walk	verus	keep	r-w4-query	each term o
 verification/verus/term_walk/proof.rs	-	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
 verification/verus/term_walk/proof.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
 rust/crates/format/src/dod/directory.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
+rust/crates/format/src/field.rs	dod_directory	verus	keep	r-w1-core	the stored directory of a timestamp stream has one form, reads back as written, and refused bytes begin with the form of none	design	active
 verification/verus/dod_directory/area.json	-	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
 verification/verus/dod_directory/area.json	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
 verification/verus/dod_directory/laws.rs	-	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active

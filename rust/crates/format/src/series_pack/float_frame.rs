@@ -14,7 +14,7 @@ use crate::field;
 #[cfg(verus_keep_ghost)]
 use super::code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, packs};
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes16, number16, taken};
+use crate::field::{bytes16, each_has, joined, number16, taken};
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 
@@ -94,9 +94,11 @@ pub proof fn page_parts(encoding: Encoding, data: Seq<u8>, tail: Seq<u8>)
 pub open spec fn apart_bytes(entry: (usize, u64)) -> Seq<u8> { bytes16(entry.0 as u16) + spec_u64_to_le_bytes(entry.1) }
 
 /// Each entry in ten bytes.
-pub open spec fn laid_out(listed: Seq<(usize, u64)>) -> Seq<u8> {
-    Seq::new(10 * listed.len(), |at: int| apart_bytes(listed[at / 10])[at % 10])
+pub open spec fn entries(listed: Seq<(usize, u64)>) -> Seq<Seq<u8>> {
+    Seq::new(listed.len(), |i: int| apart_bytes(listed[i]))
 }
+
+pub open spec fn laid_out(listed: Seq<(usize, u64)>) -> Seq<u8> { joined(entries(listed)) }
 
 /// The rows stored apart are rows of a page, and none has a code.
 pub open spec fn without_codes(listed: Seq<(usize, u64)>, codes: Seq<u64>) -> bool {
@@ -166,11 +168,14 @@ proof fn a_stored_frame_is_in_parts(page: Seq<u8>, frame: DecimalFrame, count: i
     assert(packs(data, frame.codes@.take(count), frame.width as int));
 }
 
-proof fn entry_length(entry: (usize, u64))
-    ensures apart_bytes(entry).len() == 10,
+proof fn laid_out_length(listed: Seq<(usize, u64)>)
+    ensures each_has(entries(listed), 10), laid_out(listed).len() == 10 * listed.len(),
 {
     lemma_auto_spec_u64_to_from_le_bytes();
-    assert(spec_u64_to_le_bytes(entry.1).len() == 8);
+    assert forall|i: int| 0 <= i < listed.len() implies (#[trigger] entries(listed)[i]).len() == 10 by {
+        assert(entries(listed)[i] == bytes16(listed[i].0 as u16) + spec_u64_to_le_bytes(listed[i].1));
+    }
+    field::joined_length(entries(listed), 10);
 }
 
 /// Entries are known by their bytes.
@@ -181,17 +186,12 @@ pub proof fn same_entries(a: Seq<(usize, u64)>, b: Seq<(usize, u64)>)
         forall|i: int| 0 <= i < b.len() ==> (#[trigger] b[i]).0 <= u16::MAX,
     ensures a == b,
 {
-    assert(laid_out(a).len() == 10 * a.len() && laid_out(b).len() == 10 * b.len());
+    laid_out_length(a);
+    laid_out_length(b);
+    field::same_entries(entries(a), entries(b), 10);
     assert forall|i: int| 0 <= i < a.len() implies a[i] == b[i] by {
         let (x, y) = (apart_bytes(a[i]), apart_bytes(b[i]));
-        entry_length(a[i]);
-        entry_length(b[i]);
-        assert forall|k: int| 0 <= k < 10 implies x[k] == y[k] by {
-            let at = 10 * i + k;
-            assert(at / 10 == i && at % 10 == k);
-            assert(laid_out(a)[at] == x[k] && laid_out(b)[at] == y[k]);
-        }
-        assert(x =~= y);
+        assert(entries(a)[i] == x && entries(b)[i] == y);
         lemma_auto_spec_u64_to_from_le_bytes();
         field::numbers_have_one_form();
         let (p, q) = (bytes16(a[i].0 as u16), bytes16(b[i].0 as u16));
@@ -208,18 +208,8 @@ pub proof fn same_entries(a: Seq<(usize, u64)>, b: Seq<(usize, u64)>)
 proof fn one_more_entry(listed: Seq<(usize, u64)>, next: (usize, u64))
     ensures laid_out(listed.push(next)) == laid_out(listed) + apart_bytes(next),
 {
-    entry_length(next);
-    let more = listed.push(next);
-    let both = laid_out(listed) + apart_bytes(next);
-    assert(both.len() == laid_out(more).len());
-    assert forall|at: int| 0 <= at < both.len() implies #[trigger] laid_out(more)[at] == both[at] by {
-        if at < 10 * listed.len() {
-            assert(more[at / 10] == listed[at / 10]);
-        } else {
-            assert(at / 10 == listed.len() && at % 10 == at - 10 * listed.len());
-        }
-    }
-    assert(laid_out(more) =~= both);
+    field::one_more_entry(entries(listed), apart_bytes(next));
+    assert(entries(listed.push(next)) =~= entries(listed).push(apart_bytes(next)));
 }
 
 /// Two frames of one page are the same.
@@ -505,7 +495,8 @@ pub fn read_decimal(page: &[u8], count: usize) -> Result<DecimalFrame, Misread> 
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|frame: DecimalFrame| proper(frame, count as int) && #[trigger] stores(page@, frame, count as int) implies
-            at_entries.len() == laid_out(frame.listed@).len() by {
+            at_entries.len() == 10 * frame.listed@.len() by {
+            laid_out_length(frame.listed@);
             let other = choose|other: Seq<u8>| #[trigger] packs(other, frame.codes@.take(count as int), frame.width as int)
                 && body == other + laid_out(frame.listed@);
             assert(frame.codes@.take(count as int).len() == count && codes@.take(count as int).len() == count);

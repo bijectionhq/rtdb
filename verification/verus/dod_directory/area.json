@@ -1,5 +1,5 @@
 {
-  "summary": "Whether the directory of a timestamp stream says what its pages hold. An accepted stream has every row of its count, and the timestamps of an ordered one ascend through all pages.",
+  "summary": "Whether the directory of a timestamp stream says what its pages hold. An accepted stream has every row of its count, and the timestamps of an ordered one ascend through all pages. The directory itself has one stored form: it reads back as written, and refused bytes begin with the form of none.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs"
   ],
@@ -10,7 +10,16 @@
     "proof::directory::rows_at": "rust/crates/format/src/dod/directory.rs",
     "proof::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
     "proof::directory::holds": "rust/crates/format/src/dod/directory.rs",
-    "proof::laws::an_accepted_stream_has_every_row_in_order": "verification/verus/dod_directory/laws.rs"
+    "proof::laws::an_accepted_stream_has_every_row_in_order": "verification/verus/dod_directory/laws.rs",
+    "proof::directory::laid_out_length": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::same_entry": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::one_reading": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::one_more_entry": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::read_entry": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::read_directory": "rust/crates/format/src/dod/directory.rs",
+    "proof::directory::write_directory": "rust/crates/format/src/dod/directory.rs",
+    "proof::laws::a_written_directory_reads_back": "verification/verus/dod_directory/laws.rs",
+    "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
     "a_page_may_start_before_the_end_of_the_one_before": {
@@ -78,6 +87,57 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "function": "rows_at",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_order_is_read": {
+      "defect": "A first byte of two is read as a stream without order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    if order > 1 { return Err(Misread::Order); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "read_directory",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_directory_is_begun": {
+      "defect": "A directory is read although its last entry is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "if rest.len() / ENTRY < pages {",
+          "replace": "if rest.len() / ENTRY + 1 < pages {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "read_directory",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_greatest_timestamp_is_written_first": {
+      "defect": "An entry is written with its first and its greatest timestamp exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "        field::put_u64(out, entry.first as u64);\n        field::put_u64(out, entry.max as u64);\n",
+          "replace": "        field::put_u64(out, entry.max as u64);\n        field::put_u64(out, entry.first as u64);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "write_directory",
+          "category": "assertion failed"
         }
       ]
     }

@@ -1,6 +1,6 @@
 //! What an accepted directory makes of the whole stream.
 
-use crate::directory::{Entry, ascends, holds, rows_at, share};
+use crate::directory::{Entry, ascends, holds, one_reading, read_directory, rows_at, share, stored, write_directory};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +73,29 @@ fn an_accepted_stream_has_every_row_in_order(pages: &Vec<(Entry, Vec<i64>)>, cou
         next += 1;
     }
     true
+}
+
+/// DOD-DIRECTORY-2: a directory reads back as it was written, and the codes behind it are left.
+fn a_written_directory_reads_back(ordered: bool, entries: &Vec<Entry>, data: &[u8]) {
+    let mut out: Vec<u8> = Vec::new();
+    write_directory(&mut out, ordered, entries.as_slice(), data);
+    assert(out@ =~= stored(ordered, entries@, data@));
+    match read_directory(out.as_slice(), entries.len()) {
+        Ok((again, read, rest)) => {
+            proof { one_reading((ordered, entries@, data@), (again, read@, rest@)); }
+            assert(again == ordered && read@ == entries@ && rest@ == data@);
+        }
+        Err(_) => { assert(false); }
+    }
+}
+
+/// DOD-DIRECTORY-3: bytes that are read as a directory are what a writer writes for it.
+fn a_directory_has_one_stored_form(input: &[u8], pages: usize) {
+    if let Ok((ordered, entries, data)) = read_directory(input, pages) {
+        let mut out: Vec<u8> = Vec::new();
+        write_directory(&mut out, ordered, entries.as_slice(), data);
+        assert(out@ =~= input@);
+    }
 }
 
 }

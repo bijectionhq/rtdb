@@ -40,11 +40,7 @@ pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [
     Ok((count, input))
 }
 
-pub(crate) fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-    field::take(input, n).ok_or_else(truncated)
-}
-
-pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
+fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
     field::array(input).ok_or_else(truncated)
 }
 
