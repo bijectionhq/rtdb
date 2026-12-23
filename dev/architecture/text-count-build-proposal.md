@@ -3,6 +3,11 @@
 **This is a proposal. Only the refusals and the due rows ([Steps](#steps)) are built.** It was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is an estimate.
 
+**About 950 rows with 100 different terms each are the end of a text index today.**
+Such a table takes no write after a fork or a restore until its text indexes are dropped, and at about 750 of these rows a text index cannot be defined on it at all.
+The recommended form has no limit in rows. Its limit is the vocabulary: about 2.5 million different terms in all text indexes of a database, for the proposed budget of 256 MiB.
+[The working](#where-the-950-rows-come-from) is below.
+
 1. **Today** the head holds the counts of every row of a text index: about 400 MiB for 100,000 rows with 100 terms, in the writer and in each follower.
 2. **Today** a text index on a table with more than about 750 such rows is refused, and after a fork or a restore a larger indexed table takes no write until its index is dropped.
 3. **Proposed:** the head keeps only the sums of each place. The counts of one row are computed from the row where they are needed, and are stored nowhere.
@@ -41,6 +46,29 @@ The definition reads every row of the table, as the first write did before. A ta
 A row with 100 different terms needs about 4 KiB of counts, and most of that is digests, which do not compress.
 About 750 such rows reach the first limit at a definition.
 An index that gets another name, because its analyzer changed, meets the same limits.
+
+### Where the 950 rows come from
+
+| Step | Bytes |
+|---|---|
+| One record as stored (`RecordRoom::STORED`: 4 MiB less 64 KiB for the frame) | 4,128,768 |
+| Less 1 MiB, which a definition leaves for the first write (`FIRST_WRITE_BYTES`) | 3,080,192 |
+| The least that a row with 100 different terms takes: 100 digests of 32 bytes and its 16-byte id | 3,216 |
+| Rows that fit by that least size | **957** |
+| The same with about 4 KiB for each row, as its counts, label, version and boundaries make it | **about 750** |
+
+- **A definition** is judged by the whole encoded record with the 1 MiB left free, so it stops nearer to 750.
+- **The first write after a fork or a restore** has the whole record. By the 4 KiB it stops at about 1,000 such rows, and at fewer if it brings many rows itself.
+- **The alert** `rtdb_text_counts_outgrown_total` compares the least size with the 3,080,192 bytes, so it comes at 957.
+- The digests do not compress, unless the rows share most of their terms. Rows with 20 different terms reach the limit at about five times as many, and rows with 1,000 terms at under 100.
+
+In the recommended form no record carries the counts of rows that it does not write. Three limits are left:
+
+| Limit | In the recommended form |
+|---|---|
+| Rows that an index can be defined over, or that a fork or a restore can have | none. A larger table only takes longer to build |
+| Different terms in the head | 256 MiB at about 100 bytes for each: about 2.5 million. A build that would pass it stays in **building**, and writes go on |
+| One write | the terms that it changes, about 40 bytes for each: about 100,000 different terms in one commit. Today it is the same order |
 
 A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: the writer reads only the rows that are due (`EpochRows::Due`).
 

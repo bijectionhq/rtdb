@@ -36,6 +36,11 @@ Check that the open erases go on and that `RtdbDueOverdue` is not raised.
 *To go back to an earlier build* while there still is a way, let the new build write its log into roots first.
 An earlier build replays every record after the newest root, and it refuses the counts of a text index that a build with another text analyzer wrote there.
 Stop the writes, leave the nodes of the new build running until each database that took a write is flushed, and only then replace them.
+Before you stop the writes, make one more write without an erase to each table with a text index in which the new build erased rows.
+Where one batch erased a row and wrote another one at the same place of such an index, the counts under the name of the earlier build miss the written row, and nothing says so.
+The rows that the earlier build finds are right, but its ranks can be off by that row. A flush alone does not help, because the root holds the same counts.
+The next write of the new build that erases nothing ends the counts under the earlier name, and the earlier build then counts the rows again.
+That takes one record, so a table with a text index over more than about 750 rows of 100 different terms can refuse every write of the earlier build until the index is dropped.
 A writer flushes a database that takes no more writes about a minute after its oldest row that is not flushed, if the bucket answers, and before it parks one.
 If a database does not open after the step back, start a node of the new build again: its records are whole.
 Let that node open the database and flush it, and then go back. Do not declare a loss and do not drop the database.
