@@ -787,16 +787,14 @@ impl MergeOutput {
             {
                 retained.bytes += bytes;
                 retained.batches.push(batch);
-                self.record_leaf(path, events);
-                return Ok(());
+                return self.record_leaf(path, events);
             }
             retained.batches.is_empty().then_some(batch)
         } else { None };
         if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
         let batch = match candidate { Some(batch) => batch, None => self.schema.batch(events, memory)? };
         self.spill_page(&batch, memory, cancellation)?;
-        self.record_leaf(path, events);
-        Ok(())
+        self.record_leaf(path, events)
     }
 
     fn write_page(&mut self, batch: FundedBatch, bytes: usize, events: &[PageEvent], path: Vec<u8>,
@@ -813,8 +811,7 @@ impl MergeOutput {
             if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
             self.spill_page(&batch, memory, cancellation)?;
         }
-        self.record_leaf(path, events);
-        Ok(())
+        self.record_leaf(path, events)
     }
 
     fn spill_page(&mut self, batch: &FundedBatch, memory: &Arc<MemoryBudget>,
@@ -824,8 +821,15 @@ impl MergeOutput {
         writer.write_event_page(batch.as_record_batch(), memory)
     }
 
-    fn record_leaf(&mut self, path: Vec<u8>, events: &[PageEvent]) {
-        self.leaves.push(layout::Leaf { page: self.leaves.len(), path, rows: events.len(), min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max() });
+    fn record_leaf(&mut self, path: Vec<u8>, events: &[PageEvent]) -> Result<()> {
+        let bytes = events.iter().try_fold(0usize, |bytes, event| {
+            bytes.checked_add(event.stored_bytes()?).ok_or_else(|| crate::invalid("Compaction row size overflow"))
+        })?;
+        self.leaves.push(layout::Leaf {
+            page: self.leaves.len(), path, rows: events.len(), bytes,
+            min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max(),
+        });
+        Ok(())
     }
 
     pub(crate) fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {

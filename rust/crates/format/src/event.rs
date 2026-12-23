@@ -662,6 +662,15 @@ impl PageEvent {
         };
         Ok(*self.bytes.get_or_init(|| bytes))
     }
+    /// The bytes that the event takes on a page.
+    pub fn stored_bytes(&self) -> Result<usize> {
+        let document = match (&self.page.put, self.op) {
+            (Some((array, _)), EventOp::Put) => crate::page_limit::cell_bytes(array, self.offset)?,
+            _ => 0,
+        };
+        let beside: usize = [self.entity_key(), self.admission_bytes(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
+        document.checked_add(crate::page_limit::HEADER_BYTES).and_then(|bytes| bytes.checked_add(beside)).ok_or_else(event_size)
+    }
     fn put_ref(&self) -> Option<PutRef<'_>> {
         let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };
         Some(PutRef { array, types: PutFieldTypes::Ordered(types), offset: self.offset })

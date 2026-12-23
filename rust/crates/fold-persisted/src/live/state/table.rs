@@ -637,6 +637,15 @@ impl BlockPages<'_> {
     /// The captured layout every copied page has, which is also the layout of a table with no rows.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
 
+    /// The id of each of `rows`, and the bytes that it takes on a page.
+    pub fn weighed(&self, rows: &[u32]) -> Result<(Vec<[u8; 16]>, Vec<usize>)> {
+        rows.iter().map(|&row| {
+            let (chunk, offset) = self.table.locate_row(row)?;
+            let bytes = rtdb_format::page_limit::row_bytes(self.table.chunk(chunk)?.arrow(), offset as usize)?;
+            Ok((self.table.iid(row)?.0, bytes))
+        }).collect()
+    }
+
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
     pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
         if let Some(sources) = &self.sources {

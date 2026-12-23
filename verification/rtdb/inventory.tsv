@@ -8012,3 +8012,13 @@ verification/verus/upload_lease/laws.rs	-	verus	keep	r-w3-reclaim	UPLOAD-LEASE-1
 verification/verus/upload_lease/laws.rs	upload_lease	verus	keep	r-w3-reclaim	UPLOAD-LEASE-1: every upload of a running job has a claim that ends no earlier than the end its writer counts on	design	active
 verification/verus/upload_lease/proof.rs	-	verus	keep	r-w3-reclaim	UPLOAD-LEASE-1: every upload of a running job has a claim that ends no earlier than the end its writer counts on	design	active
 verification/verus/upload_lease/proof.rs	upload_lease	verus	keep	r-w3-reclaim	UPLOAD-LEASE-1: every upload of a running job has a claim that ends no earlier than the end its writer counts on	design	active
+rust/crates/format/src/trie/page_cut.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+rust/crates/format/src/trie/partition_step.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+rust/crates/writer/src/flush_cut.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+rust/crates/maintenance/src/merge/layout.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/area.json	-	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/area.json	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/laws.rs	-	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/laws.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/proof.rs	-	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active
+verification/verus/page_cut/proof.rs	page_cut	verus	keep	r-w5-compaction	PAGE-CUT-1: a page of a file ends at its rows or its bytes, holds each row once, and a larger row stands alone	design	active

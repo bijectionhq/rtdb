@@ -1,0 +1,98 @@
+{
+  "summary": "A page of a file ends at its rows or at its bytes, whichever comes first. The pages that a flush or a merge cuts from ordered rows hold each row once, and each is within the limit, a single row or the rows of one id. That each page hangs below the branch of its rows' digits is held by the contract of one step only; the file's own check of placed rows covers the rest.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "page_cut",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/maintenance/src/merge/layout.rs"
+  ],
+  "required_functions": {
+    "proof::page_cut::PageLimit::fits": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::PageLimit::first_page": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::fits_between": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::same_id": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::bucket_end": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::cut_pages": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::cut_between": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::weights_only_add": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::page_cut::cuts_go_on": "rust/crates/format/src/trie/page_cut.rs",
+    "proof::laws::a_page_is_within_the_limit_or_of_one_id": "verification/verus/page_cut/laws.rs",
+    "proof::laws::no_row_is_on_two_pages": "verification/verus/page_cut/laws.rs",
+    "proof::laws::every_row_is_on_a_page": "verification/verus/page_cut/laws.rs"
+  },
+  "controls": {
+    "the_bytes_are_not_asked": {
+      "defect": "A page ends at its rows alone, so large rows make one that no read can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "rows <= 1 || (rows <= self.rows && bytes <= self.bytes)",
+          "replace": "rows <= 1 || rows <= self.rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_row_is_not_weighed": {
+      "defect": "A page takes one row more than its bytes allow.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "if weights[at] > limit.bytes - bytes {\n            return false;\n        }",
+          "replace": "if weights[at] > limit.bytes - bytes {\n            return true;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "fits_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_that_no_branch_takes_are_lost": {
+      "defect": "Rows out of the order of the ids are left out of the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "    if start < to {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "cut_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_first_row_gives_no_page": {
+      "defect": "A row above the limit is on no page, so the merge never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "        let mut rows = 1usize;\n",
+          "replace": "        if weights[0] > self.bytes { return 0; }\n        let mut rows = 1usize;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "first_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

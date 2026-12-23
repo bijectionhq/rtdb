@@ -3777,6 +3777,108 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     assert_eq!(punctured, reached, "the unborn child cannot read the erased row from the pinned file");
 }
 
+/// `length` bytes that do not compress, others for each `seed`.
+fn noise(seed: u64, length: usize) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut bytes = Vec::with_capacity(length + 8);
+    while bytes.len() < length {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+        bytes.extend_from_slice(&state.to_le_bytes());
+    }
+    bytes.truncate(length);
+    bytes
+}
+
+fn place(row: u64) -> EntityId { EntityId::Binary(format!("place/{row:04}").into_bytes()) }
+
+fn put_noise(key: u8, rows: impl IntoIterator<Item = (u64, usize)>) -> GuardedWrite {
+    let rows = rows.into_iter().map(|(row, length)| Row {
+        id: place(row),
+        valid: None,
+        cells: StructFields::from([("body".into(), TxCell::Value(Value::Binary(noise(row + 1, length))))]),
+    }).collect();
+    request(key, RowEffect::Put { table: table(), rows, if_absent: false })
+}
+
+fn erase_place(key: u8, row: u64) -> GuardedWrite {
+    request(key, RowEffect::Erase { table: table(), ids: vec![place(row)], permit_digest: None })
+}
+
+/// The ids that stand in the table, read in pages of `limit` keys that each have `bytes` of memory. At most `pages` are read.
+async fn ids_in_pages(writer: &WriterHandle, limit: usize, bytes: usize, pages: usize) -> Vec<EntityId> {
+    use rtdb_fold_persisted::persisted::{RowWindowAllowance, seek_row_window};
+    use rtdb_value::id::TypedRange;
+    let head = writer.applied_head().await.unwrap().make_resident(&[table()]).await.unwrap();
+    let limit = std::num::NonZeroUsize::new(limit).unwrap();
+    let (mut found, mut from) = (Vec::new(), Vec::new());
+    for _ in 0..pages {
+        let memory = rtdb_budget::memory::MemoryBudget::new(bytes);
+        let mut admission = rtdb_catalog::Admission::read(&memory).unwrap();
+        let range = TypedRange::between(&EntityId::Binary(from.clone()), None).unwrap();
+        let page = seek_row_window(
+            &head, &writer.buffers(), &table(), head.cut(), &range, false, limit, &mut RowWindowAllowance::new(limit), &mut admission,
+        ).await.unwrap();
+        let entries: Vec<_> = page.entries.into_iter().flatten().collect();
+        if let Some((EntityId::Binary(last), _)) = entries.last() {
+            from.clone_from(last);
+            from.push(0);
+        }
+        found.extend(entries.into_iter().filter(|(_, versions)| !versions.is_empty()).map(|(id, _)| id));
+        if page.exhausted { break; }
+    }
+    found
+}
+
+/// Files of just under 2 MiB, program parts of 1 MiB and results of 256 KiB lie between small rows of one place, each large
+/// one with a copy.
+#[tokio::test]
+async fn large_rows_among_small_ones_are_read_erased_and_merged_within_the_smallest_budgets() {
+    const LARGE: [(u64, usize); 6] = [
+        (40, (2 << 20) - 1_024), (41, (2 << 20) - 1_024), (120, 1 << 20), (121, 1 << 20), (200, 256 << 10), (201, 256 << 10),
+    ];
+    const ROWS: u64 = 300;
+    let cell = Cell::with_memory(256 << 20);
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let large = |row: &u64| LARGE.iter().any(|(at, _)| at == row);
+    writer.transact(put_noise(1, (0..ROWS).filter(|row| !large(row)).map(|row| (row, 200 + row as usize * 2)))).await.unwrap();
+    for (key, row) in (2..).zip(LARGE) { writer.transact(put_noise(key, [row])).await.unwrap(); }
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let bounded = async |writer: &WriterHandle| {
+        for data in published_data(writer).await {
+            let pages = page_bytes(&cell.node(Arc::clone(&cell.keyrings)), &data.key).await;
+            assert!(pages.len() > 2, "the rows are more than one page holds");
+            // The estimate leaves out the padding and the footer.
+            let most = rtdb_format::page_limit::PAGE_BYTES + rtdb_format::page_limit::PAGE_BYTES / 4;
+            assert!(pages.iter().all(|page| page.len() <= most), "{:?}", pages.iter().map(|page| page.len()).collect::<Vec<_>>());
+        }
+    };
+    let expect = async |writer: &WriterHandle, gone: &[u64]| {
+        let standing: Vec<_> = (0..ROWS).filter(|row| !gone.contains(row)).map(place).collect();
+        for bytes in [rtdb_format::page_limit::SMALLEST_READ_BUDGET, 256 << 20] {
+            assert_eq!(ids_in_pages(writer, 256, bytes, 64).await, standing);
+            assert_eq!(ids_in_pages(writer, 1, bytes, 1).await, standing[..1]);
+        }
+    };
+    bounded(&writer).await;
+    expect(&writer, &[]).await;
+
+    cell.at(2_000);
+    cell.erase(&writer, erase_place(20, 7)).await.unwrap();
+    cell.erase(&writer, erase_place(21, 40)).await.unwrap();
+    expect(&writer, &[7, 40]).await;
+
+    writer.retained_root(None).await.unwrap();
+    let before: Vec<_> = published_data(&writer).await.into_iter().map(|data| data.key).collect();
+    compact_all(&cell, DATABASE, &writer).await;
+    writer.retained_root(None).await.unwrap();
+    assert!(published_data(&writer).await.iter().all(|data| !before.contains(&data.key)), "the merge replaced the flushed file");
+    bounded(&writer).await;
+    expect(&writer, &[7, 40]).await;
+}
+
 /// A parent with row 1 under a root a fork child was born on, which erased that row and was then disposed.
 async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
     let cell = Cell::new();

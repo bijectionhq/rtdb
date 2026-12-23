@@ -371,21 +371,30 @@ impl Cell {
 
     pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease)
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, 64 << 20)
+    }
+
+    /// A cell whose node has `memory` bytes, and whose log takes a record of 4 MiB.
+    pub fn with_memory(memory: usize) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let mut cell = Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), leased_keyrings(&lease), lease, memory);
+        cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 4 << 20));
+        cell
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease)
+            rtdb_fold_persisted::meta::HeadLimits::default(), secrets, leased_keyrings(&lease), lease, 64 << 20)
     }
 
     /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
     /// move.
     pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default())
+            rtdb_fold_persisted::meta::HeadLimits::default(), Arc::new(rtdb_keys::memory::FixedLineageSecret), keyrings, Arc::default(), 64 << 20)
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -396,6 +405,7 @@ impl Cell {
     fn with_secrets(
         limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
         lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualLeaseClock>,
+        memory: usize,
     ) -> Self {
         let leaf = MemoryBlobStore::new("test");
         let reads = Probe::new();
@@ -406,7 +416,7 @@ impl Cell {
             .expect("a unit store opens over the leaf");
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(memory);
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),

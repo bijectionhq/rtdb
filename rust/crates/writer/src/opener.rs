@@ -67,7 +67,7 @@ impl DatabaseSettings {
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             staging_stock_bytes: 64 << 20,
-            cache_bytes: 64 << 20,
+            cache_bytes: rtdb_format::page_limit::SMALLEST_READ_BUDGET as u64,
             memory,
             buffer_bytes: 256 << 20,
             lineage_secrets,

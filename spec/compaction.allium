@@ -307,6 +307,10 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Input membership cannot establish the presence or absence of an identity in a replacement.
 -- Historical normalization processes one recency cell's open trie at a time and publishes its boundary in the output metadata.
 -- A carried index entry with no retained writing event follows the newest retained event of its row, or the primary output when none survives.
+-- A page of a flushed or merged file ends at its row limit or at 4 MiB of rows, whichever comes first, and a larger row stands alone.
+-- The 4 MiB are one sixteenth of the smallest budget of a read, 64 MiB, because a read decodes a page whole.
+-- The same bound ends a Row Group of a cold Parquet run.
+-- The versions of one row stay on one page of a level-0 or current file however large they are together.
 -- Level-0 and current (`rc`) compaction outputs stay in Arrow IPC at the warm page size, and historical (`r<date>`) runs within the configured warm window stay in Arrow IPC.
 -- A historical (`r<date>`) run whose newest recency bound ages strictly past the warm window graduates to cold Parquet without keeping a dual Arrow IPC copy.
 -- Cold Parquet Row Group sizing targets 16,384 rows for indexed tables and 65,536 rows for append-heavy archive runs, with target cold file sizes in 128 to 256 MiB.

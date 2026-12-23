@@ -1,0 +1,150 @@
+//! How large a page of a file becomes, and how large a row is on it.
+//!
+//! A read decodes a page whole, whatever it wants of it, and its budget must hold the page then. So the bytes of a page are
+//! bound to the smallest budget that a read has.
+
+use std::ops::Range;
+
+use arrow_array::{
+    Array, FixedSizeListArray, GenericByteArray, ListArray, MapArray, RecordBatch, RunArray, StructArray, UnionArray,
+    types::{BinaryType, ByteArrayType, Int16Type, Int32Type, Int64Type, LargeBinaryType, LargeUtf8Type, RunEndIndexType, Utf8Type},
+};
+use arrow_buffer::ArrowNativeType;
+use arrow_schema::{DataType, UnionMode};
+use rtdb_value::error::{Anomaly, Result};
+
+use crate::trie::PageLimit;
+
+/// The smallest budget that a read of files has: the views of a cut on a placed node share it.
+pub const SMALLEST_READ_BUDGET: usize = 64 << 20;
+/// A read of an uncompressed page reserves twice its bytes and an overhead, and of a compressed one at most about nine times.
+/// The rest is for what the read holds beside.
+const PAGES_IN_A_READ_BUDGET: usize = 16;
+/// The bytes at which a page ends.
+pub const PAGE_BYTES: usize = SMALLEST_READ_BUDGET / PAGES_IN_A_READ_BUDGET;
+
+/// What a row has on a page beside its document, its key and its evidence: its id, times, positions and marks.
+pub(crate) const HEADER_BYTES: usize = 160;
+
+impl PageLimit {
+    /// Pages of at most `rows` rows and [`PAGE_BYTES`] bytes.
+    pub const fn of_rows(rows: usize) -> Self { Self { rows, bytes: PAGE_BYTES } }
+}
+
+/// The bytes that row `row` of `page` takes on a page.
+pub fn row_bytes(page: &RecordBatch, row: usize) -> Result<usize> {
+    page.columns().iter().try_fold(0usize, |bytes, column| add(bytes, cell_bytes(column.as_ref(), row)?))
+}
+
+/// The bytes that the cell at `row` of `array` takes on a page. A value that a run repeats counts in full.
+pub(crate) fn cell_bytes(array: &dyn Array, row: usize) -> Result<usize> {
+    span_bytes(array, row..row.checked_add(1).ok_or_else(outside)?)
+}
+
+fn span_bytes(array: &dyn Array, rows: Range<usize>) -> Result<usize> {
+    if rows.start > rows.end || rows.end > array.len() { return Err(outside()); }
+    let count = rows.len();
+    let marks = count.div_ceil(8);
+    let values = match array.data_type() {
+        DataType::Null => return Ok(0),
+        DataType::Boolean => marks,
+        DataType::Utf8 => text_bytes::<Utf8Type>(array, rows)?,
+        DataType::Binary => text_bytes::<BinaryType>(array, rows)?,
+        DataType::LargeUtf8 => text_bytes::<LargeUtf8Type>(array, rows)?,
+        DataType::LargeBinary => text_bytes::<LargeBinaryType>(array, rows)?,
+        DataType::FixedSizeBinary(width) => times(count, usize::try_from(*width).map_err(|_| outside())?)?,
+        DataType::Struct(_) => {
+            let columns = cast::<StructArray>(array)?.columns();
+            columns.iter().try_fold(0usize, |bytes, column| add(bytes, span_bytes(column.as_ref(), rows.clone())?))?
+        }
+        DataType::List(_) => {
+            let list = cast::<ListArray>(array)?;
+            add(times(count, 4)?, span_bytes(list.values().as_ref(), between(list.value_offsets(), rows)?)?)?
+        }
+        DataType::Map(_, _) => {
+            let map = cast::<MapArray>(array)?;
+            add(times(count, 4)?, span_bytes(map.entries(), between(map.value_offsets(), rows)?)?)?
+        }
+        DataType::FixedSizeList(_, width) => {
+            let width = usize::try_from(*width).map_err(|_| outside())?;
+            let values = cast::<FixedSizeListArray>(array)?.values();
+            span_bytes(values.as_ref(), times(rows.start, width)?..times(rows.end, width)?)?
+        }
+        DataType::Union(_, UnionMode::Dense) => {
+            let union = cast::<UnionArray>(array)?;
+            rows.clone().try_fold(times(count, 5)?, |bytes, row| {
+                add(bytes, cell_bytes(union.child(union.type_id(row)).as_ref(), union.value_offset(row))?)
+            })?
+        }
+        DataType::RunEndEncoded(ends, _) => match ends.data_type() {
+            DataType::Int16 => run_bytes::<Int16Type>(array, rows)?,
+            DataType::Int32 => run_bytes::<Int32Type>(array, rows)?,
+            DataType::Int64 => run_bytes::<Int64Type>(array, rows)?,
+            _ => return Err(outside()),
+        },
+        kind => match kind.primitive_width() {
+            Some(width) => times(count, width)?,
+            None => array.slice(rows.start, count).to_data().get_slice_memory_size().map_err(|_| outside())?,
+        },
+    };
+    add(marks, values)
+}
+
+fn text_bytes<T: ByteArrayType>(array: &dyn Array, rows: Range<usize>) -> Result<usize> {
+    let count = rows.len();
+    let held = between(cast::<GenericByteArray<T>>(array)?.value_offsets(), rows)?;
+    add(times(count, size_of::<T::Offset>())?, held.len())
+}
+
+fn run_bytes<T: RunEndIndexType>(array: &dyn Array, rows: Range<usize>) -> Result<usize> {
+    if rows.is_empty() { return Ok(0); }
+    let runs = cast::<RunArray<T>>(array)?;
+    let held = runs.get_physical_index(rows.start)..add(runs.get_physical_index(rows.end - 1), 1)?;
+    add(times(held.len(), size_of::<T::Native>())?, span_bytes(runs.values().as_ref(), held)?)
+}
+
+/// What the entries `rows` hold of the values that `offsets` parts.
+fn between<O: ArrowNativeType>(offsets: &[O], rows: Range<usize>) -> Result<Range<usize>> {
+    let (start, end) = offsets.get(rows.start).zip(offsets.get(rows.end)).ok_or_else(outside)?;
+    let held = start.as_usize()..end.as_usize();
+    if held.start > held.end { return Err(outside()); }
+    Ok(held)
+}
+
+fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(outside) }
+fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(outside) }
+fn times(count: usize, width: usize) -> Result<usize> { count.checked_mul(width).ok_or_else(outside) }
+fn outside() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "A row to be weighed does not match its page's layout") }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::{ArrayRef, Float32Array, Int64Array, StringArray};
+    use arrow_schema::{Field, Schema};
+
+    use super::*;
+
+    #[test]
+    fn a_page_can_be_read_within_the_smallest_budget() {
+        assert_eq!(PAGE_BYTES, 4 << 20);
+        assert!(9 * PAGE_BYTES < SMALLEST_READ_BUDGET);
+    }
+
+    #[test]
+    fn a_row_weighs_what_it_holds_and_not_what_its_neighbours_hold() {
+        let text: ArrayRef = Arc::new(StringArray::from(vec!["x".repeat(1_000), String::new(), "y".repeat(10)]));
+        let number: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
+        let item = Arc::new(Field::new("item", DataType::Float32, false));
+        let vector: ArrayRef = Arc::new(FixedSizeListArray::new(item, 100, Arc::new(Float32Array::from(vec![0.5; 300])), None));
+        let fields = [("text", &text), ("number", &number), ("vector", &vector)]
+            .map(|(name, array)| Field::new(name, array.data_type().clone(), true));
+        let page = RecordBatch::try_new(Arc::new(Schema::new(fields.to_vec())), vec![text, number, vector]).unwrap();
+        // Each column, and the list's values, have marks for which of their cells are there.
+        let fixed = (1 + 4) + (1 + 8) + (1 + 13 + 400);
+        assert_eq!(row_bytes(&page, 0).unwrap(), fixed + 1_000);
+        assert_eq!(row_bytes(&page, 1).unwrap(), fixed);
+        assert_eq!(row_bytes(&page.slice(1, 2), 1).unwrap(), fixed + 10);
+        assert!(row_bytes(&page, 3).is_err());
+    }
+}

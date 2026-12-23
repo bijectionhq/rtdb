@@ -22,7 +22,7 @@ use rtdb_fold_persisted::persisted::batch_time_event;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
-use rtdb_format::trie::{MemoryHashTrie, StoredNode, Summary, TrieConfig, summarize_derived};
+use rtdb_format::trie::{Cut, Leaf, MemoryHashTrie, PageLimit, StoredNode, Summary, TrieConfig, cut_pages, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
 };
@@ -326,7 +326,60 @@ pub(crate) async fn write_sections(
     Ok(written)
 }
 
-/// Writes a page for each leaf and the tree above them. Gives the summary of all rows.
+/// A node that is written: its place in the metadata, and the summary of the rows below it.
+type WrittenNode = (usize, Option<Summary>);
+
+/// Writes a branch above those of `written` that `children` names.
+fn write_branch(metadata: &mut MetadataBuilder, children: [Option<usize>; 4], written: &[WrittenNode]) -> Result<WrittenNode> {
+    let mut offsets = [None; 4];
+    let mut covered = None;
+    for (offset, child) in offsets.iter_mut().zip(children) {
+        let Some(place) = child else { continue };
+        let &(index, summary) = written.get(place)
+            .ok_or_else(|| invalid("A trie branch is stored before one of its children"))?;
+        *offset = Some(index);
+        covered = summarize_derived(covered.into_iter().chain(summary));
+    }
+    Ok((metadata.write_iid_branch(offsets)?, covered))
+}
+
+/// Writes the rows of `leaf` as one page, or where they are too large for one, as several with the tree above them.
+async fn write_leaf(
+    leaf: &Leaf,
+    pages: &BlockPages<'_>,
+    memory: &Arc<MemoryBudget>,
+    write: &mut (impl FnMut(&arrow_array::RecordBatch) -> Result<()> + Send),
+    metadata: &mut MetadataBuilder,
+    retained: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<WrittenNode> {
+    let rows = leaf.sorted_rows(pages.live_table())?;
+    let limit = PageLimit::of_rows(pages.live_table().trie().config().page_limit());
+    let cuts = if rows.is_empty() { vec![Cut::Page(0, 0)] } else {
+        let _scratch = memory.reserve(rows.len().saturating_mul(64).saturating_add(1024))?;
+        let (ids, bytes) = pages.weighed(&rows)?;
+        cut_pages(&ids, &bytes, limit, leaf.path().len()).ok_or_else(|| invalid("A leaf's rows are not in the order of their ids"))?
+    };
+    let mut written = Vec::with_capacity(cuts.len());
+    for cut in cuts {
+        let entry = match cut {
+            Cut::Branch(children) => write_branch(metadata, children, &written)?,
+            Cut::Page(from, to) => {
+                let rows = rows.get(from..to).ok_or_else(|| invalid("A page is cut outside its leaf"))?;
+                let batch = pages.copy(rows)?;
+                write(batch.as_record_batch())?;
+                let (index, charge, summary) =
+                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
+                retained.push(charge);
+                tokio::task::yield_now().await;
+                (index, summary)
+            }
+        };
+        written.push(entry);
+    }
+    written.pop().ok_or_else(|| invalid("A stored leaf has no page"))
+}
+
+/// Writes the pages of each leaf and the tree above them. Gives the summary of all rows.
 async fn write_nodes(
     trie: &MemoryHashTrie,
     pages: &BlockPages<'_>,
@@ -336,32 +389,12 @@ async fn write_nodes(
     retained: &mut Vec<Arc<MemoryReservation>>,
     cancellation: &CancellationToken,
 ) -> Result<Option<Summary>> {
-    let mut written: Vec<(usize, Option<Summary>)> = Vec::new();
+    let mut written: Vec<WrittenNode> = Vec::new();
     for node in trie.stored_order() {
         check_cancelled(cancellation)?;
         let entry = match node {
-            StoredNode::Branch(children) => {
-                let mut offsets = [None; 4];
-                let mut covered = None;
-                for (offset, child) in offsets.iter_mut().zip(children) {
-                    let Some(place) = child else { continue };
-                    let &(index, summary) = written.get(place)
-                        .ok_or_else(|| invalid("A trie branch is stored before one of its children"))?;
-                    *offset = Some(index);
-                    covered = summarize_derived(covered.into_iter().chain(summary));
-                }
-                (metadata.write_iid_branch(offsets)?, covered)
-            }
-            StoredNode::Leaf(leaf) => {
-                let rows = leaf.sorted_rows(pages.live_table())?;
-                let batch = pages.copy(&rows)?;
-                write(batch.as_record_batch())?;
-                let (index, charge, summary) =
-                    metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
-                retained.push(charge);
-                tokio::task::yield_now().await;
-                (index, summary)
-            }
+            StoredNode::Branch(children) => write_branch(metadata, children, &written)?,
+            StoredNode::Leaf(leaf) => write_leaf(leaf, pages, memory, write, metadata, retained).await?,
         };
         written.push(entry);
     }
