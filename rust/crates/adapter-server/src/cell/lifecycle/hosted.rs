@@ -252,7 +252,7 @@ impl LifecycleApi {
             };
             let view = match self.desk.read(caller, read).await {
                 Ok(LifecycleReadAnswer::Forks(Some(view))) => view,
-                Ok(LifecycleReadAnswer::Forks(None)) => return Err(self.unserved(scope.database_id, |_| true).await),
+                Ok(LifecycleReadAnswer::Forks(None)) => return Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
                 Ok(_) => return Err(unavailable()),
                 Err(error) => return Err(refusal(&error)),
             };
@@ -654,7 +654,7 @@ impl LifecycleApi {
                     };
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(self.decided_end(db, &decision).await),
-                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(self.unserved(db, |_| true).await),
+                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(self.unserved(db, HeadSeen::Absent, |_| true).await),
                         Ok(LifecycleReadAnswer::Terminal(replay)) => {
                             render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(refusal(&e)))
                         }
@@ -699,7 +699,7 @@ impl LifecycleApi {
                         render_standing_read(scope, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
                             .unwrap_or_else(|error| Err(refusal(&error)))
                     }
-                    Ok(LifecycleReadAnswer::Head(None)) => Err(self.unserved(scope.database_id, |_| true).await),
+                    Ok(LifecycleReadAnswer::Head(None)) => Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
                     Ok(_) => Err(unavailable()),
                     Err(error) => Err(refusal(&error)),
                 }
