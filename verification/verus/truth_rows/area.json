@@ -1,0 +1,143 @@
+{
+  "summary": "The truth of a predicate over a page: every row of a comparison, an IN list, AND, OR, NOT and a definite test over words is what rtdb_value::truth says of that row alone, a null row's cell decides nothing, and the parts of a page follow one another.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/vectorized_filter.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::truth_rows::words_for": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::filled": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::decided_words": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::both": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::chosen": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::placed": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::constant": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::compared": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::within": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::negated": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::joined": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::passing": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::tested": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::len": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::is_definite": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::TruthRows::truth": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::known_word": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::joined_word": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::joined_words": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::joined_definite": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::Admits::of": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::Admits::admits": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::Admits::mirrored": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::truth_rows::Admits::bools": "rust/crates/query-operators/src/truth_rows.rs",
+    "proof::laws::a_page_compares_as_its_rows": "verification/verus/truth_rows/laws.rs",
+    "proof::laws::a_page_leaves_out_as_its_rows": "verification/verus/truth_rows/laws.rs",
+    "proof::laws::a_swapped_comparison_is_the_mirrored_one": "verification/verus/truth_rows/laws.rs",
+    "proof::laws::negation_exchanges_the_connectives": "verification/verus/truth_rows/laws.rs"
+  },
+  "controls": {
+    "a_null_row_answers_its_cell": {
+      "defect": "A comparison without its presence words answers from the cell of a null row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "let out = Self { value: matched, known: there, len };",
+          "replace": "let out = Self { value: matched, known: None, len };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_in_the_list_is_forgotten": {
+      "defect": "An `IN` list with a null answers false where nothing matched.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "if !absent { return Self::compared(matched, there, len); }",
+          "replace": "if true { return Self::compared(matched, there, len); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "and_is_or": {
+      "defect": "`AND` and `OR` are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "    if conjunctive {\n        truth::and_words",
+          "replace": "    if !conjunctive {\n        truth::and_words"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "joined_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tail_is_kept": {
+      "defect": "Bits past the last row stay set, so the next part of a page takes them.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "            value[last] = kept & (u64::MAX >> (64 - spare));",
+          "replace": "            value[last] = kept;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "passing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_loses_its_carry": {
+      "defect": "The bits of a part that cross into the next word are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "out[low + 1] = out[low + 1] | (word >> (64 - by));",
+          "replace": "out[low + 1] = out[low + 1];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "placed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_swap_is_dropped": {
+      "defect": "A comparison with its operands swapped keeps its order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "Self { less: self.greater, equal: self.equal, greater: self.less }",
+          "replace": "Self { less: self.less, equal: self.equal, greater: self.greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "mirrored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

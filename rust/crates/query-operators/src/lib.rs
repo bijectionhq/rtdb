@@ -21,6 +21,7 @@ mod hash_spill;
 pub mod expression_execution;
 pub mod expressions;
 pub mod morsel;
+mod truth_rows;
 pub mod vectorized_filter;
 pub mod trace;
 pub mod join_filters;

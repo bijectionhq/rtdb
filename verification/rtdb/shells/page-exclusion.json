@@ -121,7 +121,7 @@
         "rust/crates/query-operators/src/vectorized_filter.rs"
       ],
       "require": {
-        "a vector filter compares floats as SQL equality does": "let rhs_total = TotalF64::new\\(lit\\);\\s+scan_chunks!\\(\\|v: f64\\| admits\\.admits\\(TotalF64::new\\(v\\)\\.cmp\\(&rhs_total\\)\\)\\);[\\s\\S]*?scan_pair!\\(\\|a: f64, b: f64\\| admits\\.admits\\(TotalF64::new\\(a\\)\\.cmp\\(&TotalF64::new\\(b\\)\\)\\)\\);",
+        "a vector filter compares floats as SQL equality does": "fn float_order\\(left: f64, right: f64\\) -> std::cmp::Ordering \\{ TotalF64::new\\(left\\)\\.cmp\\(&TotalF64::new\\(right\\)\\) \\}[\\s\\S]*?admits\\.admits\\(float_order\\(cells\\[row\\], literal\\)\\.into\\(\\)\\)[\\s\\S]*?admits\\.admits\\(float_order\\(left\\[row\\], right\\[row\\]\\)\\.into\\(\\)\\)",
         "a vector IN list matches floats as SQL equality does": "fn\\ equality_bits\\(value:\\ f64\\)\\ \\->\\ u64\\ \\{\\ TotalF64::new\\(value\\)\\.get\\(\\)\\.to_bits\\(\\)\\ \\}"
       }
     },

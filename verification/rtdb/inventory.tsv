@@ -27,7 +27,7 @@ rust/crates/query-operators/src/window.rs	window_target	verus	keep	r-w4-query	RT
 rust/crates/value/src/sum_total.rs	sum_total	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits, sum_measured, sum_none_iff, sumNarrowed_perm, sumNarrowed_empty (link sum_total)	design	active
 rust/crates/value/src/exact_sum.rs	sum_total	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits, sum_measured, sum_none_iff, sumNarrowed_perm, sumNarrowed_empty (link sum_total)	design	active
 rust/crates/query-operators/src/keys/batch.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
-rust/crates/query-operators/src/vectorized_filter.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
+rust/crates/query-operators/src/truth_rows.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/sql-indexes/src/ordered.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/sql/src/column_bindings.rs	sql_scoping	verus	keep	r-w4-query	RTDB.Query.Scoping scoping, resolve_innermost (link sql_scoping)	design	active
 rust/crates/sql/src/scoping.rs	sql_scoping	verus	keep	r-w4-query	RTDB.Query.Scoping scoping, resolve_innermost (link sql_scoping)	design	active
@@ -4034,6 +4034,14 @@ verification/verus/control_order/area.json	-	verus	keep	r-w1-core	RTDB.Env repla
 verification/verus/control_order/area.json	control_order	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/control_order/proof.rs	-	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/control_order/proof.rs	control_order	verus	keep	r-w1-core	RTDB.Env replay placement: a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
+rust/crates/query-operators/src/truth_rows.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+rust/crates/query-operators/src/vectorized_filter.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/area.json	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/laws.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
+verification/verus/truth_rows/proof.rs	truth_rows	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg/membership/decided (link three_valued): a filter over words keeps the rows that the row path keeps	design	active
 rust/crates/cell/src/decide/terminal_step.rs	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
 verification/verus/terminal_step/area.json	-	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
 verification/verus/terminal_step/area.json	terminal_step	verus	keep	r-w1-core	What a terminal seal compares before it ends a database in favour of its successor [rtdb-cell]	design	active
