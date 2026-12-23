@@ -1627,7 +1627,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
 }
 
 #[test]
-fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() {
+fn a_duration_average_skips_a_null_in_a_gathered_column() {
     use rtdb_columnar::SelectedColumn;
 
     let execution = execution(8);
@@ -1642,7 +1642,7 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
         };
         let types = crate::reduction::aggregate_types(&aggregate, input.clone(), true, EmissionMode::Execution).unwrap();
         let arrow_field = Arc::new(rtdb_columnar::to_field("c0", &input).unwrap());
-        let array = Arc::new(arrow_array::DurationSecondArray::from(vec![i64::MAX]));
+        let array = Arc::new(arrow_array::DurationSecondArray::from(vec![5]));
         let millis_field = Arc::new(rtdb_columnar::to_field("c0", &output).unwrap());
         let millis = Arc::new(arrow_array::DurationMillisecondArray::from(vec![3000]));
         let selected = SelectedColumn::new(vec![Some((array, arrow_field, None, None)), None, Some((millis, millis_field, None, None))],
@@ -1657,18 +1657,11 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
             let result = states.aggregate(page, GroupMapping::Global(3), |row| row != 1 || selected, 1,
                 Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone);
             drop(pressure);
+            result.unwrap();
             let state = &states.values[0];
-            if selected {
-                let error = result.unwrap_err();
-                assert_eq!(error.code.name, "rtdb.query-operators/unknown");
-                assert_eq!(error.message.as_deref(), Some("null at index 1"));
-                assert_eq!(state.count, 0);
-                assert!(matches!(state.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == -1000));
-            } else {
-                result.unwrap();
-                assert_eq!(state.finish(&aggregate, &output, &scope).unwrap(),
-                    Value::Duration { value: 1000, unit: TimeUnit::Millisecond });
-            }
+            assert_eq!(state.count, 2);
+            assert_eq!(state.finish(&aggregate, &output, &scope).unwrap(),
+                Value::Duration { value: 4000, unit: TimeUnit::Millisecond });
         }
     }
     assert_eq!(memory.used_bytes(), baseline);
@@ -2277,10 +2270,10 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
     durations.ensure(1024).unwrap();
     let _pressure = memory.reserve(memory.available_bytes()).unwrap();
     for (decimal, duration) in decimals.values.iter_mut().zip(&mut durations.values) {
-        decimal_sum.add(decimal, &Value::Null, 0, memory).unwrap();
-        for index in [1, 2] {
-            decimal_sum.add(decimal, &nine, index, memory).unwrap();
-            duration_sum.add(duration, &millis, index, memory).unwrap();
+        decimal_sum.add(decimal, &Value::Null, memory).unwrap();
+        for _ in 0..2 {
+            decimal_sum.add(decimal, &nine, memory).unwrap();
+            duration_sum.add(duration, &millis, memory).unwrap();
         }
         assert!(matches!(decimal.accumulator, ScalarState::Decimal128(bytes) if i128::from_ne_bytes(bytes) == 18));
         assert!(matches!(duration.accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == -2));
@@ -2316,24 +2309,28 @@ fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
     let sum = SumFactory::new(&input, &decimal).unwrap();
     let number = |coefficient, scale| Value::Decimal(decimal128_value(coefficient, 4, scale).unwrap());
     let mut mixed = ScalarAccumulator::default();
-    sum.add(&mut mixed, &number(5, 2), 0, memory).unwrap();
-    sum.add(&mut mixed, &number(2, 1), 1, memory).unwrap();
+    sum.add(&mut mixed, &number(5, 2), memory).unwrap();
+    sum.add(&mut mixed, &number(2, 1), memory).unwrap();
     assert_eq!(mixed.accumulator.retained(), Some(&number(25, 2)));
 
     let mut wide = ScalarAccumulator::default();
-    sum.add(&mut wide, &number(i128::MAX, 2), 0, memory).unwrap();
-    assert_eq!(sum.add(&mut wide, &number(1, 2), 1, memory).unwrap_err().code.name, "rtdb.lang/overflow-error");
+    sum.add(&mut wide, &number(i128::MAX, 2), memory).unwrap();
+    assert_eq!(sum.add(&mut wide, &number(1, 2), memory).unwrap_err().code.name, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
-async fn duration_sum_wraps_conversion_and_distinguishes_null_vector_slots() {
+async fn a_duration_sum_skips_nulls_and_refuses_an_overflow() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let second = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Second));
     let milli = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond));
-    assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),second.clone(),vec![vec![Value::Duration { value: i64::MAX,unit: TimeUnit::Second }],vec![Value::Duration { value: 1,unit: TimeUnit::Second }]],None)).await,Value::Duration { value: 0,unit: TimeUnit::Millisecond });
-    let mut cursor = primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),milli.clone().maybe(),vec![vec![Value::Duration { value: 5,unit: TimeUnit::Millisecond },Value::Null]],None);
-    let error = cursor.next_batch().await.err().unwrap();assert_eq!(error.code.name,"rtdb.query-operators/unknown");assert_eq!(error.message.as_deref(),Some("null at index 1"));drop(cursor);
-    for input in [LogicalType::Null,second.join(&milli).maybe()] {
+    let mut cursor = primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),second.clone(),vec![vec![Value::Duration { value: i64::MAX,unit: TimeUnit::Second }],vec![Value::Duration { value: 1,unit: TimeUnit::Second }]],None);
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,rtdb_value::errors::OVERFLOW_ERROR.name);drop(cursor);
+    for (function, expected) in [(AggregateFunction::Sum, 12), (AggregateFunction::Average, 6)] {
+        let rows = vec![vec![Value::Duration { value: 5,unit: TimeUnit::Millisecond },Value::Null],vec![Value::Null,Value::Duration { value: 7,unit: TimeUnit::Millisecond }]];
+        let cursor = primitive_cursor(&execution,function,milli.clone(),milli.clone().maybe(),rows,None);
+        assert_eq!(primitive_result(cursor).await,Value::Duration { value: expected,unit: TimeUnit::Millisecond });
+    }
+    for input in [LogicalType::Null,milli.clone().maybe(),second.join(&milli).maybe()] {
         assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),input,vec![vec![Value::Null]],None)).await,Value::Null);
     }
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),milli.maybe(),vec![vec![Value::Null]],Some(Expr::Literal(Value::Bool(false))))).await,Value::Null);
@@ -2359,23 +2356,6 @@ async fn average_uses_vector_sums_and_counts_nonnull_cells_after_each_sum_pass()
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/sum-input");drop(cursor);
     }
     assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
-}
-
-#[test]
-fn failing_duration_average_sum_does_not_start_the_count_pass() {
-    let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-    let input = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond)).maybe();
-    let argument = field(0,input.clone()).expression();
-    let aggregate = AggregateExpr { field: field(1,input.clone()),function: AggregateFunction::Average,argument: Some(argument),distinct: false,filter: None,order_by: vec![] };
-    let types = crate::reduction::aggregate_types(&aggregate,input,true,EmissionMode::Execution).unwrap();
-    let rows = vec![vec![Value::Duration { value: 10,unit: TimeUnit::Millisecond }], vec![Value::Null]];
-    let page = ColumnBatch::from_rows(&rows, &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
-    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
-    assert_eq!(states.aggregate(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code.name,"rtdb.query-operators/unknown");
-    assert_eq!(states.values[0].count,0);
-    assert!(matches!(states.values[0].accumulator, ScalarState::Duration(sum, TimeUnit::Millisecond) if i128::from_ne_bytes(sum) == 10));
-    drop(states);drop(scope);drop(page);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);
 }
 
 #[tokio::test]

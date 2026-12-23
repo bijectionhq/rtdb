@@ -632,13 +632,10 @@ impl<'a> SumFactory<'a> {
         };
         Some(value.and_then(|value| state.add_numeric(value, self.output, memory)))
     }
-    pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+    /// Adds one input. A null is no input of a sum, for a duration as for a number.
+    pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
-        let null = matches!(value,Value::Null | Value::Undefined);
-        if null && matches!(without_nullability(self.input),LogicalType::Scalar(S::Duration(_))) {
-            return Err(duration_null(index));
-        }
-        if null { return Ok(()); }
+        if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let next = match self.output {
             LogicalType::Scalar(S::I32 | S::I64) =>
                 return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output, memory),
@@ -724,10 +721,6 @@ pub fn vector_double(value: &Value) -> Result<f64> {
     }
 }
 pub fn sum_state() -> rtdb_value::error::Anomaly { invalid(crate::errors::AGGREGATE_STATE,"SUM cell does not match its admitted vector factory") }
-
-pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, format!("null at index {index}"))
-}
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(code, message.to_string())

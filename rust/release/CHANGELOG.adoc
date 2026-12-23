@@ -237,6 +237,7 @@ Over decimals their result type holds every digit of each argument, and a pair t
 The variance of equal `BIGINT` values above 2^53 is `0`.
 A variance that no double holds is refused, and was NaN or infinite.
 * The `SUM` and `AVG` of durations are exact, and an overflow is refused.
+They skip nulls, as over numbers; one null failed the statement.
 * `NaN` equals itself and is above every other number, in filters, joins, `IN` and `GROUP BY`.
 * `EVERY` and `ANY` refuse an argument that is not a boolean.
 

@@ -336,13 +336,13 @@ impl ScalarGroups {
                     }
                 }
                 Some(cell) => {
-                    summer.add(state, &cell.into_value(), index, &self.state)?;
+                    summer.add(state, &cell.into_value(), &self.state)?;
                     continue;
                 }
                 None => (),
             }
             let value = page.value(index, argument)?;
-            summer.add(state, value.as_ref(), index, &self.state)?;
+            summer.add(state, value.as_ref(), &self.state)?;
         }
         Ok(())
     }
