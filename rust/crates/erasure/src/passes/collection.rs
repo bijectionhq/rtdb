@@ -1867,13 +1867,15 @@ impl Reclamation<'_> {
         let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
             .map(|held| {
                 let key = held.object();
-                let writer: Vec<Claim> = claims.get(key).into_iter().flatten()
+                let owners = claims.get(key).ok_or_else(|| Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                    format!("The rooted object {key} has no listed claims")))?;
+                let writer: Vec<Claim> = owners.iter()
                     .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
                     .cloned().collect();
                 let seal = seals.get(key).copied();
-                (held, seal, writer)
+                Ok((held, seal, writer))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
             .map(|(held, seal, writer)| (held, *seal, writer.as_slice()))
             .collect();
