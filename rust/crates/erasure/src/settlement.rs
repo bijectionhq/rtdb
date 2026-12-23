@@ -644,9 +644,9 @@ mod tests {
         assert!(!discharge_current(&progress, db, 12, clear));
     }
 
-    fn settled_at(micros: i64) -> crate::progress::Audits {
-        let mut audits = crate::progress::Audits::default();
-        audits.record_passed(Some(micros), None, BTreeSet::new());
+    fn settled_at(micros: i64) -> crate::audits::Audits {
+        let mut audits = crate::audits::Audits::default();
+        audits.record_passed(Some(micros), None, &[]);
         audits
     }
 
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
         progress.audits.record_failed([2; 16]);
         assert_eq!(coverage_proof(&progress, db), None);
-        progress.audits.record_passed(None, None, [[2; 16]].into());
+        progress.audits.record_passed(None, None, &[[2; 16]]);
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
     }
 

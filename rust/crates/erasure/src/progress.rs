@@ -18,6 +18,7 @@ use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::{coord::Version, id::Iid};
+use crate::audits::Audits;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -179,51 +180,6 @@ pub struct EraseEvidence {
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
 
-/// What the audits of one erase found. An audit that passed proves nothing while a failure stands that no later audit
-/// answered, so what a passed audit proved is read only through methods that ask for such a failure too.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Audits {
-    /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase, where one was witnessed.
-    settled: Option<i64>,
-    /// Committed family masks under which the retained-object audit passed.
-    masks: BTreeSet<[u8; 32]>,
-    /// The passes whose audit failed, whatever a later one found.
-    failed: BTreeSet<[u8; 16]>,
-    /// The passes that a later pass answered with an audit that passed, or that passed their own.
-    answered: BTreeSet<[u8; 16]>,
-}
-
-impl Audits {
-    pub(crate) fn record_passed(&mut self, at_micros: Option<i64>, mask: Option<[u8; 32]>, answers: BTreeSet<[u8; 16]>) {
-        self.settled = self.settled.max(at_micros);
-        self.masks.extend(mask);
-        self.answered.extend(answers);
-    }
-
-    pub(crate) fn record_failed(&mut self, pass: [u8; 16]) { self.failed.insert(pass); }
-
-    /// Whether an audit found a row of the erase reachable and no audit that began later has passed. The order comes from
-    /// what the later pass read before it began, never from a time.
-    pub fn still_reached(&self) -> bool { !self.failed.is_subset(&self.answered) }
-
-    /// Whether an audit passed, and none that failed is left without an answer.
-    pub fn passed(&self) -> bool { !self.masks.is_empty() && !self.still_reached() }
-
-    /// [`Self::passed`] for an audit under the family mask `mask`.
-    pub fn passed_under(&self, mask: &[u8; 32]) -> bool { self.masks.contains(mask) && !self.still_reached() }
-
-    /// The latest witnessed time by which a passed audit settled the erase. `None` while a failure has no answer.
-    pub fn passed_at(&self) -> Option<i64> { self.settled.filter(|_| !self.still_reached()) }
-
-    /// Every pass whose audit failed. An answer never withdraws one.
-    pub fn failures(&self) -> &BTreeSet<[u8; 16]> { &self.failed }
-
-    /// Moves the settled time to where the audits of both erases passed: `None` unless both did at a witnessed time.
-    pub(crate) fn settle_with(&mut self, member: &Self) {
-        self.settled = self.passed_at().zip(member.passed_at()).map(|(left, right)| left.max(right));
-    }
-}
-
 /// The roots of one database proved to hold nothing an erase covers ([`EraseProgress::Walked`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Walk {
@@ -303,7 +259,7 @@ impl EraseEvidence {
     /// Whether an audit of the erase is owed: one failed, or a pass registered or did a rewrite, and no audit that passed
     /// followed. A pass that stopped between its swaps and its audit owes one too.
     pub fn audit_owed(&self) -> bool {
-        self.audits.still_reached() || !self.writers().is_subset(&self.audits.answered)
+        self.audits.owed_after(&self.writers().into_iter().collect::<Vec<_>>())
     }
 
     /// Whether an audit under the family mask `mask` passed after every rewrite and every failed audit of the erase.
@@ -323,7 +279,7 @@ impl EraseEvidence {
     /// What an audit answers if it passes in `pass`, which read this evidence before it began.
     pub(crate) fn answered_by(&self, pass: [u8; 16]) -> BTreeSet<[u8; 16]> {
         let mut answers = self.writers();
-        answers.extend(self.audits.failures());
+        answers.extend(self.audits.failures().iter().copied());
         answers.insert(pass);
         answers
     }
@@ -689,7 +645,7 @@ impl<'a> EraseProgressRecords<'a> {
                     out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
                 }
                 EraseProgress::Settled { at_micros, family_mask_digest, answers } => {
-                    out.audits.record_passed(at_micros, family_mask_digest, answers);
+                    out.audits.record_passed(at_micros, family_mask_digest, &answers.into_iter().collect::<Vec<_>>());
                 }
                 EraseProgress::SwapIntent { pass, attempt, send_until, rings } => {
                     if rings.is_empty() || out.attempts.contains_key(&attempt) {
@@ -859,20 +815,24 @@ mod tests {
         let [first, second, third] = [[1; 16], [2; 16], [3; 16]];
         let mut evidence = EraseEvidence::default();
         assert!(!evidence.audit_owed(), "nothing was written and nothing failed");
-        evidence.audits.answered = evidence.answered_by(first);
+        let passing = |evidence: &mut EraseEvidence, answers: BTreeSet<[u8; 16]>| {
+            evidence.audits.record_passed(None, None, &answers.into_iter().collect::<Vec<_>>());
+        };
+        let answers = evidence.answered_by(first);
+        passing(&mut evidence, answers);
         // Two later passes start from the same evidence. The second fails after the third began.
         let begun = evidence.answered_by(third);
         evidence.audits.record_failed(second);
         assert!(evidence.audits.still_reached() && evidence.audit_owed());
-        evidence.audits.record_passed(None, None, begun);
+        passing(&mut evidence, begun);
         assert!(evidence.audits.still_reached(), "the audit that passed began before the failure was recorded");
         let answers = evidence.answered_by([4; 16]);
-        evidence.audits.record_passed(None, None, answers);
+        passing(&mut evidence, answers);
         assert!(!evidence.audit_owed());
         evidence.audits.record_failed([5; 16]);
         assert!(evidence.audits.still_reached(), "a second failure is another record");
         let answers = evidence.answered_by([6; 16]);
-        evidence.audits.record_passed(None, None, answers);
+        passing(&mut evidence, answers);
 
         evidence.swept_by_pass.insert([7; 16], RewriteWork::default());
         assert!(!evidence.audit_owed(), "a pass that changed nothing needs no audit");
@@ -884,7 +844,7 @@ mod tests {
     fn what_a_passed_audit_proved_counts_only_while_every_failure_has_an_answer() {
         let (mask, db) = ([7; 32], Uuid::from_u128(1));
         let mut evidence = EraseEvidence { disposed: [(*db.as_bytes(), 4)].into(), ..EraseEvidence::default() };
-        evidence.audits.record_passed(Some(25), Some(mask), BTreeSet::new());
+        evidence.audits.record_passed(Some(25), Some(mask), &[]);
         let read = |evidence: &EraseEvidence| (
             evidence.audits.passed(), evidence.audits.passed_under(&mask), evidence.audited_under(&mask),
             evidence.audits.passed_at(), evidence.frames_destroyed_at(db), evidence.images_retired_at(db),
@@ -896,9 +856,9 @@ mod tests {
         evidence.audits.record_failed([2; 16]);
         assert_eq!(read(&evidence), (false, false, false, None, None, None));
         let answers = evidence.answered_by([3; 16]);
-        evidence.audits.record_passed(None, Some(mask), answers);
+        evidence.audits.record_passed(None, Some(mask), &answers.into_iter().collect::<Vec<_>>());
         assert_eq!(read(&evidence), proved);
-        assert_eq!(evidence.audits.failures(), &BTreeSet::from([[2; 16]]), "the failure stays recorded");
+        assert_eq!(evidence.audits.failures(), &[[2; 16]], "the failure stays recorded");
 
         let (mut family, mut member) = (evidence.audits.clone(), Audits::default());
         member.record_passed(Some(40), Some(mask), BTreeSet::new());

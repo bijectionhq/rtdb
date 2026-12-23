@@ -1,0 +1,171 @@
+{
+  "summary": "What the audits of one erase prove. A passed audit, its mask and its time count only while every audit that failed has an answer: a passed audit of a pass that had read the failure before it began. The order in which the records are read has no effect.",
+  "caller_sources": [
+    "rust/crates/erasure/src/progress.rs",
+    "rust/crates/erasure/src/settlement.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::audits::names": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::joined": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::answers_each": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::pushed": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::taken_grows": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::record_passed": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::record_failed": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::still_reached": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::owed_after": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::passed": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::passed_under": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::passed_at": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::failures": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::settle_with": "rust/crates/erasure/src/audits.rs",
+    "proof::laws::a_failure_hides_every_earlier_proof": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::an_audit_from_before_a_failure_answers_nothing": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::an_audit_that_read_every_failure_counts": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::the_order_of_the_records_is_irrelevant": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::an_unaudited_writer_owes_an_audit": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::a_joint_time_needs_both_audits": "verification/verus/erase_audits/laws.rs"
+  },
+  "controls": {
+    "a_mask_counts_over_a_failure": {
+      "defect": "A receipt accepts a mask whose audit passed, while a later audit still reaches a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "names(self.masks.as_slice(), mask) && !self.still_reached() }",
+          "replace": "names(self.masks.as_slice(), mask) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "passed_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_counts_over_a_failure": {
+      "defect": "An image review takes a passed audit for enough, while a later audit still reaches a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "        clean && !self.still_reached()\n",
+          "replace": "        clean\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_counts_over_a_failure": {
+      "defect": "A receipt is dated by an audit that a later one contradicts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "if self.still_reached() { None } else { self.settled } }",
+          "replace": "self.settled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "passed_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_without_an_audit_is_forgotten": {
+      "defect": "A pass stopped between its writes and its audit, and no audit is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "self.still_reached() || !answers_each(writers, self.answered.as_slice())",
+          "replace": "self.still_reached()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "owed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_answer_is_enough": {
+      "defect": "One answered failure hides the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "            return false;\n        }\n        read += 1;\n    }\n    true\n}",
+          "replace": "            return false;\n        }\n        return true;\n    }\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "answers_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_not_recorded": {
+      "defect": "A failed audit leaves no trace.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "        if !names(self.failed.as_slice(), &pass) { self.failed.push(pass); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "record_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_is_dropped": {
+      "defect": "A passed audit answers nothing, and the erase never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "        self.answered = joined(self.answered.as_slice(), answers);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "record_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joint_time_from_one_audit": {
+      "defect": "Two erases are settled at the time of the one whose audit counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "(self.passed_at(), member.passed_at())",
+          "replace": "(self.passed_at(), member.settled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "settle_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

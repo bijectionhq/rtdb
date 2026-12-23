@@ -325,7 +325,7 @@ Each row names a kind of copy of an erased row, what removes it, and what checks
 | Log frames | `review_frames` and the drops of the segments | `frames_destroyed` |
 | Timers and deadlines | `clear_ended_deadlines` in `review_member_images` | `ImagesHeld::Deadlines` |
 
-What an audit proved counts only while each audit that failed has an answer from a later one that passed. `Audits` in `erasure/src/progress.rs` holds both, so no reader sees the one without the other.
+What an audit proved counts only while each audit that failed has an answer from a later one that passed. `Audits` in `erasure/src/audits.rs` holds both, so no reader sees the one without the other. Verus area `erase_audits` proves it.
 
 #### Where the destruction of a key can stop
 
