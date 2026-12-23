@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\((?:(?!\\n    async fn ).)*?let purpose = if body\\.writer_epoch\\.is_none\\(\\) \\{ WriterPurpose::Erasure \\} else \\{ WriterPurpose::Serving \\};\\s*request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{\\s*name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch,\\s*access: WriterAccess::Scoped\\(Right::Erase\\), purpose,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*Verb::EraseStatus, request, route,.*?async fn raise_floor\\((?:(?!\\n    async fn ).)*?if request\\.admitted\\.principal\\(\\)\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(forbidden_status\\([^\\n]*\\)\\);\\s*\\}\\s*request\\.admitted\\.principal\\(\\)\\.authorize_control\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{\\s*name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch,\\s*access: WriterAccess::Scoped\\(Right::Write\\), purpose: WriterPurpose::Serving,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*Verb::RaiseFloor, request, route,"
+        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\((?:(?!\\n    async fn ).)*?request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{\\s*verb: WriterVerb::EraseStatus \\{ at_epoch: body\\.writer_epoch\\.is_some\\(\\) \\},\\s*name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*request, route,.*?async fn raise_floor\\((?:(?!\\n    async fn ).)*?if request\\.admitted\\.principal\\(\\)\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(forbidden_status\\([^\\n]*\\)\\);\\s*\\}\\s*request\\.admitted\\.principal\\(\\)\\.authorize_control\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{ verb: WriterVerb::RaiseFloor, name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch \\};\\s*self\\.unary_writer_write\\(\\s*request, route,"
       }
     },
     {
@@ -76,7 +76,7 @@
         "rust/crates/adapter-server/src/data/service/unary.rs"
       ],
       "require": {
-        "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?match route\\.access \\{\\s*WriterAccess::Scoped\\(right\\) => right,.*?let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, route\\.purpose\\)\\.await"
+        "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?let \\(verb, needs\\) = \\(verb_of\\(route\\.verb\\), needs\\(route\\.verb\\)\\);\\s*let right = right\\(needs\\.grant\\);\\s*if needs\\.whole \\{\\s*self\\.admit_whole\\(&admitted, &route\\.name, right\\)\\?;\\s*\\}\\s*let purpose = if needs\\.wakes \\{ WriterPurpose::Erasure \\} else \\{ WriterPurpose::Serving \\};\\s*let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, purpose\\)\\.await"
       }
     },
     {

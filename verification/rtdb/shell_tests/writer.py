@@ -3537,10 +3537,10 @@ class WriterShellTests(ShellCase):
              "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
             # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
             # does not.
-            ("let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };",
-             "let purpose = WriterPurpose::Erasure;"),
-            ("let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };",
-             "let purpose = WriterPurpose::Serving;"),
+            ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
+             "verb: WriterVerb::EraseStatus { at_epoch: false },"),
+            ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
+             "verb: WriterVerb::EraseStatus { at_epoch: true },"),
             # The defect: the refusal stands even for an erase-only submit.
             ("ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await\n                        } else {",
              "Err(error)\n                        } else {"),

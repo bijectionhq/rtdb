@@ -83,7 +83,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.unary_writer_write\\(\\s*Verb::Place, request, route,\\s*move \\|call, body, _, _\\| async move \\{(?:(?!\\.await)[\\s\\S])*?let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
+        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.unary_writer_write\\(\\s*request, route,\\s*move \\|call, body, _, _\\| async move \\{(?:(?!\\.await)[\\s\\S])*?let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
       }
     },
     {

@@ -1575,12 +1575,12 @@ class TransactionShellTests(ShellCase):
     def test_ordered_binding_opens_only_the_admitted_minting_address(self):
         for law, original, mutant in (
             ("placement opens a binding address under its exact write grant",
-             "access: WriterAccess::Scoped(right), purpose: WriterPurpose::Serving,",
-             "access: WriterAccess::Scoped(Right::Read), purpose: WriterPurpose::Serving,"),
+             "verb: WriterVerb::Place { binds_unit }",
+             "verb: WriterVerb::Place { binds_unit: false }"),
             ("the binding mint address write exception is limited to the exact admitted key",
              "&& visibility.admits_write_label(place)", "&& true"),
             ("the binding mint address write exception is limited to the exact admitted key",
-             "if *table == rtdb_typed::erase::binding::table()", "if true"),
+             "*table == rtdb_typed::erase::binding::table()\n        &&", "true\n        &&"),
             ("opening the minting cell reads only the captured catalog",
              "let cell = head.place_row(table, key)",
              "let binding = self.read_unit_binding(key).await?;\\n        let cell = head.place_row(table, key)"),
@@ -2527,8 +2527,8 @@ class TransactionShellTests(ShellCase):
              "self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;",
              "self.publish_order(&target, request, tag).await?;"),
             ("the shared writer classifies publication routing failures before handoff",
-             "right, route.purpose).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
-             "right, route.purpose).await?;"),
+             "right, purpose).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
+             "right, purpose).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 

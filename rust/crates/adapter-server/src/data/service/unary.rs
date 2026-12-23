@@ -1,6 +1,7 @@
 //! Admission and execution of bounded Data RPCs.
 
 use super::*;
+use super::writer_step::{Grant, needs, verb_of};
 
 pub(super) enum UnaryBudget {
     Uncharged,
@@ -18,16 +19,19 @@ pub(super) struct UnaryRequest<R> {
     pub(super) egress: Option<Arc<StreamEgress>>,
 }
 
-pub(super) enum WriterAccess {
-    Scoped(Right),
-    Whole(Right),
-}
-
 pub(super) struct WriterRoute {
+    pub(super) verb: WriterVerb,
     pub(super) name: String,
     pub(super) epoch: Option<u64>,
-    pub(super) access: WriterAccess,
-    pub(super) purpose: WriterPurpose,
+}
+
+fn right(grant: Grant) -> Right {
+    match grant {
+        Grant::Read => Right::Read,
+        Grant::Write => Right::Write,
+        Grant::HandoffWriter => Right::HandoffWriter,
+        Grant::Erase => Right::Erase,
+    }
 }
 
 pub(super) fn relay_effect(verb: Verb) -> RefusalEffect {
@@ -135,7 +139,6 @@ impl DataService {
     /// The writer port serves both mutations and the reads that require its authority.
     pub(super) async fn unary_writer_write<R, T, L, P>(
         &self,
-        verb: Verb,
         request: UnaryRequest<R>,
         route: WriterRoute,
         local: impl FnOnce(WriteCall, R, Admitted, MetadataMap) -> L,
@@ -146,14 +149,13 @@ impl DataService {
         P: Future<Output = Result<Response<T>, Status>>,
     {
         let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = request;
-        let right = match route.access {
-            WriterAccess::Scoped(right) => right,
-            WriterAccess::Whole(right) => {
-                self.admit_whole(&admitted, &route.name, right)?;
-                right
-            }
-        };
-        let placed = self.writer(&admitted, &route.name, route.epoch, right, route.purpose).await
+        let (verb, needs) = (verb_of(route.verb), needs(route.verb));
+        let right = right(needs.grant);
+        if needs.whole {
+            self.admit_whole(&admitted, &route.name, right)?;
+        }
+        let purpose = if needs.wakes { WriterPurpose::Erasure } else { WriterPurpose::Serving };
+        let placed = self.writer(&admitted, &route.name, route.epoch, right, purpose).await
             .map_err(|error| status_before_handoff(verb, error))?;
         match placed {
             Placed::Here(call, _held) => {

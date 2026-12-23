@@ -20,8 +20,10 @@ mod reaction_lanes;
 mod recovery;
 mod family;
 mod unary;
+mod writer_step;
 mod directory;
-use unary::{UnaryBudget, UnaryRequest, WriterAccess, WriterRoute, refusal, relay_effect, relay_unary};
+use writer_step::{Entry, WriterVerb, enter};
+use unary::{UnaryBudget, UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 mod family_subjects;
 use family::FamilyRelay;
 use family_subjects::FamilySubjects;
@@ -562,35 +564,28 @@ async fn relay_to_peer(peer: CellChannel) -> Result<DataClient<Channel>, Status>
 
 fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>) -> Result<(), Status> {
     let principal = admitted.principal();
-    match principal.capability() {
-        Some(capability) => {
-            // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
-            if !capability.held_rights().contains(needed) {
-                return Err(forbidden_status(match needed {
-                    Right::Read => "The capability does not grant read access",
-                    Right::ReadFootprint => "The capability does not grant footprint access",
-                    Right::HandoffWriter => "The capability does not grant writer handoff",
-                    Right::Erase => "The capability does not grant erasure",
-                    _ => "The capability does not grant write access",
-                }));
-            }
-        }
-        None => {
-            principal.authorize_scoped(name, needed).map_err(pre)?;
-            if pool.is_none() && !matches!(needed, Right::Read | Right::Erase) {
-                principal.authorize_scoped(name, Right::Read).map_err(pre)?;
-            }
+    let capability = principal.capability();
+    if capability.is_none() {
+        principal.authorize_scoped(name, needed).map_err(pre)?;
+        if pool.is_none() && !matches!(needed, Right::Read | Right::Erase) {
+            principal.authorize_scoped(name, Right::Read).map_err(pre)?;
         }
     }
-    if let Some(pool) = pool {
-        if name.is_empty() {
-            return Err(invalid_request_status("A pool data request requires its database field"));
-        }
-        if principal.capability().is_some_and(|capability| capability.pool().as_str() != pool) {
-            return Err(forbidden_status("The capability names another pool"));
-        }
+    // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
+    let holds = capability.is_none_or(|capability| capability.held_rights().contains(needed));
+    let of_pool = pool.is_none_or(|pool| capability.is_none_or(|capability| capability.pool().as_str() == pool));
+    match enter(holds, pool.map(|_| !name.is_empty()), of_pool) {
+        Entry::Admitted => Ok(()),
+        Entry::LacksRight => Err(forbidden_status(match needed {
+            Right::Read => "The capability does not grant read access",
+            Right::ReadFootprint => "The capability does not grant footprint access",
+            Right::HandoffWriter => "The capability does not grant writer handoff",
+            Right::Erase => "The capability does not grant erasure",
+            _ => "The capability does not grant write access",
+        })),
+        Entry::NeedsName => Err(invalid_request_status("A pool data request requires its database field")),
+        Entry::AnotherPool => Err(forbidden_status("The capability names another pool")),
     }
-    Ok(())
 }
 
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
@@ -905,12 +900,10 @@ impl DataService {
         let body = &request.body;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
         let visibility = request.admitted.principal().decision_visibility(&body.database);
-        let right = place_right(&table, &body.key, &visibility);
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: None, access: WriterAccess::Scoped(right), purpose: WriterPurpose::Serving,
-        };
+        let binds_unit = binds_unit(&table, &body.key, &visibility);
+        let route = WriterRoute { verb: WriterVerb::Place { binds_unit }, name: body.database.clone(), epoch: None };
         self.unary_writer_write(
-            Verb::Place, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let refused = |why| refusal(Verb::Place, why, "Place refused");
                 if let Some(requested) = &body.database_id {
@@ -1938,12 +1931,9 @@ impl DataService {
     async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: None,
-            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
-        };
+        let route = WriterRoute { verb: WriterVerb::PinFeed, name: body.database.clone(), epoch: None };
         self.unary_writer_write(
-            Verb::PinFeed, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedPinFeed::from(&body);
@@ -1965,12 +1955,9 @@ impl DataService {
     async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: None,
-            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
-        };
+        let route = WriterRoute { verb: WriterVerb::ReleaseFeedPin, name: body.database.clone(), epoch: None };
         self.unary_writer_write(
-            Verb::ReleaseFeedPin, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedReleaseFeedPin::from(&body);
@@ -1986,12 +1973,9 @@ impl DataService {
     async fn read_pin_register(&self, request: Request<proto::ReadPinRegisterRequest>) -> Result<Response<proto::ReadPinRegisterReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: None,
-            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
-        };
+        let route = WriterRoute { verb: WriterVerb::ReadPinRegister, name: body.database.clone(), epoch: None };
         self.unary_writer_write(
-            Verb::ReadPinRegister, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 verbs::read_pin_register(bound, &body, |accounts| call.pin_register(accounts, &body.accounts)).await
@@ -2003,12 +1987,9 @@ impl DataService {
     async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: None,
-            access: WriterAccess::Whole(Right::HandoffWriter), purpose: WriterPurpose::Serving,
-        };
+        let route = WriterRoute { verb: WriterVerb::Handoff, name: body.database.clone(), epoch: None };
         self.unary_writer_write(
-            Verb::Handoff, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let successor = match &self.0.routes {
@@ -2027,16 +2008,13 @@ impl DataService {
     async fn erase_status(&self, request: Request<proto::EraseStatusRequest>) -> Result<Response<proto::EraseStatusReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
-        // An erase status under the database's own authority wakes a parked database for erasure; one bound to a writer
-        // epoch asks the serving writer.
-        let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };
         request.admitted.principal().require_erasure(&body.database).map_err(pre)?;
         let route = WriterRoute {
+            verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },
             name: body.database.clone(), epoch: body.writer_epoch,
-            access: WriterAccess::Scoped(Right::Erase), purpose,
         };
         self.unary_writer_write(
-            Verb::EraseStatus, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedEraseStatus::try_from(&body)?;
@@ -2054,12 +2032,9 @@ impl DataService {
             return Err(forbidden_status("History floor authority requires a proved account"));
         }
         request.admitted.principal().authorize_control(&body.database).map_err(pre)?;
-        let route = WriterRoute {
-            name: body.database.clone(), epoch: body.writer_epoch,
-            access: WriterAccess::Scoped(Right::Write), purpose: WriterPurpose::Serving,
-        };
+        let route = WriterRoute { verb: WriterVerb::RaiseFloor, name: body.database.clone(), epoch: body.writer_epoch };
         self.unary_writer_write(
-            Verb::RaiseFloor, request, route,
+            request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedRaiseFloor::try_from(&body)?;
@@ -2306,17 +2281,13 @@ impl DataService {
     }
 }
 
-fn place_right(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionVisibility) -> Right {
-    if *table == rtdb_typed::erase::binding::table()
-        && let Some((place, subject)) = rtdb_value::place::split_key(key)
+/// Whether `key` is the address of a unit binding under a label that the caller may write. Its place mints the binding.
+fn binds_unit(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionVisibility) -> bool {
+    let Some((place, subject)) = rtdb_value::place::split_key(key) else { return false };
+    *table == rtdb_typed::erase::binding::table()
         && (1..=rtdb_typed::model::MAX_KEY_BYTES).contains(&place.len())
         && subject.len() == 32
         && visibility.admits_write_label(place)
-    {
-        Right::Write
-    } else {
-        Right::Read
-    }
 }
 
 fn place_reply(cell: Cell) -> proto::PlaceReply {
@@ -2874,11 +2845,11 @@ mod tests {
         let read_scope = ReaderScope::Unrestricted.for_decision()
             .with_write_labels(WriteLabels::Only(Default::default()));
         let key = row_key(b"singleton", &[7; 32]);
-        assert_eq!(place_right(&binding, &key, &write_scope), Right::Write);
-        assert_eq!(place_right(&binding, &key, &read_scope), Right::Read);
-        assert_eq!(place_right(&other, &key, &write_scope), Right::Read);
-        assert_eq!(place_right(&binding, &row_key(b"other", &[7; 32]), &write_scope), Right::Read);
-        assert_eq!(place_right(&binding, &row_key(b"singleton", &[7; 31]), &write_scope), Right::Read);
+        assert!(binds_unit(&binding, &key, &write_scope));
+        assert!(!binds_unit(&binding, &key, &read_scope));
+        assert!(!binds_unit(&other, &key, &write_scope));
+        assert!(!binds_unit(&binding, &row_key(b"other", &[7; 32]), &write_scope));
+        assert!(!binds_unit(&binding, &row_key(b"singleton", &[7; 31]), &write_scope));
     }
 
     #[test]
