@@ -374,6 +374,8 @@
 -- Reapplying automatic expiry edits that leave both orders identical preserves the slot root.
 -- A reaction rewind returns the checkpointed enrollment, stock, lane progress and member progress ranges of the slot root to their content at the selected checkpoint.
 -- It edits only the keys whose rows differ between the current slot root and that checkpoint, found by a structural diff that skips every page the two roots share.
+-- A page reference exists only with a height, a length and a database id that its decoder admits.
+-- A tree page is written only where its reader opens it: from one to the most rows of its kind, keys or fences in ascending order without overlap, children of one height below, and at most the page size limit.
 -- Two page references with the same descriptor authenticate the same rows, so the diff reads pages in proportion to the change since the checkpoint rather than to either range.
 -- The rewind checks each checkpointed value it restores, and a key it leaves unchanged keeps its current value.
 

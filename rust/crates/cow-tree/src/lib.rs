@@ -17,7 +17,7 @@ use bytes::Bytes;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{
     DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
-    PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
+    PageDescriptor, RootRef, Row, decode_referenced, encode,
 };
 use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
@@ -62,7 +62,6 @@ async fn load(
     edge: Option<&Edge>,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<(DecodedPage, Option<Arc<MemoryReservation>>)> {
-    root.validate()?;
     let charge = memory
         .map(|memory| {
             memory.reserve(
@@ -146,24 +145,12 @@ impl Writer<'_> {
         let _charge = self
             .memory
             .reserve(estimated.saturating_mul(3).saturating_add(4096))?;
-        let bytes = encode(&page, height)?;
-        let descriptor = PageDescriptor {
-            digest: digest(&bytes),
-            length: bytes.len() as u64,
-            height,
-        };
-        descriptor.validate()?;
+        let (descriptor, bytes) = encode(&page, height)?;
         if rtdb_effects::buggify!("cow_tree::delay_page_publish") {
             rtdb_effects::yield_now().await;
         }
         let address = self.store.put_allocated(descriptor, bytes).await?;
-        let root = RootRef {
-            address,
-            digest: descriptor.digest,
-            length: descriptor.length,
-            height,
-            summary: Vec::new(),
-        };
+        let root = RootRef::at(address, descriptor)?;
         let (first, last) = page.fences()?;
         Ok(Edge {
             first: first.to_vec(),
@@ -893,7 +880,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use rtdb_format::cow_page::page_children;
+    use rtdb_format::cow_page::{digest, page_children};
     use uuid::Uuid;
 
     #[derive(Default)]
@@ -1016,20 +1003,9 @@ mod tests {
                 })
                 .collect(),
         );
-        let bytes = encode(&page, 0).unwrap();
-        let descriptor = PageDescriptor {
-            digest: digest(&bytes),
-            length: bytes.len() as u64,
-            height: 0,
-        };
+        let (descriptor, bytes) = encode(&page, 0).unwrap();
         let address = store.put_allocated(descriptor, bytes.clone()).await.unwrap();
-        let root = RootRef {
-            address,
-            digest: descriptor.digest,
-            length: descriptor.length,
-            height: 0,
-            summary: Vec::new(),
-        };
+        let root = RootRef::at(address, descriptor).unwrap();
         let page_only = MemoryBudget::new(bytes.len() * 4 + 4096);
         assert!(
             scan(&store, &root, key(1)..key(3), &page_only)
@@ -1098,32 +1074,20 @@ mod tests {
         let memory = MemoryBudget::new(16 << 20);
         let mut children = Vec::new();
         for index in 0..2 {
-            let mut root = apply(&store, None, vec![put(index)], &memory)
+            let root = apply(&store, None, vec![put(index)], &memory)
                 .await
                 .unwrap()
                 .unwrap();
             assert!(root.summary.is_empty());
-            root.summary = vec![index as u8];
             children.push(Edge {
                 first: key(index),
                 last: key(index),
-                root,
+                root: root.with_summary(vec![index as u8]),
             });
         }
-        let bytes = encode(&Page::Branch(children), 1).unwrap();
-        let descriptor = PageDescriptor {
-            digest: digest(&bytes),
-            length: bytes.len() as u64,
-            height: 1,
-        };
+        let (descriptor, bytes) = encode(&Page::Branch(children), 1).unwrap();
         let address = store.put_allocated(descriptor, bytes).await.unwrap();
-        let root = RootRef {
-            address,
-            digest: descriptor.digest,
-            length: descriptor.length,
-            height: 1,
-            summary: vec![2],
-        };
+        let root = RootRef::at(address, descriptor).unwrap().with_summary(vec![2]);
         let root = RootRef::decode(&root.encode()).unwrap();
         assert_eq!(root.summary, [2]);
         let rows = scan(&store, &root, key(0)..key(2), &memory).await.unwrap();

@@ -46,13 +46,21 @@ pub struct PageDescriptor {
 }
 
 impl PageDescriptor {
+    /// Describes the page that `bytes` are, `height` above the leaves.
+    pub fn of(bytes: &[u8], height: u8) -> Result<Self> {
+        let page = Self { digest: digest(bytes), length: bytes.len() as u64, height };
+        page.validate()?;
+        Ok(page)
+    }
+
     pub fn validate(&self) -> Result<()> {
         validate_reference(self.height, self.length)
     }
 }
 
+/// What a page reference states.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RootRef {
+pub struct RootParts {
     pub address: PhysicalObjectName,
     pub digest: PageDigest,
     pub length: u64,
@@ -60,7 +68,35 @@ pub struct RootRef {
     pub summary: Vec<u8>,
 }
 
+/// A page reference whose height, length and database id are ones that [`Self::decode`] admits, so what [`Self::encode`]
+/// stores is always read again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootRef(RootParts);
+
+impl std::ops::Deref for RootRef {
+    type Target = RootParts;
+    fn deref(&self) -> &RootParts { &self.0 }
+}
+
+impl TryFrom<RootParts> for RootRef {
+    type Error = Anomaly;
+    fn try_from(parts: RootParts) -> Result<Self> {
+        validate_reference(parts.height, parts.length)?;
+        if !reference::valid_database(parts.address.database_id.as_bytes()) {
+            return Err(invalid_reference(Invalid::Database));
+        }
+        Ok(Self(parts))
+    }
+}
+
 impl RootRef {
+    /// The reference to `page` at `address`, with an empty summary.
+    pub fn at(address: PhysicalObjectName, page: PageDescriptor) -> Result<Self> {
+        RootParts { address, digest: page.digest, length: page.length, height: page.height, summary: Vec::new() }.try_into()
+    }
+
+    pub fn with_summary(self, summary: Vec<u8>) -> Self { Self(RootParts { summary, ..self.0 }) }
+
     pub fn descriptor(&self) -> PageDescriptor {
         PageDescriptor {
             digest: self.digest,
@@ -87,7 +123,7 @@ impl RootRef {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let root = reference::decode(bytes).map_err(invalid_reference)?;
-        Ok(Self {
+        Ok(Self(RootParts {
             address: PhysicalObjectName {
                 database_id: Uuid::from_bytes(root.database),
                 sequence: root.sequence,
@@ -96,11 +132,7 @@ impl RootRef {
             length: root.length,
             height: root.height,
             summary: root.summary.to_vec(),
-        })
-    }
-
-    pub fn validate(&self) -> Result<()> {
-        validate_reference(self.height, self.length)
+        }))
     }
 }
 
@@ -161,7 +193,39 @@ impl Page {
         };
         fences.ok_or_else(|| invalid("A page must hold a row"))
     }
+
+    /// Refuses what a reader of a page of `height` refuses, and a page whose cells alone pass the page limit.
+    fn check(&self, height: u8) -> Result<()> {
+        let (rows, bytes) = match self {
+            Self::Leaf(rows) if height == 0 => {
+                if !in_order(rows.iter().map(|row| (row.key.as_slice(), row.key.as_slice()))) { return Err(leaf_order()); }
+                (rows.len(), rows.iter().fold(0usize, |sum, row| sum.saturating_add(row.key.len()).saturating_add(row.value.len())))
+            }
+            Self::Branch(edges) if edges.iter().all(|edge| edge.root.height.checked_add(1) == Some(height)) => {
+                if !in_order(edges.iter().map(|edge| (edge.first.as_slice(), edge.last.as_slice()))) { return Err(branch_order()); }
+                (edges.len(), edges.iter().fold(0usize, |sum, edge| {
+                    sum.saturating_add(edge.first.len()).saturating_add(edge.last.len()).saturating_add(edge.root.summary.len())
+                }))
+            }
+            Self::Leaf(_) | Self::Branch(_) => return Err(invalid("A page does not hold what its height names")),
+        };
+        if !(1..=max_rows(height)).contains(&rows) { return Err(invalid("Invalid Arrow page rows")); }
+        if bytes as u64 > MAX_PAGE_BYTES { return Err(invalid("Page exceeds maximum encoded size")); }
+        Ok(())
+    }
 }
+
+/// The most rows a page of `height` holds.
+fn max_rows(height: u8) -> usize { if height == 0 { MAX_LEAF_ROWS } else { MAX_FANOUT } }
+
+/// Whether each row's first and last key are in order and after every key of the row before it. A leaf row is one key.
+fn in_order<'a>(mut fences: impl Iterator<Item = (&'a [u8], &'a [u8])>) -> bool {
+    let mut before: Option<&[u8]> = None;
+    fences.all(|(first, last)| first <= last && before.replace(last).is_none_or(|before| before < first))
+}
+
+fn leaf_order() -> Anomaly { invalid("Leaf keys are out of order") }
+fn branch_order() -> Anomaly { invalid("Branch fences overlap or are out of order") }
 
 fn schema(height: u8) -> &'static SchemaRef {
     static LEAF: LazyLock<SchemaRef> = LazyLock::new(|| {
@@ -191,7 +255,9 @@ fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
     builder.finish()
 }
 
-pub fn encode(page: &Page, height: u8) -> Result<Bytes> {
+/// The stored form of `page` and its description. A page that [`decode_referenced`] would refuse is refused here.
+pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
+    page.check(height)?;
     let columns: Vec<Arc<dyn Array>> = match page {
         Page::Leaf(rows) => vec![
             Arc::new(binary(rows.iter().map(|row| row.key.as_slice()))),
@@ -226,7 +292,7 @@ pub fn encode(page: &Page, height: u8) -> Result<Bytes> {
         writer.write(&batch).map_err(invalid)?;
         writer.finish().map_err(invalid)?;
     }
-    Ok(bytes.into())
+    Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
 }
 
 pub enum DecodedPage {
@@ -322,13 +388,14 @@ impl BranchRows {
                 Some(Edge {
                     first: first.to_vec(),
                     last: last.to_vec(),
-                    root: RootRef {
+                    // `decode` admitted the address, the height and the length of each row.
+                    root: RootRef(RootParts {
                         address: *address,
                         digest: *digest,
                         length: self.lengths.value(row),
                         height: self.child_height,
                         summary: self.summaries.value(row).to_vec(),
-                    },
+                    }),
                 })
             })
             .collect()
@@ -375,12 +442,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let batch = message
         .header_as_record_batch()
         .ok_or_else(|| invalid("Missing Arrow batch"))?;
-    let max_rows = if height == 0 {
-        MAX_LEAF_ROWS
-    } else {
-        MAX_FANOUT
-    };
-    if !usize::try_from(batch.length()).is_ok_and(|rows| (1..=max_rows).contains(&rows))
+    if !usize::try_from(batch.length()).is_ok_and(|rows| (1..=max_rows(height)).contains(&rows))
         || batch
             .variadicBufferCounts()
             .is_some_and(|counts| !counts.is_empty())
@@ -423,9 +485,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     };
     if height == 0 {
         let (keys, values) = (binary(0)?, binary(1)?);
-        if (1..count).any(|row| keys.value(row - 1) >= keys.value(row)) {
-            return Err(invalid("Leaf keys are out of order"));
-        }
+        if !in_order((0..count).map(|row| (keys.value(row), keys.value(row)))) { return Err(leaf_order()); }
         return Ok(DecodedPage::Leaf(LeafRows {
             keys: keys.clone(),
             values: values.clone(),
@@ -451,13 +511,8 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
         .map(|row| decode_allocation(allocations.value(row)))
         .collect::<Result<Vec<_>>>()?;
     let child_height = height - 1;
-    for row in 0..count {
-        let (first, last) = (firsts.value(row), lasts.value(row));
-        if first > last || (row > 0 && lasts.value(row - 1) >= first) {
-            return Err(invalid("Branch fences overlap or are out of order"));
-        }
-        validate_reference(child_height, lengths.value(row))?;
-    }
+    if !in_order((0..count).map(|row| (firsts.value(row), lasts.value(row)))) { return Err(branch_order()); }
+    for row in 0..count { validate_reference(child_height, lengths.value(row))?; }
     Ok(DecodedPage::Branch(BranchRows {
         firsts: firsts.clone(),
         lasts: lasts.clone(),
@@ -509,19 +564,45 @@ mod tests {
     fn allocated_reference_agrees_with_branch_address() {
         let id = Uuid::from_u128(0x10203040_5060_4780_b090_a0b0c0d0e0f0);
         for database_id in [Uuid::nil(), id] {
-            let root = RootRef {
+            let root = RootRef::try_from(RootParts {
                 address: PhysicalObjectName { database_id, sequence: u64::MAX },
                 digest: PageDigest([0xab; 32]),
                 length: MAX_PAGE_BYTES,
                 height: 64,
                 summary: vec![0, 255, 0],
-            };
+            }).unwrap();
             let encoded = root.encode();
             assert_eq!(encoded.len(), ROOT_REF_FIXED_BYTES + root.summary.len());
             assert_eq!(&encoded[..8], b"RTDBCOW2");
             assert_eq!(&encoded[8..32], &encode_allocation(root.address));
             assert_eq!(decode_allocation(&encoded[8..32]).unwrap(), root.address);
             assert_eq!(RootRef::decode(&encoded).unwrap(), root);
+        }
+    }
+
+    #[test]
+    fn no_reference_and_no_page_is_built_that_a_reader_refuses() {
+        let address = PhysicalObjectName { database_id: Uuid::nil(), sequence: 1 };
+        let page = PageDescriptor { digest: PageDigest([1; 32]), length: 1, height: 0 };
+        let child = RootRef::at(address, page).unwrap();
+        assert!(RootRef::at(address, PageDescriptor { length: 0, ..page }).is_err());
+        assert!(RootRef::at(address, PageDescriptor { length: MAX_PAGE_BYTES + 1, ..page }).is_err());
+        assert!(RootRef::at(address, PageDescriptor { height: 65, ..page }).is_err());
+        assert!(RootRef::at(PhysicalObjectName { database_id: Uuid::from_u128(1), sequence: 1 }, page).is_err());
+
+        let leaf = |keys: &[usize]| Page::Leaf(keys.iter().map(|i| Row { key: key(*i), value: Vec::new() }).collect());
+        let branch = |spans: &[(usize, usize)]| Page::Branch(spans.iter()
+            .map(|(first, last)| Edge { first: key(*first), last: key(*last), root: child.clone() }).collect());
+        let full: Vec<_> = (0..=MAX_LEAF_ROWS).collect();
+        for (good, height) in [(leaf(&full[1..]), 0), (branch(&[(0, 0), (1, 3)]), 1)] {
+            let (described, bytes) = encode(&good, height).unwrap();
+            assert!(decode_described(bytes, described).is_ok());
+        }
+        for (bad, height) in [
+            (leaf(&[]), 0), (leaf(&full), 0), (leaf(&[1, 1]), 0), (leaf(&[2, 1]), 0), (leaf(&[1]), 1),
+            (branch(&[]), 1), (branch(&[(1, 0)]), 1), (branch(&[(0, 1), (1, 2)]), 1), (branch(&[(0, 1)]), 0), (branch(&[(0, 1)]), 2),
+        ] {
+            assert!(encode(&bad, height).is_err());
         }
     }
 
@@ -556,7 +637,7 @@ mod tests {
             key
         }).collect();
         let rows: Vec<_> = keys.iter().map(|key| Row { key: key.clone(), value: key.clone() }).collect();
-        let bytes = encode(&Page::Leaf(rows.clone()), 0).unwrap();
+        let (_, bytes) = encode(&Page::Leaf(rows.clone()), 0).unwrap();
         for start in [vec![], vec![0; 16], keys[7].clone(), keys[31].clone(), vec![1; 17], vec![2; 16]] {
             let range = start..keys[88].clone();
             let DecodedPage::Leaf(leaf) = decode(bytes.clone(), 0).unwrap() else { panic!("expected leaf") };
@@ -575,7 +656,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let bytes = encode(&page, 0).unwrap();
+        let (_, bytes) = encode(&page, 0).unwrap();
         let address = bytes.as_ptr() as usize;
         let file = address..address + bytes.len();
         let DecodedPage::Leaf(leaf) = decode(bytes.clone(), 0).unwrap() else {
@@ -604,7 +685,7 @@ mod tests {
             key: key(0),
             value: key(1),
         }]);
-        let mut bytes = encode(&page, 0).unwrap().to_vec();
+        let mut bytes = encode(&page, 0).unwrap().1.to_vec();
         let footer = arrow_ipc::root_as_footer(&bytes[footer_in(&bytes).unwrap()]).unwrap();
         let start = footer.recordBatches().unwrap().get(0).offset() as usize;
         assert_eq!(&bytes[start..start + 4], &[0xff; 4]);

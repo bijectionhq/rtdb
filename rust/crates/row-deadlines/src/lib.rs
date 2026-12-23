@@ -1015,11 +1015,11 @@ impl<'a> RowDeadlineIndex<'a> {
             None => Edit::Delete(key),
         }).collect();
         let root = rtdb_cow_tree::apply(&self.pages, base, edits, self.memory).await?;
-        let Some(mut root) = root else {
+        let Some(root) = root else {
             if inline_cut.is_some() { return Err(invalid("A rewind checkpoint has no slot tree")); }
             return Ok(None);
         };
-        root.summary = inline_cut.map(|version| version.0.to_be_bytes().to_vec()).unwrap_or_default();
+        let root = root.with_summary(inline_cut.map(|version| version.0.to_be_bytes().to_vec()).unwrap_or_default());
         self.pages.put_root(&root).await.map(Some)
     }
 }

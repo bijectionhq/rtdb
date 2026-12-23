@@ -24,7 +24,6 @@ impl<'a> StagingPageReader<'a> {
 #[async_trait::async_trait]
 impl PageReader for StagingPageReader<'_> {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        page.validate()?;
         let key = ObjectKey::new(page.object_key())?;
         Ok(self.store.read_object(&key, ObjectRead::Range(0..page.length)).await?)
     }

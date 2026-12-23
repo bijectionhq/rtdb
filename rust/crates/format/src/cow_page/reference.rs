@@ -82,7 +82,7 @@ pub(super) fn in_bounds(height: u8, length: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == allowed_database(id@),
 ))]
-fn valid_database(id: &[u8; 16]) -> bool {
+pub(super) fn valid_database(id: &[u8; 16]) -> bool {
     if id[6] >= 64 && id[6] < 80 && id[8] >= 128 && id[8] < 192 { return true; }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

@@ -1134,12 +1134,12 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     }
 
     // Stage controls advance the applied log position while leaving the transaction cut at two.
-    let directory = rtdb_format::cow_page::RootRef {
+    let directory = rtdb_format::cow_page::RootRef::try_from(rtdb_format::cow_page::RootParts {
         address: rtdb_value::object::PhysicalObjectName {
             database_id: uuid::Uuid::from_bytes(DATABASE.0), sequence: 3,
         },
         digest: rtdb_format::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-    };
+    }).unwrap();
     let held = StagingRoot::new(Some(directory), 2048, None, None)?;
     let open = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
     let meta = state.head().meta.fold_control(&rtdb_value::schema::Framed::encode(&open)?, 3)?;

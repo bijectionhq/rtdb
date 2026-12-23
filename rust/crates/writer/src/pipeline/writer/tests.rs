@@ -832,7 +832,7 @@ async fn publication_commands_require_the_seated_writer_binding() {
 async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_row_cut() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
-    use rtdb_format::cow_page::{PageDigest, RootRef};
+    use rtdb_format::cow_page::{PageDigest, RootParts, RootRef};
     use rtdb_value::object::PhysicalObjectName;
 
     let cell = Cell::new();
@@ -845,10 +845,10 @@ async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_ro
     };
     let before = writer.head().cut();
     let next = StagingRoot::new(
-        Some(RootRef {
+        Some(RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: Uuid::from_u128(0x00000000000040008000000000000002), sequence: 10 },
             digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
-        }),
+        }).unwrap()),
         2048,
         None,
         None,

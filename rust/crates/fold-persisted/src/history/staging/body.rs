@@ -28,13 +28,9 @@ impl StagingPartRef {
         if let Some(protected) = ProtectedUnits::new(units) {
             let mut chunks = Vec::new();
             for chunk in bytes.chunks(BODY_PAGE_BYTES) {
-                let descriptor = PageDescriptor {
-                    digest: cow_page::digest(chunk), length: chunk.len() as u64, height: 0,
-                };
+                let descriptor = PageDescriptor::of(chunk, 0)?;
                 let address = pages.put_staged_payload(descriptor, Bytes::copy_from_slice(chunk), &protected).await?;
-                chunks.push(RootRef {
-                    address, digest: descriptor.digest, length: descriptor.length, height: 0, summary: Vec::new(),
-                });
+                chunks.push(RootRef::at(address, descriptor)?);
             }
             validate_protected_pages(bytes.len() as u64, &chunks)?;
             return Ok(Self { body: PartBody::Protected { chunks, units: protected }, digest, salt, body_bytes: bytes.len() as u64,

@@ -705,14 +705,14 @@ mod tests {
     /// An image ships no staging page, so a replacement that named one could neither collect its objects nor erase a unit.
     #[test]
     fn a_replacement_names_no_staged_publication_of_its_source() -> Result<()> {
-        use rtdb_format::cow_page::{PageDigest, RootRef};
+        use rtdb_format::cow_page::{PageDigest, RootParts, RootRef};
         use rtdb_value::object::PhysicalObjectName;
         use crate::history::StagingRoot;
 
-        let page = |sequence| RootRef {
+        let page = |sequence| RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let mut source = parent()?;
         source.index_mut().staging = StagingRoot::new(Some(page(3)), 2048, Some(page(4)), Some(page(5)))?;
         assert_eq!(source.imported_birth([3; 16], PARENT)?.staging_root(), &StagingRoot::EMPTY);

@@ -212,17 +212,13 @@ impl StagingRoot {
         Self { open: None, release_ledger: self.release_ledger.clone() }
     }
 
-    fn wire(&self) -> Result<proto::StagingRoot> {
-        let encode = |root: &RootRef| {
-            root.validate()?;
-            Ok::<_, Anomaly>(root.encode())
-        };
-        Ok(proto::StagingRoot {
-            directory: self.directory().map(encode).transpose()?,
+    fn wire(&self) -> proto::StagingRoot {
+        proto::StagingRoot {
+            directory: self.directory().map(RootRef::encode),
             charged_bytes: Some(self.charged_bytes()),
-            release_ledger: self.release_ledger().map(encode).transpose()?,
-            unit_custody: self.unit_custody().map(encode).transpose()?,
-        })
+            release_ledger: self.release_ledger().map(RootRef::encode),
+            unit_custody: self.unit_custody().map(RootRef::encode),
+        }
     }
 
     fn from_wire(wire: proto::StagingRoot) -> Result<Self> {
@@ -296,7 +292,7 @@ impl Schema for StagingRoot {
     const NAME: &'static str = STAGING_ROOT_NAME;
     const ID: SchemaId = STAGING_ROOT_ID;
 
-    fn encode(&self) -> Result<Vec<u8>> { Ok(self.wire()?.encode_to_vec()) }
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.wire().encode_to_vec()) }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         Self::from_wire(proto::StagingRoot::decode(bytes).map_err(|_| invalid())?)
@@ -347,7 +343,7 @@ impl Schema for StagingRootEdit {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::StagingRootEdit {
-            predecessor: Some(self.predecessor.wire()?), next: Some(self.next.wire()?),
+            predecessor: Some(self.predecessor.wire()), next: Some(self.next.wire()),
             decision_micros: self.decision_time().map(|at| at.0),
             lease_cutoff_micros: self.time.and_then(|time| time.lease_cutoff).map(|cutoff| cutoff.0),
             unbounded_time: self.time.filter(|time| time.lease_cutoff.is_none()).map(|_| true),
@@ -376,7 +372,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::cow_page::PageDigest;
+    use rtdb_format::cow_page::{PageDigest, RootParts};
     use rtdb_value::object::PhysicalObjectName;
     use rtdb_value::schema::Framed;
 
@@ -384,10 +380,10 @@ mod tests {
     fn staging_reach_opens_the_directory_without_opening_other_registers() -> Result<()> {
         use rtdb_history::Entry;
 
-        let directory = RootRef {
+        let directory = RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let staged = StagingRoot::new(Some(directory), 2048, None, None)?;
         let unrelated = Framed::from_parts("test.uninstalled".into(), SchemaId([2; 32]), vec![0xff]);
         let snapshots = Entry::new(vec![Framed::encode(&staged)?, unrelated])?;
@@ -400,10 +396,10 @@ mod tests {
 
     #[test]
     fn replay_refuses_a_renewal_omitting_its_recorded_cutoff() -> Result<()> {
-        let directory = |sequence| RootRef {
+        let directory = |sequence| RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let held = StagingRoot::new(Some(directory(3)), 2048, None, None)?;
         let renewed = StagingRoot::new(Some(directory(4)), 2048, None, None)?;
         let open = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, held.clone()))?;
@@ -422,10 +418,10 @@ mod tests {
 
     #[test]
     fn retired_staging_ids_cannot_install_either_root() -> Result<()> {
-        let directory = RootRef {
+        let directory = RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let staged = StagingRoot::new(Some(directory.clone()), 2048, None, Some(directory.clone()))?;
         let release_ledger = StagingRoot::new(None, 0, Some(directory), None)?;
         let edit = StagingRootEdit::new(staged.clone(), release_ledger.clone());
@@ -454,10 +450,10 @@ mod tests {
 
     #[test]
     fn a_staging_part_reference_preserves_the_original_transaction_wire() {
-        let root = RootRef {
+        let root = RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let address = root.encode();
         let mut original = vec![0x0a, u8::try_from(address.len()).unwrap()];
         assert!(original[1] < 128);
@@ -482,10 +478,10 @@ mod tests {
     #[test]
     fn a_staged_guard_prefix_is_canonical_and_charged_as_part_of_the_reference() {
         let part = StagingPartRef {
-            body: PartBody::Tree(RootRef {
+            body: PartBody::Tree(RootRef::try_from(RootParts {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-            }),
+            }).unwrap()),
             digest: [5; 32], salt: [6; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
@@ -504,10 +500,10 @@ mod tests {
     #[test]
     fn a_staged_fold_set_round_trips_as_part_of_the_authenticated_charge() {
         let part = StagingPartRef {
-            body: PartBody::Tree(RootRef {
+            body: PartBody::Tree(RootRef::try_from(RootParts {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-            }),
+            }).unwrap()),
             digest: [5; 32], salt: [6; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let fold_set = StagedFoldSet::capture([12], Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
@@ -530,11 +526,11 @@ mod tests {
         use crate::{catalog::roots::base_inventory, history::{DbHead, control_section}, sections::HistoryPin};
 
         let initial = DbHead::genesis([1; 16]).witnessed(Timestamp(10));
-        let directory = RootRef {
+        let directory = RootRef::try_from(RootParts {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
-        let custody = RootRef { digest: PageDigest([8; 32]), ..directory.clone() };
+        }).unwrap();
+        let custody = RootRef::try_from(RootParts { digest: PageDigest([8; 32]), ..(*directory).clone() }).unwrap();
         let held = StagingRoot::new(Some(directory.clone()), 2048, None, Some(custody)).unwrap();
         let stage = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
         let pin = HistoryPin {
