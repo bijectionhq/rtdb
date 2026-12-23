@@ -587,8 +587,7 @@ impl<'a> SumFactory<'a> {
         if null && matches!(without_nullability(self.input),LogicalType::Scalar(S::Duration(_))) {
             return Err(duration_null(index));
         }
-        if null && !matches!((without_nullability(self.input),self.output),
-            (LogicalType::Scalar(S::Decimal { .. }),LogicalType::Scalar(S::Decimal { .. }))) { return Ok(()); }
+        if null { return Ok(()); }
         let next = match self.output {
             LogicalType::Scalar(S::I32 | S::I64) =>
                 return state.add_numeric(NumericCell::Integer(signed_integer(value)?), self.output, memory),
@@ -604,16 +603,12 @@ impl<'a> SumFactory<'a> {
                 return state.add_numeric(cell, self.output, memory);
             }
             LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
-                let input = if null { None } else { Some(decimal_value(value)?) };
+                let input = decimal_value(value)?;
                 if *bit_width == 128 && *scale >= 0 && !matches!(state.accumulator, ScalarState::Retained(..))
-                    && let Some(coefficient) = match input {
-                        None => Some(0),
-                        Some(value) if value.bit_width == 128 && value.scale == *scale =>
-                            value.unscaled.as_slice().try_into().ok().map(i128::from_be_bytes),
-                        _ => None,
-                    }
+                    && input.bit_width == 128 && input.scale == *scale
+                    && let Ok(coefficient) = input.unscaled.as_slice().try_into()
                 {
-                    return state.add_decimal128(coefficient);
+                    return state.add_decimal128(i128::from_be_bytes(coefficient));
                 }
                 let compact;
                 let previous = match state.accumulator {

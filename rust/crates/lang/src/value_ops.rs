@@ -552,13 +552,13 @@ pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Op
 /// Accumulates one decimal cell into an aggregate sum without losing precision.
 pub fn decimal_sum(
     previous: Option<&DecimalValue>,
-    input: Option<&DecimalValue>,
+    input: &DecimalValue,
     precision: i32,
     scale: i32,
     bit_width: u16,
 ) -> Result<DecimalValue> {
     let maximum = physical_digits(bit_width)?;
-    for value in [previous, input].into_iter().flatten() {
+    for value in previous.into_iter().chain([input]) {
         physical_digits(value.bit_width)?;
         if value.unscaled.len() != usize::from(value.bit_width / 8) {
             return Err(overflow());
@@ -570,12 +570,11 @@ pub fn decimal_sum(
         return Err(overflow());
     }
     let left = previous.map(coefficient).unwrap_or_default();
-    let right = input.map(coefficient).unwrap_or_default();
-    let input_scale = input.map_or(0, |value| value.scale);
-    let result_scale = scale.max(input_scale);
+    let right = coefficient(input);
+    let result_scale = scale.max(input.scale);
     let maximum = maximum.max(digits(&left)).max(digits(&right)) + 1;
     let result = align(left, i64::from(result_scale) - i64::from(scale), maximum)?
-        + align(right, i64::from(result_scale) - i64::from(input_scale), maximum)?;
+        + align(right, i64::from(result_scale) - i64::from(input.scale), maximum)?;
     store_coefficient(result, precision, scale, bit_width)
 }
 

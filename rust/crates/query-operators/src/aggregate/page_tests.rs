@@ -2281,6 +2281,25 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
     }
 }
 
+#[tokio::test]
+async fn a_decimal_sum_over_only_nulls_is_null() {
+    let execution = execution(8);
+    for bit_width in [128, 256] {
+        let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 20, scale: 2, bit_width }).maybe();
+        let mut unscaled = vec![0; usize::from(bit_width / 8)];
+        *unscaled.last_mut().unwrap() = 125;
+        let number = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, 20, 2, bit_width).unwrap());
+        for (rows, expected) in [
+            (vec![Value::Null, Value::Null], Value::Null),
+            (vec![Value::Null, number.clone()], number.clone()),
+            (vec![number.clone(), Value::Null], number),
+        ] {
+            let sum = primitive_cursor(&execution, AggregateFunction::Sum, decimal.clone(), decimal.clone(), vec![rows], None);
+            assert_eq!(primitive_result(sum).await, expected);
+        }
+    }
+}
+
 #[test]
 fn decimal_sum_switches_to_scale_alignment_and_reports_physical_overflow() {
     let execution = execution(8);
