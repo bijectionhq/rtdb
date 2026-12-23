@@ -1,5 +1,6 @@
 mod confirmed;
 mod cut_action;
+mod cut_attempt;
 mod decisions;
 mod erase_hold;
 mod inquiry;
@@ -15,6 +16,7 @@ mod turns;
 mod witness_time;
 
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
+use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake, closes_intake};
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
@@ -2510,11 +2512,6 @@ enum CutTask {
     Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>>, intake: CutIntake },
 }
 
-enum CutIntake {
-    Concurrent,
-    FinalRetention,
-}
-
 enum CutReady {
     Files(UploadedCut),
     Tables(Box<PreparedTables>),
@@ -2568,9 +2565,8 @@ impl CutTask {
     /// Reserve the last retention search against repeated displacement by fresh deadline writes.
     fn blocks_intake(&self) -> bool {
         match self {
-            Self::Files { task, .. } => task.is_finished(),
-            Self::Checkpoint { intake: CutIntake::Concurrent, task, .. } => task.is_finished(),
-            Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => true,
+            Self::Files { task, .. } => closes_intake(CutIntake::Concurrent, task.is_finished()),
+            Self::Checkpoint { task, intake, .. } => closes_intake(*intake, task.is_finished()),
         }
     }
 
@@ -2586,13 +2582,13 @@ impl CutTask {
         database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize,
         continuation: Continuation,
     ) -> Result<Option<Self>> {
-        if attempt >= DROP_ATTEMPTS && !matches!(&work, CutWork::Segments(_)) {
+        let step = match &work {
+            CutWork::Image(_) => CheckpointWork::Image,
+            CutWork::Retention(_) => CheckpointWork::Retention,
+            CutWork::Segments(_) => CheckpointWork::Segments,
+        };
+        let Some(intake) = checkpoint_intake(attempt, DROP_ATTEMPTS, step) else {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
-        }
-        let intake = if attempt + 1 == DROP_ATTEMPTS && matches!(&work, CutWork::Retention(_)) {
-            CutIntake::FinalRetention
-        } else {
-            CutIntake::Concurrent
         };
         let task = match work {
             CutWork::Image(cut) => {

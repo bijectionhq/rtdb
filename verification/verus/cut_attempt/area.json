@@ -1,0 +1,69 @@
+{
+  "summary": "How often the writer prepares one checkpoint again and when it closes intake. checkpoint_intake refuses an image or a retention search after the limit, closes intake for the last retention search, and never refuses the scan of segments that follows a published root. closes_intake also stops fresh submissions once a step has finished.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cut_attempt::checkpoint_intake": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+    "proof::cut_attempt::closes_intake": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+    "proof::laws::the_last_search_runs_alone": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::an_earlier_attempt_leaves_intake_open": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::a_segment_scan_is_never_refused": "verification/verus/cut_attempt/laws.rs"
+  },
+  "controls": {
+    "the_last_search_leaves_intake_open": {
+      "defect": "Writes go on beside the last retention search and can displace it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "find": "limit - attempt == 1;",
+          "replace": "limit - attempt == 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "function": "checkpoint_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_has_no_limit": {
+      "defect": "The catalog image is prepared again without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "find": "CheckpointWork::Image => if attempt < limit { Some(CutIntake::Concurrent) } else { None },",
+          "replace": "CheckpointWork::Image => Some(CutIntake::Concurrent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "function": "checkpoint_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_finished_step_leaves_intake_open": {
+      "defect": "Fresh writes go on after a step has finished, before its end is heard.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "find": "CutIntake::Concurrent => finished,",
+          "replace": "CutIntake::Concurrent => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
+          "function": "closes_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
