@@ -1451,8 +1451,16 @@ entity EmbeddedTypedFeedPage {
     -- A read under a cursor pin answers a page, Lapsed where the pin no longer stands or another enrollment took its name, or Before with the floor where the cursor lies below the pin or the retained history. The hosted feed asks the same step about a named hold.
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
-    -- A family-masked predecessor yields the admitted receipt and table with no place, row identifier or image, including after purge.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
+    -- The embedded feed differs from the hosted one on purpose in the lines below, and where another line of this file names one engine. Any other difference in what a follower comes to hold is a defect.
+    -- An event whose own image an erase took names its row and shows no image. A hosted event page gives such a put as an erased address, and a hosted whole-commit page names the row.
+    -- A reader of the place label gets such a put as an erase of the row, followed by the other slices. The hosted feed gives him a delete of the slice.
+    -- The marker of an erase always names the row. The embedded store holds every row that it erases, so it gives no range and no event of which only a signed address is left.
+    -- The rows of one commit come in the order of table, place and row identifier, and two events of one row in the order of the commit. The hosted feed keeps the order of the commit for all rows.
+    -- An erase that a fork inherited ends the feed of a reader of labels only if it took a row under a label that he reads, because the fork finds the labels in its own history. The hosted feed ends for each such reader.
+    -- The feed of a fork starts at its birth cut, and a cursor below that has expired. The hosted feed also gives the retained versions that the fork inherited.
+    -- A reader at the cap of a restore gets the marker if the erase of a series came after the marker, and his feed ends at the erase. The hosted store keeps the newest erase of a table of series alone, so there his feed ends at once.
+    -- The feed has no floor by time, because the embedded store drops history by version alone, and no erase entry retires there.
     after_version: Integer
     after_ordinal: Integer?
     through_version: Integer
