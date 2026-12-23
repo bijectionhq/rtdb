@@ -942,6 +942,7 @@ Two parts of the state of a database lie on one page of its root and grow with i
 Azure and Google Cloud give back at most 512 MiB in one read. A database whose page was larger published its root, and after that nothing could open it.
 A root with a page above 480 MiB is now refused before it is stored, and the database stays open from its last root and its log.
 A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new alert `RtdbRootPageLarge` tells an operator. `monitoring/README.adoc` says what to do.
+`RaiseFloor` makes room, also in a database that already refuses writes because of the limit.
 
 === The fence of a suspension stays readable
 

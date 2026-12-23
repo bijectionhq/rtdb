@@ -6839,6 +6839,27 @@ async fn a_forced_roll_over_an_unpublished_own_cut_supersedes_it_with_its_bounda
     assert_eq!(super::visible_docs(&writer).await, 1);
 }
 
+/// Negative control: a roll that waits for the cut answers `NotDue`, and the cut keeps the head from before the raise.
+#[tokio::test]
+async fn a_roll_past_a_cut_takes_its_rows_at_the_head_after_it() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "under the cut")).await.unwrap();
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let before = writer.state().cut.as_ref().unwrap().at;
+    writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
+    assert_eq!(writer.seat_lifecycle().roll_for_space().await.unwrap(), crate::pipeline::Roll::NotDue);
+    assert!(matches!(writer.seat_lifecycle().roll_past_cut().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
+    assert!(writer.state().cut.as_ref().is_none_or(|cut| cut.at > before), "the boundary cut took its place");
+    assert!(writer.flush_writer().finish_cut(writer_epoch, upload.upload().await.unwrap()).await.unwrap().is_none());
+    writer.flush_writer().flush().await.unwrap();
+    assert!(writer.state().cut.is_none());
+    assert_eq!(super::visible_docs(&writer).await, 2);
+}
+
 #[tokio::test]
 async fn checkpoint_preparation_superseded_by_a_forced_roll_cannot_publish_in_the_same_epoch() {
     let cell = Cell::new();

@@ -1284,13 +1284,17 @@ impl SeatLifecycle<'_> {
     /// cut as an age roll does, and leaves the boundary cut's upload to the writer loop, which serves writes meanwhile.
     pub(super) async fn roll_for_space(&mut self) -> Result<Roll> { self.roll_for(RollCause::Space).await }
 
+    /// The roll that ends an unpublished cut from before a floor raise. That cut's root holds what the raise lets go, and the
+    /// boundary cut takes its rows at the head after the raise.
+    pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
+
     async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
         if cause == RollCause::Segment && !status.needs_reseal() {
             return Ok(Roll::NotDue);
         }
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
-        if roll_waits(cut_pending, status.reseal_forced()) {
+        if roll_waits(cut_pending, status.reseal_forced() || cause == RollCause::Raise) {
             return Ok(Roll::NotDue);
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
@@ -1477,6 +1481,8 @@ enum RollCause {
     Segment,
     /// The log must release bytes.
     Space,
+    /// The root of the unpublished cut is too large to store, and a raise after the cut makes it smaller.
+    Raise,
 }
 
 /// Whether a due roll waits: only one the segment's age or the log's bytes call for, while a cut is unpublished, since the fresh
