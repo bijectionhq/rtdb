@@ -382,6 +382,11 @@ The kind `recovery copy of` says that the copy is the damaged one. RTDB never re
 |A fork recorded an erase of an ancestor, and the evidence of some erased rows was gone or too large. Counted once for each such record. Its totals declared with `keeps_erased`, and those that fold expired rows, stay too low by up to the number of rows in the log line, and no answer to a client says so.
 What to do: tell the owner of the database that those totals are lower bounds. The parent's own totals are not affected. A fork that is opened soon after its parent's erase keeps the counts.
 |`RtdbKeptCountLost`
+
+|`rtdb_text_counts_outgrown_total`
+|The counts of a table's text indexes became larger than the first write after a fork or a restore may be able to record. Counted once for each table by each writer that writes to it. The database itself goes on, and nothing is lost.
+What to do: before somebody forks or restores this database to write there, plan to drop the text indexes of that table in the copy, because it takes no write to the table until then. Reads and searches of the copy work. The log line names the database, the table and the bytes. The size is that before compression, so a table whose rows share most of their words can be told of early.
+|`RtdbTextCountsOutgrown`
 |===
 
 An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.

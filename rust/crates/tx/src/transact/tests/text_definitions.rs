@@ -174,7 +174,16 @@ async fn a_table_that_grew_with_its_index_and_lost_its_counts_drops_the_index_an
         docs.create(true).await?;
         for id in 0..ROWS { assert!(docs.put(id, Interval::ALL).await?.is_some()); }
         docs.lose_counts();
-        assert_too_large(docs.put(ROWS, Interval::ALL).await);
+        let refused = docs.put(ROWS, Interval::ALL).await.err().expect("the counts fit no record");
+        let told = refused.to_string();
+        // A typed record keeps the changes of its own write apart.
+        for part in [
+            "Nothing was written. The text index by_body of ", "A fork and a restored database begin without them",
+            &format!("the counts of all {} row versions", ROWS + u8::from(!typed)), "Drop the index, and the table takes writes again.",
+        ] {
+            assert!(told.contains(part), "{part}: {told}");
+        }
+        assert_too_large(Err::<(), _>(refused));
         docs.drop_index().await?;
         assert!(docs.put(ROWS, Interval::ALL).await?.is_none());
         assert_too_large(docs.stage().await);

@@ -3551,6 +3551,7 @@ impl Writes<'_> {
             next,
             sequencer,
             acknowledged: head,
+            outgrown_text: super::outgrown_text::OutgrownText::default(),
         };
         let seat = &mut self.database.seat;
         seat.phase.occupy(writer, serving, &mut seat.epochs)

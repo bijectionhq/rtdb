@@ -16,6 +16,7 @@ pub mod resolution;
 pub mod transact;
 mod text_erase;
 mod text_place_step;
+pub mod text_room;
 pub mod request;
 pub mod log_entry;
 pub mod record_effect;

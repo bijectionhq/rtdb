@@ -308,6 +308,7 @@ rule ReadTotal {
 -- No row is added to a place without a checkpoint before the write that counts it, so a definition that passes stays countable.
 -- The end of a text projection reads no row and needs no counts, so an index can always be dropped.
 -- A fork's birth and a restore hold no current checkpoint, and their first write at a place counts every row there again, whatever the table held before.
+-- The writer tells an operator once of each table whose counts have grown past what such a first write may record. It takes the size from the sums that the head holds, and refuses nothing for it.
 -- A record names its text statistics by the identity that the build of its writer gave to the index.
 -- A build knows the identities that other builds gave to the same declaration, and replay folds the numbers under the recorded one.
 -- Numbers of one identity never count for another: the index has no checkpoint under this build's identity until a writer of this build seeds it, and ranking counts exactly until then.

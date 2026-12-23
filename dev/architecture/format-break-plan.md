@@ -44,7 +44,7 @@ None of these closes a database.
 | 17 | spatial recipe v3 | the lane of the held recipe branch | nothing | nothing | branch, rebased last |
 | 9 | digests in heads and roots encrypted | log and fold, with keys | the owner's answer, 2, 18 | 18 (annex), the root format | branch, or it stays out |
 | 20 | repaired descendants in the record of a lost mark | erasure | the owner's answer | nothing | branch, if ready |
-| 23 | clock policy that nodes may read | cell | the owner's answer | nothing | `main`, at any time |
+| 23 | clock policy that nodes may read | cell | nothing | nothing | on `main` since `1d4bda08c7`, and it closed nothing |
 | 10, 11, 24, 25 | labels of erases, text counts, archive floor | tx, fold, catalog | 1 | 4 | **not in the break**: after row 1 they come as feature names, and the first half of 25 as a manifest version |
 
 Two rows decide the length of the work: row 4 touches four crates, and row 9 needs a new key.

@@ -26,6 +26,9 @@ So a text index on a full table cannot be written to. Its definition is refused,
      The restore and the fork themselves succeed, because the rows are readable and the index can be dropped.
   3. A build gives the index another name, because its analyzer changed.
 
+An operator learns of such a table before anybody forks or restores the database: `rtdb_text_counts_outgrown_total` counts it once for each writer, and a log line names it.
+The writer adds up the sums of the places that a write changed (`rtdb_tx::text_room`), so it reads nothing. A table that takes no write is not told of.
+
 Dropping the index needs no counts, and writes work again at once. Defining it again is then refused, until the owner decides.
 
 The definition reads every row of the table, as the first write did before. A table whose rows do not fit the memory for reads is refused as overloaded, and not by this limit.

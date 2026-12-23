@@ -703,6 +703,9 @@ impl RecordRoom {
     /// The bytes of a whole record before compression.
     pub const BYTES: usize = MAX_DECODED_RECORD_BYTES;
 
+    /// The bytes of a whole record as it is stored.
+    pub const STORED: usize = RECORD_ROOM;
+
     pub fn whole() -> Self { Self(rtdb_value::budget::ByteBudget::new(MAX_DECODED_RECORD_BYTES as u64)) }
 
     pub fn take(&mut self, bytes: usize) -> Result<()> {

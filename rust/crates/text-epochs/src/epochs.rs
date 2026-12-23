@@ -285,6 +285,14 @@ impl EpochSelection {
     pub fn len(&self) -> usize { self.versions.len() }
 }
 
+/// What a place counts at its newest cut ([`PlaceEpochs::counted`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    pub rows: i128,
+    /// Each different term of a row once.
+    pub terms: i128,
+}
+
 /// One projection and place's complete label directory and its independent epoch histories.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlaceEpochs {
@@ -413,6 +421,15 @@ impl PlaceEpochs {
 
     pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = rtdb_index::projection::VersionId> + '_ {
         self.sources.iter().flat_map(move |sources| sources.versions_of(iid))
+    }
+
+    /// How many rows this place counts now, and how many terms these rows have together. The sums say it, so no row is visited.
+    pub fn counted(&self) -> Counted {
+        self.images.partitions.values().filter_map(|partition| partition.live.as_ref()).fold(Counted::default(), |sum, live| {
+            let terms = live.value.multiplicities.iter()
+                .fold(0_i128, |terms, (&rows, &with)| terms.saturating_add(rows.saturating_mul(with as i128)));
+            Counted { rows: sum.rows.saturating_add(live.value.documents), terms: sum.terms.saturating_add(terms) }
+        })
     }
 
     pub fn source_iids(&self) -> impl Iterator<Item = [u8; 16]> + '_ {

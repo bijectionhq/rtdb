@@ -27,7 +27,7 @@ type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
 
 /// The least that one term of one row takes in a record: its digest.
-const TERM_BYTES: usize = 32;
+pub(crate) const TERM_BYTES: usize = 32;
 
 /// The stored rows from which a record counts one place of a table for its SQL text indexes, beside the rows that it writes.
 pub(crate) enum EpochRows {

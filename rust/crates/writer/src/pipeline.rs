@@ -44,6 +44,7 @@ pub mod adapter_submit;
 pub mod cut_evidence;
 mod kept_evidence;
 mod recent_frames;
+mod outgrown_text;
 pub mod backup;
 pub mod restore;
 pub(crate) mod seat;
@@ -314,6 +315,7 @@ struct Speculation {
     /// Grants one version and time per transaction.
     sequencer: Sequencer,
     acknowledged: Lsn,
+    outgrown_text: outgrown_text::OutgrownText,
 }
 
 impl Grant {

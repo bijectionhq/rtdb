@@ -147,14 +147,15 @@ pub(crate) fn require_counts_fit(
     let name = counted_index(write, histories, meta, key)?;
     let limit = refused.message.take().unwrap_or_default();
     refused.message = Some(format!(
-        "Nothing was written. The text index {name} of {} has no counts yet, so this write has to record those of all {rows} row versions, and they \
-        fit no log record ({limit}). No setting raises that. Write fewer rows at once, or drop the index to write again", key.table));
+        "Nothing was written. The text index {name} of {} has no counts here. A fork and a restored database begin without them, so the first write \
+        has to record the counts of all {rows} row versions, and they fit no log record ({limit}). No setting raises that. Drop the index, and the \
+        table takes writes again. Reads go on as they are. A smaller write helps only where most of these rows are its own", key.table));
     Err(refused.with_context("index", name.into()).with_context("table", key.table.to_string().into()))
 }
 
 /// What the first write after a definition may bring itself, beside the counts of the rows that were there: its rows and
 /// their counts, as stored in its record.
-const FIRST_WRITE_BYTES: usize = 1024 * 1024;
+pub(crate) const FIRST_WRITE_BYTES: usize = 1024 * 1024;
 
 /// Refuses a definition that begins a text index over rows whose counts no later write could record.
 ///

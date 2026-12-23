@@ -53,6 +53,10 @@ pub const BOUNDARY_ROOT_PENDING: Code = Code::new("rtdb/boundary-root-pending", 
 pub const RECOVERY_SHIP_STALLED: Code = Code::new("rtdb.writer/recovery-ship-stalled", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The evidence of a kept count was gone when a fork recorded an ancestor's erase. No request is refused with it.
 pub const KEPT_COUNT_LOST: Code = Code::new("rtdb.writer/kept-count-lost", Kind::NotFound(NotFoundKind::IncompleteHistory));
+/// The counts of a text index are larger than the first write of a fork or a restored database can record. No request is
+/// refused with it.
+pub const TEXT_COUNTS_OUTGROWN: Code =
+    Code::new("rtdb.writer/text-counts-outgrown", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)));
 pub const FLOOR_UNREAD: Code = Code::new("rtdb/floor-unread", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));

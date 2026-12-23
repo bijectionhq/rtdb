@@ -147,6 +147,10 @@ groups:
         expr: increase(rtdb_kept_count_lost_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A fork recorded an erase of an ancestor after the evidence of some rows was gone, so its totals that keep erased rows stay too low by those rows. Nothing repairs them. The log line names the database and how many rows
+      - alert: RtdbTextCountsOutgrown
+        expr: increase(rtdb_text_counts_outgrown_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: The text indexes of a table count more than the first write of a fork or a restored database may be able to record. Nothing is wrong in this database. In a fork or after a restore, every write to the table can be refused until its text indexes are dropped. The log line names the database and the table
       - alert: RtdbOwedEraseRefused
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
         annotations:

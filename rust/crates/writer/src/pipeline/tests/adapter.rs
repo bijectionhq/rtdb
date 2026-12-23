@@ -998,6 +998,45 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     assert_eq!(stored_rows_at(&writer, before).await.len(), adapter::SWEEP_PAGE_SIZE + 3);
 }
 
+/// Each row has terms of its own, and four rows of them are more than a definition leaves for the counts. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+
+    const TERMS: usize = 30_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let define = submission(&cell, &parent, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut parent, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    let document = |id: u8| {
+        let adapter::Mutation::Put { table, mut row } = put_unit(&[id], b"row", UNIT) else { unreachable!() };
+        let text = (0..TERMS).map(|term| format!("t{:x}", usize::from(id) * TERMS + term)).collect::<Vec<_>>().join(" ");
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text)));
+        adapter::Mutation::Put { table, row }
+    };
+    for (id, told) in [(1, 0), (2, 0), (3, 0), (4, 1), (5, 1)] {
+        let write = submission(&cell, &parent, 1 + id, vec![], vec![document(id)]);
+        assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })), "row {id}");
+        assert_eq!(cell.incidents.count(crate::incidents::TEXT_COUNTS_OUTGROWN_TOTAL), told, "row {id}");
+    }
+
+    let (mut child, child_epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    let write = submission(&cell, &child, 7, vec![], vec![document(6)]);
+    let refused = child.writes().adapter_submit(child_epoch, PRINCIPAL, write, rtdb_value::labels::DecisionVisibility::unrestricted()).await
+        .err().expect("the counts fit no record");
+    assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE, "{refused}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
