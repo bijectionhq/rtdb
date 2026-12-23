@@ -4217,6 +4217,8 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
         for (half, family) in [("left", 1u8), ("right", 2)] {
             let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[family]).unwrap();
             let (child, birth) = node.fork(parent, &format!("{name}{half}"), Some(position), Some(filter)).await.unwrap();
+            assert!(SealedBirth::births_range(&birth, child.0.into_bytes(), &AlignedFacts).unwrap(), "Control reads it as a range");
+            assert!(!SealedBirth::births_range(&birth, parent.0.into_bytes(), &AlignedFacts).unwrap());
             let birth = SealedBirth::decode(&birth).unwrap().branch(&AlignedFacts).unwrap().unwrap();
             split_children.push((child, birth.filter.unwrap().0));
         }

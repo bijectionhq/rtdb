@@ -302,15 +302,6 @@ struct PoolWanted<'a> {
     holds_range: Option<&'a Pool>,
 }
 
-/// Whether `birth` is the signed birth of `child` as a filtered fork.
-fn signs_range(child: Db, birth: &[u8]) -> bool {
-    rtdb_log::sealed_frame::SealedBirth::decode(birth)
-        .and_then(|birth| birth.forked(&rtdb_history::frame_facts::AlignedFacts))
-        .is_ok_and(|fork| fork.is_some_and(|fork| {
-            fork.child().0 == child.0.into_bytes() && fork.branch().is_some_and(|point| point.filter.is_some())
-        }))
-}
-
 /// The refusal where no covered pool can take `db`. It names no pool and no cause.
 fn no_birth_pool(db: Db) -> Anomaly {
     tracing::info!(database = %db, "No pool that the caller's chain covers can take the database now");
@@ -385,7 +376,10 @@ impl ControlPlane {
         let records = self.desk.records();
         let forked = records.receipts().read(&records.receipt_key(pool, reservation)?).await?.and_then(|receipt| receipt.value.outcome);
         Ok(match forked {
-            Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child => signs_range(child, &birth_bytes),
+            Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child =>
+                rtdb_log::sealed_frame::SealedBirth::births_range(
+                    &birth_bytes, child.0.into_bytes(), &rtdb_history::frame_facts::AlignedFacts,
+                ).unwrap_or(false),
             _ => false,
         })
     }
