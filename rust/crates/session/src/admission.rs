@@ -178,7 +178,7 @@ impl ServiceAdmission {
         self.node.ensure_open()?;
         if cancellation.is_cancelled() { return Err(interrupted()); }
         let now = self.node.clock().now();
-        authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
+        authorize_database_request(principal, database_name, right.into(), Timestamp(now.as_micros()))?;
         let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
         authorize_principal(principal, &database, right, Timestamp(now.as_micros())).map_err(|_| catalog_not_admitted())?;
         check_attachment(principal, &database, &self.node, cancellation).map_err(|_| catalog_not_admitted())?;
@@ -191,33 +191,35 @@ pub fn catalog_not_admitted() -> Anomaly {
 }
 
 /// Checks the part of a named request's authority that does not depend on an attachment.
-pub(crate) fn authorize_database_request(principal: &Principal, name: &str, right: Right, now: Timestamp) -> Result<()> {
+pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: RightSet, now: Timestamp) -> Result<()> {
     let result = if let Some(capability) = principal.capability() {
         capability.check(WallTime::from_micros(now.0)).and_then(|()| {
             // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
-            if capability.held_rights().contains(right) { Ok(()) } else { Err(catalog_not_admitted()) }
+            if needed.is_subset_of(capability.held_rights()) { Ok(()) } else { Err(catalog_not_admitted()) }
         })
     } else {
-        principal.authorize_scoped(name, right).map(|_| ())
+        principal.authorize_scoped(name, needed).map(|_| ())
     };
     result.map_err(|error| {
         if error.code == rtdb_auth::errors::READ_ONLY_GRANT { error } else { catalog_not_admitted() }
     })
 }
 
+/// Admits every right in `needed` on one attachment as one Permit, under one observation of the caller's authority.
 pub(crate) fn authorize_principal(
     principal: &Principal,
     database: &Database,
-    right: Right,
+    needed: impl Into<RightSet>,
     now: Timestamp,
 ) -> Result<DatabaseAdmission> {
+    let needed = needed.into();
     if let Some(capability) = principal.capability() {
         let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
         let ceilings = database.serving().placed().explicit_ceilings();
-        capability.authorize_database(pool, database.database_id(), birth_key, ceilings, RightSet::only(right), WallTime::from_micros(now.0))
+        capability.authorize_database(pool, database.database_id(), birth_key, ceilings, needed, WallTime::from_micros(now.0))
             .map(DatabaseAdmission::Capability)
     } else {
-        principal.authorize_scoped(database.name(), right).map(DatabaseAdmission::Configured)
+        principal.authorize_scoped(database.name(), needed).map(DatabaseAdmission::Configured)
     }
 }
 
@@ -370,19 +372,16 @@ impl Admitted<'_> {
         let needed = RightSet::of_write(WritePath::Native, WriteUse {
             erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
         });
-        let mut provenance = None;
         if needed.contains(Right::Erase) {
             ports.principal.require_erasure(ports.database.name())?;
-            let permit = authorize_principal(ports.principal, ports.database, Right::Erase, ports.node.now())?;
-            provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
-        if needed.contains(Right::Write) {
-            let permit = authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
-            provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
-        }
-        if needed.contains(Right::Read) {
-            authorize_principal(ports.principal, ports.database, Right::Read, ports.node.now())?;
-        }
+        let permit = authorize_principal(ports.principal, ports.database, needed, ports.node.now())?;
+        // A transaction that only validates commits no event to record a Permit with.
+        let provenance = if needed.contains(Right::Write) || needed.contains(Right::Erase) {
+            write_provenance(ports.principal, ports.database.name(), permit)?
+        } else {
+            None
+        };
         let request = request.admitted_by(provenance)?;
         let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;

@@ -90,6 +90,12 @@ impl RightSet {
     }
 }
 
+impl From<Right> for RightSet {
+    fn from(right: Right) -> Self {
+        Self::only(right)
+    }
+}
+
 impl FromIterator<Right> for RightSet {
     fn from_iter<T: IntoIterator<Item = Right>>(rights: T) -> Self {
         rights.into_iter().fold(Self::NONE, Self::with)

@@ -863,6 +863,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Native Transact, a session's submission and typed Submit take the rights of a write from one table, and an effect other than an erase needs the same rights on each.
 -- Two differences remain: an erase alone needs only Erase on Native Transact and typed Submit but also Write in a session, and a native transaction without effects only validates and needs Read.
 -- No reason is recorded for the Write that an erase needs in a session.
+-- Each of the three admits all rights of a write as one Permit, under one observation of the roots, and records the position of that observation.
+-- So no right of a write is judged at an earlier position than the one its events record.
 -- Publish consumes that projection for the write effect on the exact publication birth.
 -- A read-only Permit cannot supply a write projection.
 -- Reading an unprojected account catalog gives the same unsupported reply whether an unrelated account is configured or absent.

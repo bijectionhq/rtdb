@@ -1670,9 +1670,7 @@ impl WriteCall {
             return capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, self.wall.now())
                 .map(Some).map_err(|error| refusal_of(&error));
         }
-        for right in rights.iter() {
-            self.principal.authorize_scoped(name, right).map_err(|error| refusal_of(&error))?;
-        }
+        self.principal.authorize_scoped(name, rights).map_err(|error| refusal_of(&error))?;
         Ok(None)
     }
 

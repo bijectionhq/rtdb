@@ -207,7 +207,7 @@ class ProtocolsShellTests(ShellCase):
              "self.reopening.lock().insert(name.to_owned(), Arc::clone(&reopening));\n            self.reopened.notify_waiters();",
              "self.reopening.lock().insert(name.to_owned(), Arc::clone(&reopening));"),
             ("a named operation admits the previous exact attachment before waiting",
-             "self.authorize_attachment(&previous, right, principal)?;", ""),
+             "self.authorize_attachment(&previous, needed, principal)?;", ""),
             ("the bound session checks the name, placement and current proof before waiting",
              "if database != self.database || !catalog.reopens(database, token) { return false; }",
              "if database != self.database { return false; }"),

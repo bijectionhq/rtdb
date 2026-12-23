@@ -1279,8 +1279,10 @@ impl Principal {
         self.labels_on(database).decision_visibility(rights)
     }
 
-    /// Admits a configured right and returns the visibility the caller must enforce.
-    pub fn authorize_scoped(&self, database: &str, right: Right) -> Result<ReaderScope> {
+    /// Admits every right in `needed` under one configured grant, and returns the visibility the caller must enforce.
+    /// An empty set admits nothing.
+    pub fn authorize_scoped(&self, database: &str, needed: impl Into<RightSet>) -> Result<ReaderScope> {
+        let needed = needed.into();
         match &self.authority {
             Authority::Configured { account, policy, cell, .. } => {
                 if let Some(cell) = cell {
@@ -1288,11 +1290,11 @@ impl Principal {
                 }
                 let grant = policy.grant_on(database);
                 let rights = grant.rights;
-                if rights.contains(right) {
+                if !needed.is_empty() && needed.is_subset_of(rights) {
                     return Ok(grant.labels.reader_scope(rights));
                 }
                 let user = account.subject();
-                if right == Right::Write && rights.contains(Right::Read) {
+                if needed.contains(Right::Write) && !rights.contains(Right::Write) && rights.contains(Right::Read) {
                     Err(Anomaly::from_code(crate::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'")))
                 } else {
                     Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'")))
@@ -1879,6 +1881,23 @@ mod tests {
         let caller = verified_user("reader", grants).await;
         assert!(caller.authorize_scoped("open", Right::Read).is_ok());
         assert!(caller.authorize_scoped("closed", Right::Read).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_set_of_rights_is_admitted_only_whole() {
+        let read = RightSet::only(Right::Read);
+        let write = RightSet::only(Right::Write);
+        let grants = [
+            ("reads".to_owned(), PolicyGrant::rights(read)),
+            ("writes".to_owned(), PolicyGrant::rights(write)),
+            ("both".to_owned(), PolicyGrant::rights(read.with(Right::Write))),
+        ].into();
+        let caller = verified_user("author", grants).await;
+        let refusal = |database: &str, needed: RightSet| caller.authorize_scoped(database, needed).unwrap_err().code;
+        assert!(caller.authorize_scoped("both", read.with(Right::Write)).is_ok());
+        assert_eq!(refusal("reads", read.with(Right::Write)), errors::READ_ONLY_GRANT);
+        assert_eq!(refusal("writes", read.with(Right::Write)), errors::DATABASE_NOT_GRANTED);
+        assert_eq!(refusal("both", RightSet::NONE), errors::DATABASE_NOT_GRANTED);
     }
 
     #[tokio::test]

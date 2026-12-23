@@ -19,7 +19,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{AnswerRelease, Principal, Right};
+use rtdb_auth::{AnswerRelease, Principal, Right, RightSet};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
@@ -41,8 +41,10 @@ enum QueryCaller<'a> {
 
 /// The node's placement, clocks, and query and transaction ports used by a placed session.
 impl Node {
-    /// Admits a named attachment. Only a session already bound to the target can follow its reopen.
-    async fn admit_attached(&self, database: &str, right: Right, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
+    /// Admits every right in `needed` on a named attachment, as one Permit.
+    /// Only a session already bound to the target can follow its reopen.
+    async fn admit_attached(&self, database: &str, needed: impl Into<RightSet>, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
+        let needed = needed.into();
         self.ensure_open()?;
         // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
         let mut revalidation = std::pin::pin!(principal.revalidate(self.now()));
@@ -52,7 +54,7 @@ impl Node {
         }
         if cancellation.is_cancelled() { return Err(cancelled()); }
         self.ensure_open()?;
-        authorize_database_request(principal, database, right, self.now())?;
+        authorize_database_request(principal, database, needed, self.now())?;
         let local = match self.catalog().database(database) {
             Ok(local) => local,
             Err(_) if expected.is_none() => return Err(catalog_not_admitted()),
@@ -60,7 +62,7 @@ impl Node {
                 let placement = {
                     let previous = expected.and_then(Weak::upgrade).ok_or_else(|| lost_placement(database))?;
                     if previous.name() != database { return Err(lost_placement(database)); }
-                    self.authorize_attachment(&previous, right, principal)?;
+                    self.authorize_attachment(&previous, needed, principal)?;
                     Arc::clone(previous.attachment_generation())
                 };
                 let deadline = tokio::time::Instant::from_std(self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_std());
@@ -70,15 +72,15 @@ impl Node {
                 self.catalog().database(database).map_err(|_| lost_placement(database))?
             }
         };
-        let authority = self.authorize_attachment(&local, right, principal)?;
+        let authority = self.authorize_attachment(&local, needed, principal)?;
         if expected.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local))) {
             return Err(lost_placement(database));
         }
         Ok((local, authority))
     }
 
-    fn authorize_attachment(&self, database: &Database, right: Right, principal: &Principal) -> Result<DatabaseAdmission> {
-        let authority = authorize_principal(principal, database, right, self.now()).map_err(|_| catalog_not_admitted())?;
+    fn authorize_attachment(&self, database: &Database, needed: RightSet, principal: &Principal) -> Result<DatabaseAdmission> {
+        let authority = authorize_principal(principal, database, needed, self.now()).map_err(|_| catalog_not_admitted())?;
         database.serving().placed().authorize_provisioned(principal.tenant_member()).map_err(|_| catalog_not_admitted())?;
         Ok(authority)
     }
@@ -233,14 +235,8 @@ impl Node {
         let monotonic = self.monotonic();
         let started = monotonic.now();
         let needed = session_rights(operations.row_use(|writes| self.row_use(writes))?);
-        if needed.contains(Right::Erase) {
-            self.admit_erasure(database, principal, placement, cancellation).await?;
-        }
-        if needed.contains(Right::Read) {
-            self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
-        }
         let operations = operations.into_inner();
-        let (_, admission) = self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
+        let admission = self.admit_write(database, needed, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let admitted = crate::admission::write_provenance(principal, database, admission)?;
         let database = self.writable_database(database, placement)?;
@@ -293,19 +289,19 @@ impl Node {
         })
     }
 
-    async fn admit_erasure(&self, database: &str, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
-        principal.require_erasure(database)?;
-        self.admit_attached(database, Right::Erase, principal, placement, cancellation).await?;
-        Ok(())
+    /// The one Permit for every right of a session's write. An erase also needs authority over the whole database.
+    async fn admit_write(&self, database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<DatabaseAdmission> {
+        if needed.contains(Right::Erase) { principal.require_erasure(database)?; }
+        let (_, admission) = self.admit_attached(database, needed, principal, placement, cancellation).await?;
+        Ok(admission)
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
     async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.require_writable()?;
         // Its statements are not known yet, and the client can read through it.
-        for right in session_rights(RowUse { erases: false, writes: true, reads: true }).iter() {
-            self.admit_attached(database, right, principal, placement, cancellation).await?;
-        }
+        let needed = session_rights(RowUse { erases: false, writes: true, reads: true });
+        self.admit_write(database, needed, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
@@ -599,7 +595,7 @@ impl SessionPlacement {
 
     pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &SessionWrites<TxOp>, cancellation: &CancellationToken) -> Result<()> {
         if operation.row_use(|write| self.node.row_use(std::slice::from_ref(write)))?.erases {
-            self.node.admit_erasure(database, &self.identity, Some(&self.placement()), cancellation).await?;
+            self.node.admit_write(database, Right::Erase.into(), &self.identity, Some(&self.placement()), cancellation).await?;
         }
         Ok(())
     }

@@ -41,7 +41,7 @@
         "rust/crates/session/src/connection/attached_connection.rs"
       ],
       "require": {
-        "a named operation admits the previous exact attachment before waiting": "(?s)Err\\(_\\) if expected\\.is_none\\(\\) => return Err\\(catalog_not_admitted\\(\\)\\),\\s*Err\\(_\\) => \\{.*?expected\\.and_then\\(Weak::upgrade\\).*?if previous\\.name\\(\\) != database.*?self\\.authorize_attachment\\(&previous, right, principal\\)\\?;\\s*Arc::clone\\(previous\\.attachment_generation\\(\\)\\).*?self\\.catalog\\(\\)\\.reopen_settled\\(database, &placement, deadline\\)\\.await",
+        "a named operation admits the previous exact attachment before waiting": "(?s)Err\\(_\\) if expected\\.is_none\\(\\) => return Err\\(catalog_not_admitted\\(\\)\\),\\s*Err\\(_\\) => \\{.*?expected\\.and_then\\(Weak::upgrade\\).*?if previous\\.name\\(\\) != database.*?self\\.authorize_attachment\\(&previous, needed, principal\\)\\?;\\s*Arc::clone\\(previous\\.attachment_generation\\(\\)\\).*?self\\.catalog\\(\\)\\.reopen_settled\\(database, &placement, deadline\\)\\.await",
         "the bound session checks the name, placement and current proof before waiting": "(?s)async fn wait_for_admitted_reopen.*?let token = self\\.placement\\.token\\(\\);.*?if database != self\\.database \\|\\| !catalog\\.reopens\\(database, token\\) \\{ return false; \\}.*?if self\\.identity\\.revalidate\\(self\\.node\\.now\\(\\)\\)\\.await\\.is_err\\(\\)\\s*\\|\\| authorize_database_request\\(&self\\.identity, database, Right::Read, self\\.node\\.now\\(\\)\\)\\.is_err\\(\\)\\s*\\{\\s*return false;\\s*\\}\\s*catalog\\.reopen_settled\\(database, token, deadline\\)\\.await"
       }
     },
