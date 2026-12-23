@@ -5,7 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, Lsn, Versioned};
+use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
@@ -14,7 +14,6 @@ use rtdb_fold_persisted::{
     durable_roots::ColdImage,
     head::HeadState,
     meta::HeadLimits,
-    persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time},
 };
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, StorageDomain, lineage::LineageSecrets, names::LineageId};
@@ -27,6 +26,7 @@ use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
 use rtdb_store::register::Db;
 use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
+use crate::retention::RetentionSnapshot;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -237,11 +237,10 @@ impl ParkedFloor {
         let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
         let committed_head = state.transactions.head();
         let after = self.reaction_history_after(log, head, committed_head).await?;
-        let lane = match after {
-            Some(after) => Some((after, surviving_data_time(committed_head, &buffers, after).await?)),
-            None => None,
-        };
-        project_parked_floor(committed_head, &buffers, state.stream, state.head, Some(witnessed), lane).await
+        let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head };
+        let lane = snapshot.lane(after).await?;
+        let through = committed_head.cut().system_time;
+        snapshot.project(through, committed_head.meta.readable_window(), Some(witnessed), lane).await
     }
 
     async fn reaction_history_after(
@@ -264,60 +263,6 @@ impl ParkedFloor {
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         index.reaction_history_after(roots, head.cut().basis.version()).await
     }
-}
-
-async fn project_parked_floor(
-    head: &HeadState,
-    buffers: &Arc<BufferPool>,
-    stream: rtdb_history::frame_header::FrameCoordinates,
-    end: Lsn,
-    witnessed: Option<Timestamp>,
-    lane: Option<(Version, Option<Timestamp>)>,
-) -> Result<RestorableFloor> {
-    let through = head.cut().system_time;
-    let window = head.meta.readable_window();
-    let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
-    let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
-    let mut history = head.catalog().fold().clone();
-    history.fold_publish(through, window, oldest_pin);
-    let time = history.read_floor();
-    let mut position = if time == Timestamp::MIN {
-        0
-    } else {
-        first_surviving_version_at_or_after(head, buffers, time)
-            .await?
-            .unwrap_or(head.cut().basis.version())
-            .0
-    };
-    if let Some((after, _)) = lane {
-        position = position.min(after.0);
-    }
-    for (_, pin) in head.meta.live_pins(witnessed) {
-        let held = match pin.after {
-            Some(after) => after,
-            None => retention_version_at(head, buffers, pin.time).await?.0,
-        };
-        position = position.min(held);
-    }
-    if let Some(raised) = head.meta.raised_floor() {
-        position = position.max(raised.position);
-    }
-    if Version(position) <= stream.version(Lsn(0))?
-        || head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version)
-    {
-        return Ok(RestorableFloor::default());
-    }
-    let position = head.meta.first_surviving_version(Version(position)).0;
-    let head_version = stream.version(end)?;
-    if Version(position) > head_version {
-        return Ok(RestorableFloor::default());
-    }
-    let recorded = match lane {
-        Some((after, time)) if after == Version(position) => time,
-        _ => surviving_data_time(head, buffers, Version(position)).await?,
-    };
-    let time_micros = recorded.map(|time| time.0);
-    Ok(RestorableFloor { position, time_micros })
 }
 
 #[cfg(test)]

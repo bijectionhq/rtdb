@@ -1,0 +1,78 @@
+//! The restorable floor that one applied prefix of a database allows.
+//!
+//! An awake writer projects it before it raises its floor, and [`crate::parked_floor`] for a parked database.
+
+use std::{sync::Arc, time::Duration};
+
+use logkeeper_contract::Lsn;
+use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
+use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+
+pub(crate) mod floor_step;
+use floor_step::{kept_floor, past_opening};
+
+/// One applied prefix and its logical-to-physical mapping for every history search.
+pub(crate) struct RetentionSnapshot {
+    pub(crate) head: HeadState,
+    pub(crate) buffers: Arc<BufferPool>,
+    pub(crate) stream: rtdb_history::frame_header::FrameCoordinates,
+    pub(crate) end: Lsn,
+}
+
+impl RetentionSnapshot {
+    pub(crate) fn head(&self) -> &HeadState { &self.head }
+
+    async fn recorded_time(&self, version: Version) -> Result<Option<Timestamp>> {
+        surviving_data_time(&self.head, &self.buffers, version).await
+    }
+
+    pub(crate) async fn lane(&self, after: Option<Version>) -> Result<Option<(Version, Option<Timestamp>)>> {
+        match after {
+            Some(after) => Ok(Some((after, self.recorded_time(after).await?))),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) async fn project(
+        &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>, lane: Option<(Version, Option<Timestamp>)>,
+    ) -> Result<RestorableFloor> {
+        let head = &self.head;
+        let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
+        let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
+        let mut history = head.catalog().fold().clone();
+        history.fold_publish(through, window, oldest_pin);
+        let time = history.read_floor();
+        let readable = if time == Timestamp::MIN { 0 } else {
+            first_surviving_version_at_or_after(head, &self.buffers, time).await?
+                .unwrap_or(head.cut().basis.version()).0
+        };
+        let mut holds: Vec<u64> = lane.map(|(after, _)| after.0).into_iter().collect();
+        for (_, pin) in head.meta.live_pins(witnessed) {
+            let held = match pin.after {
+                Some(after) => after,
+                None => retention_version_at(head, &self.buffers, pin.time).await?.0,
+            };
+            holds.push(held);
+        }
+        let position = kept_floor(readable, &holds, head.meta.raised_floor().map(|raised| raised.position));
+        // The annex records a sealed frame from this database's own log. Imported history has an aligned birth
+        // offset even when it has no fork edge. Neither birth carries an Exact frame from this log.
+        let inherited = head.meta.inherited_birth_version().map(|version| version.0);
+        if !past_opening(position, self.stream.version(Lsn(0))?.0, inherited) {
+            return Ok(RestorableFloor::default());
+        }
+        let position = head.meta.first_surviving_version(Version(position)).0;
+        let head_version = self.stream.version(self.end)?;
+        if Version(position) > head_version {
+            return Ok(RestorableFloor::default());
+        }
+        let recorded = match lane {
+            Some((after, time)) if after == Version(position) => time,
+            _ => self.recorded_time(Version(position)).await?,
+        };
+        let time_micros = recorded.map(|time| time.0);
+        Ok(RestorableFloor { position, time_micros })
+    }
+}

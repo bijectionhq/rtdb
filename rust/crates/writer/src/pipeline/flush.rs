@@ -11,7 +11,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_store::register::Db;
-use super::fork::RetentionSnapshot;
+use crate::retention::RetentionSnapshot;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;

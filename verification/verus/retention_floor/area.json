@@ -1,0 +1,68 @@
+{
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. past_opening says whether the log has a frame of its own at that position.",
+  "caller_sources": [
+    "rust/crates/writer/src/retention.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::laws::only_a_raise_passes_a_hold": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs"
+  },
+  "controls": {
+    "a_hold_is_ignored": {
+      "defect": "A hold above the readable version is taken instead of the lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "if holds[i] < held { held = holds[i]; }",
+          "replace": "if holds[i] > held { held = holds[i]; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "kept_floor",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_raise_is_ignored": {
+      "defect": "The floor falls below the one the owner raised.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}\n\n/// Whether",
+          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "kept_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_inherited_birth_is_recorded": {
+      "defect": "The birth version, which has no frame in this log, is recorded as a floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "position > opening && position > birth,",
+          "replace": "position > opening && position >= birth,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "past_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
