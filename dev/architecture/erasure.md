@@ -792,8 +792,9 @@ The dangers are the same for (b) and (c), and (c) gives nobody the choice.
 - A hold may cover the earlier versions. An erase under a hold would have to copy them as well, and one without a hold would have to say how many versions without the unit it took.
 - Forks and restored cuts find the rows of an erase through the unit. They would have to know the option, so the record of the erase needs a new stored field. That is the owner's decision.
 
-Recommendation: (b2) as an option that is off by default, with the number of the additional versions in the answer.
-Better than any of them is that the state does not arise: a table could declare that each of its rows carries a unit, and a put without one would be refused. That is a new field of the definition, and so the owner's decision too.
+Recommendation: none of them. It is better that the state does not arise: a table could declare that each of its rows carries a unit, and a put without one would be refused.
+That is a new field of the definition, and so the owner's decision too (row 66 of [the format changes](format-changes-before-first-data.md)). Bijection prefers it, and does not need the option.
+If the option is ever wanted, take (b2), off by default, with the number of the additional versions in the answer.
 Where databases are created anew, units with the first write are enough.
 
 ## The value of an ordered index

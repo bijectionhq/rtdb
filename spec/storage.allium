@@ -453,7 +453,8 @@ entity PublicationReceipt {
 -- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
 -- A lineage pool key read may fall back to the recovery bucket when the primary reports a retryable Busy disposition.
 -- A creator needs the primary, and a definite refusal is propagated.
--- Destroying a lineage settles a create-only destruction marker before deleting its key from both buckets under the existing delete-only authority.
+-- Destroying a lineage overwrites its key with a tombstone, first in the primary and then in the secondary bucket, and answers only once both hold it. No key object is ever deleted.
+-- Both buckets were never versioned, which each open of the key home checks, so the overwritten key leaves no readable version.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
 -- A reserved fork uses its due-armed staging register as the upload intent.
