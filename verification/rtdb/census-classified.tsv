@@ -143,6 +143,7 @@ rust/crates/catalog/src/pressure.rs	throttled	shell	throttled of the inner state
 rust/crates/catalog/src/publication.rs	prepare	shell	planned_under decides; open callees: planned_under (catalog/src/publish_record.rs)
 rust/crates/catalog/src/publication.rs	witnessing_erase	shell	witnessing_erase of the record decides; open callees: witnessing_erase (catalog/src/publish_record.rs)
 rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
+rust/crates/catalog/src/registry.rs	sketches_hold_undone	shell	asks holds_undone with the last drop of the sketches, which decides
 rust/crates/catalog/src/registry.rs	sketches_predate	shell	must_drop decides
 rust/crates/catalog/src/registry.rs	with_placement	shell	hold_placement decides; open callees: hold_placement (this file)
 rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
@@ -240,6 +241,7 @@ rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the arc
 rust/crates/cell-records/src/standing/mod.rs	require_due_work	shell	require_unquarantined, require_not_resuming and require_unsuspended decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file), require_unsuspended (writer/src/pipeline/grant.rs)
 rust/crates/cell-records/src/standing/mod.rs	require_reader_scope	shell	require_unquarantined, require_not_resuming and require_scope decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file)
 rust/crates/cell-records/src/standing/mod.rs	suspend_at	shell	StandingEvent steps decide; their refusals are translated; open callees: step (this file)
+rust/crates/cell/src/agent.rs	admits_control	shell	Membership::admits_control in cell-membership decides; open callees: admits_control (this file), control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	admits_pool_node	shell	admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	enter	shell	passes the utilization on and enters the pool; open callees: utilization (cell/src/agent/admission.rs or cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
@@ -653,6 +655,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	captured_masks	shell	copies the hel
 rust/crates/erase-ledger/src/erase_ledger.rs	committed	shell	whole reads the entries; committed_prefix decides over them; open callees: whole (this file), committed_prefix (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	corrupt	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	current	shell	hands out the held masks, or none
+rust/crates/erase-ledger/src/erase_ledger.rs	discharged_by	shell	names the evidence of each member of the scope for is_discharged, which decides
 rust/crates/erase-ledger/src/erase_ledger.rs	fresh	shell	reads the mark and keeps it with the time before the read
 rust/crates/erase-ledger/src/erase_ledger.rs	gap	shell	words an error
 rust/crates/erase-ledger/src/erase_ledger.rs	held_subjects	shell	asks the held cache; open callees: subjects (this file)
@@ -1533,6 +1536,7 @@ rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks
 rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
 rust/crates/tx/src/transact/candidate.rs	history	shell	reads the stored versions and passes them to current_generation; open callees: current_generation (tx/src/transact/state.rs), stored (this file)
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
+rust/crates/typed-memory/src/memory.rs	is_feed_expired	shell	asks expired with the floor of this database, which decides
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
 rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
 rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
