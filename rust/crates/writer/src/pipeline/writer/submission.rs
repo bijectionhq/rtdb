@@ -3076,6 +3076,65 @@ mod tests {
         assert!(second.system_time < third.system_time);
     }
 
+    /// The first group is refused while the second is still being prepared. The second holds room for its writes until its
+    /// preparation ends, so neither write is prepared again before that.
+    #[tokio::test]
+    async fn a_refused_group_is_decided_again_only_after_the_group_in_preparation_ended() {
+        use std::{num::NonZeroUsize, sync::atomic::{AtomicBool, Ordering}, time::Duration};
+        use crate::pipeline::test_support::gated::Gate;
+
+        struct HeldFence {
+            armed: AtomicBool,
+            reads: watch::Sender<usize>,
+            release: tokio::sync::Notify,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::CensusFenceReader for HeldFence {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
+                if self.armed.load(Ordering::SeqCst) {
+                    let mut held = false;
+                    self.reads.send_modify(|reads| { held = *reads == 0; *reads += 1; });
+                    if held { self.release.notified().await; }
+                }
+                Ok(None)
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let gate = Gate::new();
+        let mut sent = gate.sent.subscribe();
+        let mut database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+        let fence = Arc::new(HeldFence { armed: AtomicBool::new(false), reads: watch::channel(0).0, release: tokio::sync::Notify::new() });
+        let mut reads = fence.reads.subscribe();
+        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let seat = database.db_log.seat().unwrap().clone();
+        let writer = WriterHandle::new(database);
+        cell.at(1_000);
+        cell.set_keeper_interval(500_000, 500_000);
+        assert!(seat.writer.propose_witness_ceiling(1_000) < 500_000, "the keepers refuse the first group by their clock");
+
+        gate.arm();
+        let (first, first_reply) = oneshot::channel();
+        let (second, second_reply) = oneshot::channel();
+        writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(first))]).await;
+        tokio::time::timeout(Duration::from_secs(5), sent.wait_for(|groups| *groups >= 1)).await.unwrap().unwrap();
+        fence.armed.store(true, Ordering::SeqCst);
+        writer.enqueue_ready_writes([(put(2, 2, "second"), Origin::Local(second))]).await;
+        tokio::time::timeout(Duration::from_secs(5), reads.wait_for(|reads| *reads >= 1)).await.unwrap().unwrap();
+
+        gate.open();
+        assert!(tokio::time::timeout(Duration::from_millis(100), reads.wait_for(|reads| *reads >= 2)).await.is_err(),
+            "nothing is prepared again while the second group is");
+        fence.release.notify_one();
+        let first = tokio::time::timeout(Duration::from_secs(5), first_reply).await.unwrap().unwrap().unwrap();
+        let second = tokio::time::timeout(Duration::from_secs(5), second_reply).await.unwrap().unwrap().unwrap();
+        assert!(*reads.borrow() >= 2);
+        assert!(first.system_time >= rtdb_value::timestamp::Timestamp(500_000), "the first group was refused and decided again");
+        assert!(second.basis.position() > first.basis.position());
+    }
+
     #[tokio::test]
     async fn burst_stage_drain_pending_cancels_preparing_task_and_returns_waiters() {
         let cell = Cell::new();
