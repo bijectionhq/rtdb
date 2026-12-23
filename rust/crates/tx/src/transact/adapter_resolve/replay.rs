@@ -13,6 +13,18 @@ fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
     rtdb_typed::client_write::owner(&table.schema, &table.name)
 }
 
+/// The kind under which an incident counts `change`.
+fn kind_of(change: Change) -> crate::unexplained::Kind {
+    use crate::unexplained::Kind;
+
+    match change {
+        Change::Put => Kind::Put,
+        Change::Erase => Kind::Erase,
+        Change::Drop => Kind::Drop,
+        Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::EndExpiries => Kind::Remove,
+    }
+}
+
 /// What the operations of an applied arm ask for.
 struct Asked<'a> {
     ops: &'a [adapter::Mutation],
@@ -460,11 +472,8 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
-            for (table, change) in unexplained {
-                tracing::error!(target: "rtdb::incident", database = %rtdb_value::coord::DatabaseId(receipt.basis.database_id()),
-                    position = receipt.basis.position(), %table, ?change, code = invalid_record().code.name,
-                    "No operation of a recorded batch names this change of the table. The record replays, as it did in the build that wrote it");
-            }
+            let unexplained = unexplained.into_iter().map(|(table, change)| (table.to_string(), kind_of(change))).collect();
+            crate::unexplained::report(receipt.basis.database_id(), receipt.basis.position(), &unexplained);
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;

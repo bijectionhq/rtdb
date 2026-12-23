@@ -24,6 +24,17 @@ mod stepping;
 /// it, so an incident reaches an operator whatever part of the process found it.
 const INCIDENT_LINES_TOTAL: &str = "rtdb_incident_lines_total";
 
+/// The records of the logs that hold a change which no operation explains, by the kind of the change.
+const UNEXPLAINED_CHANGES_TOTAL: &str = "rtdb_unexplained_changes_total";
+
+fn incident_series() -> Vec<ObservedSeries> {
+    let lines = ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() };
+    let kinds = rtdb_tx::unexplained::totals().map(|(kind, _)| ObservedSeries {
+        name: UNEXPLAINED_CHANGES_TOTAL, tags: std::collections::BTreeMap::from([("kind".into(), kind.into())]),
+    });
+    [lines].into_iter().chain(kinds).collect()
+}
+
 pub(crate) enum Role { Node, Follower, AnalyticalReader, Worker, Control }
 impl Role {
     fn name(&self) -> &'static str {
@@ -97,8 +108,9 @@ impl MetricsExporter {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let incidents = metrics.register_observed_counters(
-            vec![ObservedSeries { name: INCIDENT_LINES_TOTAL, tags: Default::default() }],
-            Arc::new(|| vec![crate::logging::incident_lines()]),
+            incident_series(),
+            Arc::new(|| [crate::logging::incident_lines()].into_iter()
+                .chain(rtdb_tx::unexplained::totals().map(|(_, total)| total)).collect()),
             MetricScope::Process,
         )?;
         let origin = monotonic.now();

@@ -22,6 +22,7 @@ pub mod replay;
 pub mod restore_proof;
 pub mod adapter;
 pub mod publication;
+pub mod unexplained;
 
 pub mod values;
 pub mod system_time;
