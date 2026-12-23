@@ -660,7 +660,7 @@ impl HeadState {
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
         if let Err(mismatch) = BoundedCatalog::check_census_digest(&derived, digest) {
-            return self.census_despite_a_redefined_table(census, derived)?.ok_or(mismatch);
+            return self.census_despite_a_redefined_table(census, derived)?.ok_or_else(|| self.naming_forgotten_drops(mismatch));
         }
         Ok(derived)
     }
@@ -681,6 +681,19 @@ impl HeadState {
         tracing::warn!(database = %uuid::Uuid::from_bytes(self.cut().basis.database_id()), tables = redefined.len(),
             "A signed census weighs the rows of a table that one commit dropped and defined again for another time than this replay");
         Ok(Some(derived))
+    }
+
+    /// `mismatch`, with what an operator can do where the history of a table no longer shows how its older drops were done.
+    /// Then nothing tells a census that an earlier build signed over such a table from a damaged one, so it stays refused.
+    fn naming_forgotten_drops(&self, mismatch: Anomaly) -> Anomaly {
+        let tables: Vec<_> = self.meta.definitions().with_forgotten_drops().map(ToString::to_string).collect();
+        if tables.is_empty() { return mismatch; }
+        Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, format!(
+            "The census root disagrees with the applied predecessor. The definition history of {} no longer holds every drop. If one \
+             commit dropped and defined such a table again, a build before 6bc7a2f5c2 can have signed this census by its own count. \
+             Then open the database with that build, or fork its parent anew. The release notes say what each of them keeps",
+            tables.join(", "),
+        ))
     }
 
     /// Each table that one commit dropped and defined again, by its census id, with the position of that commit.

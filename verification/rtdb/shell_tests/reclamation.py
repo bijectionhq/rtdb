@@ -59,7 +59,7 @@ class ReclamationShellTests(ShellCase):
              "self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))",
              "self.meta.shared_ancestor_through(database)"),
             ("replay compares a derived root after opening the snapshot pages",
-             "?.ok_or(mismatch);", "?.ok_or(mismatch).or(Ok(derived));"),
+             "?.ok_or_else(|| self.naming_forgotten_drops(mismatch));", "?.or(Ok(derived));"),
             ("a mismatch passes only where a table was redefined in the commit of its drop",
              "if redefined.is_empty() { return Ok(None); }", ""),
             ("a mismatch passes only in the moments of a redefined table",

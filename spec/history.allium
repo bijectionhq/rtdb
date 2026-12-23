@@ -1460,6 +1460,7 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
     -- One mismatch is no fault, and only where the definitions show a commit that dropped a table and defined it again.
     -- An earlier build counted the rows of the earlier table on, and each later process ends that count when it opens the database, so two processes weigh those rows for different times.
+    -- A table keeps a bounded definition history, which can have lost that commit. Then the difference is refused like any other, and the refusal names the table and says what an operator can do.
     -- Without those rows both must then be equal but for the moments of the groups and counters of such a table and of the ungrouped rows, and replay publishes the derived census.
     -- Any other difference refuses, also where the definitions no longer hold that commit.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)

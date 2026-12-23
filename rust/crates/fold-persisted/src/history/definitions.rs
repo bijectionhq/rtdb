@@ -87,6 +87,12 @@ impl Definitions {
         })
     }
 
+    /// The tables whose oldest kept definition follows a drop or is one, so an older commit that dropped the table can be gone.
+    pub(crate) fn with_forgotten_drops(&self) -> impl Iterator<Item = &TableRef> {
+        self.tables.iter().filter(|(_, history)| history.first().is_some_and(|oldest| oldest.definition.generation > 0))
+            .map(|(table, _)| table)
+    }
+
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
         self.tables.get(table)?.last().map(|defined| defined.basis)
@@ -216,6 +222,22 @@ mod tests {
             definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
         }
         assert_eq!(definitions.redefined_as_dropped().collect::<Vec<_>>(), [(&same, 4)]);
+    }
+
+    #[test]
+    fn a_table_whose_history_lost_the_commit_of_its_drop_is_named() {
+        let docs = TableRef::new("public", "docs");
+        let mut definitions = Definitions::default();
+        let mut define = |at: u64, generation, dropped, floor, limit| {
+            let cut = Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+            definitions.define(docs.clone(), BranchTable { generation, dropped, ..BranchTable::default() }, cut, Timestamp(floor), limit).unwrap();
+            (definitions.redefined_as_dropped().count(), definitions.with_forgotten_drops().count())
+        };
+        assert_eq!(define(1, 0, false, i64::MIN, 8), (0, 0));
+        define(4, 4, true, i64::MIN, 8);
+        assert_eq!(define(4, 4, false, i64::MIN, 8), (1, 0));
+        assert_eq!(define(5, 4, false, i64::MIN, 8), (1, 0));
+        assert_eq!(define(6, 4, false, 51, 4), (0, 1), "the read floor passed the commit of the drop and the history was full");
     }
 
     #[test]

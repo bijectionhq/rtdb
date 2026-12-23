@@ -49,6 +49,18 @@ Once this build has recorded an inherited erase in a fork that holds such a comm
 Nothing is lost, and this build opens it again.
 Before the upgrade, decide whether you can do without a rollback for forks that use such a commit.
 
+A table keeps at most 256 definitions, and a full history leaves out those that no read needs any more.
+Where that history no longer holds such a commit, this build cannot tell the old count from damage, and refuses to open the fork with `rtdb.census/snapshot-mismatch`.
+The message then names the tables that can be the reason.
+Two ways lead on:
+
+* Open the fork with the build that wrote it.
+This works as long as this build has recorded nothing in the fork.
+* Fork the parent anew.
+The writes that the refused fork took itself are not in the new one.
+
+If neither helps, or the message names no table, treat the fork as damaged.
+
 === Store admission
 
 `rtdb store-admission set --expected-generation N --revisions COMMIT[,COMMIT...]` names the RTDB builds that may write in a cell.
