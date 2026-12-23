@@ -1599,6 +1599,7 @@ invariant AlignedBirth {
 -- A redacted writer receipt and a repair event carry no admission evidence, even where an address or surviving image remains readable.
 -- Unstamped births and restores omit the optional cover.
 -- A root with no named generations emits no GlobalGenerations section.
+-- A checkpoint with a named global generation above its cut is refused.
 -- A named global edit below a generation that its key already has is refused, and one at that version changes nothing.
 -- An awake restore pins `ReadPins` at the selected restore basis across its flush and re-checks the head's `RestorableFloor`, openable basis, and lane history before appending `Restored`; a non-scoped cold restore re-checks head version and `RestorableFloor` before reserving its restore segment.
 -- Compacted primary table data files carry a physical `DataFormat` (`ArrowIpc` at `tables/<slug>/data/<trie>.arrow` or `Parquet` at `tables/<slug>/data/<trie>.parquet`), while L0 flushes and trie metadata files stay Arrow IPC.

@@ -72,11 +72,20 @@ fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
 impl GlobalGenerations {
     pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    /// A key that `version` already set stays as it is. A key set above `version` refuses the record. The entries that a
-    /// head folds rise, but a checkpoint is not checked for a generation above its cut, so this is where one shows.
+    /// A key that `version` already set stays as it is, and a key set above `version` refuses the record. No admitted head
+    /// reaches the refusal: `version` is the cut of the head, a checkpoint is admitted only with every generation at or
+    /// below its cut ([`Self::require_through`]), the cut never falls, and a restore or a fork only drops generations.
     pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) -> Result<()> {
         for key in record.0.keys() {
             self.0.entry(key.clone()).or_default().enter_or_keep(version, ()).map_err(out_of_order)?;
+        }
+        Ok(())
+    }
+
+    /// Refuses a checkpoint in which a generation lies above the cut.
+    pub(super) fn require_through(&self, cut: Version) -> Result<()> {
+        if self.0.values().any(|history| history.ends_by(cut).is_err()) {
+            return Err(invalid("A named global generation exceeds its snapshot cut"));
         }
         Ok(())
     }
@@ -190,6 +199,21 @@ mod tests {
         let held = generations.clone();
         assert_eq!(generations.fold(&edit, Version(3)).unwrap_err().code.name, crate::errors::INVALID_FOLD.name);
         assert_eq!(generations, held);
+    }
+
+    #[test]
+    fn a_checkpoint_with_a_generation_above_its_cut_is_refused() -> Result<()> {
+        let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(version as i64) };
+        let edit = SetGlobals(BTreeMap::from([(b"key".to_vec(), [7; 32])]));
+        let first = DbHead::genesis([1; 16]).advance(at(1))?.with_set_globals(&edit)?;
+        let later = first.advance(at(2))?.with_set_globals(&edit)?.snapshots()?;
+        let mixed = rtdb_history::Entry::new(first.snapshots()?.sections().iter().map(|section| {
+            if section.family() == GlobalGenerations::NAME { later.section(GlobalGenerations::NAME).unwrap().clone() }
+            else { section.clone() }
+        }).collect())?;
+        assert!(DbHead::restore(&later, &base_inventory()).is_ok());
+        assert_eq!(DbHead::restore(&mixed, &base_inventory()).unwrap_err().code, crate::errors::FOLD_INVALID_SNAPSHOT);
+        Ok(())
     }
 
     #[test]

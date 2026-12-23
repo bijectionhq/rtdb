@@ -918,6 +918,8 @@ impl IndexHead {
         if !owner_counters.is_empty() {
             require_admitted_family::<OwnerCounterSnapshot>(&admitted)?;
         }
+        let global_generations: GlobalGenerations = snapshots.decode_section()?.unwrap_or_default();
+        global_generations.require_through(cut.basis.version())?;
         let structural_epochs: StructuralEpochHistory = snapshots.decode_section()?.unwrap_or_default();
         let cold_index: ColdArchiveIndex = snapshots.decode_section()?.unwrap_or_default();
         let instant_series: InstantSeriesManifest = snapshots.decode_section()?.unwrap_or_default();
@@ -941,7 +943,7 @@ impl IndexHead {
             staging,
             catalog: snapshot(snapshots)?,
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
-            global_generations: snapshots.decode_section()?.unwrap_or_default(),
+            global_generations,
             owner_counters,
             custody_edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
