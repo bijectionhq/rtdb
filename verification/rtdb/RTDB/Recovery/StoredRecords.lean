@@ -677,6 +677,19 @@ def LaterHeader.fields : Iso (List Byte × List Byte × List Byte) LaterHeader w
 def laterHeader : Codec LaterHeader :=
   ((fixed 32).pair ((fixed 32).pair (fixed 32))).along LaterHeader.fields
 
+/-- `read_token/stored.rs` of the index. -/
+structure AnswerHandle where
+  position : Nat
+  digest : List Byte
+
+def AnswerHandle.fields : Iso (Nat × List Byte) AnswerHandle where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.position, r.digest)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def answerHandle : Codec AnswerHandle := ((word 8).pair (fixed 32)).along AnswerHandle.fields
+
 /-- A sealed conflict binds its header and the footprint behind it, although nothing says where the header ends. -/
 theorem sealed_conflict_binds {a b : ConflictHeader} {footprint other : List Byte} (ha : conflictHeader.ok a)
     (hb : conflictHeader.ok b) (h : conflictHeader.write a ++ footprint = conflictHeader.write b ++ other) :

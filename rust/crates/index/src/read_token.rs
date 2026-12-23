@@ -7,7 +7,9 @@ use sha2::{Digest, Sha256};
 #[cfg(any(test, feature = "token-sealing"))]
 use zeroize::Zeroizing;
 
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::{codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}};
+
+mod stored;
 
 const LOCATOR_BYTES: usize = 16 + 8 + 32;
 /// Fixed derived-mode `Record` overhead: 5-byte magic + format + mode + 16-byte SIV tag.
@@ -83,17 +85,14 @@ impl AnswerHandle {
         Self { position, digest: Sha256::new_with_prefix(b"rtdb.read/held-answer/v1\0").chain_update(body).finalize().into() }
     }
 
-    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        let mut bytes = [0; Self::WIDTH];
-        bytes[..8].copy_from_slice(&self.position.to_be_bytes());
-        bytes[8..].copy_from_slice(&self.digest);
-        bytes
+    pub fn to_bytes(self) -> Vec<u8> {
+        let Self { position, digest } = self;
+        image(&stored::Handle { position, digest })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (position, digest) = bytes.split_first_chunk::<8>().ok_or_else(AnswerReadToken::invalid)?;
-        let digest = digest.try_into().map_err(|_| AnswerReadToken::invalid())?;
-        Ok(Self { position: u64::from_be_bytes(*position), digest })
+        let stored::Handle { position, digest } = read_image(bytes).map_err(|_| AnswerReadToken::invalid())?;
+        Ok(Self { position, digest })
     }
 }
 
@@ -185,6 +184,18 @@ impl TokenSealer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_handle_is_its_position_and_its_digest_and_nothing_else() {
+        let handle = AnswerHandle { position: 0x0102_0304_0506_0708, digest: [9; 32] };
+        let bytes = handle.to_bytes();
+        assert_eq!(bytes, [&[1, 2, 3, 4, 5, 6, 7, 8][..], &[9; 32]].concat());
+        assert_eq!(bytes.len(), AnswerHandle::WIDTH);
+        assert_eq!(AnswerHandle::from_bytes(&bytes).unwrap(), handle);
+        for other in [&bytes[1..], &bytes[..39], &[&bytes[..], &[0]].concat()] {
+            assert_eq!(AnswerHandle::from_bytes(other).unwrap_err().code, AnswerReadToken::invalid().code);
+        }
+    }
 
     struct First;
     struct Second;
