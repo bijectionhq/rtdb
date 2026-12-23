@@ -19,6 +19,17 @@ use super::{
 use crate::errors::{KEY_HOME, KEY_HOME_FAULT};
 
 /// Released at the joint format cut after the qualifications in VERIFY-DEBT.
+///
+/// Two defects must be fixed first. Each lets a repeated erase be refused although it is committed, so its caller never
+/// learns that it is and an acknowledged order can stay open for good.
+///
+/// - [`FamilyHeads::advance`] does not know its own repeat. A caller that stopped, or could not read the outcome, asks again
+///   with the same closures. They no longer continue the committed chain, so the repeat answers a fault, and one without
+///   closures commits a second revision. Find the revision that applied these closures and answer that one.
+/// - [`FamilyHeads::committed_erase`] finds a committed erase by a digest over the whole append group ([`seal_operation`]),
+///   and that holds the group's log positions. A writer that rebuilds the group at other positions is refused
+///   [`SealRefusal::Closed`]. Find the erase by its issuer, position and effect, and say what the seal then binds of the
+///   rebuilt group and of its sources.
 pub struct EraseActivation(());
 
 impl EraseActivation {
