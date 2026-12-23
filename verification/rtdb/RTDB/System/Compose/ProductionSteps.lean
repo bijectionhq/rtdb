@@ -22,7 +22,8 @@ The deployed state is the model's state and what only production holds: on each 
 * `cut`: one transition of a flush cut, by `cut_next` (Lean `CutAdmission.next`, link `cut_action` `link_cut_next` and
   `production_cut_step`), only where it admits the event. Also the model's `idle`.
 * `writer`: a writer command on a running node (`Next.replica`). A submission is dispatched only by the writer its
-  seat serves (`Phase::Writing`): the seat guards the writer arm (`unseated_submit_refused`).
+  seat serves (`Phase::Writing`): the seat guards the writer arm (`unseated_submit_refused`). It is the model's
+  submission, which waits for the group before it. The shipped burst does not (`Execution.OneInFlight`).
 * `ledger` and `object`: the root register and object store under the provider assumptions (`Next.ledger`,
   `Next.object`).
 * `crash` and `restart`: process loss drops the node's replicas, seats and cuts (`Next.crash`, `Next.restart`).
