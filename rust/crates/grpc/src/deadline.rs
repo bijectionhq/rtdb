@@ -100,10 +100,13 @@ impl http_body::Body for BoundedBody {
     fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
         let this = self.get_mut();
         let Some((body, _)) = this.open.as_mut() else { return Poll::Ready(None) };
+        // An answer that always has its next part ready would never let the timer run, nor would one that uses up the
+        // share of its task at each turn.
+        let over = Instant::now() >= this.timer.deadline();
         match Pin::new(body).poll_frame(cx) {
-            // An answer that always has its next part ready would never let the timer run.
-            Poll::Ready(Some(Ok(frame))) if frame.is_data() && Instant::now() >= this.timer.deadline() => {}
+            Poll::Ready(Some(Ok(frame))) if over && frame.is_data() => {}
             Poll::Ready(frame) => return Poll::Ready(frame),
+            Poll::Pending if over => {}
             Poll::Pending if this.timer.as_mut().poll(cx).is_pending() => return Poll::Pending,
             Poll::Pending => {}
         }

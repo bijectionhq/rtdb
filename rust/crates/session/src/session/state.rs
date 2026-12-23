@@ -14,6 +14,7 @@ use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Confirm, Declares, ReadAt, Shape, Stage, Stands, confirm, read_at, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
+use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_query::HeldJudgement;
@@ -261,6 +262,8 @@ pub struct SessionState {
     sql_preparations: BTreeMap<String, Arc<SqlPreparation>>,
     last_submitted: Option<LastSubmittedTx>,
     cancellation: CancellationToken,
+    /// What the statements run under: a child of `cancellation`, which the time of a statement cancels when it runs out.
+    work: CancellationToken,
 }
 
 impl SessionState {
@@ -268,8 +271,9 @@ impl SessionState {
         let initial = SessionSettings::new(database, timezone, statement_timeout)?;
         service.check_open()?;
         let initial = HeldSettings::charge(initial, service.memory())?;
+        let cancellation = parent.child_token();
         Ok(Self { service, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
-            read_floor: None, sql_preparations: BTreeMap::new(), last_submitted: None, cancellation: parent.child_token() })
+            read_floor: None, sql_preparations: BTreeMap::new(), last_submitted: None, work: cancellation.child_token(), cancellation })
     }
     /// The session's settings.
     pub fn settings(&self) -> &SessionSettings { &self.settings.settings }
@@ -340,6 +344,17 @@ impl SessionState {
     }
     pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
+    /// What a statement of the session runs under.
+    pub fn work(&self) -> &CancellationToken { &self.work }
+    /// Lets the session go on after the time of a statement has run out.
+    pub fn renew_work(&mut self) {
+        if self.work.is_cancelled() { self.work = self.cancellation.child_token(); }
+    }
+    /// Starts a statement under the `statement_timeout` that is set now.
+    pub fn begin_statement(&mut self) -> StatementTime {
+        self.renew_work();
+        StatementTime::start(self.settings().statement_timeout(), self.service.monotonic(), self.work.clone())
+    }
     pub fn status(&self) -> TransactionStatus {
         match &self.txn {
             TxnState::Idle => TransactionStatus::Idle,
@@ -628,7 +643,7 @@ impl SessionState {
         let explicit_clock = session_clock.or(options.clock_time);
         let current_time = match explicit_clock {
             Some(time) => time,
-            None => self.cancellation.run_until_cancelled(self.service.fresh_query_instant()).await
+            None => self.work.run_until_cancelled(self.service.fresh_query_instant()).await
                 .ok_or_else(|| Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled"))??,
         };
         let (snapshot, capture, resume_token) = match &options.snapshot_token {
@@ -636,9 +651,9 @@ impl SessionState {
             None => {
                 let default_sql_clock = (explicit_clock.is_none() && options.snapshot_time.is_none()).then_some(current_time);
                 let (basis, capture) = if prepare_only {
-                    self.service.fresh_prepare_basis(default_sql_clock, await_floor, &self.cancellation).await?
+                    self.service.fresh_prepare_basis(default_sql_clock, await_floor, &self.work).await?
                 } else {
-                    self.service.fresh_snapshot_basis(default_sql_clock, &self.cancellation).await?
+                    self.service.fresh_snapshot_basis(default_sql_clock, &self.work).await?
                 };
                 (basis, capture, None)
             }
@@ -803,7 +818,7 @@ impl SessionState {
             Stage::Continues => {}
             Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
-        if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.cancellation).await {
+        if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.work).await {
             self.txn.fail();
             return Err(error);
         }
@@ -830,7 +845,7 @@ impl SessionState {
         };
         let needs_linearizable_retry = !returning
             && applied.is_err()
-            && !self.cancellation.is_cancelled()
+            && !self.work.is_cancelled()
             && confirm(self.txn.stands()) == Confirm::Reopen;
         if needs_linearizable_retry {
             applied = match self.reopen_writing_linearizable().await {
@@ -863,7 +878,7 @@ impl SessionState {
         };
         self.require_live_clock()?;
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
-        let opened = self.service.open_transaction(self.database(), options, mode, &self.cancellation).await?;
+        let opened = self.service.open_transaction(self.database(), options, mode, &self.work).await?;
         if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
         Ok(())
     }
@@ -891,7 +906,7 @@ impl SessionState {
         };
         self.require_live_clock()?;
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
-        let mut reopened = self.service.open_transaction(self.database(), options, WriteReadMode::Linearizable, &self.cancellation).await?;
+        let mut reopened = self.service.open_transaction(self.database(), options, WriteReadMode::Linearizable, &self.work).await?;
         for op in ops {
             reopened.apply(op).await?;
         }
@@ -926,9 +941,9 @@ impl SessionState {
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
         let commit = CommitKey { key, statement_timeout: self.settings().statement_timeout() };
         let submitted = match (open, mode) {
-            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, commit, &self.cancellation).await,
-            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, commit, &self.cancellation).await,
-            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, commit, &self.cancellation).await,
+            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, commit, &self.work).await,
+            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, commit, &self.work).await,
+            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, commit, &self.work).await,
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
@@ -954,7 +969,7 @@ impl SessionState {
                     Some(result) => result,
                     None => {
                         let _await = rtdb_observe::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
-                        self.service.await_submission(&database, &submitted, &self.cancellation).await?
+                        self.service.await_submission(&database, &submitted, &self.work).await?
                     }
                 };
                 if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }

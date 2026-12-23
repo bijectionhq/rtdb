@@ -377,7 +377,7 @@ class TrustShellTests(ShellCase):
              "self.admit_attached(database, needed, principal, placement, cancellation).await?;",
              "self.admit_attached(database, RightSet::only(Right::Write), principal, placement, cancellation).await?;"),
             ("SQL and document erasure recheck before opening a staged write",
-             "self.service.admit_staged_erasure(self.database(), &operation, &self.cancellation).await", "Ok(())"),
+             "self.service.admit_staged_erasure(self.database(), &operation, &self.work).await", "Ok(())"),
             ("SQL and document erasure recheck for fresh submission",
              "TxOp::EraseDocs { .. } => RowUse { erases: true, ..RowUse::default() },", "TxOp::EraseDocs { .. } => RowUse::default(),"),
             ("SQL and document erasure recheck for fresh submission",

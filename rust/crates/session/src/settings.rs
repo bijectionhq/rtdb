@@ -79,8 +79,8 @@ impl SessionSettings {
     pub fn timezone(&self) -> &str { &self.timezone }
     pub fn search_path(&self) -> &[String] { &self.search_path }
     pub fn default_access(&self) -> Option<AccessMode> { self.default_access }
-    /// How long a commit is sent again while it is not decided; `None` disables it (`statement_timeout = 0`).
-    /// It ends no running statement, where PostgreSQL's setting of this name does.
+    /// How long one statement may run ([`crate::StatementTime`]), and how long a commit is sent again while it is not
+    /// decided; `None` disables both (`statement_timeout = 0`).
     pub fn statement_timeout(&self) -> Option<Duration> { self.statement_timeout }
     pub fn clock(&self) -> SessionClock { self.clock }
     pub fn application_name(&self) -> Option<&str> { self.application_name.as_deref() }

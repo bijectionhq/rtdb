@@ -291,7 +291,10 @@ Derived digest identities pass through `RetryIdentity::perpetual_digest` or `Ret
 The loop returns the erase-invalidated decision and physical-removal throttle to the caller for re-planning or backoff, and returns a staging hold for retry through receipt status.
 A session's settings are one `rtdb_session::settings::SessionSettings` value held by `SessionState` and replaced whole (charged to the node's memory budget before the old value is released) by every `SET`, `RESET`, `DISCARD ALL` and `rtdb.session.v1.Settings` message: typed database, time zone, search path, default access mode, `statement_timeout` (defaulted by the node's `statementTimeout`), pinned clock and application name, and opaque user GUCs; no name is reserved.
 The commit's statement deadline is `SessionSettings::statement_timeout`, carried to the writer call in `CommitKey`.
-It bounds only how long an undecided commit is sent again: `SET statement_timeout` is accepted without a notice and ends no running statement, unlike PostgreSQL's, and [a proposal](read-bound-proposal.md) asks to change that.
+There it bounds how long an undecided commit is sent again.
+In pgwire it also ends the statement: `SessionState::begin_statement` starts a `StatementTime`, which cancels the token `SessionState::work` when it runs out and waits for the statement to end by itself.
+Flight SQL and native calls take the node's `statementTimeout` in `rtdb_grpc::deadline`, where `rtdb_value::ending::first_limit` picks the shorter of it and `grpc-timeout`.
+`rtdb_value::ending::ended` says what a statement is told that was stopped.
 `rtdb-value::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
 `SessionState` retains a funded `ReadFloor` keyed by database identity and advances it with the identity and position carried by the acknowledged submission.
 `SessionState::image` carries the floor, settings and SQL PREPARE definitions in `SessionImage`, and restore takes the per-database maximum even for databases the node does not currently hold.

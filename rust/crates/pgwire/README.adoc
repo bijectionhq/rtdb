@@ -21,6 +21,7 @@ Each authenticated connection owns one bounded reader child that detects peer te
 The connection cancels and joins that reader before releasing the socket and session.
 Its passive protocol transient owns prepared registrations, portals, the implicit-transaction marker, protocol mode, and optional COPY input.
 Each portal owns its query cursor, current Arrow batch, row offset, cumulative row count, argument reservations, and cancellation token.
+`statement_timeout` ends each statement: its time cancels the work of the session, and the statement then answers `57014`, or `40003` where a write may have applied.
 Prepared statements are immutable shared values; named registrations own their name/map charge.
 The cancellation registry contains weak capabilities to connection-owned cancellation slots.
 `ServerStatus` is a separate watch-channel monitor containing immutable observations.

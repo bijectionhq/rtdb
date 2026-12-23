@@ -102,6 +102,11 @@ pub const CONNECTION_CANCELLED: Code = Code::new(
     "rtdb.session/connection-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
+/// `statement_timeout` ended the statement, and nothing of it was handed to a writer.
+pub const STATEMENT_TIMEOUT: Code = Code::new(
+    "rtdb.session/statement-timeout",
+    Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+);
 pub const COPY_OUT_FRONTEND: Code = Code::new(
     "rtdb.session/copy-out-frontend",
     Kind::Unsupported(UnsupportedKind::Unsupported),

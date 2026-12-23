@@ -207,6 +207,21 @@ A job that derives `_id` or `_valid_from` from one of them can address another r
 During a rolling release, a statement gets the answer of the build that runs it, and the parts of one Flight SQL answer can come from nodes of both builds.
 Finish the release before you compare such results.
 
+=== `statement_timeout` ends statements
+
+`SET statement_timeout` and the `statementTimeout` of a node used to bound only how long an undecided commit was sent again.
+They now end a statement that runs longer, as in PostgreSQL.
+*A node that already sets `statementTimeout` ends its long queries after the upgrade.*
+Remove the setting, or raise it, before the upgrade where long queries must go on.
+There is no default, and zero means no limit.
+
+* pgwire answers `57014`, or `40003` where a write may have applied.
+A `COPY` counts the time in which its rows arrive.
+* The setting of the node counts for Flight SQL and native calls too, up to the last row of the answer.
+The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLINE_EXCEEDED`, and a write that may be with the writer says `MAY_HAVE_APPLIED`.
+A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
+* Watches, change feeds, typed Data calls and the C ABI have no such limit.
+
 === Other SQL answers that change
 
 Numbers:

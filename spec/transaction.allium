@@ -1233,7 +1233,11 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Flight catalog selection admits the target for Read and uses the same invalid-option result for absent and unauthorized targets.
 -- Flight catalog discovery without an established attachment lists only databases the caller can currently read.
 -- No setting name is reserved, and no setting is a capability chain, a retry key or an await floor.
--- The statement timeout bounds only how long a commit is sent again while it is undecided. It is accepted and shown as PostgreSQL's setting is, and ends no running query, DML or COPY, where PostgreSQL's does.
+-- The statement timeout ends a pgwire statement as PostgreSQL's does: each statement of a simple Query has its own time, an extended statement's time runs from its first Parse, Bind, Describe or Execute to the end of its Execute, and a COPY's includes the wait for its rows.
+-- When the time runs out the statement's work is cancelled and the statement is waited for, so it answers 57014 where nothing was handed to a writer, and 40003 where a write may have applied.
+-- The commit at Sync, or at the end of a simple Query of several statements, runs under the commit's own limit of the same length, which bounds how long an undecided commit is sent again.
+-- The time ends no wait for a client that does not read its rows; an embedded session and a call of the C ABI have no statement time.
+-- A Flight SQL session takes the statement time of the node, and its own `statement_timeout` bounds only its commits.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.

@@ -15,6 +15,7 @@ use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::StatementOptions;
+use rtdb_session::StatementTime;
 use rtdb_session::sql_preparation::{PreparedSessionControl as PreparedControl, SqlPreparedBody};
 use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, value::Value};
@@ -348,12 +349,15 @@ pub(crate) struct ProtocolSession {
     /// The encoding environment last built, with the identity of the session settings it copied.
     environment_cache: Option<(rtdb_session::settings::SessionSettingsHandle, Arc<SessionEnvironment>)>,
     parsed_sql: ParsedSqlCache,
+    /// The time of the statement under way. In the extended protocol it starts with the first message of the statement and
+    /// ends with its Execute, and a COPY keeps it until its last row.
+    time: Option<StatementTime>,
 }
 impl ProtocolSession {
     pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
             statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None,
-            parsed_sql: ParsedSqlCache::new(ParsedSqlCache::DEFAULT_CAPACITY) }
+            parsed_sql: ParsedSqlCache::new(ParsedSqlCache::DEFAULT_CAPACITY), time: None }
     }
     pub fn extended(&self) -> bool { self.extended }
     /// When something this session holds for a client that asks for nothing must be released or judged again
@@ -394,7 +398,7 @@ impl ProtocolSession {
         Ok(environment)
     }
     fn fallback(&self) -> PgType { SessionEnvironment::fallback_for(self.session.state().settings().user_guc("fallback_output_format")) }
-    fn token(&self) -> CancellationToken { self.session.state().cancellation().child_token() }
+    fn token(&self) -> CancellationToken { self.session.state().work().child_token() }
     fn register_statement(&mut self, name: Cow<'_, str>, prepared: Arc<Prepared>) -> Result<()> {
         let capacity = match &name { Cow::Borrowed(name) => name.len(), Cow::Owned(name) => name.capacity() };
         let reservation = self.host.memory().reserve(capacity.checked_add(512).ok_or_else(|| protocol("Statement name is too large"))?)?;
@@ -441,13 +445,20 @@ impl ProtocolSession {
         if copying && matches!(frame.tag, b'S' | b'H') { return Ok(()); }
         let result: Step<()> = if frame.tag == b'd' {
             match &mut self.copy {
-                CopyMode::Streaming(copy) => copy.append(frame).map_err(Failure::from),
+                CopyMode::Streaming(copy) => self.time.as_ref().map_or(Ok(()), StatementTime::check)
+                    .and_then(|()| copy.append(frame)).map_err(Failure::from),
                 _ => Err(protocol("COPY IN not in progress, cannot write data").into()),
             }
         } else if copying && !matches!(frame.tag, b'c' | b'f') {
             Err(protocol("Unexpected message during COPY IN").into())
         } else {
-            Box::pin(self.message(&frame, writer)).await
+            let time = self.time_of(frame.tag);
+            let result = match time {
+                Some(time) => timed(&time, Box::pin(self.message(&frame, writer))).await,
+                None => Box::pin(self.message(&frame, writer)).await,
+            };
+            if matches!(frame.tag, b'Q' | b'E' | b'S') && !self.copy.is_streaming() || matches!(frame.tag, b'c' | b'f') { self.time = None; }
+            result
         };
         match result {
             Ok(()) => Ok(()),
@@ -457,6 +468,7 @@ impl ProtocolSession {
                 self.session.state_mut().fail_transaction();
                 if copying {
                     self.copy = CopyMode::Discarding;
+                    self.time = None;
                 }
                 writer.error(&error, self.fallback(), false).await?;
                 if copying {
@@ -466,6 +478,26 @@ impl ProtocolSession {
                 Ok(())
             }
         }
+    }
+
+    /// The time that a message runs under. The statements of a simple Query each start their own, and Sync commits under the
+    /// commit's own limit.
+    fn time_of(&mut self, tag: u8) -> Option<StatementTime> {
+        match tag {
+            b'P' | b'B' | b'D' | b'E' => {
+                let session = &mut self.session;
+                Some(self.time.get_or_insert_with(|| session.state_mut().begin_statement()).clone())
+            }
+            b'c' => self.time.clone(),
+            _ => None,
+        }
+    }
+
+    /// Starts the time of one statement of a simple Query.
+    fn begin_statement(&mut self) -> StatementTime {
+        let time = self.session.state_mut().begin_statement();
+        self.time = Some(time.clone());
+        time
     }
 
     async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Step<()> {
@@ -599,7 +631,7 @@ impl ProtocolSession {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -1193,7 +1225,8 @@ impl ProtocolSession {
             let _admit = memory.reserve(source.len().saturating_mul(4).saturating_add(256))?;
             let single_autocommit = self.session.state().status() == TransactionStatus::Idle;
             self.begin_implicit(None)?;
-            let result = Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer)).await;
+            let time = self.begin_statement();
+            let result = timed(&time, Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
             return self.settle_simple_transaction().await.map_err(Into::into);
@@ -1206,7 +1239,8 @@ impl ProtocolSession {
                 BatchExecution::Command(command) => command.starts_implicit_transaction(),
             };
             if start_transaction { self.begin_implicit(None)?; }
-            let result = Box::pin(self.run_simple_statement(statement, single_autocommit, writer)).await;
+            let time = self.begin_statement();
+            let result = timed(&time, Box::pin(self.run_simple_statement(statement, single_autocommit, writer))).await;
             self.simple_statement_result(result, writer).await?;
             self.retired.clear();
         }
@@ -1295,6 +1329,7 @@ impl ProtocolSession {
             if self.session.state().status() == TransactionStatus::Failed {
                 self.rollback()?;
             } else {
+                self.session.state_mut().renew_work();
                 self.commit().await?;
             }
         }
@@ -1379,6 +1414,14 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
         writer.row_body(&body.bytes).await?;
     }
     Ok(())
+}
+
+/// Runs one step of a statement within its time.
+async fn timed(time: &StatementTime, step: impl Future<Output = Step<()>>) -> Step<()> {
+    match time.run(step).await {
+        (Err(Failure::Refused(error)), true) => Err(StatementTime::retold(error).into()),
+        (result, _) => result,
+    }
 }
 
 /// A failure after the portal was cancelled reports the cancellation, unless the answer could not be delivered or the
