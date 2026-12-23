@@ -3,8 +3,7 @@
 //!
 //! HTTP/2 polls a response body only while the client's flow-control window has room. A client that stops reading
 //! therefore stops the body that would refuse its next frame, and the cursor, snapshot and buffers behind it would stay
-//! as long as the client keeps the connection. So each body that has handed a frame on is also watched from outside: it
-//! is dropped once no later frame of it may be sent, or once its client has pulled nothing for [`UNPULLED`]. The frames
+//! as long as the client keeps the connection. So each body is also watched from outside: it is dropped once no later frame of it may be sent, or once its client has pulled nothing for [`UNPULLED`]. The frames
 //! HTTP/2 had already taken leave with the connection, which ends [`UNSENT`] later if the stream is still there.
 
 use std::{
@@ -54,16 +53,18 @@ impl AnswerConnection {
 /// admitted is still live, and the body ends the stream with an error once one lapses. A client that stops reading
 /// loses the body, and then `connection`.
 pub fn fenced(response: http::Response<Body>, egress: Arc<StreamEgress>, connection: AnswerConnection) -> http::Response<Body> {
-    response.map(|body| Body::new(EgressBody {
-        answer: Arc::new(Mutex::new(Answer { body: Some(body), unpulled: None })),
-        gate: EgressGate::new(Arc::clone(&egress)), egress, connection, watch: None, ended: false,
-    }))
+    response.map(|body| {
+        // A client that opens its stream without a window never pulls the first frame.
+        let answer = Arc::new(Mutex::new(Answer { body: Some(body), unpulled: Some(Instant::now()) }));
+        let _watch = AbortOnDropHandle::new(tokio::spawn(drop_unread(Arc::clone(&answer), Arc::clone(&egress), connection)));
+        Body::new(EgressBody { answer, gate: EgressGate::new(egress), _watch, ended: false })
+    })
 }
 
 /// What a call's stream still has to send, which holds its cursor and the snapshot under it.
 struct Answer {
     body: Option<Body>,
-    /// When the last frame was handed on, until the client's window asks for the next.
+    /// When the call answered or its last frame was handed on, until the client's window asks for the next.
     unpulled: Option<Instant>,
 }
 
@@ -82,10 +83,8 @@ fn without_body(poisoned: PoisonError<MutexGuard<'_, Answer>>) -> MutexGuard<'_,
 struct EgressBody {
     answer: Arc<Mutex<Answer>>,
     gate: EgressGate,
-    egress: Arc<StreamEgress>,
-    connection: AnswerConnection,
-    /// Drops the answer of a client that stopped reading. Started by the first frame.
-    watch: Option<AbortOnDropHandle<()>>,
+    /// Drops the answer of a client that stopped reading.
+    _watch: AbortOnDropHandle<()>,
     ended: bool,
 }
 
@@ -153,11 +152,6 @@ impl http_body::Body for EgressBody {
         if frame.is_some() && let Err(error) = this.gate.check(cx) {
             return this.lapse(error);
         }
-        if frame.is_some() {
-            this.watch.get_or_insert_with(|| AbortOnDropHandle::new(tokio::spawn(
-                drop_unread(Arc::clone(&this.answer), Arc::clone(&this.egress), this.connection.clone()),
-            )));
-        }
         Poll::Ready(frame)
     }
 
@@ -217,6 +211,23 @@ mod tests {
             assert_eq!(Arc::strong_count(&self.0), 1);
             Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"row")))))
         }
+    }
+
+    #[test]
+    fn a_client_that_never_reads_loses_the_answer_too() {
+        let det = DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap();
+        det.block_on(async {
+            let held = Arc::new(());
+            let cursor = Arc::downgrade(&held);
+            let connection = AnswerConnection::default();
+            let _body = fenced(
+                http::Response::new(Body::new(Rows(held))), Arc::new(StreamEgress::default()), connection.clone(),
+            ).into_body();
+            tokio::time::sleep(UNPULLED + WATCHED_EVERY + Duration::from_secs(1)).await;
+            assert!(cursor.upgrade().is_none());
+            tokio::time::sleep(UNSENT).await;
+            assert!(connection.ended().is_cancelled());
+        });
     }
 
     #[test]

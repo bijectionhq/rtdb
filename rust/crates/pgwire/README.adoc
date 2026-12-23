@@ -100,6 +100,8 @@ Upstream sends zero and checks nothing, so anyone who can connect can cancel any
 `maximum_connections` counts authenticated sessions. Connections still starting up, and CancelRequests, use `pending_connections` once every session is taken.
 A client past both, or one that waits `session_wait` for a session, receives `53300`.
 A message is charged to the memory budget as its body arrives, never for the length it declares.
+A client that takes nothing of its answers for 30 seconds is disconnected. Until then the server keeps 64 KiB of unsent messages, one page of rows and up to 64 messages that the client sent ahead, the last two charged to the memory budget.
+A client that pauses for longer between rows must ask for them in parts: `Execute` with a row limit.
 A panic in one connection closes that connection alone.
 These protocol choices are compatibility behavior; transaction lifecycle semantics are specified in `spec/transaction.allium`.
 

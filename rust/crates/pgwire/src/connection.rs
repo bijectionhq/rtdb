@@ -12,10 +12,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
-    error::{Failure, Step, protocol},
+    error::{Failure, Step, delivery, protocol},
     server::CancellationRegistry,
     startup::PgStartup,
-    wire::{Input, Reader, Writer, STARTUP_LIMIT},
+    wire::{Input, Offered, Reader, Unread, Writer, STARTUP_LIMIT, UNREAD, UNREAD_AFTER_REFUSAL},
 };
 
 pub(crate) struct Startup {
@@ -127,6 +127,8 @@ impl ConnectionDriver {
             rtdb_database::delivery::protect_socket(stream, self.handoff.clone()),
         );
         let mut reader = Reader::new(read, Arc::clone(&memory));
+        let unread = Unread::new(Arc::clone(&monotonic));
+        let write = Offered::new(write, Arc::clone(&unread));
         let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory)
             .with_handoff(self.handoff);
         let reader_stop = self.cancellation.child_token();
@@ -175,9 +177,15 @@ impl ConnectionDriver {
                 biased;
                 _ = self.cancellation.cancelled() => None,
                 result = &mut work => Some(result),
+                () = unread.outlasts(UNREAD) => Some(Err(unread_answer())),
                 () = watch.refused(&reads) => {
                     watch.stop();
-                    self.cancellation.run_until_cancelled(work).await
+                    tokio::select! {
+                        biased;
+                        _ = self.cancellation.cancelled() => None,
+                        result = &mut work => Some(result),
+                        () = unread.outlasts(UNREAD_AFTER_REFUSAL) => Some(Err(unread_answer())),
+                    }
                 }
             };
             match result {
@@ -197,6 +205,9 @@ impl ConnectionDriver {
         outcome.and(reader_result)
     }
 }
+
+/// The end of a connection whose client stopped reading. Part of a message may be out, and it cannot be taken back.
+fn unread_answer() -> Failure { delivery("The client stopped reading its answers") }
 
 /// pgwire terminates no TLS: a node's client front has already terminated it, and a local deployment's loopback
 /// listener serves plaintext. An SSLRequest is declined, and the client continues on the stream it has.

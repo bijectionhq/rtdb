@@ -1257,12 +1257,13 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- The statement timeout ends a pgwire statement as PostgreSQL's does: each statement of a simple Query has its own time, an extended statement's time runs from its first Parse, Bind, Describe or Execute to the end of its Execute, and a COPY's includes the wait for its rows.
 -- When the time runs out the statement's work is cancelled and the statement is waited for, so it answers 57014 where nothing was handed to a writer, and 40003 where a write may have applied.
 -- The commit at Sync, or at the end of a simple Query of several statements, runs under the commit's own limit of the same length, which bounds how long an undecided commit is sent again.
--- The time ends no wait for a client that does not read its rows; an embedded session and a call of the C ABI have no statement time.
+-- The statement time ends no wait for a client that does not read its rows, which has its own limit; an embedded session and a call of the C ABI have no statement time.
 -- A Flight SQL session takes the statement time of the node, and its own `statement_timeout` bounds only its commits.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- The read that an open transaction keeps, and the read of each pgwire portal, is judged against later erases every 10 s, also while a statement of the session runs. So a statement of any length leaves the transaction and the other portals usable.
 -- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. A write that is with its writer is not stopped.
+-- A pgwire client that takes nothing of what the server offers it for 30 s loses its connection, and one that does so when such a read must go loses it at once, because half a message cannot be taken back. Over HTTP/2 an answer that nobody pulls for 30 s is dropped, also when no frame of it was ever pulled, and its connection ends 10 s later.
 -- An embedded session and a call of the C ABI judge the read of an open transaction only when a statement delivers rows.
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.
 -- A session with an open transaction has no image, and restoring an image into a session refuses an open transaction.

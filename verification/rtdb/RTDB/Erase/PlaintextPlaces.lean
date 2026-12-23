@@ -16,7 +16,7 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 | `follower` | within | one that follows masks each head it publishes and drops the rows with the root that settles the Log line; one that ended, or read nothing for `UNREAD_FOR`, owns its rows and drops them with its task (`Replica::let_go`) |
 | `segmentKey` | within | `RTDB.Erase.SegmentKeyCopies`; Logkeeper holds one bound for its cache, its page reads and a writer that is cut off |
 | `writerLive` | within | the root that settles the Log line empties it on a live seat; a writer whose head no read finds here for `SEAT_UNREAD_FOR` is ended and its rows dropped (`cell` `release_unread`, `WriterHandle::end`) |
-| `query` | within | a held read is judged every 10 s and fails 30 s after its last judgement (`HeldJudgement`); an answer nobody pulls loses its body, then its connection (`grpc/src/egress.rs`) |
+| `query` | within | a held read is judged every 10 s and fails 30 s after its last judgement (`HeldJudgement`); an answer nobody pulls loses its body, then its connection (`grpc/src/egress.rs`); a pgwire client that takes nothing loses its connection after 30 s, or at once when the read must go (`pgwire/src/wire.rs`, `Unread`) |
 | `catalogCache` | within | a decoded page leaves `PageCache` at `PAGE_AGE`, used or not |
 | `freedMemory` | owed | the opened bytes of a unit are zeroed when freed (`rtdb-seal` `Frames`); rows decoded or copied out of them are not |
 

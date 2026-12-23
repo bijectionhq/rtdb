@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::{io, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
@@ -34,6 +35,57 @@ fn grant_failure(error: Anomaly) -> Failure {
         delivery(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
     } else {
         error.into()
+    }
+}
+
+/// How long a client may take nothing of what the server offers it before its connection ends, as an answer over HTTP/2
+/// that nobody pulls (`rtdb_grpc::egress::UNPULLED`).
+pub(crate) const UNREAD: Duration = Duration::from_secs(30);
+/// The same once a read that the session holds must go: the statement under way cannot end while it waits for the client,
+/// and the time that the read had (`HeldJudgement::UNJUDGED`) leaves none for that wait.
+pub(crate) const UNREAD_AFTER_REFUSAL: Duration = Duration::from_millis(250);
+
+/// Since when the client of a connection has taken nothing of what the server offers it.
+pub(crate) struct Unread { since: Mutex<Option<Tick>>, monotonic: Arc<dyn Monotonic> }
+impl Unread {
+    pub fn new(monotonic: Arc<dyn Monotonic>) -> Arc<Self> { Arc::new(Self { since: Mutex::new(None), monotonic }) }
+    fn since(&self) -> MutexGuard<'_, Option<Tick>> { self.since.lock().unwrap_or_else(PoisonError::into_inner) }
+    /// Returns once the client has taken nothing for `allowed`.
+    pub async fn outlasts(&self, allowed: Duration) {
+        loop {
+            let now = self.monotonic.now();
+            let since = *self.since();
+            let end = since.unwrap_or(now).saturating_add(allowed);
+            if since.is_some() && end <= now { return; }
+            self.monotonic.sleep_until(end).await;
+        }
+    }
+    fn answered<T>(&self, polled: Poll<T>) -> Poll<T> {
+        let mut since = self.since();
+        if polled.is_ready() { *since = None; } else { since.get_or_insert_with(|| self.monotonic.now()); }
+        polled
+    }
+}
+
+/// The write half of a connection, whose [`Unread`] follows what the client takes.
+pub(crate) struct Offered<W> { output: W, unread: Arc<Unread> }
+impl<W> Offered<W> { pub fn new(output: W, unread: Arc<Unread>) -> Self { Self { output, unread } } }
+impl<W: AsyncWrite + Unpin> AsyncWrite for Offered<W> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        let polled = Pin::new(&mut self.output).poll_write(cx, bytes);
+        self.unread.answered(polled)
+    }
+    fn is_write_vectored(&self) -> bool { self.output.is_write_vectored() }
+    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+        let polled = Pin::new(&mut self.output).poll_write_vectored(cx, bytes);
+        self.unread.answered(polled)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let polled = Pin::new(&mut self.output).poll_flush(cx);
+        self.unread.answered(polled)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.output).poll_shutdown(cx)
     }
 }
 
@@ -229,6 +281,35 @@ mod tests {
         let failure = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
         let Failure::Refused(error) = failure else { panic!("a query cancelled before delivery is refused: {failure:?}") };
         assert_eq!(error.kind, cancelled().kind);
+    }
+
+    #[test]
+    fn a_client_is_given_up_once_it_has_taken_nothing_for_the_whole_time_and_not_while_it_reads_slowly() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let det = DeterministicEffects::new(Seed(3), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async {
+            let (mut client, server) = tokio::io::duplex(64);
+            let unread = Unread::new(Arc::clone(&monotonic));
+            let mut output = Offered::new(server, Arc::clone(&unread));
+            let start = monotonic.now();
+            let sending = async { output.write_all(&[0; 256]).await.unwrap(); };
+            let reading = async {
+                let mut taken = [0; 64];
+                for _ in 0..2 {
+                    monotonic.sleep_until(monotonic.now().saturating_add(UNREAD - Duration::from_secs(1))).await;
+                    client.read_exact(&mut taken).await.unwrap();
+                }
+                std::future::pending::<()>().await;
+            };
+            tokio::select! {
+                () = sending => panic!("the client left the last bytes"),
+                () = reading => unreachable!(),
+                () = unread.outlasts(UNREAD) => {}
+            }
+            let since = start.saturating_add((UNREAD - Duration::from_secs(1)) * 2).saturating_add(UNREAD);
+            assert!(monotonic.now() >= since && monotonic.now() < since.saturating_add(Duration::from_secs(1)));
+        });
     }
 
     #[tokio::test]

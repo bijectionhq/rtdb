@@ -393,6 +393,13 @@ It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the tran
 It is refused outside a transaction, and after the first query or write of one.
 Use `SET TIME ZONE` for the session.
 
+=== A client that stops reading is disconnected
+
+A PostgreSQL client that sent queries and did not read the answers could keep its connection, its transaction and the rows of its snapshot for ever.
+Its connection now ends once it has taken nothing for 30 seconds.
+An application that pauses for longer in the middle of a result must fetch it in parts (a cursor or a fetch size).
+Over Flight SQL and gRPC the same limit now also holds for a client that never reads the first frame.
+
 === `RESET` takes every setting
 
 `RESET` took only `CLOCK_TIME`, so the statements that a connection pool sends between two users failed.
