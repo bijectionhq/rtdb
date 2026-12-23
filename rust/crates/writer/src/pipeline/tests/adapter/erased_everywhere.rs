@@ -54,6 +54,8 @@ const STAYS: [&str; 9] = [
     "unit address", "claim.unit address", "row.key", "pair.key", "gone.key", "slice.place", "slice.key", "fork.key", "claim.subject",
 ];
 const KEPT: &str = "kept.value";
+/// In the name of a place whose bytes a key opened.
+const UNDER: &str = "under the";
 
 #[derive(Clone, Copy, Debug)]
 enum ForkAt { Head, BeforeTheRewrite, ValidTime }
@@ -168,7 +170,7 @@ impl World {
                 let units = open_leaf(leaf, Arc::clone(keys), PlaintextTier::Off);
                 for unit in units.list(None).await.unwrap() {
                     if !rtdb_unit_store::unit_name::is_unit(&unit.key) { continue; }
-                    let place = format!("{region} unit {} under the {home} keys", unit.key);
+                    let place = format!("{region} unit {} {UNDER} {home} keys", unit.key);
                     stored.extend(opened(&units, &unit.key).await.into_iter().map(|part| (place.clone(), part)));
                 }
             }
@@ -200,12 +202,12 @@ impl World {
                 Err(error) if error.code.name == "rtdb.cell-logs/below-root" => continue,
                 Err(error) => panic!("record {position} of {member}: {error}"),
             };
-            let place = format!("record {position} of {member} under the {home} keys");
+            let place = format!("record {position} of {member}");
             let frame = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap();
             let header = &frame.opening.header;
             let address = header.coordinates().unwrap().address(Lsn(position)).unwrap();
             if let Some(payload) = keys.open(address, header, &record.plain_commit, frame.ciphertext).await.unwrap() {
-                stored.push((place.clone(), payload.plaintext().to_vec()));
+                stored.push((format!("{place} {UNDER} {home} keys"), payload.plaintext().to_vec()));
             }
             stored.push((place, record.bytes.to_vec()));
         }
@@ -501,6 +503,10 @@ async fn nothing_is_left(schedule: Schedule) {
 
     let mut after = Box::pin(world.found(&needles)).await;
     assert!(after.remove(KEPT).is_some(), "{schedule:?}: the row that is kept is gone, or the search is blind");
+    // Whoever has the bytes and no key can test no guess of a key or a unit: a plain digest of one stays under a key too.
+    let open: BTreeSet<_> = after.iter().flat_map(|(name, places)| places.iter().map(move |place| (name, place)))
+        .filter(|(_, place)| !place.contains(UNDER)).collect();
+    assert!(open.is_empty(), "{schedule:?}: readable without a key: {open:#?}");
     after.retain(|name, _| !STAYS.contains(&name.strip_suffix(" digest").unwrap_or(name)));
     assert!(after.is_empty(), "{schedule:?}: left after the receipt: {after:#?}");
 }
