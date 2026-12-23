@@ -7,6 +7,8 @@
 //! [`over_fork`] decides what a discard says of a fork that something else ended.
 //!
 //! [`attach_step`] decides what an attach may do with the fork, and [`attach_told`] tells a reader the same by it.
+//!
+//! [`fork_audience`] decides whose audience says who hears of a fork.
 
 #![allow(unexpected_cfgs)]
 
@@ -89,6 +91,25 @@ pub enum AttachHead {
     Lives,
     /// It has an End, or its id was retired before any birth.
     Ended,
+}
+
+/// What the audience of a fork itself says of a caller.
+#[derive(Clone, Copy)]
+pub enum OwnAudience {
+    /// The fork has none. An attach gives a reserved fork its audience, once.
+    Closed,
+    Admits,
+    Refuses,
+}
+
+/// Who says whether a caller hears of a fork.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ForkAudience {
+    Admits,
+    Refuses,
+    /// The audience of the parent, whose rows the fork holds.
+    AsksParent,
 }
 
 /// What a reader hears of a fork that was reserved for an attach.
@@ -272,5 +293,20 @@ pub const fn attach_told(phase: Option<Phase>, head: AttachHead) -> AttachTold {
         (AttachStep::Claim, _, AttachHead::Lives) => AttachTold::Attachable,
         (AttachStep::GoOn, _, AttachHead::Lives) => AttachTold::Attaching,
         (AttachStep::Published, _, AttachHead::Lives) => AttachTold::Attached,
+    }
+}
+
+/// Whose audience decides who hears of a fork. That of the parent does only while the fork waits for its attach. A fork that has
+/// an audience never asks another, and one that is closed and waits for nothing admits nobody.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Admits <==> own is Admits,
+        out is AsksParent <==> own is Closed && reserved,
+))]
+pub const fn fork_audience(own: OwnAudience, reserved: bool) -> ForkAudience {
+    match own {
+        OwnAudience::Admits => ForkAudience::Admits,
+        OwnAudience::Closed if reserved => ForkAudience::AsksParent,
+        OwnAudience::Closed | OwnAudience::Refuses => ForkAudience::Refuses,
     }
 }

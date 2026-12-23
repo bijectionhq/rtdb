@@ -1,11 +1,12 @@
 {
-  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. A reader is told that a fork can be attached by the decision that the attach itself follows, and a final answer stays final.",
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. A reader is told that a fork can be attached by the decision that the attach itself follows, and a final answer stays final. The audience of the parent decides who hears of a fork only while the fork is closed and waits for its attach.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/fork.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
-    "rust/crates/cell/src/head_access/fork_attachable.rs"
+    "rust/crates/cell/src/head_access/fork_attachable.rs",
+    "rust/crates/cell/src/head_access.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -24,7 +25,8 @@
     "proof::production::attach_told": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_reader_hears_what_an_attach_would_find": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_final_answer_stays_final": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::an_ended_head_is_a_final_answer": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::an_ended_head_is_a_final_answer": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::fork_audience": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
     "an_attach_goes_on_with_another_binding": {
@@ -244,6 +246,40 @@
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "function": "attach_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_fork_is_told_to_its_parents_audience": {
+      "defect": "A closed fork that waits for no attach is told to whom its parent admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
+          "replace": "OwnAudience::Closed => ForkAudience::AsksParent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "fork_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_caller_is_heard_by_the_parent": {
+      "defect": "A caller whom the audience of an attached fork refuses is asked about at the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
+          "replace": "OwnAudience::Closed | OwnAudience::Refuses if reserved => ForkAudience::AsksParent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "fork_audience",
           "category": "postcondition not satisfied"
         }
       ]

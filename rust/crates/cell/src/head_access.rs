@@ -874,11 +874,7 @@ impl HeadAccess {
     ) -> Result<Option<(ForkOpening, Vec<u8>)>> {
         let records = self.registers.control_records();
         let Some(child) = records.binding(&self.cell, Db(database)).await? else { return Ok(None) };
-        let admitted = match &child.birth.fork_source {
-            Some(source) if child.access.is_hidden() => records.binding(&self.cell, source.parent).await?
-                .is_some_and(|parent| parent.access.admits(member)),
-            _ => child.access.admits(member),
-        };
+        let admitted = self.fork_admits(&records, &child.access, &child.birth, member).await?;
         Ok(admitted.then(|| (ForkOpening::admitted(database), rtdb_log::feed_key::at_birth(&child.birth.feed_key, database))))
     }
 

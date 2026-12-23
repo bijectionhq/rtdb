@@ -285,6 +285,22 @@
       "require": {
         "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;.*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/fork_attachable.rs"
+      ],
+      "require": {
+        "one decision says whether the audience of a fork or of its parent admits a caller": "match \\(fork_audience\\(own, birth\\.fork_reservation_pool\\.is_some\\(\\)\\), &birth\\.fork_source\\) \\{\\s*\\(ForkAudience::Admits, _\\) => Ok\\(true\\),\\s*\\(ForkAudience::AsksParent, Some\\(source\\)\\) => \\{\\s*Ok\\(records\\.binding\\(&self\\.cell, source\\.parent\\)\\.await\\?\\.is_some_and\\(\\|parent\\| parent\\.access\\.admits\\(member\\)\\)\\)\\s*\\}\\s*\\(ForkAudience::AsksParent, None\\) \\| \\(ForkAudience::Refuses, _\\) => Ok\\(false\\),[\\s\\S]*?if !self\\.fork_admits\\(&records, &own, &birth, member\\)\\.await\\? \\{ return Ok\\(ForkAttachable::Unknown\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "a fork filter opens for the audience that decides over the child": "let admitted = self\\.fork_admits\\(&records, &child\\.access, &child\\.birth, member\\)\\.await\\?;\\s*Ok\\(admitted\\.then\\("
+      }
     }
   ]
 }

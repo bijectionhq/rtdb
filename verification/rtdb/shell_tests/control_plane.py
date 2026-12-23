@@ -1322,6 +1322,14 @@ class ControlPlaneShellTests(ShellCase):
             "let (child, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member())",
             ("let (child, key) = node.access.fork_opening_birth_feed_key(db, None)",),
         )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "one decision says whether the audience of a fork or of its parent admits a caller",
+            "(ForkAudience::AsksParent, None) | (ForkAudience::Refuses, _) => Ok(false),", ("_ => Ok(true),",),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "a fork filter opens for the audience that decides over the child",
+            "self.fork_admits(&records, &child.access, &child.birth, member).await?", ("true",),
+        )
 
     def test_retirement_and_destination_admission_share_a_pool_cas(self):
         for law, original, mutants in (

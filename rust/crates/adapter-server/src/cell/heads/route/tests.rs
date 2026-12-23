@@ -1471,18 +1471,19 @@ async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent
     let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
     let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
     let cell = Cell::new(fixture.heads.access.cell());
-    let prepared = async |n: u128, parent: Db| {
+    let forked = async |n: u128, parent: Db, reserved: bool| {
         let child = Db(Uuid::from_u128(n));
         let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
         let birth = NamedRecord {
-            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: Some(Pool::new("pool")),
+            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: reserved.then(|| Pool::new("pool")),
             ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
         };
         fixture.registers.control_records().create_named(&cell, child, &birth).await.unwrap();
         child
     };
     // This node opens no filter, so an admitted caller gets past the check and hears that.
-    for (db, admitted) in [(open, true), (closed, false), (prepared(93, open).await, true), (prepared(94, closed).await, false)] {
+    let (waits, of_closed, closed_fork) = (forked(93, open, true).await, forked(94, closed, true).await, forked(95, open, false).await);
+    for (db, admitted) in [(open, true), (closed, false), (waits, true), (of_closed, false), (closed_fork, false)] {
         let named = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
         for coverage in [named, Coverage::Cell] {
             let bound = Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(Right::Read)), None);
