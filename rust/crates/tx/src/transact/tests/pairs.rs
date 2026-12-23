@@ -151,11 +151,9 @@ impl Pairs {
         }
         // A follower that opens from a root of the predecessor reaches the same head as the one that replayed every record.
         let before = self.other.head().clone();
-        let root = before.meta.snapshots()?;
-        // The registers of a root keep the totals of the counted rows. Its reader adds the rows from the census pages.
-        let restored = DbHead::restore(&root, &rtdb_fold_persisted::catalog::roots::base_inventory())?;
-        assert_eq!(restored.index().live(), before.meta.index().live(), "the totals from the root at {at}");
-        let restored = restored.with_live(before.meta.census_fold().clone())?;
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let root = before.catalog().with_head_image_with(&before.meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
+        let restored = root.head_image_with(&rtdb_fold_persisted::BaseHead, &inventory)?.expect("the root records its head");
         let mut opened = TransactState::new(before.with_meta(Arc::new(restored)), Arc::clone(self.other.memory()));
         opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await?;
         let staged = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record)).await?.staged;

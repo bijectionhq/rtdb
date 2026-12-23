@@ -193,7 +193,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
-            // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
+            // The image's head admits a schema this build cannot read (the opening of the head checks it first).
             _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?

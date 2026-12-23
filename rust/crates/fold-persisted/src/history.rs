@@ -1114,15 +1114,12 @@ impl Head<HostRegisters> {
         })
     }
 
-    /// The head whose cut and registers these checkpoint sections record.
-    pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        Self::restore_through(snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
+    /// The registers that these checkpoint sections record. It lacks the counted rows, which only the reader of a root
+    /// image installs, so it counts a later write of such a row twice.
+    #[cfg(test)]
+    pub(crate) fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
     }
-
-    pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
-        crate::HeadExtension::open(&crate::BaseHead, snapshots, inventory, frontier)
-    }
-
 
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
