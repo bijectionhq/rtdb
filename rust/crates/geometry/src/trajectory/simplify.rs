@@ -59,6 +59,7 @@ fn significance(
         }
         let (a, b) = (points[first], points[last]);
         let (av, bv) = (arcs::direction(a), arcs::direction(b));
+        let arc = arcs::angle(av, bv);
         let (index, best) = work.scoped(|work| {
             work.allocate((last - first - 1).saturating_mul(64))?;
             // Each point's auxiliary-sphere foot gives an upper bound; b times
@@ -69,7 +70,7 @@ fn significance(
                 work.charge(4)?;
                 let (angle, along) = arcs::nearest_on_arc(arcs::direction(*point), av, bv);
                 let upper = point_distance(*point, arc_position(a, b, along));
-                floor = floor.max(lower_bound(angle));
+                floor = floor.max(lower_bound(angle, arc));
                 near.push((*point, upper));
             }
             let (mut index, mut best) = (first + 1, -1.0);

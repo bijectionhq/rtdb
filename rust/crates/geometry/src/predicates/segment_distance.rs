@@ -33,10 +33,13 @@ const GEODESIC_WORK: usize = 4;
 const RESOLUTION_METRES: f64 = 1e-4;
 const MAX_STEPS: usize = 96;
 
-/// A lower bound in metres for a distance of `angle` radians on the
-/// auxiliary sphere, with a margin for the angle's rounding.
-pub(crate) fn lower_bound(angle: f64) -> f64 {
-    (SEMI_MINOR_AXIS_METRES * angle * (1.0 - 1e-12) - 1e-6).max(0.0)
+/// A lower bound in metres for the `angle` that `arcs::nearest_on_arc` gives
+/// for an arc of `arc` radians, with a margin for its rounding. The plane of a
+/// short arc is known only to a few units in the last place over its length,
+/// and the angle is off by as much.
+pub(crate) fn lower_bound(angle: f64, arc: f64) -> f64 {
+    let plane = if arc > 0.0 { 8.0 * f64::EPSILON / arc } else { 0.0 };
+    (SEMI_MINOR_AXIS_METRES * (angle - plane) * (1.0 - 1e-12) - 1e-6).max(0.0)
 }
 
 /// The position `fraction` of the way along the geodesic from `a` to `b`.
@@ -93,7 +96,8 @@ pub(crate) fn point_to_arc(
         return Ok(best.min(point_distance(p, a)));
     }
     let (angle, along) = arcs::nearest_on_arc(pv, av, bv);
-    if lower_bound(angle) >= best {
+    let arc = arcs::angle(av, bv);
+    if lower_bound(angle, arc) >= best {
         return Ok(best);
     }
     let evaluate = |t: f64, work: &mut GeometryWork| -> Result<f64, GeometryRefusal> {
@@ -107,7 +111,7 @@ pub(crate) fn point_to_arc(
     for end in [0.0, 1.0] {
         found = found.min(evaluate(end, work)?);
     }
-    let length = SEMI_MAJOR_AXIS_METRES * arcs::angle(av, bv);
+    let length = SEMI_MAJOR_AXIS_METRES * arc;
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     let (mut c, mut d) = (hi - RATIO * (hi - lo), lo + RATIO * (hi - lo));
     let (mut fc, mut fd) = (evaluate(c, work)?, evaluate(d, work)?);
@@ -174,4 +178,24 @@ pub(super) fn segment_distance(
         best = point_to_arc(p, e, f, best, work)?;
     }
     Ok(best)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_edge_that_is_nearer_than_the_best_is_measured() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for (p, a, b) in [
+            ([-36.633700366025, -23.699648016209], [-36.633710670459, -23.699655083412], [-36.633710374752, -23.699655431171]),
+            ([-63.711266123941, 43.737377774854], [-63.711267014802, 43.737403550784], [-63.711267443499, 43.737403541186]),
+            ([-67.834706475036, 24.161036387539], [-67.834714846913, 24.161024455564], [-67.834714488922, 24.16102425266]),
+            ([-32.054475044839, -23.777557335769], [-32.054488119583, -23.777545882616], [-32.05448838821, -23.77754614507]),
+        ] {
+            let nearest = point_to_arc(p, a, b, f64::INFINITY, work)?;
+            assert_eq!(point_to_arc(p, a, b, nearest + 0.01, work)?, nearest, "{p:?}");
+        }
+        Ok(())
+    }
 }

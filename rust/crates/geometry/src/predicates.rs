@@ -640,6 +640,7 @@ pub fn point_arc_distance_bounds(
     )?;
     let from = crate::arcs::direction(start);
     let to = crate::arcs::direction(end);
+    let arc = crate::arcs::angle(from, to);
     points
         .iter()
         .map(|&point| {
@@ -648,7 +649,7 @@ pub fn point_arc_distance_bounds(
             let (angle, fraction) =
                 crate::arcs::nearest_on_arc(crate::arcs::direction(point), from, to);
             Ok(ArcDistanceBounds {
-                lower: segment_distance::lower_bound(angle),
+                lower: segment_distance::lower_bound(angle, arc),
                 upper: point_distance(point, crate::trajectory::position_at(start, end, fraction)),
             })
         })

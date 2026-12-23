@@ -91,6 +91,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- After charging a visible point, a conservative latitude distance strictly past the count or byte lookahead can exclude it.
     -- Equality, invalid coordinates and non-point shapes keep their exact residual rules.
     -- A distance read seeks each shape version at its first meeting and scores each admitted piece by the geodesic distance to its nearest part.
+    -- An edge is left out of that distance only where a lower bound that counts the rounding of the edge's plane is no nearer, so a short edge is never passed over.
     -- The fetched row's geometry decides a shape: a region meets it, or lies within its distance; a box meets it where a position of it lies between the box's meridians and parallels, sides included. Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- An edge between opposite meridians passes the nearer pole, and an edge ends at its vertices exactly.
     -- Whether an edge passes a corner of the box, or its highest point a parallel, is decided exactly on the directions of the positions, so a box that only touches an edge meets it.
