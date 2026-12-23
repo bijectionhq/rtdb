@@ -275,14 +275,14 @@ theorem a_carry_keeps_each_count [DecidableEq Version] (erased : Version → Boo
       fun other held => opened other (List.mem_cons_of_mem entry held)
     unfold unerased at later ⊢
     cases kept : keepsEntry (erased entry.version) (closed entry) with
-    | true => simp only [List.filter_cons, kept, if_true, net, later]
+    | true => simp only [List.filter_cons, kept, ite_true, net, later]
     | false =>
       have other : entry.version ≠ version := by
         intro same
         have clear := opened entry (List.mem_cons_self ..) same
         rw [same, stands, clear] at kept
         exact Bool.noConfusion kept
-      simp [List.filter_cons, kept, net, other, later]
+      simp [kept, net, other, later]
 
 /-- What an activation asks for: where no run lacks the section, no read is refused. -/
 theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Version),
@@ -364,7 +364,7 @@ theorem the_chosen_serves (cut : Nat) : ∀ (routers : List (Option Nat)) (held 
     cases takes : takesOver held offered cut with
     | false => simp only [takes] at is; exact start at_ is
     | true =>
-      simp only [takes, if_true] at is
+      simp only [takes, ite_true] at is
       subst is
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp takes).1
 
@@ -415,12 +415,12 @@ def lacking (generation : Nat) : List (Run Version) → Nat
 theorem none_lacks {generation : Nat} : ∀ {runs : List (Run Version)}, lacking generation runs = 0 →
     ∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing
   | [], _, _, held => nomatch held
-  | first :: rest, none, run, held => by
-    unfold lacking at none
+  | first :: rest, zero, run, held => by
+    unfold lacking at zero
     rcases List.mem_cons.mp held with here | later
     · subst here
       intro is
-      simp only [is, if_true] at none
+      simp only [is, ite_true] at zero
       omega
     · exact none_lacks (by omega) run later
 

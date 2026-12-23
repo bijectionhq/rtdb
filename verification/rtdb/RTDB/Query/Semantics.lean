@@ -1750,7 +1750,7 @@ theorem apply_singleton_outer_join (on : ρ → β → Truth) (correlated : α �
     show ((matchFor (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (a, p) r).map fun b => ((a, p), b)) ++
         leftJoin (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (cross l [p]) r =
       (((matchFor on p (r.filter fun b => admits (correlated a b))).map fun b => (p, b)) ++ []).map
-          (fun y => ((a, y.1), y.2)) ++
+          (fun (y : ρ × Option β) => ((a, y.1), y.2)) ++
         l.flatMap fun a => (leftJoin on [p] (r.filter fun b => admits (correlated a b))).map fun y => ((a, y.1), y.2)
     rw [apply_singleton_outer_join on correlated p r l, matches_under_correlation on correlated a p r, List.append_nil, List.map_map]
     try rfl

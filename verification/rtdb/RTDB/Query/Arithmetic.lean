@@ -214,14 +214,14 @@ def AgainstHalf (o : Ordering) (rest divisor : Int) : Prop :=
 /-- The chosen integer is at most half a unit from the number `whole + rest / divisor`. -/
 theorem the_chosen_integer_is_nearest (whole rest divisor : Int) (o : Ordering) (tie : Tie) (odd : Bool)
     (low : 0 ≤ rest) (high : rest < divisor) (against : AgainstHalf o rest divisor) :
-    let chosen := whole + (if takesNext o tie odd = true then 1 else 0)
+    let chosen := whole + (if takesNext o tie odd = true then 1 else 0);
     -divisor ≤ 2 * (chosen * divisor - (whole * divisor + rest)) ∧
       2 * (chosen * divisor - (whole * divisor + rest)) ≤ divisor := by
   intro chosen
   by_cases up : takesNext o tie odd = true
   · have value : chosen = whole + 1 := by
       show whole + _ = whole + 1
-      rw [if_pos up]
+      simp [up]
     have enough : divisor ≤ 2 * rest := by
       rcases against with ⟨rfl, _⟩ | ⟨_, half⟩ | ⟨_, half⟩
       · simp [takesNext] at up
@@ -232,7 +232,7 @@ theorem the_chosen_integer_is_nearest (whole rest divisor : Int) (o : Ordering) 
     omega
   · have value : chosen = whole := by
       show whole + _ = whole
-      rw [if_neg up, Int.add_zero]
+      simp [up]
     have enough : 2 * rest ≤ divisor := by
       rcases against with ⟨_, half⟩ | ⟨_, half⟩ | ⟨rfl, _⟩
       · omega
@@ -246,9 +246,9 @@ theorem the_chosen_integer_is_nearest (whole rest divisor : Int) (o : Ordering) 
 theorem a_tie_goes_to_the_even_integer (whole : Int) :
     (whole + (if takesNext .eq .even (decide (whole % 2 = 1)) = true then 1 else 0)) % 2 = 0 := by
   by_cases odd : whole % 2 = 1
-  · rw [if_pos (show takesNext .eq .even (decide (whole % 2 = 1)) = true from decide_eq_true odd)]
+  · simp [takesNext, odd]
     omega
-  · rw [if_neg (show ¬ takesNext .eq .even (decide (whole % 2 = 1)) = true from fun h => odd (of_decide_eq_true h))]
+  · simp [takesNext, odd]
     omega
 
 #print axioms the_chosen_integer_is_nearest

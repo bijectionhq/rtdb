@@ -1183,11 +1183,11 @@ theorem relabel_joined (equations : List (Nat × Nat)) (labels : Nat → Int)
   unfold relabel at same
   by_cases hi : labels i = labels b <;> by_cases hj : labels j = labels b
   · exact sound i j (hi.trans hj.symm)
-  · rw [if_pos hi, if_neg hj] at same
+  · simp only [hi, hj, ↓reduceIte] at same
     exact (sound i b hi).trans ((Joined.equation given).symm.trans (sound a j same))
-  · rw [if_neg hi, if_pos hj] at same
+  · simp only [hi, hj, ↓reduceIte] at same
     exact (sound i a same).trans ((Joined.equation given).trans (sound j b hj).symm)
-  · rw [if_neg hi, if_neg hj] at same
+  · simp only [hi, hj, ↓reduceIte] at same
     exact sound i j same
 
 section Constants

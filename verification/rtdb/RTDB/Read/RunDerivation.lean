@@ -167,7 +167,7 @@ theorem the_owned_and_the_waiting_are_the_run {Event Piece : Type} [DecidableEq 
     unfold unclaimed at ends
     cases claim : claims (decide (piece event ∈ run.map piece)) (decide (piece event ∈ waits.map piece))
         (decide (event ∈ waits)) with
-    | refused => simp [claim] at ends
+    | refused => simp only [claim] at ends; cases ends
     | elsewhere =>
       simp only [claim] at ends
       have out : event ∉ run := fun held =>

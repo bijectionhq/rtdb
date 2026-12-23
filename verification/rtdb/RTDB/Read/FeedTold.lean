@@ -577,7 +577,7 @@ theorem an_event_is_told_iff_some_instant_is {I : Type} {S : V → Bool} {whole 
         exact ⟨first, mem, by simp only [told, after, enters, ite_true, Told.speaks]⟩
       · intro _
         simp only [toldOver, after, enters, ite_true, Told.speaks]
-    · simpa only [toldOver, told, after, enters, ite_false] using ended
+    · simpa [toldOver, told, after, enters] using ended
 
 /-- Control: a definition hides the only row, and no event of a row says so. -/
 theorem a_silent_definition_moves_an_answer :
