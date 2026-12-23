@@ -316,7 +316,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
     if rows == 0 { return Err(outside_source()); }
     let nonempty = sources.iter().filter(|source| source.len != 0);
     let count = nonempty.clone().count();
-    let mut expansion = None;
+    let mut expansion: Option<RowExpansion> = None;
     let bytes = width.checked_mul(size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bytes)?;
     let lease = crate::sole(&mut reservation)?;

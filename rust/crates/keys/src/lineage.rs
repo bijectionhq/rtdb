@@ -109,7 +109,7 @@ impl LineageKeys {
     }
 
     /// The key of the lineage `secret` reads, derived once when a database opens.
-    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
+    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&*secret.lineage_secret().await?) }
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids::new(self.0.ids.clone(), table.clone()) }
 
