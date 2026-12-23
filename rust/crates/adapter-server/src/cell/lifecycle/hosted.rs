@@ -73,7 +73,7 @@ fn caller_proof(capability: Option<&AdmittedCapability>, creator: Option<&Tenant
 /// one that did not answer has done.
 fn placement_refusal(error: &Anomaly) -> Reason {
     match refusal(error) {
-        Reason::Forbidden(_) | Reason::Unauthorized(_) if error.prior_use_unknown() => unavailable(),
+        Reason::Forbidden(_) | Reason::Unauthorized(_) | Reason::NoBirthPool(_) if error.prior_use_unknown() => unavailable(),
         reason => reason,
     }
 }

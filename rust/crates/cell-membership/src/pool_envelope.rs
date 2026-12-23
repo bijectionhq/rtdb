@@ -27,6 +27,11 @@ pub enum PlacementCapacity {
 }
 
 impl PoolHeadroom {
+    /// Whether a fresh view holds a live node that is not draining, however full the pool is.
+    fn has_placeable_node(&self, now: Millis) -> bool {
+        now < self.refresh_by_millis && self.live_nodes > self.draining_nodes
+    }
+
     fn placement_capacity(&self, now: Millis) -> PlacementCapacity {
         if now >= self.refresh_by_millis { return PlacementCapacity::Unknown; }
         let CensusCoverage::Enumerated(unreadable) = self.coverage else { return PlacementCapacity::Unknown; };
@@ -45,6 +50,10 @@ impl PoolHeadroom {
 impl Membership {
     pub fn placement_capacity(&self, pool: &Pool, now: Millis) -> PlacementCapacity {
         self.pool(pool).map_or(PlacementCapacity::Unknown, |view| view.headroom(now).placement_capacity(now))
+    }
+
+    pub fn has_placeable_node(&self, pool: &Pool, now: Millis) -> bool {
+        self.pool(pool).is_some_and(|view| view.headroom(now).has_placeable_node(now))
     }
 }
 
@@ -209,6 +218,9 @@ mod tests {
         assert_eq!(share(2.0, now).placement_capacity(now), Unknown);
         assert_eq!(share(0.5, now + 1).placement_capacity(now), Insufficient);
         assert_eq!(share(0.75, now + 1).placement_capacity(now), Available(0.75));
+        assert!(share(0.0, now + 1).has_placeable_node(now), "a full pool has nodes");
+        assert!(!share(0.0, now).has_placeable_node(now));
+        assert!(!PoolHeadroom { draining_nodes: 4, ..share(0.0, now + 1) }.has_placeable_node(now));
         let partial = PoolHeadroom { coverage: CensusCoverage::Enumerated(2), ..share(0.75, now + 1) };
         assert_eq!(partial.placement_capacity(now), Unknown);
         let covered_bound = PoolHeadroom { free_node_capacity: 1.0, ..partial };

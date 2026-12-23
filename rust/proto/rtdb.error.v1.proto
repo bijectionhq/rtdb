@@ -261,6 +261,11 @@ enum ErrorKind {
   // The writer decided the request, and its own check then refused the record of the decision, before any append. Nothing was
   // written. The request is not at fault: it is a defect of the server, which reports it as an incident.
   ERROR_KIND_FAULT_UNRECORDABLE_DECISION = 200;
+  // An earlier attempt of this caller reserved its birth in a pool that the grant it shows now does not cover. The birth may
+  // stand. The caller repeats the same request with a grant that covers the pool of that attempt.
+  ERROR_KIND_CONFLICT_BIRTH_POOL_UNCOVERED = 201;
+  // No pool that the caller's grant covers can take a new database now. Nothing was recorded.
+  ERROR_KIND_BUSY_NO_BIRTH_POOL = 202;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

@@ -113,6 +113,16 @@ An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expir
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
 
+=== A chain that is limited to pools places databases only there
+
+Control put the database of a Create or an Attach into any open pool of its class, also where the pool ceiling of the caller's chain did not cover that pool.
+Now it chooses only among the covered pools.
+If none of them can take the database, the answer is the new refusal `no_birth_pool` with `EFFECT_NOT_APPLIED` (gRPC `UNAVAILABLE`), where an earlier release said `unavailable` with `EFFECT_MAY_HAVE_APPLIED`. Send the request again later.
+A repeat whose chain does not cover the pool of the earlier attempt gets the new refusal `birth_pool_uncovered` with `EFFECT_MAY_HAVE_APPLIED` (gRPC `FAILED_PRECONDITION`). Repeat it under the same key with a chain that covers that pool.
+An Attach needs a chain that covers the pool where the fork was prepared.
+`PoolClosed` for a Create or an Attach now carries `EFFECT_MAY_HAVE_APPLIED`, because an earlier attempt can have borne the database before the pool closed.
+A client of an earlier build reads the two new kinds as an internal fault, and the two new refusals as a refusal without a reason.
+
 === Units to erase again
 
 A purge receipt that an earlier build issued for an erase by unit proves nothing about these rows with the unit, which could still be stored:

@@ -428,6 +428,9 @@ impl AdmittedCapability {
         self.leaf.coverage.admits(AccessTarget::Database { id, birth_key, labels: &crate::capability::LabelCoverage::All })
     }
 
+    /// The pools that this capability covers. The leaf is the narrowest link of its chain.
+    pub fn pool_ceiling(&self) -> &crate::capability::PoolCeiling { &self.leaf.pool_ceiling }
+
     /// Whether the leaf can cover the database `id` under some birth key. An id is never used again, so this is all that can
     /// be compared once disposal has deleted the birth record.
     pub fn may_cover_database(&self, id: [u8; 16]) -> bool {

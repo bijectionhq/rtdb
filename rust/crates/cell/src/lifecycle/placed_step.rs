@@ -1,4 +1,5 @@
-//! Whether the chain that a node brought with a birth or an attach admits that order. Verus area `placed_caller`.
+//! Whether the chain that a node brought with a birth or an attach admits that order, and which pools the order may use. Verus
+//! area `placed_caller`.
 
 #![allow(unexpected_cfgs)]
 
@@ -54,4 +55,35 @@ pub fn placed_step(shown: Shown) -> PlacedStep {
         return PlacedStep::AnotherCaller;
     }
     if shown.ordered && shown.database && shown.name && shown.audience { PlacedStep::Admitted } else { PlacedStep::NotGranted }
+}
+
+/// What the membership of a pool says of its room.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Room {
+    Free,
+    /// It has a live node that is not draining, and not enough free capacity.
+    Full,
+    NoNode,
+}
+
+/// Whether Control may put the database of an order into a pool. `covered`: the pool ceiling of the caller's chain admits it.
+/// `holds_range`: the database is a range of its parent that was forked in this very pool, the only one that the chain covers.
+/// Its data is there already, so the attach adds none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (covered && (room is Free || (room is Full && holds_range))),
+))]
+pub fn may_bear(covered: bool, room: Room, holds_range: bool) -> bool {
+    covered && match room {
+        Room::Free => true,
+        Room::Full => holds_range,
+        Room::NoNode => false,
+    }
+}
+
+/// Whether a repeat of an order goes on in the pool that an earlier attempt of it reserved. `recorded`: that attempt took effect,
+/// and the repeat only answers it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (recorded || covered)))]
+pub fn goes_on(recorded: bool, covered: bool) -> bool {
+    recorded || covered
 }

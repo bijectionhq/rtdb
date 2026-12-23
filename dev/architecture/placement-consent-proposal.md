@@ -27,7 +27,7 @@ The client signs one COSE_Sign1 statement with the key that its chain names, und
 
 The request carries it with the SubjectPublicKeyInfo of the key.
 Control opens it against the order that the node brought, and admits the chain for the key that signed.
-It names no pool, because Control chooses the pool.
+It names no pool, because Control chooses the pool among those that the chain covers.
 
 ## Retry and clock
 

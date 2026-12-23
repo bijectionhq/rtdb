@@ -468,6 +468,7 @@ message Refusal {
   // whatever its reason, is MAY_HAVE_APPLIED: resolve it by retrying the same request under the same key and principal.
   // For Create and Attach a refusal of the caller (Unauthorized, Forbidden) is
   // MAY_HAVE_APPLIED too: the caller can have lost its right after an earlier attempt took effect.
+  // So is PoolClosed there: the pool can have closed after an earlier attempt took effect.
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
@@ -816,6 +817,14 @@ message Refusal {
     // append. Nothing was written, and no earlier attempt under the key had been decided. The request is not at fault: it is a
     // defect of the server, which reports it as an incident. The same request is refused again while the database stays as it is.
     Empty unrecordable_decision = 171;
+    // MAY_HAVE_APPLIED: an earlier attempt at this Create or Attach reserved a pool that the caller's chain does not cover.
+    // The database may exist there. RTDB chooses no other pool and names none. Send the same request under the same key with
+    // a chain whose pool ceiling covers the pool of the earlier attempt. Told only to the caller of that attempt.
+    Empty birth_pool_uncovered = 172;
+    // NOT_APPLIED: no pool that the caller's chain covers can take the database of this Create or Attach now, and nothing was
+    // recorded. The cause is not told: a covered pool can be unknown, closed, full, without a node, or of another class. The
+    // same request can succeed later.
+    Empty no_birth_pool = 173;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

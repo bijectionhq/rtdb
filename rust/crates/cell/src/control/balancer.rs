@@ -368,11 +368,10 @@ impl ControlPlane {
             loop {
                 let snapshot = records.route_snapshot(cell, pool, cursor, 128).await?;
                 for route in snapshot.routes {
-                    let to = match self.choose_pool(class, route.database, Some(&domain), Some(pool)).await {
-                        Ok(to) => to,
-                        Err(error) if error.code == rtdb_cell_records::errors::NO_NODE => break,
-                        Err(error) => return Err(error),
+                    let wanted = PoolWanted {
+                        class, domain: Some(&domain), cover: &PoolCeiling::CellWide, exclude: Some(pool), holds_range: None,
                     };
+                    let Some(to) = self.choose_pool(&wanted, route.database).await? else { break };
                     if let Some(work) = self.plan_move(route, to).await? {
                         return Ok(Some(work));
                     }

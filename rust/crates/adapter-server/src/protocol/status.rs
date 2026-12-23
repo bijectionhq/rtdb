@@ -54,17 +54,18 @@ impl RefusalVerbExt for Refusal {
 /// so an earlier attempt under it may have applied. An ended Submit basis leaves the key unresolved at any boundary.
 /// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
 /// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
-/// A birth refused for its caller is [`RefusalEffect::MayHaveApplied`] at any boundary: the caller can have lost its right
+/// A birth refused for its caller or for its pool is [`RefusalEffect::MayHaveApplied`] at any boundary: either can have changed
 /// after an earlier attempt bore the database, and the refusal is the same whether it did or not.
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
     let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
     let unknown = outcome_unknown(reason);
-    told_of(effect::write_behind(ended_submit, verb.bears() && refuses_the_caller(reason), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+    told_of(effect::write_behind(ended_submit, verb.bears() && leaves_a_birth_open(reason), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
 }
 
-/// Whether `reason` speaks of the caller and its grant alone. An account that needs a chain has ordered no birth before.
-fn refuses_the_caller(reason: &Reason) -> bool {
-    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_))
+/// Whether `reason`, for a Create or an Attach, says nothing of an earlier attempt: it speaks of the caller and its grant, or of
+/// a pool that closed or left the grant since. An account that needs a chain has ordered no birth before.
+fn leaves_a_birth_open(reason: &Reason) -> bool {
+    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::PoolClosed(_) | Reason::BirthPoolUncovered(_))
 }
 
 /// What a refusal tells its client of a write that stands at `write`. [`WriteState::effect`] decides it for every surface.
@@ -138,7 +139,7 @@ fn class(reason: &Reason) -> Class {
         Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
             Class::Absent,
         Reason::Withdrawn(_) => Class::Withdrawn,
-        Reason::FencesUnenrolled(_) | Reason::Busy(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
+        Reason::FencesUnenrolled(_) | Reason::Busy(_) | Reason::NoBirthPool(_) | Reason::Unindexed(_) | Reason::IncompleteHistory(_)
         | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
             Class::NotYet,
         Reason::Fenced(Fenced { fence: Some(_), .. })
@@ -157,7 +158,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
         | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
         | Reason::ForkNeverAdmitted(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
-        | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_)
+        | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
         | Reason::RestoreGivenUp(_) | Reason::PoolHeadReplayHistoryLoss(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::Erased(_)
         | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
@@ -363,10 +364,10 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
     }
 }
 
-/// `status`, unsettled where it refuses the caller of a birth. Every other status stays as it is.
+/// `status`, unsettled where its reason leaves an earlier attempt at a birth open. Every other status stays as it is.
 pub(crate) fn birth_status(verb: Option<Verb>, status: Status) -> Status {
     let refused = decode_status_refusal(&status).and_then(|refusal| refusal.reason);
-    if verb.is_some_and(Verb::bears) && refused.as_ref().is_some_and(refuses_the_caller) {
+    if verb.is_some_and(Verb::bears) && refused.as_ref().is_some_and(leaves_a_birth_open) {
         unsettled_write_status(status)
     } else {
         status

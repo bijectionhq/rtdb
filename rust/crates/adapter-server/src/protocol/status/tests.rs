@@ -218,6 +218,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ForkDiscardSelected(Empty {}),
         Reason::ForkIdSpent(Empty {}),
         Reason::BirthEndedUnborn(Empty {}),
+        Reason::BirthPoolUncovered(Empty {}),
+        Reason::NoBirthPool(Empty {}),
         Reason::LifecycleCapabilityRequired(Empty {}),
         Reason::UnrecordableDecision(Empty {}),
         Reason::RestoreGivenUp(Empty {}),
@@ -413,7 +415,8 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
             assert_eq!(pre.reason.as_ref(), Some(reason));
             // Nothing compared the key's receipt, so no reason settles an earlier attempt under it.
-            let untold = verb.bears() && matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_));
+            let untold = verb.bears() && matches!(reason,
+                Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::PoolClosed(_) | Reason::BirthPoolUncovered(_));
             assert_eq!(pre.effect(), if verb.is_keyed_write() || untold { Effect::MayHaveApplied } else { Effect::NotApplied });
             assert_eq!(pre.appended_nothing, verb.is_keyed_write());
 

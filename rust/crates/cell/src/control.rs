@@ -25,6 +25,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
+use rtdb_trust::capability::PoolCeiling;
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
@@ -41,7 +42,8 @@ use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::key_holder::KeyCaller;
-use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder};
+use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder, covers_only, covers_pool, uncovered};
+use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
@@ -288,6 +290,33 @@ impl ControlDispatcher {
     }
 }
 
+/// What the pool for a birth, an attach or a move has to be.
+struct PoolWanted<'a> {
+    class: &'a PoolClass,
+    domain: Option<&'a PoolDomainRecord>,
+    /// The pools that the caller's chain covers.
+    cover: &'a PoolCeiling,
+    exclude: Option<&'a Pool>,
+    /// The pool that holds the data already, because the database is a range that was forked there. It takes the attach without
+    /// headroom: its parent can be closed to writes, and nobody can write the range before the fork serves.
+    holds_range: Option<&'a Pool>,
+}
+
+/// Whether `birth` is the signed birth of `child` as a filtered fork.
+fn signs_range(child: Db, birth: &[u8]) -> bool {
+    rtdb_log::sealed_frame::SealedBirth::decode(birth)
+        .and_then(|birth| birth.forked(&rtdb_history::frame_facts::AlignedFacts))
+        .is_ok_and(|fork| fork.is_some_and(|fork| {
+            fork.child().0 == child.0.into_bytes() && fork.branch().is_some_and(|point| point.filter.is_some())
+        }))
+}
+
+/// The refusal where no covered pool can take `db`. It names no pool and no cause.
+fn no_birth_pool(db: Db) -> Anomaly {
+    tracing::info!(database = %db, "No pool that the caller's chain covers can take the database now");
+    Anomaly::from_code(rtdb_cell_records::errors::NO_BIRTH_POOL, "No pool that the capability covers can take the database now")
+}
+
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
 pub struct ControlPlane {
     control: RouteControl,
@@ -309,17 +338,18 @@ pub struct ControlPlane {
 }
 
 impl ControlPlane {
-    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&PoolDomainRecord>, exclude: Option<&Pool>) -> Result<Pool> {
+    /// The open pool that takes the database `db`, or `None` where no pool of `wanted` can. The answer does not say why.
+    async fn choose_pool(&self, wanted: &PoolWanted<'_>, db: Db) -> Result<Option<Pool>> {
         let records = self.desk.records();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let mut open = Vec::new();
         for (pool, _) in self.membership().pool_views() {
-            if exclude == Some(&pool) { continue; }
-            if !matches!(self.membership().placement_capacity(&pool, now), PlacementCapacity::Available(_)) { continue; }
-            if records.pool_class(&pool).await?.as_ref() != Some(desired) {
+            if wanted.exclude == Some(&pool) { continue; }
+            if self.placement_weight(wanted, &pool, now).is_none() { continue; }
+            if records.pool_class(&pool).await?.as_ref() != Some(wanted.class) {
                 continue;
             }
-            if let Some(domain) = domain
+            if let Some(domain) = wanted.domain
                 && records.pool_domain(&pool).await?.as_ref() != Some(domain)
             {
                 continue;
@@ -332,12 +362,50 @@ impl ControlPlane {
         }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let candidates = open.into_iter().filter_map(|pool| {
-            let PlacementCapacity::Available(weight) = self.membership().placement_capacity(&pool, now) else { return None; };
+            let weight = self.placement_weight(wanted, &pool, now)?;
             Some((pool, weight))
         }).collect();
-        placement_pool(db, candidates).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, format!("No open pool of class {} has headroom", desired.as_str()))
+        Ok(placement_pool(db, candidates))
+    }
+
+    /// The weight of `pool` for a database of `wanted`, by the membership that is known now. `None` where the pool may not
+    /// take it ([`may_bear`]).
+    fn placement_weight(&self, wanted: &PoolWanted<'_>, pool: &Pool, now: i64) -> Option<f64> {
+        let (room, weight) = match self.membership().placement_capacity(pool, now) {
+            PlacementCapacity::Available(free) => (Room::Free, free),
+            PlacementCapacity::Insufficient | PlacementCapacity::Unknown => {
+                (if self.membership().has_placeable_node(pool, now) { Room::Full } else { Room::NoNode }, 1.0)
+            }
+        };
+        may_bear(covers_pool(wanted.cover, pool), room, wanted.holds_range == Some(pool)).then_some(weight)
+    }
+
+    /// Whether the prepared fork `child` is a range of its parent, by the signed birth in the receipt of its reservation.
+    async fn is_range_fork(&self, pool: &Pool, child: Db, reservation: &ReceiptKey) -> Result<bool> {
+        let records = self.desk.records();
+        let forked = records.receipts().read(&records.receipt_key(pool, reservation)?).await?.and_then(|receipt| receipt.value.outcome);
+        Ok(match forked {
+            Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child => signs_range(child, &birth_bytes),
+            _ => false,
         })
+    }
+
+    /// The pool for the attach of `child`, which was prepared in `prepared` and is claimed by no attach yet. The fork stays in
+    /// `prepared` where its placement closes before the attach has ended, so the chain has to cover that pool too.
+    async fn choose_attach_pool(&self, prepared: &Pool, child: Db, reservation: &ReceiptKey, cover: &PoolCeiling) -> Result<Pool> {
+        if !covers_pool(cover, prepared) { return Err(no_birth_pool(child)); }
+        let records = self.desk.records();
+        let class = records.pool_class(prepared).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
+        })?;
+        let domain = records.pool_domain(prepared).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The fork's preparation pool has no storage domain")
+        })?;
+        let holds_range = covers_only(cover, prepared) && self.is_range_fork(prepared, child, reservation).await?;
+        let wanted = PoolWanted {
+            class: &class, domain: Some(&domain), cover, exclude: None, holds_range: holds_range.then_some(prepared),
+        };
+        self.choose_pool(&wanted, child).await?.ok_or_else(|| no_birth_pool(child))
     }
 
     async fn create_placed(
@@ -353,14 +421,21 @@ impl ControlPlane {
         }
         request.ceilings.require_within(&request.audience)?;
         let placed = PlacedOrder::Create { database: db, feed_key: &request.feed_key, name: &request.name };
-        self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;
+        let cover = self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;
         let canonical = serde_json::to_vec(&request)
             .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         self.desk.refuse_ended_unborn(db, &owner, &fingerprint).await?;
         if records.named(cell, db).await?.is_none() {
-            let pool = self.choose_pool(&request.pool_class, db, None, None).await?;
+            let wanted = PoolWanted { class: &request.pool_class, domain: None, cover: &cover, exclude: None, holds_range: None };
+            let Some(pool) = self.choose_pool(&wanted, db).await? else {
+                // Disposal keeps the end of a database whose birth record is gone. Its birth did take effect.
+                return Err(match records.ended(cell, db).await? {
+                    Some(_) => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "The database id belongs to an ended database"),
+                    None => no_birth_pool(db),
+                });
+            };
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
             rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
@@ -392,8 +467,10 @@ impl ControlPlane {
             .map_or(i64::MIN, |record| record.value);
         rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
+            let route = records.read_route(cell, db).await?;
+            if !goes_on(route.is_some(), covers_pool(&cover, &pool)) { return Err(uncovered()); }
             // The birth finished under an earlier key and the database has moved since. Its old pool has nothing to finish.
-            if let Some(route) = records.read_route(cell, db).await? && route.value.pool != pool {
+            if let Some(route) = route && route.value.pool != pool {
                 return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0));
             }
             records.require_open_route_pool(cell, &pool).await?;
@@ -422,34 +499,40 @@ impl ControlPlane {
         use rtdb_cell_records::records::ForkDisposition;
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let (audience, copy) = match request.audience {
+        let (audience, copy, cover) = match request.audience {
             PlacedAttachAudience::Inherited { audience, proof } => {
                 let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
-                self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
-                (audience, None)
+                let cover = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
+                (audience, None, cover)
             }
             PlacedAttachAudience::Fresh { audience, proof } => {
                 let permit = self.desk.copy_export(
                     request.child, request.name.as_ref(), &request.reservation, &audience, &request.ceilings, proof,
                     &self.wall, self.dialer.monotonic(), &self.grant_roots, &self.proof_clock,
                 ).await?;
-                (audience, Some(permit))
+                let cover = permit.pools().clone();
+                (audience, Some(permit), cover)
             }
         };
         let pool = records.named(cell, request.child).await?
             .and_then(|birth| birth.value.fork_reservation_pool)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
         let placement = match records.fork_disposition(&pool, request.child).await?.map(|record| record.value) {
-            Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. }) => binding.placement,
-            _ => {
-                let class = records.pool_class(&pool).await?.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "The fork's preparation pool has no class")
-                })?;
-                let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "The fork's preparation pool has no storage domain")
-                })?;
-                self.choose_pool(&class, request.child, Some(&domain), None).await?
+            Some(ForkDisposition::Attached { binding, .. }) => binding.placement,
+            Some(ForkDisposition::Claimed { binding } | ForkDisposition::Attaching { binding }) => {
+                // Told to the caller of that attach alone. The claim refuses every other one.
+                let published = records.read_route(cell, request.child).await?.is_some();
+                if binding.owner == request.reservation
+                    && !goes_on(published, covers_pool(&cover, &binding.placement) && covers_pool(&cover, &pool))
+                {
+                    return Err(uncovered());
+                }
+                binding.placement
             }
+            // The claim answers how the reservation ended.
+            Some(ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. }
+                | ForkDisposition::Discarded { .. }) => pool.clone(),
+            None => self.choose_attach_pool(&pool, request.child, &request.reservation, &cover).await?,
         };
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,

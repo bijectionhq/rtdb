@@ -6,10 +6,10 @@ use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_cell_records::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, Pool}, standing::ReceiptKey,
 };
-use rtdb_domain::{admission::PermitOrigin, names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use rtdb_store::register::NodeId;
 use rtdb_trust::{
-    access::AccessVerb, actor::{self, Purpose}, capability::{Chain, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
+    access::AccessVerb, actor::{self, Purpose}, capability::{Chain, PoolCeiling, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -80,10 +80,10 @@ impl LifecycleDesk {
     }
 
     /// Refuses an order that the relayed chain does not admit under the current roots: an expired chain, one of another
-    /// cell or pool, and one whose caller, database or name is not the order's.
+    /// cell or pool, and one whose caller, database or name is not the order's. It answers the pools that the chain covers.
     pub(crate) async fn require_placed_caller(
         &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof, judge: ChainJudge<'_>,
-    ) -> Result<()> {
+    ) -> Result<PoolCeiling> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
         let capability = judge.admit(&proof.signed_chain, proof.subject_key).await?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
@@ -112,7 +112,8 @@ impl LifecycleDesk {
             PlacedStep::Admitted => {}
             PlacedStep::AnotherCaller | PlacedStep::NotGranted => return Err(not_admitted()),
         }
-        self.require_unrevoked(&capability, &proof.actor, assigned, judge.wall).await
+        self.require_unrevoked(&capability, &proof.actor, assigned, judge.wall).await?;
+        Ok(capability.pool_ceiling().clone())
     }
 
     /// Whether the grant covers the parent that the prepared `child` records.
@@ -127,6 +128,25 @@ impl LifecycleDesk {
             None => capability.may_cover_database(parent),
         })
     }
+}
+
+/// Whether `ceiling` covers `pool`. A pool whose name no ceiling can list is covered by a cell-wide one alone.
+pub(crate) fn covers_pool(ceiling: &PoolCeiling, pool: &Pool) -> bool {
+    match PoolName::try_from(pool.as_str().to_owned()) {
+        Ok(pool) => ceiling.admits(&pool),
+        Err(_) => matches!(ceiling, PoolCeiling::CellWide),
+    }
+}
+
+/// Whether `pool` is the only one that `ceiling` covers.
+pub(crate) fn covers_only(ceiling: &PoolCeiling, pool: &Pool) -> bool {
+    PoolName::try_from(pool.as_str().to_owned()).is_ok_and(|pool| *ceiling == PoolCeiling::only(pool))
+}
+
+/// The refusal of a repeat whose chain does not cover the pool of the earlier attempt. That attempt can have taken effect.
+pub(crate) fn uncovered() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::BIRTH_POOL_UNCOVERED,
+        "The capability does not cover the pool of the earlier attempt; repeat the request with one that does").with_prior_use_unknown()
 }
 
 fn not_admitted() -> Anomaly {

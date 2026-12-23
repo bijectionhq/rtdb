@@ -2327,13 +2327,22 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- CreateInstallation has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
     -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
+    -- It chooses only among the pools that the pool ceiling of the caller's chain covers. The chosen pool is always one of them.
+    -- A ceiling may list closed and unknown pools. A ceiling of one pool gets exactly that pool.
+    -- If no covered pool can take the database, the order is refused NoBirthPool with NOT_APPLIED. Nothing is recorded, and neither a pool nor a cause is told.
+    -- The ceiling is no part of the request's identity. A repeat under the same retry key can bring another one.
+    -- A repeat of a birth that took effect is answered under any ceiling.
+    -- A repeat of a birth that is only reserved goes on in its reserved pool, and only if the ceiling covers it. Otherwise it is refused BirthPoolUncovered with MAY_HAVE_APPLIED, and no other pool is chosen. Only the caller of that birth is told.
+    -- An Attach needs a ceiling over the pool where the fork was prepared, because the fork stays there if its placement closes. A claimed placement must be covered too.
+    -- A range that was forked in the only covered pool is attached there without headroom, because its data is there already. The signed birth in the receipt of its reservation proves that it is a range. A closed pool, one without a live node, and every other reason still refuse it.
+    -- Open: no record of RTDB says at that time that the parent takes no more writes, so the exception does not require it.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.
     -- The holding node publishes the cold head with a create-only birth.
     -- A first claim refuses an occupying head.
     -- A retry reopens the head after the create-only write reports occupation.
     -- The caller that reserved a birth continues it with the same request under every later retry key. It is dispatched as a retry and never as a first claim.
-    -- A finished birth answers its outcome again, or Moved once the database left the pool of its birth. Under a later key it is refused PoolClosed while that pool is closed. An ended id is never born again.
+    -- A finished birth answers its outcome again, or Moved once the database left the pool of its birth. Under a later key it is refused PoolClosed with MAY_HAVE_APPLIED while that pool is closed. An ended id is never born again.
     -- The unbound timer ends no birth that its caller can continue. It binds the reserved name to a born database.
     -- A birth that ended before its name was bound keeps the name from nobody. The next create takes it before the disposal of the ended one.
     -- An unborn one keeps its id, name and pool for 7 days from the first request, and the timer stays armed. Then, or once its pool drains, the id is fenced for good and disposal frees the name.

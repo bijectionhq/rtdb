@@ -739,6 +739,14 @@ A hosted pool publishes the placement class from its deployment declaration.
 A client Create supplies that pool class and its planned database ID.
 Control chooses among Open pools of the class using weighted rendezvous on the ID.
 Placement admits fresh pool views with at least fifteen percent of their eligible node capacity free and uses the free capacity as the weight.
+Control chooses only among the pools that the pool ceiling of the caller's chain covers (`placed_step::may_bear`), so a chain of one pool gets that pool or nothing.
+If no covered pool can take the database, the answer is `rtdb.multi/no-birth-pool` (`NoBirthPool`, NOT_APPLIED), which names no pool and no cause. Control's own log says that it happened.
+The ceiling is no part of the request, so a repeat can bring another one.
+A finished birth is answered whatever the ceiling.
+A reserved birth goes on only where the ceiling covers its pool (`placed_step::goes_on`), and is otherwise refused `rtdb.multi/birth-pool-uncovered` (`BirthPoolUncovered`, MAY_HAVE_APPLIED). The caller then repeats the request with a chain over the pool of its earlier attempt.
+An attach needs a ceiling over the preparation pool of the fork, where the fork stays if its placement closes.
+A filtered fork whose preparation pool is the only covered one is attached there without headroom: its data is there, and its range takes no writes before it serves.
+RTDB cannot prove at the attach that the parent is closed to writes, because the terminal seal that names the split children comes after it.
 The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capability with Recover access over the cell, or over the one database to be born.
 A grant over one database names its id and its birth feed key, so the holder of the grant chooses neither.
 Its name begins with that id and a dot, as every name that such a grant binds.

@@ -38,7 +38,8 @@ pub fn grpc_code(kind: &Kind) -> Code {
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,
         Kind::Busy(BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled) => Code::Unavailable,
+            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled
+            | BusyKind::NoBirthPool) => Code::Unavailable,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
         | Kind::Route(
@@ -144,6 +145,7 @@ mod tests {
             (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt"),
             (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled"),
             (BusyKind::SpanBusy, "rtdb/span-busy"),
+            (BusyKind::NoBirthPool, "rtdb.multi/no-birth-pool"),
         ] {
             let kind = Kind::Busy(leaf);
             let status = anomaly(Anomaly::from_code(ErrorCode::new(producer_code, kind.clone()), "busy"));

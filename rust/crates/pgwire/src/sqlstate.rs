@@ -133,6 +133,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ForkDiscardSelected
             | ConflictKind::ForkIdSpent
             | ConflictKind::BirthEndedUnborn
+            | ConflictKind::BirthPoolUncovered
             | ConflictKind::RestoreGivenUp
             | ConflictKind::ReadFenceAdvanced
             | ConflictKind::LedgerOvertaken
@@ -171,7 +172,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | BusyKind::FenceRegisterRebuilt
             | BusyKind::FenceCensusUnsettled
             | BusyKind::UncertifiedCoverage
-            | BusyKind::ParkUnsettled => SqlState("55000"),
+            | BusyKind::ParkUnsettled
+            | BusyKind::NoBirthPool => SqlState("55000"),
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
@@ -306,6 +308,7 @@ mod tests {
             ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
             ConflictKind::ForkIdSpent,
             ConflictKind::BirthEndedUnborn,
+            ConflictKind::BirthPoolUncovered,
             ConflictKind::RestoreGivenUp,
             ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,

@@ -252,6 +252,9 @@ pub enum ConflictKind {
     /// The birth that this caller reserved ended before its database was born. Nothing exists under the id and nothing ever
     /// will. The caller creates under another id.
     BirthEndedUnborn,
+    /// An earlier attempt of this caller reserved its birth in a pool that the grant it shows now does not cover. The birth
+    /// may stand. The caller repeats the request with a grant that covers the pool of that attempt.
+    BirthPoolUncovered,
     /// A declared loss gave up this restore. It undid nothing and never will. The caller restores under a new key.
     RestoreGivenUp,
     /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
@@ -343,6 +346,8 @@ pub enum BusyKind {
     /// A fence census member cannot be settled yet: its directory is unreadable or its birth is in flight.
     FenceCensusUnsettled,
     SpanBusy,
+    /// No pool that the caller's grant covers can take a new database now. The answer never says why, or which pools exist.
+    NoBirthPool,
 }
 
 #[derive(Clone, Copy)]
@@ -550,6 +555,7 @@ impl Kind {
                 | ConflictKind::ForkDiscardSelected
                 | ConflictKind::ForkIdSpent
                 | ConflictKind::BirthEndedUnborn
+                | ConflictKind::BirthPoolUncovered
                 | ConflictKind::RestoreGivenUp
                 | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
@@ -602,7 +608,8 @@ impl Kind {
                 | BusyKind::FenceRegisterBehind
                 | BusyKind::FenceRegisterRebuilt
                 | BusyKind::FenceCensusUnsettled
-                | BusyKind::SpanBusy,
+                | BusyKind::SpanBusy
+                | BusyKind::NoBirthPool,
             ) => Retry::Later,
             // A positive absence is final for this key. It cannot settle an earlier write.
             Self::Unavailable(UnavailableKind::KeyMissing) => Retry::Never,

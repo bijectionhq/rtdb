@@ -397,6 +397,7 @@ mod tests {
             (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt", "55000"),
             (BusyKind::FenceCensusUnsettled, "rtdb/fence-census-unsettled", "55000"),
             (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
+            (BusyKind::NoBirthPool, "rtdb.multi/no-birth-pool", "55000"),
         ] {
             let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");
             for format in [PgType::Json, PgType::JsonLd, PgType::Transit] {

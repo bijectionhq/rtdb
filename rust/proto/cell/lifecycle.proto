@@ -29,7 +29,7 @@ import "rtdb.admission.v1.proto";
 // coverage means that the order did nothing under this key in this pool. A
 // caller that lost either is refused Forbidden before any receipt is read,
 // which says nothing about an earlier attempt. Create and Attach say so with
-// EFFECT_MAY_HAVE_APPLIED on every Unauthorized and every Forbidden, whether
+// EFFECT_MAY_HAVE_APPLIED on every Unauthorized, Forbidden and PoolClosed, whether
 // an earlier attempt took effect or not. Send the same request again with a
 // chain that admits it.
 // Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
@@ -41,7 +41,14 @@ import "rtdb.admission.v1.proto";
 // open whether an earlier attempt took effect: read the state, then order
 // again under a new key if the order is still wanted.
 
-// Create. Control chooses an Open pool of the requested pool_class.
+// Create. Control chooses an Open pool of the requested pool_class, and only
+// among the pools that the pool ceiling of the caller's chain covers. A ceiling
+// may list closed and unknown pools. If no covered pool can take the database,
+// the answer is NoBirthPool: nothing was recorded, and the cause is not told.
+// A chain with a wider or another list is still the same request. A finished
+// birth is answered whatever the list. A reserved birth goes on only under a
+// chain that covers its pool. Otherwise the answer is BirthPoolUncovered with
+// EFFECT_MAY_HAVE_APPLIED, and no other pool is chosen.
 // The selected pool seals the database's singleton birth batch under name
 // and returns its immutable signed birth evidence alongside its serving scope.
 // The first request reserves the id. The same caller continues that birth with

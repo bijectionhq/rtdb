@@ -50,6 +50,11 @@ pub const FORK_ID_SPENT: Code = Code::new("rtdb.multi/fork-id-spent", Kind::Conf
 /// The birth that the caller reserved ended unborn, so its id is spent. Only that caller is told, when it repeats its request.
 /// Anybody else is refused with [`PLANNED_ENDED`].
 pub const BIRTH_ENDED_UNBORN: Code = Code::new("rtdb.multi/birth-ended-unborn", Kind::Conflict(ConflictKind::BirthEndedUnborn));
+/// The caller's grant does not cover the pool where an earlier attempt of it reserved the birth or the attach. Only that
+/// caller is told, always with an open effect, and no pool is named.
+pub const BIRTH_POOL_UNCOVERED: Code = Code::new("rtdb.multi/birth-pool-uncovered", Kind::Conflict(ConflictKind::BirthPoolUncovered));
+/// No pool that the caller's grant covers can take the database now. It is the same answer whatever keeps the pools from it.
+pub const NO_BIRTH_POOL: Code = Code::new("rtdb.multi/no-birth-pool", Kind::Busy(BusyKind::NoBirthPool));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
 /// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.

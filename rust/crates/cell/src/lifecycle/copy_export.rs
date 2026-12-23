@@ -4,7 +4,7 @@ use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
     actor::{self, Purpose},
-    capability::{Chain, PoolRoots, RootRegisterRead},
+    capability::{Chain, PoolCeiling, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
     trust_roots::{CapabilityProofClock, TrustRootFreshness},
 };
@@ -44,6 +44,7 @@ pub(crate) struct CopyAttachPermit {
     audience: TenantSelectors,
     ceilings: ExplicitCeilings,
     source: ExportedSource,
+    pools: PoolCeiling,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
     expires_at: WallTime,
@@ -56,6 +57,9 @@ pub(crate) struct CopyAttachPermit {
 }
 
 impl CopyAttachPermit {
+    /// The pools that the caller's chain covers.
+    pub(crate) fn pools(&self) -> &PoolCeiling { &self.pools }
+
     pub(crate) fn source(
         &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors, ceilings: &ExplicitCeilings,
     ) -> Result<&ExportedSource> {
@@ -157,6 +161,7 @@ impl LifecycleDesk {
                 child, child_birth_key: prepared.feed_key, name: name.cloned(), reservation: reservation.clone(), audience: audience.clone(),
                 ceilings: ceilings.clone(),
                 source: ExportedSource { source, birth_key: binding.birth.feed_key, pool, provenance },
+                pools: capability.pool_ceiling().clone(),
                 wall: Arc::clone(wall), monotonic, expires_at: expiry, fresh_until, revocations,
                 roots, root_snapshot, current,
             })
@@ -207,7 +212,7 @@ mod tests {
         let create = || CopyAttachPermit {
             child, child_birth_key: vec![28], name: Some(name.clone()), reservation: reservation.clone(), audience: audience.clone(),
             ceilings: ExplicitCeilings::NONE,
-            source: source.clone(), wall: Arc::clone(&wall), monotonic: Arc::clone(&monotonic),
+            source: source.clone(), pools: PoolCeiling::CellWide, wall: Arc::clone(&wall), monotonic: Arc::clone(&monotonic),
             expires_at: WallTime::from_micros(wall.now().as_micros() + 1_000_000), fresh_until: monotonic.now().saturating_add(Duration::from_secs(1)),
             revocations: [[4; 32], [5; 32]], roots: GrantSource::new(registers.shared().clone(), cell.clone(), source.pool.clone()),
             root_snapshot: Arc::clone(&root_snapshot), current: Arc::clone(&current),

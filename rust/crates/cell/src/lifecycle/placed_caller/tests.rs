@@ -85,7 +85,7 @@ impl Fixture {
         }
     }
 
-    async fn judge(&self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof) -> Result<()> {
+    async fn judge(&self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof) -> Result<PoolCeiling> {
         self.desk.require_placed_caller(order, key, audience, proof, self.judge_of(&self.pool)).await
     }
 
@@ -110,7 +110,7 @@ async fn a_node_orders_a_birth_only_as_the_holder_of_a_live_chain_that_admits_it
     let name = DatabaseName::parse("orders").unwrap();
     let create = PlacedOrder::Create { database: DATABASE, feed_key: &[], name: &name };
     let live = fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 60_000_000);
-    fixture.judge(create, &order, &audience, &live).await.unwrap();
+    assert_eq!(fixture.judge(create, &order, &audience, &live).await.unwrap(), PoolCeiling::CellWide);
 
     // The receipt of another caller, another caller's name on this chain, and an audience without the caller.
     let other = [9; 32];
