@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     DataFormat, EventFile,
-    batch::{EventBatch, build_event_batch},
+    batch::{EventBatch, build_event_batch, copy_event_batch},
     event::{DeleteUnits, EventAdmission, PutText, StoredEvent, StoredOperation},
     ipc::write_file,
 };
@@ -404,6 +404,90 @@ fn a_decimal_of_any_parameters_keeps_its_whole_coefficient() {
             let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
             assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
         }
+    }
+}
+
+fn amount_batch(ty: LogicalType, value: Value) -> RecordBatch {
+    let mut event = put_event(1, 100, 1, "", None);
+    event.operation = StoredOperation::Put(StructFields::from([("amount".into(), value)]));
+    copy_event_batch(&[event], Some(StructFields::from([("amount".into(), ty)])), None).unwrap()
+}
+
+#[test]
+fn a_coefficient_that_parquet_would_cut_is_refused() {
+    for (bit_width, precision, bits) in
+        [(64_u16, 5, 32_u32), (128, 5, 32), (128, 18, 64), (128, 20, 72), (256, 1, 64), (256, 40, 136)]
+    {
+        let ty = LogicalType::Scalar(ScalarType::Decimal { precision, scale: 0, bit_width });
+        let limit = arrow_buffer::i256::from_i128(2).wrapping_pow(bits - 1);
+        for (coefficient, fits) in [
+            (limit.wrapping_sub(arrow_buffer::i256::ONE), true),
+            (limit, false),
+            (limit.wrapping_neg(), true),
+            (limit.wrapping_neg().wrapping_sub(arrow_buffer::i256::ONE), false),
+        ] {
+            let bytes = coefficient.to_be_bytes()[32 - usize::from(bit_width / 8)..].to_vec();
+            let value = Value::Decimal(DecimalValue::new(bytes, precision, 0, bit_width).unwrap());
+            for (ty, value) in [
+                (ty.clone(), value.clone()),
+                (LogicalType::list(ty.clone()), Value::list(vec![value.clone()])),
+            ] {
+                let batch = amount_batch(ty, value);
+                let written = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch));
+                assert_eq!(written.is_ok(), fits, "precision {precision} in {bit_width} bits");
+                if let Ok(bytes) = written {
+                    let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+                    assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_decimal_that_parquet_can_declare_stays_a_parquet_decimal() {
+    use parquet::basic::Type;
+    for (precision, scale, stored) in [
+        (1, 0, Type::INT64),
+        (9, 2, Type::INT32),
+        (18, 18, Type::INT64),
+        (38, 0, Type::FIXED_LEN_BYTE_ARRAY),
+    ] {
+        let value = DecimalValue::new(5_i128.to_be_bytes().to_vec(), precision, scale, 128).unwrap();
+        let ty = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: 128 });
+        let batch = amount_batch(ty, Value::Decimal(value));
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+        let schema = reader.parquet_metadata().file_metadata().schema_descr();
+        let amount = schema.columns().iter().find(|column| column.name() == "amount").unwrap();
+        assert_eq!(amount.physical_type(), stored);
+        assert_eq!((amount.type_precision(), amount.type_scale()), (precision, scale));
+    }
+}
+
+#[test]
+fn a_run_end_column_keeps_the_type_of_its_values() {
+    let decimal = DecimalValue::new(i128::MIN.to_be_bytes().to_vec(), 256, 0, 128).unwrap();
+    for value in [Value::Uri("https://bijection.dev/cold".into()), Value::Decimal(decimal)] {
+        let ty = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(value.logical_type()) };
+        let batch = amount_batch(ty, value);
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+        assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
+    }
+}
+
+#[test]
+fn a_fixed_size_list_of_width_zero_keeps_its_rows() {
+    for element in [
+        LogicalType::Scalar(ScalarType::I64),
+        LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: -2, bit_width: 128 }),
+    ] {
+        let ty = LogicalType::List { kind: ListKind::FixedSizeList(0), element: Box::new(element) };
+        let batch = amount_batch(ty, Value::FixedSizeList(Vec::new().into()));
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+        assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
     }
 }
 

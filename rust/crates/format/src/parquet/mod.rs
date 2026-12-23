@@ -3,6 +3,7 @@
 //! Historical cold `r<date>` runs graduate from Arrow IPC to Apache Parquet behind this boundary
 //! so query operators, scan mergers, and the storage sealer remain independent of file format.
 
+mod decimals;
 pub mod pages;
 mod read;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
