@@ -1130,7 +1130,7 @@ mod tests {
             (schema_cell("$data$", false, vec![]), false),
             (schema_cell("client-name", false, vec![Some(7)]), false),
         ] {
-            let id = Arc::new(UInt64Array::from(vec![u64::MAX])) as ArrayRef;
+            let id = Arc::new(UInt64Array::from(vec![7])) as ArrayRef;
             let batch = RecordBatch::try_from_iter([("id", id), ("xs", list)]).unwrap();
             let parameters = admit_ipc(&batch, &memory);
             parameters.validate_columns(&memory).unwrap();

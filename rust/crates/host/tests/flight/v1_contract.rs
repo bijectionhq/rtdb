@@ -1079,24 +1079,24 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
             ),
         ),
         (
-            Arc::new(UInt8Array::from(vec![u8::MAX])) as ArrayRef,
+            Arc::new(UInt8Array::from(vec![i8::MAX as u8])) as ArrayRef,
             DataType::Int8,
-            Value::I8(-1),
+            Value::I8(i8::MAX),
         ),
         (
-            Arc::new(UInt16Array::from(vec![u16::MAX])) as ArrayRef,
+            Arc::new(UInt16Array::from(vec![i16::MAX as u16])) as ArrayRef,
             DataType::Int16,
-            Value::I16(-1),
+            Value::I16(i16::MAX),
         ),
         (
-            Arc::new(UInt32Array::from(vec![u32::MAX])) as ArrayRef,
+            Arc::new(UInt32Array::from(vec![i32::MAX as u32])) as ArrayRef,
             DataType::Int32,
-            Value::I32(-1),
+            Value::I32(i32::MAX),
         ),
         (
-            Arc::new(UInt64Array::from(vec![u64::MAX])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![i64::MAX as u64])) as ArrayRef,
             DataType::Int64,
-            Value::I64(-1),
+            Value::I64(i64::MAX),
         ),
         (
             Arc::new(UInt64Array::from(vec![None])) as ArrayRef,
@@ -1176,8 +1176,14 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
     }
 
     let mut request = input("SELECT 10::BIGINT / $1 AS n");
-    request.params_ipc = Some(parameter(Arc::new(UInt64Array::from(vec![u64::MAX]))));
-    assert_eq!(ints(&query(&mut client, request).await.0), [-10]);
+    request.params_ipc = Some(parameter(Arc::new(UInt64Array::from(vec![5]))));
+    assert_eq!(ints(&query(&mut client, request).await.0), [2]);
+
+    let mut request = input("SELECT $1 AS n");
+    request.params_ipc = Some(parameter(Arc::new(UInt64Array::from(vec![1 << 63]))));
+    let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
+    let detail = error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange));
+    assert_eq!(detail.message, "Column 1 (\"argument\") holds 9223372036854775808, which is above the largest signed integer of 64 bits");
 
     for values in [
         Arc::new(Int64Array::from(vec![0])) as ArrayRef,
@@ -1236,25 +1242,25 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     bound.track = true;
     let parameters = |field: Field| {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])),
-            vec![Arc::new(UInt64Array::from(vec![u64::MAX]))]).unwrap();
+            vec![Arc::new(UInt64Array::from(vec![1]))]).unwrap();
         rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
     };
     let field = Field::new("id", DataType::UInt64, false);
     bound.params_ipc = Some(parameters(field.clone().with_metadata([("client".into(), "scalar".into())].into())));
     let (rows, expected) = query(&mut client, bound.clone()).await;
-    assert_eq!(ints(&rows), [10]);
+    assert_eq!(ints(&rows), [20]);
 
     bound.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
     bound.params_ipc = Some(parameters(field));
     let (rows, actual) = query(&mut client, bound.clone()).await;
-    assert_eq!(ints(&rows), [10]);
+    assert_eq!(ints(&rows), [20]);
     assert_eq!(actual.basis, expected.basis);
     assert_same_reads(&running, &actual.claim, &expected.claim).await;
     let authority = running.token_authority("rtdb");
     let evidence = authority.open_claim(&Claim::from_bytes(actual.claim.unwrap().value)).await.unwrap();
     let table = TableRef::new("public", "bound_claim_rows");
     assert_eq!(evidence.footprint.regions().unwrap(), &[ClaimRegion::Row {
-        iid: running.iids("rtdb", &table).await.of(&EntityId::Integer(-1)),
+        iid: running.iids("rtdb", &table).await.of(&EntityId::Integer(1)),
         table,
     }].into_iter().collect());
 
@@ -1285,17 +1291,17 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
         let mut list_field = Field::new("items", list.data_type().clone(), false);
         if annotate { list_field = list_field.with_metadata([("client".into(), "scalar".into())].into()); }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false), list_field])),
-            vec![Arc::new(UInt64Array::from(vec![u64::MAX])), Arc::new(list)]).unwrap();
+            vec![Arc::new(UInt64Array::from(vec![1])), Arc::new(list)]).unwrap();
         rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
     };
     request.params_ipc = Some(parameters(true));
     let (rows, expected) = query(&mut client, request.clone()).await;
-    assert_eq!(ints(&rows), [10]);
+    assert_eq!(ints(&rows), [20]);
     assert_eq!(integer(&rows[0], 1, 0), 2);
     request.source.as_mut().unwrap().at = Some(v1::At { selection: expected.basis.clone().map(Selection::Exactly) });
     request.params_ipc = Some(parameters(false));
     let (rows, actual) = query(&mut client, request).await;
-    assert_eq!(ints(&rows), [10]);
+    assert_eq!(ints(&rows), [20]);
     assert_eq!(integer(&rows[0], 1, 0), 2);
     assert_eq!(actual.basis, expected.basis);
     assert_same_reads(&running, &actual.claim, &expected.claim).await;

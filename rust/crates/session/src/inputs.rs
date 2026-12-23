@@ -10,7 +10,7 @@ use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id:
 
 fn validate_page(batch: &FundedBatch) -> Result<()> {
     let batch = batch.as_record_batch();
-    rtdb_columnar::validate_input_decimals(batch.schema_ref().fields(), batch.columns())
+    rtdb_columnar::validate_client_columns(batch.schema_ref().fields(), batch.columns())
 }
 
 /// The admitted Arrow arguments of a prepared SQL statement.
@@ -46,7 +46,7 @@ pub struct ReadableSqlArgumentSchema(ArrowArgumentTypes);
 impl ReadableSqlArgumentSchema {
     pub fn admit(schema: SchemaRef, columns: &[ArrayRef], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let types = ArrowArgumentTypes::for_readable_columns(Arc::clone(&schema), columns, memory)?;
-        rtdb_columnar::validate_input_decimals(schema.fields(), columns)?;
+        rtdb_columnar::validate_client_columns(schema.fields(), columns)?;
         Ok(Self(types))
     }
 
@@ -196,5 +196,40 @@ fn an_arrow_decimal_with_more_digits_than_its_type_is_refused_at_each_entry() {
             }
         }
         assert!(refusals(&page(vec![Some(9_999), None, Some(-9_999)], nested)).iter().all(Option::is_none));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_unsigned_arrow_value_above_the_signed_range_is_refused_at_each_entry_and_named() {
+    use arrow_array::{ListArray, RecordBatch, UInt64Array, types::UInt64Type};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let page = |value: u64, nested: bool| {
+        let ids = Arc::new(arrow_array::Int64Array::from(vec![1, 2])) as ArrayRef;
+        let count = if nested {
+            Arc::new(ListArray::from_iter_primitive::<UInt64Type, _, _>([None, Some(vec![None, Some(value)])])) as ArrayRef
+        } else {
+            Arc::new(UInt64Array::from(vec![None, Some(value)])) as ArrayRef
+        };
+        FundedBatch::admit_raw(RecordBatch::try_from_iter([("_id", ids), ("count", count)]).unwrap(), &memory).unwrap()
+    };
+    let refusals = |batch: &FundedBatch| {
+        let record = batch.as_record_batch();
+        [
+            UploadedSqlArguments::from_arrow(batch.clone(), &memory).err(),
+            ReadableSqlArgumentSchema::admit(record.schema(), record.columns(), &memory).err(),
+            IngestDocuments::from_arrow(batch, &memory).err(),
+            IngestDocuments::from_flight(batch, &memory).err(),
+        ]
+    };
+    for nested in [false, true] {
+        assert!(refusals(&page(i64::MAX as u64, nested)).iter().all(Option::is_none));
+        for refusal in refusals(&page(1 << 63, nested)) {
+            let refusal = refusal.unwrap();
+            assert_eq!(refusal.code, rtdb_columnar::errors::UNSIGNED_RANGE);
+            assert_eq!(refusal.message.as_deref().unwrap(),
+                "Column 2 (\"count\") holds 9223372036854775808, which is above the largest signed integer of 64 bits");
+        }
     }
 }

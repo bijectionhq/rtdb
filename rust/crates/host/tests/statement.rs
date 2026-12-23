@@ -611,17 +611,19 @@ async fn lateral_values_open_with_the_dependent_arguments_during_pull() {
 #[tokio::test]
 async fn unsigned_query_arguments_share_signed_scalar_and_aggregate_semantics() {
     let context = context(None, &MemoryBudget::new(1 << 27));
-    let statement = PreparedSql::prepare("SELECT $1 AS value,$1=-1 AS equal,CAST($1 AS BIGINT) AS cast_value,STR($1) AS text,$1+2 AS added", &context, PrepareOptions::default()).unwrap();
-    let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX)]).await.unwrap();
+    let statement = PreparedSql::prepare("SELECT $1 AS value,$1=9 AS equal,CAST($1 AS BIGINT) AS cast_value,STR($1) AS text,$1+2 AS added", &context, PrepareOptions::default()).unwrap();
+    let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(9)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
-    assert_eq!(row, [Value::I64(-1), Value::Bool(true), Value::I64(-1), Value::Utf8("-1".into()), Value::I64(1)]);
+    assert_eq!(row, [Value::I64(9), Value::Bool(true), Value::I64(9), Value::Utf8("9".into()), Value::I64(11)]);
     assert_eq!(cursor.runtime_schema().fields()[0].data_type, LogicalType::Scalar(ScalarType::I64));
+    let refused = statement.open_query(Arc::clone(&context), vec![Value::U64(1 << 63)]).await.err().unwrap();
+    assert_eq!(refused.code, rtdb_columnar::errors::UNSIGNED_RANGE);
     let statement = PreparedSql::prepare("SELECT SUM(v) AS sum,AVG(v) AS average,PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY v) AS discrete,PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY v) AS continuous,COUNT(DISTINCT v) AS distinct_count FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
-    let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(u64::MAX), Value::U64(1)]).await.unwrap();
+    let mut cursor = statement.open_query(Arc::clone(&context), vec![Value::U64(3), Value::U64(1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     let row = page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
-    assert_eq!(row, [Value::I64(0), Value::F64(0.0), Value::I64(-1), Value::F64(0.0), Value::I64(2)]);
+    assert_eq!(row, [Value::I64(4), Value::F64(2.0), Value::I64(1), Value::F64(2.0), Value::I64(2)]);
     let statement = PreparedSql::prepare("SELECT COUNT(DISTINCT v) AS n FROM (VALUES ($1),($2)) t(v)", &context, PrepareOptions::default()).unwrap();
     let mut cursor = statement.open_query(context, vec![Value::U64(1 << 53), Value::U64((1 << 53) + 1)]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();

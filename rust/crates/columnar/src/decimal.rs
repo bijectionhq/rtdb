@@ -10,33 +10,35 @@ use rtdb_value::decimal_arrow::decimal_parameters;
 
 /// Validates the decimal coefficients of an Arrow column, including reachable nested cells.
 pub fn validate_projected_decimals(field: &Field, array: &dyn Array) -> Result<()> {
-    fn has_decimal(data_type: &DataType) -> bool {
+    check_leaf_cells(field, array, |data_type| decimal_parameters(data_type).is_some(), &|cell| cell.validate_decimal_precision())
+}
+
+/// Applies `check` to every present leaf cell under a type that `wanted` names, in nested columns too. `check` can also
+/// meet a leaf of another type.
+pub(crate) fn check_leaf_cells(
+    field: &Field, array: &dyn Array, wanted: fn(&DataType) -> bool, check: &impl Fn(ArrowCell<'_>) -> Result<()>,
+) -> Result<()> {
+    fn holds(data_type: &DataType, wanted: fn(&DataType) -> bool) -> bool {
         match data_type {
-            DataType::Struct(fields) => fields.iter().any(|field| has_decimal(field.data_type())),
-            DataType::Union(fields, _) => fields.iter().any(|(_, field)| has_decimal(field.data_type())),
+            DataType::Struct(fields) => fields.iter().any(|field| holds(field.data_type(), wanted)),
+            DataType::Union(fields, _) => fields.iter().any(|(_, field)| holds(field.data_type(), wanted)),
             DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-            | DataType::RunEndEncoded(_, field) => has_decimal(field.data_type()),
-            _ => decimal_parameters(data_type).is_some(),
+            | DataType::RunEndEncoded(_, field) => holds(field.data_type(), wanted),
+            _ => wanted(data_type),
         }
     }
 
-    fn validate(cell: ArrowCell<'_>) -> Result<()> {
-        if !has_decimal(cell.field.data_type()) { return Ok(()); }
+    fn visit(cell: ArrowCell<'_>, wanted: fn(&DataType) -> bool, check: &impl Fn(ArrowCell<'_>) -> Result<()>) -> Result<()> {
+        if !holds(cell.field.data_type(), wanted) { return Ok(()); }
         let cell = cell.physical()?;
         if cell.is_null()? { return Ok(()); }
-        if let Some(mut children) = cell.structure() { return children.try_for_each(validate); }
-        if let Some(mut children) = cell.sequence() { return children.try_for_each(validate); }
-        cell.validate_decimal_precision()
+        if let Some(mut children) = cell.structure() { return children.try_for_each(|child| visit(child, wanted, check)); }
+        if let Some(mut children) = cell.sequence() { return children.try_for_each(|child| visit(child, wanted, check)); }
+        check(cell)
     }
 
-    if !has_decimal(field.data_type()) { return Ok(()); }
-    (0..array.len()).try_for_each(|row| validate(ArrowCell { field, array, row }))
-}
-
-/// Refuses an Arrow input column that holds a decimal of more digits than its type declares.
-/// Arrow does not check this, so every entry that takes an Arrow batch of a client for SQL calls it.
-pub fn validate_input_decimals<'a>(fields: &arrow_schema::Fields, columns: impl IntoIterator<Item = &'a arrow_array::ArrayRef>) -> Result<()> {
-    fields.iter().zip(columns).try_for_each(|(field, column)| validate_projected_decimals(field, column.as_ref()))
+    if !holds(field.data_type(), wanted) { return Ok(()); }
+    (0..array.len()).try_for_each(|row| visit(ArrowCell { field, array, row }, wanted, check))
 }
 
 impl ArrowCell<'_> {

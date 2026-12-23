@@ -172,12 +172,12 @@ async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_atta
 }
 
 #[tokio::test]
-async fn unsigned_parameter_fields_and_bits_admit_signed_query_and_dml_values() {
+async fn unsigned_parameters_and_documents_are_signed_and_refused_above_the_signed_range() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let unsigned = |value| RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("any-name", DataType::UInt64, true)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![value]))]).unwrap();
     let query = client.prepare("SELECT ? AS n", None).await;
-    for value in [Some(u64::MAX), None] {
+    for value in [Some(7), None] {
         client.upload(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }, vec![unsigned(value)]).await;
         let descriptor = FlightDescriptor::new_cmd(CommandPreparedStatementQuery { prepared_statement_handle: query.prepared_statement_handle.clone() }.as_any().encode_to_vec());
         let request = client.request(descriptor);
@@ -185,16 +185,33 @@ async fn unsigned_parameter_fields_and_bits_admit_signed_query_and_dml_values() 
         assert_eq!(info.clone().try_decode_schema().unwrap().field(0).data_type(), &DataType::UInt64);
         let rows = client.redeem(&info).await;
         assert_eq!(rows[0].schema().field(0).data_type(), &DataType::Int64);
-        let expected = value.map(|_| rtdb_value::value::Value::I64(-1)).unwrap_or(rtdb_value::value::Value::Null);
+        let expected = value.map(|_| rtdb_value::value::Value::I64(7)).unwrap_or(rtdb_value::value::Value::Null);
         assert_eq!(rtdb_columnar::read_value(rows[0].schema().field(0), rows[0].column(0).as_ref(), 0).unwrap(), expected);
     }
     let update = client.prepare("INSERT INTO docs (_id,v) VALUES (1,?)", None).await;
-    client.upload(CommandPreparedStatementUpdate { prepared_statement_handle: update.prepared_statement_handle }, vec![unsigned(Some(u64::MAX))]).await;
-    assert_eq!(integer(&client.query("SELECT v FROM docs").await[0], 0, 0), -1);
-    let bulk = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX])), Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX]))]).unwrap();
+    client.upload(CommandPreparedStatementUpdate { prepared_statement_handle: update.prepared_statement_handle.clone() }, vec![unsigned(Some(7))]).await;
+    assert_eq!(integer(&client.query("SELECT v FROM docs").await[0], 0, 0), 7);
+    let bulk = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![7])), Arc::new(arrow_array::UInt64Array::from(vec![7]))]).unwrap();
     client.upload(CommandStatementIngest { table: "bulk_unsigned".into(), ..Default::default() }, vec![bulk]).await;
     let rows = client.query("SELECT _id,v FROM bulk_unsigned").await;
-    assert_eq!((integer(&rows[0], 0, 0), integer(&rows[0], 1, 0)), (-1, -1));
+    assert_eq!((integer(&rows[0], 0, 0), integer(&rows[0], 1, 0)), (7, 7));
+    for (command, lost) in [
+        (CommandPreparedStatementUpdate { prepared_statement_handle: update.prepared_statement_handle }.as_any(), unsigned(Some(u64::MAX))),
+        (CommandStatementIngest { table: "bulk_unsigned".into(), ..Default::default() }.as_any(), RecordBatch::try_from_iter([
+            ("_id", Arc::new(Int64Array::from(vec![8])) as arrow_array::ArrayRef), ("v", Arc::new(arrow_array::UInt64Array::from(vec![1 << 63])) as arrow_array::ArrayRef),
+        ]).unwrap()),
+    ] {
+        let mut data = arrow_flight::utils::batches_to_flight_data(lost.schema().as_ref(), vec![lost]).unwrap();
+        data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.encode_to_vec()));
+        let request = client.request(futures::stream::iter(data));
+        let error = match client.client.do_put(request).await {
+            Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        assert!(error.message().contains("above the largest signed integer of 64 bits"), "{}", error.message());
+    }
+    assert_eq!(integer(&client.query("SELECT COUNT(*) AS n FROM bulk_unsigned").await[0], 0, 0), 1);
     running.stop().await;
 }
 
@@ -614,7 +631,7 @@ async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads()
         ]));
         RecordBatch::try_new(schema, vec![rtdb_columnar::build_array(&ty, &[value]).unwrap(), Arc::new(Int64Array::from(vec![id]))]).unwrap()
     };
-    client.upload(command.clone(), vec![arguments("number", Value::U64(u64::MAX), 1)]).await;
+    client.upload(command.clone(), vec![arguments("number", Value::U64(7), 1)]).await;
     client.upload(command.clone(), vec![arguments("text", Value::Utf8("changed".into()), 2)]).await;
     client.upload(command, vec![arguments("absent", Value::Null, 3)]).await;
     client.end(transaction, true).await.unwrap();
@@ -626,7 +643,7 @@ async fn prepared_updates_coalesce_compatible_parameter_layouts_across_uploads()
         }).collect::<Vec<_>>()
     }).collect::<Vec<_>>();
     rows.sort_by_key(|(id, _)| *id);
-    assert_eq!(rows, [(1, Value::I64(-1)), (2, Value::Utf8("changed".into())), (3, Value::Null)]);
+    assert_eq!(rows, [(1, Value::I64(7)), (2, Value::Utf8("changed".into())), (3, Value::Null)]);
     running.stop().await;
 }
 
@@ -881,7 +898,7 @@ async fn bulk_ingest_preserves_nested_arrow_lists_with_signed_execution_values()
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let items = ListArray::from_iter_primitive::<UInt64Type, _, _>([
-        Some(vec![Some(u64::MAX), None]),
+        Some(vec![Some(7), None]),
         Some(vec![Some(9)]),
     ]);
     let schema = Arc::new(Schema::new(vec![
@@ -899,7 +916,7 @@ async fn bulk_ingest_preserves_nested_arrow_lists_with_signed_execution_values()
         let column = batch.column(0).as_any().downcast_ref::<ListArray>().unwrap();
         column.iter().map(|value| value.unwrap().as_any().downcast_ref::<Int64Array>().unwrap().iter().collect::<Vec<_>>())
     }).collect();
-    assert_eq!(lists, [vec![Some(-1), None], vec![Some(9)]]);
+    assert_eq!(lists, [vec![Some(7), None], vec![Some(9)]]);
     running.stop().await;
 }
 
@@ -931,7 +948,7 @@ async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
     client.upload(command.clone(), vec![upload(vec![3], list.logical_type(), std::slice::from_ref(&list))]).await;
     let aliases = UnionFields::try_new([3, 8], [Field::new("u", DataType::UInt64, false), Field::new("s", DataType::Int64, false)]).unwrap();
     let aliases = UnionArray::try_new(aliases, vec![3i8, 8].into(), Some(vec![0i32, 0].into()),
-        vec![Arc::new(UInt64Array::from(vec![u64::MAX])), Arc::new(Int64Array::from(vec![9]))]).unwrap();
+        vec![Arc::new(UInt64Array::from(vec![4])), Arc::new(Int64Array::from(vec![9]))]).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("v", aliases.data_type().clone(), false)]));
     let aliases = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![4, 5])), Arc::new(aliases)]).unwrap();
     client.upload(command.clone(), vec![aliases]).await;
@@ -949,7 +966,7 @@ async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
         (0..batch.num_rows()).map(|row| (integer(batch, 0, row), rtdb_columnar::read_value(field, array, row).unwrap())).collect::<Vec<_>>()
     }).collect();
     rows.sort_by_key(|(id, _)| *id);
-    assert_eq!(rows, [(1, record), (2, Value::Null), (3, list), (4, Value::I64(-1)), (5, Value::I64(9)), (6, fixed), (7, uuid)]);
+    assert_eq!(rows, [(1, record), (2, Value::Null), (3, list), (4, Value::I64(4)), (5, Value::I64(9)), (6, fixed), (7, uuid)]);
     running.stop().await;
 }
 
@@ -969,14 +986,14 @@ async fn arrow_ingest_batches_and_sql_deletes_keep_transaction_order() {
     let put = CommandStatementIngest { table: "docs".into(), transaction_id: Some(tx.clone()), ..Default::default() };
     client.upload(put.clone(), vec![batch(vec![1i64, 2], vec![Some(99u64), None])]).await;
     client.update("DELETE FROM docs WHERE _id = 1", Some(tx.clone())).await;
-    client.upload(put, vec![batch(vec![1i64], vec![Some(u64::MAX)])]).await;
+    client.upload(put, vec![batch(vec![1i64], vec![Some(100)])]).await;
     client.end(tx, true).await.unwrap();
 
     let rows = client.query("SELECT _id, score FROM docs ORDER BY _id").await;
     assert_eq!(rows.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
     let first = &rows[0];
     assert_eq!(integer(first, 0, 0), 1);
-    assert_eq!(integer(first, 1, 0), -1);
+    assert_eq!(integer(first, 1, 0), 100);
     let (last, row) = if first.num_rows() == 2 { (first, 1) } else { (&rows[1], 0) };
     assert_eq!(integer(last, 0, row), 2);
     assert!(last.column(1).is_null(row));

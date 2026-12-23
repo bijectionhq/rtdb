@@ -1066,7 +1066,7 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
     let statement = handles::statement(handle).unwrap();
     let token = handles::cancellation(operation, &statement.session).unwrap();
     statement.prepare(&token).unwrap();
-    for value in [Some(u64::MAX), None] {
+    for value in [Some(7), None] {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("", DataType::UInt64, true)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![value]))]).unwrap();
         let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
         let mut array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
@@ -1076,7 +1076,7 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
         let cursor = statement.query(&token).unwrap();
         assert_eq!(cursor.schema().field(0).data_type(), &DataType::Int64);
         let page = cursor.deliver(Ok, std::convert::identity).unwrap().unwrap();
-        let expected = value.map(|_| rtdb_value::value::Value::I64(-1)).unwrap_or(rtdb_value::value::Value::Null);
+        let expected = value.map(|_| rtdb_value::value::Value::I64(7)).unwrap_or(rtdb_value::value::Value::Null);
         assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), expected);
     }
 }
@@ -1089,7 +1089,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     let statement = handles::statement(handle).unwrap();
     let token = handles::cancellation(operation, &statement.session).unwrap();
     statement.replace_source("unsigned_docs", true).unwrap();
-    let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX])), Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX]))]).unwrap();
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("_id", DataType::UInt64, false), Field::new("v", DataType::UInt64, false)])), vec![Arc::new(arrow_array::UInt64Array::from(vec![7])), Arc::new(arrow_array::UInt64Array::from(vec![7]))]).unwrap();
     let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
     let mut array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
     statement.bind(unsafe { arrow::import_arguments(&mut array, &mut schema, statement.session.region.memory()) }.unwrap()).unwrap();
@@ -1097,7 +1097,12 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     statement.replace_source("SELECT _id,v FROM unsigned_docs", false).unwrap();
     let cursor = statement.query(&token).unwrap();
     let page = cursor.deliver(Ok, std::convert::identity).unwrap().unwrap();
-    for column in 0..2 { assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(column), page.batch().column(column).as_ref(), 0).unwrap(), rtdb_value::value::Value::I64(-1)); }
+    for column in 0..2 { assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(column), page.batch().column(column).as_ref(), 0).unwrap(), rtdb_value::value::Value::I64(7)); }
+    let lost = RecordBatch::try_from_iter([("_id", Arc::new(arrow_array::UInt64Array::from(vec![u64::MAX])) as arrow_array::ArrayRef)]).unwrap();
+    let mut schema = FFI_ArrowSchema::try_from(lost.schema().as_ref()).unwrap();
+    let mut array = FFI_ArrowArray::new(&StructArray::from(lost).to_data());
+    let refused = unsafe { arrow::import_arguments(&mut array, &mut schema, statement.session.region.memory()) }.err().unwrap();
+    assert_eq!(refused.code, rtdb_columnar::errors::UNSIGNED_RANGE);
 }
 
 #[test]

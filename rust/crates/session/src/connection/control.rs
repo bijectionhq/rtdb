@@ -374,6 +374,7 @@ impl Session {
         let allocation = self.admit_control_arguments(arguments)?;
         let admitted_arguments;
         let arguments = if let Parameters::Values(values) = arguments {
+            rtdb_columnar::validate_client_parameters(values)?;
             admitted_arguments = values.iter().cloned().map(|mut value| {
                 rtdb_columnar::admit_execution_value(&mut value)?;
                 Ok(value)

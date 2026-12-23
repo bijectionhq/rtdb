@@ -201,7 +201,8 @@ async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding()
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    assert_eq!(rows(session.query_sql("SELECT STR(?) AS v", vec![Value::U64(u64::MAX)]).await.unwrap()).await, [vec![Value::Utf8("-1".into())]]);
+    assert_eq!(rows(session.query_sql("SELECT STR(?) AS v", vec![Value::U64(7)]).await.unwrap()).await, [vec![Value::Utf8("7".into())]]);
+    assert_eq!(session.query_sql("SELECT STR(?) AS v", vec![Value::U64(u64::MAX)]).await.err().unwrap().code, rtdb_columnar::errors::UNSIGNED_RANGE);
     assert_eq!(rows(session.query_xtql("#(rel [{:v %}] [v])", vec![Value::U8(u8::MAX)]).await.unwrap()).await, [vec![Value::I8(-1)]]);
     placed.stop().await;
 }

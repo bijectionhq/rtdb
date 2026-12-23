@@ -134,6 +134,7 @@
 -- A function's common type of decimals, or of a decimal and an integer, keeps every integer and fraction digit of both.
 -- An SQL SUM over decimals together with integers is their exact DECIMAL sum. Its type holds every integer and fraction digit of both, and the SUM is refused where that is more than 64 digits. An XTQL sum refuses the mixture.
 -- An SQL expression reads an unsigned integer, stored or bound, as the signed integer of its width. So -x and ABS(x) of it are integers, or an overflow at the smallest one.
+-- An unsigned integer above the largest signed integer of its width is refused in a parameter of an SQL statement, a bulk ingest or an Arrow COPY, and the refusal names the place and the value. One that an earlier build or a native write stored is read as before.
 -- An Arrow input, be it arguments, a bulk ingest or a COPY, is refused where a decimal in it has more digits than its type declares. Values that an earlier build stored stay readable.
 -- A null is no input of a SUM or AVG, over durations as over numbers.
 -- An SQL SUM over DECIMAL(p, s) declares DECIMAL(38, s) at 128 bits and DECIMAL(76, s) at 256 bits, so a total that has more digits than its inputs can be compared, cast, put in a list and sent back.

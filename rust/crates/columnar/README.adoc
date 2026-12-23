@@ -10,6 +10,7 @@ Struct and list builders validate physical child validity through checked `Array
 
 Execution admission uses `execution_type`, `execution_field_type`, `admit_execution_value`, and `read_execution_value`.
 Unsigned integer storage is read as the signed integer of the same width, including nested cells, matching the pinned Arrow vector opener.
+`validate_client_columns` and `validate_client_parameters` refuse, before that, an unsigned integer of an SQL client which the signed width cannot hold.
 The in-place value adapter preserves integer bits and existing allocations.
 The type adapter retains nullability and child encodings and joins union legs that become equal.
 Raw `from_field` and `read_value` preserve physical types and values for IPC, source payloads, durable artifacts, and inspection.

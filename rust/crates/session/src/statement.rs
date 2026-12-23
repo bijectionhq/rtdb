@@ -504,7 +504,8 @@ impl PreparedSql {
     }
 
     /// Opens one argument row using its vector field types, preserving typed nulls and empty containers.
-    /// Unsigned storage types and values enter execution at the corresponding signed width.
+    /// Unsigned storage types and values enter execution at the corresponding signed width, and a value that this width
+    /// cannot hold is refused.
     pub async fn open_query_typed(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType]) -> Result<QueryCursor> {
         self.open_query_batches(context, arguments, types, false, false, None).await.map(|(cursor, _)| cursor)
     }
@@ -745,6 +746,7 @@ impl PreparedSql {
         claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
+        rtdb_columnar::validate_client_parameters(&arguments)?;
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         let binding = read.binding();
         for (index, declared) in &self.data.options.parameter_types {

@@ -68,6 +68,7 @@ impl Session {
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
+        rtdb_columnar::validate_client_parameters(&arguments)?;
         let mut basis = self.state.read_basis().await?;
         let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
         let selector = parsed.snapshot_selector()?;

@@ -207,7 +207,7 @@ pub fn validate_argument_columns(
     {
         crate::validate_readable_column(field, array.as_ref(), logical, memory)?;
     }
-    crate::validate_input_decimals(record.schema_ref().fields(), record.columns())
+    crate::validate_client_columns(record.schema_ref().fields(), record.columns())
 }
 
 pub fn reserve_first_query_row(

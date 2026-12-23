@@ -1323,19 +1323,24 @@ fn arrow_copy_bytes(file: bool, offset: i64) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn arrow_copy_unsigned_ids_and_values_enter_signed_execution() {
+async fn arrow_copy_reads_unsigned_values_as_signed_and_refuses_those_above_the_signed_range() {
     use arrow_array::{ArrayRef, RecordBatch, UInt64Array};
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let batch = RecordBatch::try_from_iter(vec![("_id", Arc::new(UInt64Array::from(vec![u64::MAX])) as ArrayRef), ("v", Arc::new(UInt64Array::from(vec![1 << 63])) as ArrayRef)]).unwrap();
+    let batch = |value: u64| RecordBatch::try_from_iter(vec![("_id", Arc::new(UInt64Array::from(vec![7])) as ArrayRef), ("v", Arc::new(UInt64Array::from(vec![value])) as ArrayRef)]).unwrap();
     for (table, file) in [("unsigned_stream", false), ("unsigned_file", true)] {
-        let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() } else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() };
-        client.send(b'Q', &cstring(&format!("COPY {table} FROM STDIN WITH (FORMAT '{}')", if file { "arrow-file" } else { "arrow-stream" }))).await;
-        assert_eq!(client.receive().await.0, b'G');
-        client.send(b'd', &bytes).await; client.send(b'c', &[]).await;
-        assert_eq!(tags(&client.through(b'Z').await), b"CZ");
+        for (value, answer) in [(1 << 63, &b"EZ"[..]), (i64::MAX as u64, &b"CZ"[..])] {
+            let batch = batch(value);
+            let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() } else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() };
+            client.send(b'Q', &cstring(&format!("COPY {table} FROM STDIN WITH (FORMAT '{}')", if file { "arrow-file" } else { "arrow-stream" }))).await;
+            assert_eq!(client.receive().await.0, b'G');
+            client.send(b'd', &bytes).await; client.send(b'c', &[]).await;
+            let end = client.through(b'Z').await;
+            assert_eq!(tags(&end), answer);
+            if value > i64::MAX as u64 { assert_eq!(error_fields(&end[0].1).0, "22003"); }
+        }
         let frames = client.query(&format!("SELECT _id,v FROM {table}")).await;
-        assert_eq!(rows(&frames), vec![vec![Some(b"-1".to_vec()), Some(i64::MIN.to_string().into_bytes())]]);
+        assert_eq!(rows(&frames), vec![vec![Some(b"7".to_vec()), Some(i64::MAX.to_string().into_bytes())]]);
     }
     drop(client); running.stop().await;
 }

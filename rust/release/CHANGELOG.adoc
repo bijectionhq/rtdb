@@ -334,6 +334,10 @@ Nothing to compute again.
 Such a value was accepted, and an expression that computed with it could be refused later.
 This holds for query parameters, statement arguments, bulk ingest over Flight SQL and ADBC, and `COPY` in an Arrow format.
 A row that holds such a value stays readable. A client must declare enough digits before it sends the value again.
+* An unsigned integer above the largest signed integer of its width is refused with `rtdb/unsigned-range`, and the refusal names the column and the value.
+It was accepted and read as a negative number: a `UINT64` of 18446744073709551615 was stored as `-1`, and `WHERE _id = ?` with it found the row `-1`.
+This holds for the same inputs as the line above: 127 is the largest `UINT8`, and 2147483647 the largest `UINT32`. Send a wider type for a larger number.
+Rows are read as before. Look for negative numbers in columns that were filled from unsigned Arrow columns.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.
