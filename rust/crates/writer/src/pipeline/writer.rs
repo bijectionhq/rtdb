@@ -1,9 +1,11 @@
 mod beacon_step;
 mod park_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod publication_turn;
 mod confirmed;
 mod cut_action;
 mod cut_attempt;
+mod cut_slot;
 mod decisions;
 mod erase_hold;
 mod inquiry;
@@ -22,7 +24,8 @@ mod witness_time;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
-use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake, closes_intake};
+use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
+use cut_slot::cut_phase;
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
@@ -100,7 +103,7 @@ use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
-use publication_turn::Purpose;
+use publication_turn::{Purpose, TurnLine};
 use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
@@ -1884,15 +1887,6 @@ struct CutLifecycle {
     waiting: Waiting,
 }
 
-/// The phase of the cut a slot holds.
-fn cut_phase(upload: Option<&CutTask>) -> CutPhase {
-    match upload {
-        None => CutPhase::Idle,
-        Some(CutTask::Files { .. }) => CutPhase::Files,
-        Some(CutTask::Checkpoint { .. }) => CutPhase::Checkpoint,
-    }
-}
-
 /// A writer run's cut slot that holds no cut. Only [`IdleSlot::of`] makes one, through the verified phase machine
 /// ([`CutPhase::next`] at [`CutEvent::Begin`]), and only [`IdleSlot::begin`] fills it, with a cut's files: a cut begins
 /// only where none is in flight, so no cut in flight is ever replaced (and so aborted) by a new one.
@@ -1918,11 +1912,7 @@ impl CutLifecycle {
     }
 
     fn bar(&self) -> CutBar {
-        match &self.upload {
-            None => CutBar::Idle,
-            Some(cut) if cut.blocks_intake() => CutBar::Blocking,
-            Some(_) => CutBar::Beside,
-        }
+        CutBar::of(self.upload.as_ref().map(|cut| cut.blocks_intake(cut.is_finished())))
     }
 
     fn task(&self) -> Option<&CutTask> {
@@ -2619,12 +2609,8 @@ enum Continuation {
     Drain,
 }
 
-/// The actor owns all workers through cancellation, including a successor
-/// upload running alongside its predecessor's segment scan.
-enum CutTask {
-    Files { epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>> },
-    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>>, intake: CutIntake },
-}
+type CutTask = cut_slot::CutTask<AppendAuthority, AbortOnDropHandle<Result<UploadedCut>>, AbortOnDropHandle<Result<CutReady>>>;
+type CutStep = cut_slot::CutStep<CutTask>;
 
 enum CutReady {
     Files(UploadedCut),
@@ -2644,43 +2630,11 @@ impl CutReady {
     }
 }
 
-/// What a finished cut step leads to, named by its step of the cut machine ([`CutPhase::next`]): the next
-/// checkpoint step, the successor's files after a segment drop, or nothing.
-enum CutStep {
-    Advance(CutTask),
-    Handoff(CutTask),
-    Retire,
-}
-
-impl CutStep {
-    fn event(&self) -> CutEvent {
-        match self {
-            Self::Advance(_) => CutEvent::Advance,
-            Self::Handoff(_) => CutEvent::Handoff,
-            Self::Retire => CutEvent::Retire,
-        }
-    }
-
-    fn task(self) -> Option<CutTask> {
-        match self {
-            Self::Advance(task) | Self::Handoff(task) => Some(task),
-            Self::Retire => None,
-        }
-    }
-
-    /// A checkpoint step that follows, if there is one.
-    fn advance(task: Option<CutTask>) -> Self {
-        task.map_or(Self::Retire, Self::Advance)
-    }
-}
-
 impl CutTask {
-    /// A completed phase closes fresh intake even if the submission channel stays readable.
-    /// Reserve the last retention search against repeated displacement by fresh deadline writes.
-    fn blocks_intake(&self) -> bool {
+    fn is_finished(&self) -> bool {
         match self {
-            Self::Files { task, .. } => closes_intake(CutIntake::Concurrent, task.is_finished()),
-            Self::Checkpoint { task, intake, .. } => closes_intake(*intake, task.is_finished()),
+            Self::Files { task, .. } => task.is_finished(),
+            Self::Checkpoint { task, .. } => task.is_finished(),
         }
     }
 
@@ -2853,15 +2807,16 @@ async fn finish_cut(
         Ok((_, CutReady::Segments(..))) => "segments",
         Err(_) => "failed",
     };
-    let schedule = if waiting.entries.is_empty() { continuation } else { Continuation::Drain };
+    let schedule = if waiting.line.entries.is_empty() { continuation } else { Continuation::Drain };
     let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    // The step this cut took, as `advance_cut` named it. The cut machine admits it (`CutPhase::next`); a step it would
-    // refuse retires the cut, so no task runs in a phase the machine does not reach.
-    let event = stepped.as_ref().map_or(CutEvent::Retire, CutStep::event);
-    let admitted = prior.and_then(|prior| prior.next(event)).is_some();
-    let finished = stepped.map(|step| step.task().filter(|_| admitted));
-    let event = if admitted { event } else { CutEvent::Retire };
+    let (finished, event) = match stepped {
+        Ok(step) => {
+            let (task, event) = step.taken(prior);
+            (Ok(task), event)
+        }
+        Err(error) => (Err(error), CutEvent::Retire),
+    };
     let handoff = event == CutEvent::Handoff;
     let now = clock.now();
     database.flush_cut.flow.advance(now, used, phase, event != CutEvent::Advance, finished.is_ok());
@@ -2984,10 +2939,9 @@ impl DerivedClass {
         }
     }
 
-    /// The order in which a finished cut admits this class among the publications that waited.
-    fn turn_key(self, arrival: u64) -> (u8, i64, u64) {
-        let deadline = if let Self::Erasure { deadline } = self { deadline.0 } else { 0 };
-        publication_turn::turn_key(self.purpose(), deadline, arrival)
+    /// When an erase must be complete, for the order among erasures.
+    fn deadline(self) -> i64 {
+        if let Self::Erasure { deadline } = self { deadline.0 } else { 0 }
     }
 }
 
@@ -2995,8 +2949,7 @@ const WAITING_CAPACITY: usize = 16;
 
 /// Passive: the bounded slot of derived publications a flush cut in progress holds back.
 pub(super) struct Waiting<P = PreparedPublication> {
-    entries: Vec<(DerivedClass, u64, Box<P>, Reply<CatalogDecision>)>,
-    arrivals: u64,
+    line: TurnLine<(DerivedClass, Box<P>, Reply<CatalogDecision>)>,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -3004,7 +2957,7 @@ pub(super) struct Waiting<P = PreparedPublication> {
 impl<P> Default for Waiting<P> {
     fn default() -> Self {
         Self {
-            entries: Vec::new(), arrivals: 0,
+            line: TurnLine::new(),
             #[cfg(test)]
             held: Arc::default(),
         }
@@ -3013,7 +2966,7 @@ impl<P> Default for Waiting<P> {
 
 impl Waiting {
     fn hold_publication_pages(&mut self, database: &WriterCore) {
-        for (_, _, record, _) in &mut self.entries {
+        for (_, (_, record, _)) in &mut self.line.entries {
             record.hold_publication_page(database);
         }
     }
@@ -3024,31 +2977,25 @@ impl<P> Waiting<P> {
     pub(super) fn offer(&mut self, class: DerivedClass, record: Box<P>, reply: Reply<CatalogDecision>)
         -> std::result::Result<(), (Box<P>, Reply<CatalogDecision>)>
     {
-        if self.entries.len() >= WAITING_CAPACITY {
-            return Err((record, reply));
-        }
-        self.arrivals += 1;
-        self.entries.push((class, self.arrivals, record, reply));
+        let offered = self.line.offer(class.purpose(), class.deadline(), WAITING_CAPACITY, (class, record, reply));
         #[cfg(test)]
-        self.held.store(self.entries.len(), std::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        self.held.store(self.line.entries.len(), std::sync::atomic::Ordering::SeqCst);
+        offered.map_err(|(_, record, reply)| (record, reply))
     }
 
     fn release(&mut self) -> Vec<PublicationTurn<P>> {
+        let seal = self.line.erasures();
         let mut turns: Vec<_> = self.drain().into_iter()
             .map(|(class, record, reply)| PublicationTurn::Derived(class, record, reply)).collect();
-        let seal = turns.partition_point(|turn| !turn.allows_writes());
         turns.insert(seal, PublicationTurn::Catalog);
         turns
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
     pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<P>, Reply<CatalogDecision>)> {
-        let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
-        entries.sort_by_key(|(class, arrival, ..)| class.turn_key(*arrival));
-        entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
+        self.line.drain().into_iter().map(|(_, held)| held).collect()
     }
 }
 

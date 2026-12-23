@@ -27,6 +27,22 @@ pub(super) enum CutBar {
     Blocking,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CutBar {
+    /// `blocks` says whether the cut in flight, if there is one, keeps fresh submissions out.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Idle == (blocks is None),
+        out is Blocking == (blocks == Some(true)),
+    ))]
+    pub(super) fn of(blocks: Option<bool>) -> Self {
+        match blocks {
+            None => Self::Idle,
+            Some(true) => Self::Blocking,
+            Some(false) => Self::Beside,
+        }
+    }
+}
+
 /// What the plan of a turn found.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

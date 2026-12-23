@@ -8,6 +8,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What orders the waiting publications: the place of their purpose, the deadline of an erasure, and the arrival.
+pub(super) type TurnKey = (u8, i64, u64);
+
+/// The publications that wait for the cut in flight, in the order in which they go once it is published.
+pub(super) struct TurnLine<T> {
+    pub(super) entries: Vec<(TurnKey, T)>,
+    /// The arrival of the newest.
+    pub(super) arrivals: u64,
+}
+
 /// What a derived publication is for.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -30,6 +40,26 @@ pub(super) open spec fn place(purpose: Purpose) -> u8 {
         Purpose::Compaction => 2,
         Purpose::Horizon => 3,
         Purpose::Materialize => 4,
+    }
+}
+
+pub(super) open spec fn key_before(a: TurnKey, b: TurnKey) -> bool {
+    a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2)))
+}
+
+pub(super) open spec fn leads(key: TurnKey) -> bool { key.0 == 0 }
+
+pub(super) open spec fn arrival_of(key: TurnKey) -> u64 { key.2 }
+
+pub(super) open spec fn key_of(purpose: Purpose, deadline: i64, arrival: int) -> TurnKey {
+    (place(purpose), if purpose is Erasure { deadline } else { 0 }, arrival as u64)
+}
+
+impl<T> TurnLine<T> {
+    pub(super) open spec fn ordered(self) -> bool {
+        &&& forall|i: int, j: int| 0 <= i < j < self.entries@.len()
+            ==> key_before((#[trigger] self.entries@[i]).0, (#[trigger] self.entries@[j]).0)
+        &&& forall|i: int| 0 <= i < self.entries@.len() ==> arrival_of((#[trigger] self.entries@[i]).0) <= self.arrivals
     }
 }
 
@@ -62,13 +92,140 @@ pub(super) fn purpose_of(
         out.1 == if purpose is Erasure { deadline } else { 0 },
         out.2 == arrival,
 ))]
-pub(super) fn turn_key(purpose: Purpose, deadline: i64, arrival: u64) -> (u8, i64, u64) {
+pub(super) fn turn_key(purpose: Purpose, deadline: i64, arrival: u64) -> TurnKey {
     match purpose {
         Purpose::Erasure => (0, deadline, arrival),
         Purpose::RestoreIndexes => (1, 0, arrival),
         Purpose::Compaction => (2, 0, arrival),
         Purpose::Horizon => (3, 0, arrival),
         Purpose::Materialize => (4, 0, arrival),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == key_before(a, b)))]
+fn goes_before(a: TurnKey, b: TurnKey) -> bool {
+    a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2)))
+}
+
+/// Whether the key is the one of an erasure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leads(key)))]
+fn erases(key: TurnKey) -> bool { key.0 == 0 }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> TurnLine<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ordered(), out.entries@.len() == 0))]
+    pub(super) fn new() -> Self { Self { entries: Vec::new(), arrivals: 0 } }
+
+    /// The place of a new key: behind each that goes before it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.ordered(), self.arrivals < arrival_of(key),
+        ensures
+            out <= self.entries@.len(),
+            forall|i: int| 0 <= i < out ==> key_before((#[trigger] self.entries@[i]).0, key),
+            forall|i: int| out <= i < self.entries@.len() ==> key_before(key, (#[trigger] self.entries@[i]).0),
+    ))]
+    fn place_of(&self, key: TurnKey) -> usize {
+        let mut at = self.entries.len();
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.entries@.len(),
+                forall|i: int| at <= i < self.entries@.len() ==> key_before(key, (#[trigger] self.entries@[i]).0),
+            decreases at
+        ))]
+        while at > 0 && goes_before(key, self.entries[at - 1].0) {
+            at -= 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if at > 0 {
+                let last = self.entries@[at - 1].0;
+                assert(arrival_of(last) <= self.arrivals);
+                assert(key_before(last, key));
+                assert forall|i: int| 0 <= i < at implies key_before((#[trigger] self.entries@[i]).0, key) by {
+                    if i < at - 1 { assert(key_before(self.entries@[i].0, self.entries@[at - 1].0)); }
+                }
+            }
+        }
+        at
+    }
+
+    /// Files `held` in its place, or hands it back where `capacity` others wait.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).ordered(),
+        ensures
+            final(self).ordered(),
+            old(self).entries@.len() >= capacity ==> out is Err,
+            out matches Err(back) ==> back == held && final(self).entries@ == old(self).entries@,
+            out is Ok ==> exists|at: int| 0 <= at < final(self).entries@.len()
+                && #[trigger] final(self).entries@[at] == (key_of(purpose, deadline, old(self).arrivals + 1), held)
+                && final(self).entries@ == old(self).entries@.insert(at, (key_of(purpose, deadline, old(self).arrivals + 1), held)),
+    ))]
+    pub(super) fn offer(&mut self, purpose: Purpose, deadline: i64, capacity: usize, held: T) -> Result<(), T> {
+        if self.entries.len() >= capacity || self.arrivals == u64::MAX { return Err(held); }
+        let arrival = self.arrivals + 1;
+        let key = turn_key(purpose, deadline, arrival);
+        let at = self.place_of(key);
+        self.entries.insert(at, (key, held));
+        self.arrivals = arrival;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let was = old(self).entries@;
+            let now = self.entries@;
+            assert(now[at as int].0 == key);
+            assert forall|i: int| 0 <= i < now.len() && i != at implies
+                (#[trigger] now[i]) == was[if i < at { i } else { i - 1 }] by { }
+            assert forall|i: int, j: int| 0 <= i < j < now.len() implies
+                key_before((#[trigger] now[i]).0, (#[trigger] now[j]).0) by {
+                if i != at { assert(now[i] == was[if i < at { i } else { i - 1 }]); }
+                if j != at { assert(now[j] == was[if j < at { j } else { j - 1 }]); }
+            }
+            assert forall|i: int| 0 <= i < now.len() implies arrival_of((#[trigger] now[i]).0) <= arrival by {
+                if i != at { assert(now[i] == was[if i < at { i } else { i - 1 }]); }
+            }
+        }
+        Ok(())
+    }
+
+    /// How many erasures wait. They stand before the others.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.ordered(),
+        ensures
+            out <= self.entries@.len(),
+            forall|i: int| 0 <= i < out ==> leads((#[trigger] self.entries@[i]).0),
+            forall|i: int| out <= i < self.entries@.len() ==> !leads((#[trigger] self.entries@[i]).0),
+    ))]
+    pub(super) fn erasures(&self) -> usize {
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.entries@.len(),
+                forall|i: int| 0 <= i < at ==> leads((#[trigger] self.entries@[i]).0),
+            decreases self.entries@.len() - at
+        ))]
+        while at < self.entries.len() && erases(self.entries[at].0) {
+            at += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if at < self.entries@.len() {
+                assert forall|i: int| at <= i < self.entries@.len() implies !leads((#[trigger] self.entries@[i]).0) by {
+                    if i > at { assert(key_before(self.entries@[at as int].0, self.entries@[i].0)); }
+                }
+            }
+        }
+        at
+    }
+
+    /// Takes every publication, in order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@ == old(self).entries@,
+        final(self).entries@.len() == 0,
+        final(self).ordered(),
+    ))]
+    pub(super) fn drain(&mut self) -> Vec<(TurnKey, T)> {
+        let mut out = Vec::new();
+        core::mem::swap(&mut self.entries, &mut out);
+        out
     }
 }
 

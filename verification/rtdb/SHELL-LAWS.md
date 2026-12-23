@@ -6814,3 +6814,10 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `bound-judge`: recovery materializes only the live signed slices of the admitted cut. | Retired. `materialize_total_clearance` is deleted: no head keeps a clearance image. |
 | `bound-judge`: hosted clearance never walks signed postings. | Retired. No read key asks for a clearance. |
 | `bound-judge`: the owner image is masked before judgement. | Retired with the image. Who may learn of a full bound is decided from the request (`spec/trust.allium` `DecisionClearance`). |
+
+## The slot of the flush cut
+
+| Prior law of `group-commit` | What enforces it now |
+| --- | --- |
+| `only the actor takes the next barrier and a blocking cut stops fresh intake`, its three arms of the bar | The contract of `CutBar::of` in the Verus area `writer_turns`. The law keeps the call and what it is given. |
+| `the last retention search and completed cut phases stop fresh intake`, its two arms of `blocks_intake` | The contract of `CutTask::blocks_intake` in the Verus area `cut_attempt`. The law keeps that each step asks its own task whether it has finished. |

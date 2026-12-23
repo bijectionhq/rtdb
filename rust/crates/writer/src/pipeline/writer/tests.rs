@@ -1900,7 +1900,7 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             let mut search = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();
             gate.wait().await;
             let reserved = attempt + 1 == DROP_ATTEMPTS;
-            assert_eq!(search.blocks_intake(), reserved);
+            assert_eq!(search.blocks_intake(search.is_finished()), reserved);
             if !reserved {
                 let key = 3 + attempt as u8;
                 writer.apply_transaction(&put(key, i64::from(key), "later")).await.unwrap();
@@ -1908,7 +1908,7 @@ async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_l
             }
             gate.wait().await;
             ready = search.ready().await;
-            assert!(search.blocks_intake());
+            assert!(search.blocks_intake(search.is_finished()));
             assert!(writer.state().cut.is_some());
         }
         let mut segments = advance_cut(&mut writer, ready, Continuation::Drain).await.unwrap().task().unwrap();

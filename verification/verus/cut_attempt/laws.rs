@@ -1,5 +1,7 @@
 // What the attempts of one checkpoint keep (`rtdb_writer` `CutTask::checkpoint`).
+use crate::cut_action::{CutEvent, CutPhase, cut_next};
 use crate::cut_attempt::{CheckpointWork, CutIntake, intake_of};
+use crate::cut_slot::{CutStep, CutTask, cut_phase};
 use vstd::prelude::*;
 
 verus! {
@@ -25,6 +27,19 @@ proof fn an_earlier_attempt_leaves_intake_open(attempt: usize, limit: usize, wor
 proof fn a_segment_scan_is_never_refused(attempt: usize, limit: usize)
     ensures intake_of(attempt, limit, CheckpointWork::Segments) == Some(CutIntake::Concurrent),
 {
+}
+
+/// No cut begins in a slot that holds one, so no cut in flight is replaced.
+fn a_cut_in_flight_is_never_replaced<E, F, C>(task: &CutTask<E, F, C>) {
+    let next = cut_phase(Some(task)).next(CutEvent::Begin);
+    assert(next is None);
+}
+
+/// A task goes on only by a step that the cut machine takes, and the slot is told as retired exactly where none does.
+fn a_task_goes_on_only_where_the_machine_does<T>(step: CutStep<T>, prior: CutPhase) {
+    let (task, event) = step.taken(Some(prior));
+    assert(task is Some ==> cut_next(prior, event) is Some);
+    assert(task is None <==> event is Retire);
 }
 
 }

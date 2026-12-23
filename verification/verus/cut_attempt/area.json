@@ -1,7 +1,8 @@
 {
   "summary": "How often the writer prepares one checkpoint again and when it closes intake. checkpoint_intake refuses an image or a retention search after the limit, closes intake for the last retention search, and never refuses the scan of segments that follows a published root. closes_intake also stops fresh submissions once a step has finished.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/writer.rs"
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,7 +12,16 @@
     "proof::cut_attempt::closes_intake": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
     "proof::laws::the_last_search_runs_alone": "verification/verus/cut_attempt/laws.rs",
     "proof::laws::an_earlier_attempt_leaves_intake_open": "verification/verus/cut_attempt/laws.rs",
-    "proof::laws::a_segment_scan_is_never_refused": "verification/verus/cut_attempt/laws.rs"
+    "proof::laws::a_segment_scan_is_never_refused": "verification/verus/cut_attempt/laws.rs",
+    "proof::cut_slot::CutTask::phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::CutTask::blocks_intake": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::cut_phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::CutStep::event": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::CutStep::task": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::CutStep::advance": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::cut_slot::CutStep::taken": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+    "proof::laws::a_cut_in_flight_is_never_replaced": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::a_task_goes_on_only_where_the_machine_does": "verification/verus/cut_attempt/laws.rs"
   },
   "controls": {
     "the_last_search_leaves_intake_open": {
@@ -61,6 +71,74 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
           "function": "closes_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_finished_upload_leaves_intake_open": {
+      "defect": "Fresh writes go on after the files of a cut are up, before that is heard.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Files { .. } => closes_intake(CutIntake::Concurrent, done),",
+          "replace": "Self::Files { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "blocks_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_step_goes_on": {
+      "defect": "A task runs in a phase that the cut machine does not reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "if admitted { (self.task(), event) }",
+          "replace": "if true { (self.task(), event) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_counts_as_files": {
+      "defect": "An erase runs beside the checkpoint upload that names what it erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Checkpoint { .. } => CutPhase::Checkpoint,",
+          "replace": "Self::Checkpoint { .. } => CutPhase::Files,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_is_told_as_a_checkpoint": {
+      "defect": "The files of the next cut count as a checkpoint step of the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Self::Handoff(_) => CutEvent::Handoff,",
+          "replace": "Self::Handoff(_) => CutEvent::Advance,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "event",
           "category": "postcondition not satisfied"
         }
       ]

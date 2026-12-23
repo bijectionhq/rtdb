@@ -16,7 +16,8 @@
     "proof::turns::Turns::step": "rust/crates/writer/src/pipeline/writer/turns.rs",
     "proof::turns::Turns::posture": "rust/crates/writer/src/pipeline/writer/turns.rs",
     "proof::turns::Turns::rank": "rust/crates/writer/src/pipeline/writer/turns.rs",
-    "proof::laws::a_writer_that_takes_nothing_hears_its_cut": "verification/verus/writer_turns/laws.rs"
+    "proof::laws::a_writer_that_takes_nothing_hears_its_cut": "verification/verus/writer_turns/laws.rs",
+    "proof::turns::CutBar::of": "rust/crates/writer/src/pipeline/writer/turns.rs"
   },
   "controls": {
     "pressure_admits_writes": {
@@ -83,6 +84,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
           "function": "posture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_blocking_cut_lets_writes_in": {
+      "defect": "Submissions go on beside a cut that must run alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "            Some(true) => Self::Blocking,\n            Some(false) => Self::Beside,",
+          "replace": "            Some(_) => Self::Beside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "of",
           "category": "postcondition not satisfied"
         }
       ]

@@ -118,8 +118,7 @@ impl Turn<'_> {
     fn yield_due(&self, database: &WriterCore) -> bool {
         match self {
             Self::BeforePublication => false,
-            Self::Foreground(Some(CutTask::Files { task, .. })) => task.is_finished(),
-            Self::Foreground(Some(CutTask::Checkpoint { task, .. })) => task.is_finished(),
+            Self::Foreground(Some(cut)) => cut.is_finished(),
             Self::Foreground(None) => {
                 // This hint can only stop intake. The writer reacquires settlement after the burst.
                 let Some(state) = database.seat.phase.prefix() else { return true };
