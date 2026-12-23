@@ -8,7 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::tag_marks::union_is_lawful": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::unions_are_lawful": "rust/crates/format/src/tag_marks.rs",
     "proof::tag_marks::a_mark_is_set": "rust/crates/format/src/tag_marks.rs",
     "proof::tag_marks::tag_mark": "rust/crates/format/src/tag_marks.rs",
     "proof::tag_marks::joined": "rust/crates/format/src/tag_marks.rs",

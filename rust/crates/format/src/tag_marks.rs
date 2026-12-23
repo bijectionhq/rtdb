@@ -23,18 +23,18 @@ pub open spec fn mark(first: u8) -> u64 { 1u64 << ((first & 63u8) as u64) }
 /// The marks of each tag, in order.
 pub open spec fn marks(tags: Seq<Tag>) -> Seq<u64> { Seq::new(tags.len(), |i: int| mark(tags[i]@[0])) }
 
-pub open spec fn union() -> Join<u64> {
+pub open spec fn unions() -> Join<u64> {
     Join {
         covers: |high: u64, low: u64| high & low == low,
         join: |held: u64, more: u64| held | more,
     }
 }
 
-pub proof fn union_is_lawful()
-    ensures lawful(union()),
+pub proof fn unions_are_lawful()
+    ensures lawful(unions()),
 {
     reveal(lawful);
-    let on = union();
+    let on = unions();
     assert forall|a: u64| #[trigger] covers(on, a, a) by { assert(a & a == a) by (bit_vector); }
     assert forall|a: u64, b: u64, c: u64| #[trigger] covers(on, a, b) && #[trigger] covers(on, b, c)
         implies covers(on, a, c) by {
@@ -74,16 +74,16 @@ pub fn tag_mark(tag: &Tag) -> u64 {
 
 /// The marks of both sides.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == join(union(), held, more)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == join(unions(), held, more)))]
 pub fn joined(held: u64, more: u64) -> u64 { held | more }
 
 /// The marks of all `tags`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == raised_by(union(), 0u64, marks(tags@))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == raised_by(unions(), 0u64, marks(tags@))))]
 pub fn marks_of(tags: &[Tag]) -> u64 {
     let mut held = 0u64;
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant at <= tags@.len(), held == raised_by(union(), 0u64, marks(tags@.take(at as int))),
+        invariant at <= tags@.len(), held == raised_by(unions(), 0u64, marks(tags@.take(at as int))),
         decreases tags@.len() - at,
     ))]
     while at < tags.len() {
