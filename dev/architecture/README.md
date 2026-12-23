@@ -69,6 +69,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Which evidence still needs a former CA](ca-census-proposal.md) is a proposal, and nothing in it is built.
 [Moving to Logkeeper's verifier of kept evidence](logkeeper-verifier-split.md) sorts each of our checks into fresh and kept for the next pin move, and nothing in it is built.
 [Opening the region fence without the restore](region-fence-proposal.md) is a proposal, and nothing in it is built.
+[When the recovery region is out of reach](second-region-outage-proposal.md) is a proposal, and only its metrics are built.
 [Binding a relayed call to its client](client-channel-binding-proposal.md) is a proposal, and nothing in it is built.
 [Who may ask for what](access-tables.md) lists the calls between nodes and Control, with what the receiver trusts and what proves it, and the calls of clients, with what a caller learns of a database that is not its own.
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.

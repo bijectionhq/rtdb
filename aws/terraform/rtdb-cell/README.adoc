@@ -601,6 +601,12 @@ Preview cells are rebuilt at the cutover with no data carried over, so apply thi
 Install the key-home IAM grants with the Logkeeper 0.11.0 contract cutover before serving traffic.
 A retirement can finish only when both regions acknowledge the tombstone.
 
+A new key also needs both regions.
+While the recovery region is out of reach, a healthy cell therefore stops writing: each database at its next 4,096 log records, segment or flush, whichever comes first.
+Running nodes go on reading, and a node that restarts does not start.
+Do not restart or deploy nodes then.
+`RtdbKeyHomeSecondarySilent` fires.
+
 * For `Unsettled`, check the primary and secondary bucket identities, regional access and the conditional-write grants for the affected path.
   Correct transient access failures and retry the original operation.
   If `keyhome_secondary_repair_stuck_total` rises and the secondary blocks a revision-1 follow, keep the affected key path out of service and escalate to the storage operator.

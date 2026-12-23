@@ -14,6 +14,8 @@
 -- A parent root cache accepts one object store attachment and refuses a second before serving another opener.
 -- A new store starts with fresh root, page and buffer caches, so late reads finish only on their original store.
 -- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
+-- So no key is created while the recovery region is out of reach, and a writer stops at its next record keyring, segment or flush.
+-- Each node asks the second bucket every 15 seconds and exports how long it has given no answer.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
 -- KeyHome preserves the inclusive swap floor on every ordinary replacement.
 -- A keyring read that serves a reader may answer from the secondary while the primary is unreachable, and that copy may lack changes the primary holds.

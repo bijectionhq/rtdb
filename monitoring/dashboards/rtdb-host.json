@@ -240,6 +240,28 @@
           "legendFormat": "{{node_id}}"
         }
       ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Seconds since the second key bucket answered",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rtdb_key_home_secondary_silent_seconds{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}}"
+        }
+      ]
     }
   ]
 }

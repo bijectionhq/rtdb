@@ -49,6 +49,15 @@ groups:
         expr: increase(keyhome_secondary_repair_stuck_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A corrupt secondary key-home copy could not be repaired and awaits an operator
+      - alert: RtdbKeyHomeSecondarySilent
+        # Each node asks the second bucket every 15 s, so a quiet cell is seen too. A database that takes more than about 40
+        # records a second can use up its keyring, 4096 records, before this fires.
+        expr: |
+          max by (rtdb_cell) (rtdb_key_home_secondary_silent_seconds{job="rtdb"}) > 45
+          or sum by (rtdb_cell) (increase(rtdb_key_home_secondary_failures_total{job="rtdb"}[5m])) > 5
+        for: 30s
+        annotations:
+          summary: The key bucket in the recovery region does not answer or refuses requests. No new key is confirmed, so each writer stops at its next keyring (4096 records), segment, flush or start, and a node that restarts does not come up. See dev/architecture/storage.md, Recovery region
       - alert: RtdbWriterKeyStolen
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:

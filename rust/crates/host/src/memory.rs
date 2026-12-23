@@ -484,7 +484,7 @@ impl MemoryMedia {
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
                 recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
-                key_home: self.key_home.home().await?,
+                key_home: self.key_home.node_home().await?,
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -522,7 +522,7 @@ impl MemoryMedia {
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
-            key_home: self.key_home.home().await?,
+            key_home: self.key_home.node_home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Worker(WorkerProviders {
@@ -552,7 +552,7 @@ impl MemoryMedia {
             objects: OpenedObjects { opened, retirement: None },
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
-            key_home: self.key_home.home().await?,
+            key_home: self.key_home.node_home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Follower(FollowerProviders {

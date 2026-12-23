@@ -13,7 +13,7 @@ pub(crate) use row_dues::register_row_dues;
 mod untaken_jobs;
 pub(crate) use untaken_jobs::register_untaken_jobs;
 mod key_home;
-pub(crate) use key_home::register_key_home;
+pub(crate) use key_home::{register_key_home, register_second_key_bucket};
 mod keeper_premises;
 pub(crate) use keeper_premises::{register_destroyed_store_answers, register_wall_gap};
 mod writer_key;

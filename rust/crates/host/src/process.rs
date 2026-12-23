@@ -736,7 +736,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         crate::follower::served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
     }).transpose()?;
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
-        Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(),
+        Arc::clone(&domain.storage.key_home.home), domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
         runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
     if let Err(error) = logs.refresh_keepers().await {
@@ -905,7 +905,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let session_state = session_state_keyring(&domain.session_state).await?;
-    let key_home = Arc::clone(&domain.storage.key_home);
+    let key_home = domain.storage.key_home.clone();
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
@@ -1475,7 +1475,7 @@ async fn stateless_analytical_node(
         node_id.clone(), pool.as_str().to_owned(), Arc::clone(&pool_reads),
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
-    let key_home = Arc::clone(&domain.storage.key_home);
+    let key_home = domain.storage.key_home.clone();
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(

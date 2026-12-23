@@ -123,6 +123,12 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`keyhome_secondary_repair_stuck_total`
 |Repairs of a corrupt secondary key-home copy that were refused and await an operator, on a hosted node.
 
+|`rtdb_key_home_secondary_silent_seconds`
+|The time since the key bucket in the recovery region last answered this node. The node asks it every 15 seconds. While it is silent no new key is confirmed, and writes stop at the next new key. A refused condition counts as an answer. `RtdbKeyHomeSecondarySilent` alerts on it.
+
+|`rtdb_key_home_secondary_failures_total`
+|Requests of this node to that bucket that failed or got no answer, since the node started. It rises alone, without silence, when reads work and writes are refused, for example after a change of a grant or of the KMS key. The same alert covers it.
+
 |`logkeeper_writer_key_rival_batches_total`
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
 

@@ -191,6 +191,12 @@ Start with a fresh key domain.
 RKX1 retirement is terminal.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
 A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
+So a healthy cell stops writing soon after its recovery region is out of reach.
+No new key is confirmed then, and a writer needs one after 4,096 log records of a database, for each new segment (at its start and after 24 hours) and for each flush.
+Records under the keys it already has go on, and so do reads on running nodes.
+A node that restarts does not start until the recovery region answers, because opening the key home asks both buckets how they are set up.
+`rtdb_key_home_secondary_silent_seconds` shows it, and `RtdbKeyHomeSecondarySilent` pages.
+[second-region-outage-proposal.md](second-region-outage-proposal.md) compares other choices.
 Each pool has numbered generations of the KEK that wraps its log segments' data keys: the first at `kek/<pool>` and later ones at `kek/<pool>/g<generation>`.
 A node seals under the newest one, and an operator creates the next with `rotate_pool_kek` ([control plane](control-plane.md)).
 A node that cached the old generation seals under it for up to `L_KEY` (30 s) more.
