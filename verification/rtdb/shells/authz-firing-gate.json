@@ -132,7 +132,7 @@
       ],
       "require": {
         "what is lost ends where the writer can name every change": "let from = self\\.signed_from\\.map\\(\\|signed\\| signed\\.max\\(self\\.floor\\)\\);\\s*if first > through \\|\\| from\\.is_some_and\\(\\|from\\| from <= first\\) \\{ return None; \\}\\s*let last = from\\.map_or\\(through, \\|from\\| Version\\(from\\.0 - 1\\)\\.min\\(through\\)\\);",
-        "the reason of a loss is read from the head and is the first that holds": "floor: Version\\(self\\.raised_floor\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\),\\s*inherited: self\\.inherited_through\\(\\),\\s*signed_from: self\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)let reason = if last < self\\.floor \\{\\s*LossReason::BelowFloor\\s*\\} else if last <= self\\.inherited \\{\\s*LossReason::Inherited\\s*\\} else \\{\\s*LossReason::Unsigned\\s*\\};"
+        "the reason of a loss is read from the head and is the first that holds": "floor: self\\.floor_version\\(\\),\\s*inherited: self\\.inherited_through\\(\\),\\s*signed_from: self\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)let reason = if last < self\\.floor \\{\\s*LossReason::BelowFloor\\s*\\} else if last <= self\\.inherited \\{\\s*LossReason::Inherited\\s*\\} else \\{\\s*LossReason::Unsigned\\s*\\};"
       },
       "forbid": {}
     },

@@ -292,7 +292,7 @@
         "rust/crates/fold-persisted/src/persisted/open_basis.rs"
       ],
       "require": {
-        "opened history joins the authenticated boundaries and the fold floors": "let history = History::new\\(\\s*Cut \\{ version, \\.\\.head\\.cut\\(\\)\\.basis \\},\\s*version_floor\\.max\\(Version\\(head\\.meta\\.raised_floor\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\)\\),\\s*Some\\(time_floor\\.max\\(head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\),"
+        "opened history joins the authenticated boundaries and the fold floors": "let history = History::new\\(\\s*Cut \\{ version, \\.\\.head\\.cut\\(\\)\\.basis \\},\\s*version_floor\\.max\\(head\\.meta\\.floor_version\\(\\)\\),\\s*Some\\(time_floor\\.max\\(head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\),"
       }
     },
     {

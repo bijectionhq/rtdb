@@ -935,7 +935,7 @@ impl IndexHead {
         let instant_series: InstantSeriesManifest = snapshots.decode_section()?.unwrap_or_default();
         instant_series.require_history(
             cut.basis.version(),
-            retention.raised.map_or(0, |raised| raised.position),
+            retention.floor_version().0,
             lineage.heritable_undone().into_iter(),
         )?;
         Ok(Self {
@@ -969,8 +969,8 @@ impl IndexHead {
     fn validate_checkpoint_history(&self, owner_frontier: Version, routing_generation: Option<u64>) -> Result<()> {
         let placement = Version(routing_generation.unwrap_or(0));
         let inherited = self.inherited_version();
-        let floor = self.retention.raised.map_or(0, |raised| raised.position);
-        self.row_addresses.validate(self.cut.basis, inherited, Version(floor), placement, self.admits_row_addresses())?;
+        let floor = self.retention.floor_version();
+        self.row_addresses.validate(self.cut.basis, inherited, floor, placement, self.admits_row_addresses())?;
         if !self.custody_edep.is_empty() {
             self.custody_edep.require_through(self.cut.basis.version().max(placement).max(owner_frontier).max(inherited))?;
         }
@@ -1167,7 +1167,7 @@ impl Head<HostRegisters> {
     /// Folds the durable reservation event without changing the cut or placement. A conflict decided below the raised floor
     /// or under an incarnation that a restore ended is refused before the book is asked, so the book may drop its receipt.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
-        let closed = self.raised_floor().map_or(0, |floor| floor.position).max(self.newest_incarnation());
+        let closed = self.floor_version().0.max(self.newest_incarnation());
         let mut next = self.clone();
         next.rest.1 = self.rest.1.folded(record, closed)?;
         Ok(next)

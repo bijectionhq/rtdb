@@ -22,7 +22,7 @@ pub struct NamedLine {
 impl DbHead {
     pub fn named_line(&self) -> NamedLine {
         NamedLine {
-            floor: Version(self.raised_floor().map_or(0, |floor| floor.position)),
+            floor: self.floor_version(),
             inherited: self.inherited_through(),
             signed_from: self.index().addresses_signed_from(),
         }

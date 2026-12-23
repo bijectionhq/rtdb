@@ -1,4 +1,4 @@
-use crate::floor::{origin_fits, pin_origin, pin_stays, raises, within, RaisedFloor};
+use crate::floor::{floor_position, origin_fits, pin_origin, pin_stays, raises, within, RaisedFloor};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -9,6 +9,14 @@ pub proof fn raises_compose(first: RaisedFloor, second: RaisedFloor, third: Rais
     requires raises(Some(first), second), raises(Some(second), third),
     ensures raises(Some(first), third), !raises(Some(third), first),
 {}
+
+/// A raise moves the first kept version up, also the first raise unless it lies at zero.
+pub fn a_raise_keeps_no_more(held: Option<RaisedFloor>, next: RaisedFloor) -> (out: (u64, u64))
+    requires raises(held, next),
+    ensures out.0 <= out.1, held is Some ==> out.0 < out.1,
+{
+    (floor_position(held), floor_position(Some(next)))
+}
 
 /// A second restore to a lower cap ends every pin that one restore to it would.
 pub proof fn a_lower_cap_ends_no_less(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp, lower: u64, before: Timestamp)

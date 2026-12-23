@@ -594,10 +594,8 @@ pub async fn read_adapter_owner_changes(
     let settled = home.fold().meta.held_copies_settled();
     let upper = request.start().reach(request.through, complete, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
-    let heads = || [owner, home].into_iter();
-    let min_floor = heads().filter_map(CapturedHead::raised_floor).map(|floor| floor.position)
-        .max().unwrap_or(0).max(min_floor);
-    let floor_time = heads().map(CapturedHead::history_floor).max().unwrap_or(Timestamp::MIN);
+    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0);
+    let floor_time = owner.history_floor().max(home.history_floor());
     let floor = || async {
         Ok::<_, Anomaly>(storage.first_surviving_version_at_or_after(home, floor_time).await?
             .unwrap_or(complete).min(complete).max(min_floor))
@@ -1461,7 +1459,7 @@ async fn change_window(
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let history = FeedHistory::from_head(head);
     let raised = head.raised_floor();
-    let min_floor = min_floor.max(raised.map_or(0, |floor| floor.position));
+    let min_floor = min_floor.max(head.floor_version().0);
     let floor_time = head.history_floor();
     let floor = || async move {
         if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {

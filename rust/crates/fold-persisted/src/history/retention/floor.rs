@@ -72,6 +72,15 @@ impl RaisedFloor {
     }
 }
 
+/// The version below which the floor `held` keeps no history. A head without one keeps all.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (match held { Some(floor) => floor.position, None => 0 })))]
+pub fn floor_position(held: Option<RaisedFloor>) -> u64 {
+    match held {
+        Some(floor) => floor.position,
+        None => 0,
+    }
+}
+
 /// The position from which a pin logged at `position` holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> origin_fits(position, original, after, cursor),

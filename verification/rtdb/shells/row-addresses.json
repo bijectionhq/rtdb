@@ -142,7 +142,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "every opened head checks where its line is signed from": "self\\.row_addresses\\.validate\\(self\\.cut\\.basis,\\s*inherited,\\s*Version\\(floor\\),\\s*placement,\\s*self\\.admits_row_addresses\\(\\)\\)\\?;"
+        "every opened head checks where its line is signed from": "self\\.row_addresses\\.validate\\(self\\.cut\\.basis,\\s*inherited,\\s*floor,\\s*placement,\\s*self\\.admits_row_addresses\\(\\)\\)\\?;"
       }
     },
     {

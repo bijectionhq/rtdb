@@ -451,7 +451,7 @@ impl DbHead {
     fn fold_text_erase_corrections(&self, evidence: TextEraseCorrections, owner: Option<u32>) -> Result<Self> {
         let cut = evidence.cut();
         if cut != self.head() { return Err(invalid()); }
-        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let floor = self.floor_version();
         let mut next = self.clone();
         let (places, mut sources) = evidence.into_transitions();
         let placed = owner.is_some() || self.placed();
@@ -515,7 +515,7 @@ impl DbHead {
         {
             return Err(invalid());
         }
-        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let floor = self.floor_version();
         let (places, mut sources) = evidence.into_transitions();
         if places.len() != sources.len() { return Err(invalid()); }
         let mut next = self.clone();
@@ -569,7 +569,7 @@ impl DbHead {
         &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_text_epochs::epochs::TextLabel, rtdb_text_epochs::epochs::PartitionDelta>,
         owed: Vec<HistoryCorrection>,
     ) -> Result<super::TextSamplePublished> {
-        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let floor = self.floor_version();
         // The signed corrections the owners owe the place's samples, each applied once per (decision, owner): those above the
         // history floor, visible at the sample's cut and not yet in this anchor's ledger, ordered, one of each.
         let mut corrections: Vec<HistoryCorrection> = owed.into_iter().filter(|correction| {
@@ -676,7 +676,7 @@ impl DbHead {
         // The erase corrected the samples published before it, which only the anchor holds: what each of this owner's erased
         // sources contributed over its own sample intervals is owed to the anchor, signed, to be applied once at its next sample.
         let owed = ErasePartition::published_of(&corrections);
-        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let floor = self.floor_version();
         let epochs = &mut self.index_mut().text_epochs;
         if !owed.is_empty() {
             epochs.owed.insert((key.clone(), place.to_vec(), at.0, owner), Arc::new(owed));

@@ -27,7 +27,7 @@ pub async fn open_basis<C>(
     let read = |version| times.recorded_data_time(version);
     let history = History::new(
         Cut { version, ..head.cut().basis },
-        version_floor.max(Version(head.meta.raised_floor().map_or(0, |floor| floor.position))),
+        version_floor.max(head.meta.floor_version()),
         Some(time_floor.max(head.catalog().fold().read_floor())),
     );
     let selector = match request {

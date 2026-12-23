@@ -875,6 +875,9 @@ impl DbHead {
     /// floor never lies below its time ([`crate::catalog::FoldImage::fold_raise`]).
     pub fn raised_floor(&self) -> Option<crate::history::RaisedFloor> { self.index.retention.raised }
 
+    /// The version below which this head keeps no history, zero before the first raise.
+    pub fn floor_version(&self) -> rtdb_value::coord::Version { self.index.retention.floor_version() }
+
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
         self.index.retention.scoped_hold(id, owner)
     }

@@ -1,5 +1,5 @@
 {
-  "summary": "The history floor of a fold: a raise lies at a later position and no earlier time than the floor in force, raises compose, a restore ends exactly the pins and scoped holds that claim something above its cap, and a head compacts its metadata only when its read floor rises. A pin holds from the position of its first record, which a renewal names below its own and above the feed position it was taken for.",
+  "summary": "The history floor of a fold: a raise lies at a later position and no earlier time than the floor in force, raises compose, a restore ends exactly the pins and scoped holds that claim something above its cap, and a head compacts its metadata only when its read floor rises. A pin holds from the position of its first record, which a renewal names below its own and above the feed position it was taken for. `floor_position` is the version below which a head keeps no history, and a raise moves it up.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/retention.rs",
     "rust/crates/fold-persisted/src/head.rs",
@@ -17,7 +17,9 @@
     "proof::laws::a_lower_cap_ends_no_less": "verification/verus/history_floor/laws.rs",
     "proof::laws::a_pin_at_the_cap_stays": "verification/verus/history_floor/laws.rs",
     "proof::floor::pin_origin": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-    "proof::laws::a_renewed_cursor_keeps_its_origin": "verification/verus/history_floor/laws.rs"
+    "proof::laws::a_renewed_cursor_keeps_its_origin": "verification/verus/history_floor/laws.rs",
+    "proof::floor::floor_position": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::laws::a_raise_keeps_no_more": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
     "a_floor_is_raised_to_its_own_position": {
@@ -118,6 +120,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
           "function": "pin_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_floor_is_read_as_none": {
+      "defect": "A head with a raised floor claims to keep all its history.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "        Some(floor) => floor.position,\n        None => 0,",
+          "replace": "        Some(_) => 0,\n        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "floor_position",
           "category": "postcondition not satisfied"
         }
       ]

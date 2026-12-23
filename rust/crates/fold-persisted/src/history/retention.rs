@@ -16,7 +16,7 @@ mod readable_window;
 
 pub use floor::RaisedFloor;
 pub(crate) use floor::{BadOrigin, floor_passes, pin_origin};
-use floor::{NotRaised, hold_stays, pin_stays};
+use floor::{NotRaised, floor_position, hold_stays, pin_stays};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
@@ -51,6 +51,9 @@ impl DbHead {
 }
 
 impl Retention {
+    /// The version below which this head keeps no history ([`floor_position`]).
+    pub(crate) fn floor_version(&self) -> Version { Version(floor_position(self.raised)) }
+
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.window_micros) }
 
     /// The window the history floor trails each published root by: the folded one, or [`crate::meta::DEFAULT_HISTORY_WINDOW`] while

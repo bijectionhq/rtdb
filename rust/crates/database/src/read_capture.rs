@@ -241,9 +241,8 @@ impl CapturedHead {
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
-        let floor = self.raised_floor().map_or(0, |floor| floor.position);
         let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
-        resolve_feed_hold(name, pin, after, witnessed, floor)
+        resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0)
     }
 
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
@@ -304,6 +303,9 @@ impl CapturedHead {
     pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
         self.0.meta.raised_floor()
     }
+
+    /// The version below which this head keeps no history, zero before the first raise.
+    pub fn floor_version(&self) -> Version { self.0.meta.floor_version() }
 
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
         read(&self.0, cut, tables).await

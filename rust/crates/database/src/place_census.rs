@@ -3,7 +3,7 @@
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -82,7 +82,7 @@ pub(crate) async fn page(
     // R81: the caller's live named hold as home's head records it; a placed database's owners must each keep the same one.
     let hold = hold_name.map(|name| {
         let pin = head.fold().meta.pin(&name).filter(|pin| pin.time >= head.history_floor());
-        let floor = head.raised_floor().map_or(Version(0), |floor| Version(floor.position));
+        let floor = head.floor_version();
         named_hold(name, pin, floor)
     }).transpose()?;
     let page = {
