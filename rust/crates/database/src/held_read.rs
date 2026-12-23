@@ -90,7 +90,7 @@ impl DatabaseHandle {
         } else {
             self.statement_head(at).await?
         };
-        let admission = self.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
+        let admission = self.admit_replica_read(&head, at.required_basis().map(|basis| basis.position())).await?;
         let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
         admission.require_cut(read.cut().basis.position())?;
         Ok(read)

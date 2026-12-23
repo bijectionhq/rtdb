@@ -153,7 +153,7 @@ impl CutViews {
             HeadSelector::Ended(head) => (self.opener.ended_member_reader(log, head).await?, None),
         };
         let handle = DatabaseHandle::view(Arc::new(seat), scope).await?;
-        let admission = handle.admit_replica_read(None).await?;
+        let admission = handle.admit_replica_read(&handle.applied_head().await?, None).await?;
         Ok(CutView { handle: Arc::new(handle), admission, permit: ViewPermit(permit) })
     }
 

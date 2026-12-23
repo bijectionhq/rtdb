@@ -303,10 +303,11 @@ impl HostedDatabase {
     ) -> Result<rtdb_typed::interest::WitnessInterest> {
         let selection = &selection;
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
-            let admission = self.handle.admit_replica_read(Some(at)).await?;
-            let admission = &admission;
+            let floor = self.handle.read_floor(Some(at)).await?;
+            let captured = self.handle.applied_head().await?;
+            let admission = &self.handle.admit_head(floor, &captured).await?;
             let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                self.handle.applied_head(), None, None, |head, read_ctx| async move {
+                captured, None, None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                     admission.require_cut(cut.basis.position())?;
@@ -744,29 +745,23 @@ impl HostedDatabase {
         })
     }
 
-    /// The admission of a read at `at`, and the head that the cut needs before the answer is protected.
-    async fn admit_cut(&self, at: TypedCut) -> Result<(ReadAdmission, Option<UnopenedHead>)> {
-        match at {
+    /// The head that a read at `at` answers from, and its admission. A cut below the floor is refused before the read waits
+    /// for its head, and the masks are read once the head is taken.
+    async fn admit_cut(&self, at: TypedCut) -> Result<(ReadAdmission, UnopenedHead)> {
+        let (floor, head) = match at {
             TypedCut::Head => {
                 let head = self.handle.confirm_head_read_captured().await?;
-                let admission = self.handle.admit_replica_read(None).await?;
-                Ok((admission, Some(head)))
+                (self.handle.read_floor(None).await?, head)
             }
-            TypedCut::Exact(position) => Ok((self.handle.admit_replica_read(Some(position)).await?, None)),
+            TypedCut::Exact(position) => {
+                (self.handle.read_floor(Some(position)).await?, self.handle.applied_head().await?)
+            }
             TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
-                let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                Ok((admission, Some(head)))
+                let floor = self.handle.read_floor(Some(min_cut.position)).await?;
+                (floor, self.handle.admitted_head(min_cut.position, min_cut.until).await?)
             }
-        }
-    }
-
-    /// The head that [`Self::admit_cut`] took, or the applied one for a cut that needs none.
-    async fn captured(&self, head: Option<UnopenedHead>) -> Result<UnopenedHead> {
-        match head {
-            Some(head) => Ok(head),
-            None => self.handle.applied_head().await,
-        }
+        };
+        Ok((self.handle.admit_head(floor, &head).await?, head))
     }
 
     async fn plan_join_order_cut(
@@ -781,11 +776,10 @@ impl HostedDatabase {
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            let capture = self.captured(captured_head);
             let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
                 Arc::clone(&self.memory),
                 admission,
-                capture,
+                captured_head,
                 None,
                 Some(report),
                 |head, read_ctx| async move {
@@ -831,7 +825,7 @@ impl HostedDatabase {
         require_scope(scope)?;
         let progress = self.watch_applied().await;
         let head = self.linearizable_head().await?;
-        let admission = self.handle.admit_replica_read(None).await?;
+        let admission = self.handle.admit_replica_read(&head, None).await?;
         let fold = head.registers().fold();
         let birth = fold.meta.inherited_birth_version().unwrap_or_default();
         let floor = Version(admission.floor_in_force()).max(birth);
@@ -883,16 +877,14 @@ impl HostedDatabase {
                     (at, Some(cursor), head)
                 }
             };
-            let admission = self.handle.admit_replica_read(at).await?;
-            let admission = &admission;
-            let capture = async {
-                match captured_head {
-                    Some(head) => Ok(head),
-                    None => self.handle.applied_head().await,
-                }
+            let floor = self.handle.read_floor(at).await?;
+            let captured_head = match captured_head {
+                Some(head) => head,
+                None => self.handle.applied_head().await?,
             };
+            let admission = &self.handle.admit_head(floor, &captured_head).await?;
             let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                capture, None, Some(report), |head, read_ctx| async move {
+                captured_head, None, Some(report), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                     admission.require_cut(cut.basis.position())?;
@@ -984,8 +976,7 @@ impl HostedDatabase {
                 report: work.clone(),
                 mask: admission.family_closure().read_fingerprint(),
             };
-            let capture = std::future::ready(Ok(UnopenedHead::from(head)));
-            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
+            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 // The writer's row cut includes the speculative suffix and excludes control-only log positions.
                 let cut = head.cut();
@@ -1056,8 +1047,7 @@ impl HostedDatabase {
             } else { None };
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            let capture = self.captured(captured_head);
-            self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
+            self.handle.protected_answer(Arc::clone(&self.memory), admission, captured_head, None, Some(work), |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
@@ -1177,7 +1167,7 @@ impl HostedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         read_past_erase(None, || async {
             let head = self.applied_head().await?;
-            let admission = self.handle.admit_replica_read(None).await?;
+            let admission = self.handle.admit_replica_read(&head, None).await?;
             let head = admission.mask(&head);
             let page = crate::feeds::read_adapter_changes_from_floor(
                 &head, &self.storage, &request, admission.floor_in_force(),
@@ -1195,7 +1185,7 @@ impl HostedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         cancellation.run_until_cancelled(read_past_erase(None, || async {
             let head = self.applied_head().await?;
-            let admission = self.handle.admit_replica_read(None).await?;
+            let admission = self.handle.admit_replica_read(&head, None).await?;
             let head = admission.mask(&head);
             let keyed_basis = InflightBasis::of(&head);
             let page = crate::feeds::read_adapter_keyed_changes(
@@ -1282,7 +1272,7 @@ impl HostedDatabase {
     /// The SQL change feed's masked head and the live floor governing its cursor. A page from it ends at the cut it names.
     pub async fn admitted_change_head(&self) -> Result<(CapturedHead, u64)> {
         let head = self.applied_head().await?;
-        let admission = self.handle.admit_replica_read(None).await?;
+        let admission = self.handle.admit_replica_read(&head, None).await?;
         Ok((admission.mask(&head), admission.floor_in_force()))
     }
 
@@ -1724,8 +1714,10 @@ impl HostedFollower {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
         self.serving.wait_for_statement_cut(READ_CUT_WAIT, || async {
-            let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
-            let head = admission.mask(&self.follower_head()?);
+            let floor = self.serving.handle.read_floor(at.required_basis().map(|basis| basis.position())).await?;
+            let head = self.follower_head()?;
+            let admission = self.serving.handle.admit_head(floor, &head).await?;
+            let head = admission.mask(&head);
             let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
             admission.require_cut(selected.cut().basis.position())?;
             Ok(HeldRead::from(selected))
@@ -1736,9 +1728,9 @@ impl HostedFollower {
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
-                let head = admission.mask(&self.follower_head()?);
-                crate::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
+                let head = self.follower_head()?;
+                let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
+                crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }

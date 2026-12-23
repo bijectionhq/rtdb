@@ -6,7 +6,7 @@
       ],
       "require": {
         "E.9 K12 flush requires the member's resolution": "erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s+erasure\\.require_family_resolved\\(\\)",
-        "a derived file is published only after the member's resolution, and a job that met one is planned again": "pub\\(super\\)\\s+async\\s+fn\\s+publish_derived\\([^)]*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*let\\s+\\(writer_epoch,\\s*successor\\)\\s*=\\s*self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.require_family_resolved\\(\\)\\?;\\s*if\\s+self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?\\.1\\s*!=\\s*successor\\s*\\{\\s*return\\s+Err\\(rtdb_erase_ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}"
+        "a derived file is published only after the member's resolution, and a job that met one is planned again": "pub\\(super\\)\\s+async\\s+fn\\s+publish_derived\\([^)]*\\)\\s*->\\s*Result<Decision>\\s*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*let\\s+\\(writer_epoch,\\s*successor\\)\\s*=\\s*self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?;(?:\\s*//[^\\n]*)*\\s*self\\.database\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.require_family_resolved\\(\\)\\?;\\s*if\\s+self\\.database\\.flush_read\\(\\)\\.publication_order\\(\\)\\?\\.1\\s*!=\\s*successor\\s*\\{\\s*return\\s+Err\\(rtdb_erase_ledger::erase_ledger::overtaken_refusal\\(\\)\\);\\s*\\}"
       }
     },
     {

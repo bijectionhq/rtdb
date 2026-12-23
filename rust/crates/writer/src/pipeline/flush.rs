@@ -1738,6 +1738,8 @@ impl FlushWriter<'_> {
     pub(super) async fn publish_derived(&mut self, prepared: PreparedPublication) -> Result<Decision> {
         self.database.refresh().await?;
         let (writer_epoch, successor) = self.database.flush_read().publication_order()?;
+        // A job applies its own database's ledger whole, so the mark has to reach the newest erase before its files do.
+        self.database.erasure_work().finish_owed_erasure().await?;
         self.database.erasure_work().hold_family_closure().await?;
         self.database.erasure_work().require_family_resolved()?;
         if self.database.flush_read().publication_order()?.1 != successor {

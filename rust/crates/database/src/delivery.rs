@@ -258,7 +258,7 @@ impl super::DatabaseHandle {
     pub(crate) fn protected_answer<T, F>(
         self: &Arc<Self>, memory: Arc<MemoryBudget>,
         admission: &ReadAdmission,
-        capture: impl Future<Output = Result<UnopenedHead>>,
+        head: UnopenedHead,
         speculative: Option<SpeculativeReadRelease>,
         report: Option<&rtdb_typed::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
@@ -273,7 +273,6 @@ impl super::DatabaseHandle {
         let cutoff = DeliveryDeadline::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let head = capture.await?;
             let head = Arc::new(admission.mask(&head));
             let release: Arc<dyn PlaintextReleaseCheck> = match speculative {
                 Some(release) => {

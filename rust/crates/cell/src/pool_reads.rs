@@ -234,7 +234,7 @@ impl PoolReads {
                 _ => false,
             };
             if current {
-                let admission = handle.admit_replica_read(Some(captured.cut().basis.position())).await?;
+                let admission = handle.admit_replica_read(&captured, Some(captured.cut().basis.position())).await?;
                 let head = admission.admit_owner(&captured);
                 return Ok((handle, head));
             }

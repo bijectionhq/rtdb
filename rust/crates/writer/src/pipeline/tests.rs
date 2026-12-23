@@ -3978,6 +3978,39 @@ async fn a_derived_job_whose_object_was_collected_appends_nothing() {
     assert_eq!(writer.state().head, before);
 }
 
+/// A follower masks by the mark. A merge under an erase that the mark has not reached would leave out versions that the
+/// follower still counts.
+#[tokio::test]
+async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_applied() {
+    use rtdb_maintenance::jobs::JobBuilder;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
+    let position = writer.state().transactions.owed_notice().unwrap().at().0;
+    let request = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
+    assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job applies the ledger of its own database whole");
+    let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+    let publication = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
+    let prepare = async |writer: &WriterCore| {
+        writer.flush_read().publication_basis().unwrap().prepare(publication.clone(), &writer.buffers).await.unwrap()
+    };
+    let before = writer.state().head;
+    let refused = prepare(&writer).await;
+    writer.flush_writer().publish_derived(refused).await.unwrap_err();
+    assert_eq!(writer.state().head, before, "nothing is appended below the mark");
+    cell.marks.failing.store(false, Ordering::SeqCst);
+
+    let accepted = prepare(&writer).await;
+    assert_eq!(writer.flush_writer().publish_derived(accepted).await.unwrap(), rtdb_catalog::Decision::Applied);
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
+}
+
 #[tokio::test]
 async fn two_prepared_compactions_cannot_both_retire_the_same_input() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};

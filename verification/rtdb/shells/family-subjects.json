@@ -89,7 +89,7 @@
         "rust/crates/database/src/serving/family_member.rs"
       ],
       "require": {
-        "the family page admits the explicit ceiling before reading its history": "(?s)let ceiling = match &work \\{.*?MemberSubjectWork::Scan \\{ ceiling, \\.\\. \\} => Some\\(\\*ceiling\\),.*?let admission = handle\\.admit_replica_read\\(ceiling\\)\\.await\\?;.*?let ceiling = ceiling\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\);.*?if ceiling > current\\.basis\\.position\\(\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*admission\\.require_cut\\(ceiling\\)\\?;\\s*head\\.fold\\(\\).meta\\.check_retained_version\\(Version\\(ceiling\\)\\)\\?;"
+        "the family page admits the explicit ceiling before reading its history": "(?s)let ceiling = match &work \\{.*?MemberSubjectWork::Scan \\{ ceiling, \\.\\. \\} => Some\\(\\*ceiling\\),.*?let floor = handle\\.read_floor\\(ceiling\\)\\.await\\?;.*?let admission = handle\\.admit_head\\(floor, &head\\)\\.await\\?;\\s*let ceiling = ceiling\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\);.*?if ceiling > current\\.basis\\.position\\(\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*admission\\.require_cut\\(ceiling\\)\\?;\\s*head\\.fold\\(\\).meta\\.check_retained_version\\(Version\\(ceiling\\)\\)\\?;"
       }
     }
   ]

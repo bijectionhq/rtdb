@@ -400,8 +400,7 @@ pub(crate) async fn check_erased_since(
     use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
     let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;
-    let admission = database.admit_replica_read(None).await?;
-    let masks = admission.family_closure();
+    let masks = &database.observe_family_mask().await?;
     basis.require_family_unchanged(masks)?;
     let site = writes.erase_site().await?;
     retirement::require_basis(&site.store, &site.domain, site.database, basis.head.position()).await?;

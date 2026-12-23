@@ -68,7 +68,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let admission = database\\.admit_replica_read\\(None\\)\\.await\\?;\\s*let masks = admission\\.family_closure\\(\\);\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
+        "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let masks = &database\\.observe_family_mask\\(\\)\\.await\\?;\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
         "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};"
       }
     },

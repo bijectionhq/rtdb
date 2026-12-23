@@ -401,7 +401,7 @@ impl HeadAccess {
     ) -> std::result::Result<Cleared<ReactionDebtRead>, SealedChangesError> {
         let read = self.row_deadline_read(reader, pool, database, false).await?;
         let head = read.view.handle().applied_head().await?;
-        let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
+        let admission = read.view.handle().admit_replica_read(&head, Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let holder = Db(database.uuid());
         let tables = std::slice::from_ref(&place.ordinary().table);
@@ -419,7 +419,7 @@ impl HeadAccess {
     ) -> std::result::Result<PendingDuesRead<'a>, PendingRowDuesError> {
         let read = self.row_deadline_read(reader, pool, database, true).await?;
         let head = read.view.handle().applied_head().await?;
-        let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
+        let admission = read.view.handle().admit_replica_read(&head, Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let suspended = !read.terminal && Standing::read_live(&read.log, &read.observed.head).await?.is_suspended();
         Ok(PendingDuesRead { access: self, reader, database, scope, read, head, suspended })

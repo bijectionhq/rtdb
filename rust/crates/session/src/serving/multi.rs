@@ -302,7 +302,7 @@ impl QueryPort<'_> {
         let placed = &self.0.placed;
         placed.admit_statement_cut(cancellation, || async {
             let head = placed.handle().statement_head(at).await?;
-            let admission = placed.handle().admit_replica_read(None).await?;
+            let admission = placed.handle().admit_replica_read(&head, None).await?;
             let head = admission.mask(&head);
             let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
             admission.require_cut(raw.position())?;

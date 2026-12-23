@@ -5228,7 +5228,7 @@ mod covering_scan_tests {
     ///   - Insert `ord-9` (ap, status="open", amount=700) as two slices with one index key:
     ///     notes="early" on [100,400) and notes="late" on [400,1000)
     async fn build_live_and_persisted_indexed_db() -> (CapturedHead, DatabaseFiles, TableDef) {
-        build_indexed_db(None).await
+        build_indexed_db(None, None).await
     }
 
     /// `ties` also adds rows with status="tied" at the places `zy` and `zz`:
@@ -5236,7 +5236,9 @@ mod covering_scan_tests {
     /// - `tie-2` (zy, amount=8), persisted and deleted live
     /// - `tie-3` (zy, amount=8), persisted and hidden by an erase mask alone: its section entry is never retracted
     /// - that many live `fill-NNNN` (zy, amount=7)
-    async fn build_indexed_db(ties: Option<usize>) -> (CapturedHead, DatabaseFiles, TableDef) {
+    ///
+    /// `total` declares one more index, of which neither the file nor the live segment holds a section.
+    async fn build_indexed_db(ties: Option<usize>, total: Option<IndexDef>) -> (CapturedHead, DatabaseFiles, TableDef) {
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),
             columns: vec![
@@ -5245,10 +5247,10 @@ mod covering_scan_tests {
                 ColumnDef { name: "notes".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
                 ColumnDef { name: "fat_blob".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
             ],
-            indexes: vec![IndexDef {
+            indexes: std::iter::once(IndexDef {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
-            }],
+            }).chain(total).collect(),
             valid_mode: true.into(),
             expires: true,
             place_by: None,
@@ -5602,6 +5604,64 @@ mod covering_scan_tests {
         let opened = OrderedRanges::open(&captured, &files, head.cut(), &BTreeSet::from([table.clone()])).await.unwrap();
         let restored = rtdb_fold_persisted::index::section_snapshot(opened.head(), &table).unwrap();
         assert!(!restored.trie_entries(&table).unwrap().is_empty());
+    }
+
+    /// The erase of [`Patched`], as its issuer and its position in the issuer's ledger.
+    const PATCHING: ([u8; 16], Version) = ([7; 16], Version(9));
+
+    /// A successor whose every file is read through the patch of [`PATCHING`].
+    #[derive(Debug)]
+    struct Patched;
+
+    #[async_trait::async_trait]
+    impl rtdb_catalog::Successors for Patched {
+        async fn follow(&self, file: &Arc<publication::File>) -> rtdb_value::error::Result<rtdb_catalog::FollowedFile> {
+            Ok(rtdb_catalog::FollowedFile { file: Arc::clone(file), patched_by: [PATCHING].into() })
+        }
+    }
+
+    /// The live segment retracts rows of the file, so a read of both under masks that miss the file's patch would count a
+    /// retraction without its row, or show a row that ended.
+    #[tokio::test]
+    async fn a_seek_and_a_total_refuse_a_file_patched_by_an_erase_that_their_masks_miss() {
+        let total = IndexDef { name: "per_status".into(), kind: IndexKind::Total {
+            group_by: vec!["status".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(), bound: None,
+        } };
+        let (head, files, def) = build_indexed_db(None, Some(total)).await;
+        let query = |filter, shape| Query {
+            predicate: Predicate {
+                table: def.table.clone(), places: [b"us".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::At(500), filter,
+            },
+            shape, staged: Staged::default(), section_after: None,
+        };
+        let open = || Some(Filter::Compare { column: Column::Field("status".into()), op: Compare::Eq, value: TV::Utf8("open".into()) });
+        let seek = query(open(), Shape::Rows {
+            project: Projection::Columns(["status".to_owned(), "amount".to_owned()].into()),
+            order: vec![OrderKey { column: Column::Field("amount".into()), descending: false }], limit: 10, after: None,
+        });
+        let total = query(None, Shape::Total { index: "per_status".into(), group: vec![TV::Utf8("open".into())], frame: None });
+        for holds in [false, true] {
+            let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+            if holds {
+                masks.record_boundaries(PATCHING.0, &rtdb_fold_core::erasure::ErasedSubjects {
+                    t_e: Timestamp(30), version: PATCHING.1.0, tables: BTreeMap::new(), versions: BTreeMap::new(),
+                });
+            }
+            let read = CapturedHead::from(head.fold().following(Arc::new(Patched)).with_lineage_erasures(Arc::new(masks)));
+            for asked in [&seek, &total] {
+                let answer = read_typed(&read, &files, std::slice::from_ref(asked), None, &ReaderScope::Unrestricted, ReadReport::default()).await;
+                if !holds {
+                    assert_eq!(answer.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS, "{:?}", asked.shape);
+                    continue;
+                }
+                match &answer.unwrap().answers[0].answer {
+                    Answer::Rows { rows, .. } => assert_eq!(rows.len(), 3),
+                    Answer::Total { count, .. } => assert_eq!(*count, 3),
+                    _ => panic!("neither rows nor a total"),
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -6041,7 +6101,7 @@ mod covering_scan_tests {
             // The bound and the range end together, so nothing remains and no cursor is returned.
             (WORK - 2, true, &[10][..], [Some(1), Some(1)]),
         ] {
-            let (head, files, def) = build_indexed_db(Some(fillers)).await;
+            let (head, files, def) = build_indexed_db(Some(fillers), None).await;
             let compare = |column: &str, op, value| Filter::Compare { column: Column::Field(column.into()), op, value };
             let mut terms = vec![compare("status", Compare::Eq, TV::Utf8("tied".into()))];
             if residual { terms.push(compare("amount", Compare::Ne, TV::Int64(7))); }

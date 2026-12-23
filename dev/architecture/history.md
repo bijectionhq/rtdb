@@ -259,7 +259,7 @@ The register behind it, `IndexHead::decided_through`, is folded from each record
 On takeover the flush resumes a replayed raise still owed its annex or root publication and arms collection.
 `DatabaseHandle::admit_replica_read` admits historical and followed reads against the live head register's floor and durable family-erasure masks in one seam.
 A bounded follower read refuses both an `AtLeast` and an `Exact` bound below the live floor, even before its replica folds an acknowledged raise.
-The floor refusal precedes the family-mask lookup and the wait for replica apply.
+The floor refusal precedes the wait for replica apply, and the family-mask lookup follows it, so the masks are never older than the head (`MasksFollowTheHead`).
 `RetainedFloor` reads the floor in force and the durable `collected_before` position from one head annex, under the database's footprint authority.
 The pool's signer seals both fields under `rtdb.data.v1/retained-floor/v1`.
 The signed `RetainedFloor` is the completion receipt when `collected_before` reaches the admitted raise.

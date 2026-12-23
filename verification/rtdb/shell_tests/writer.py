@@ -384,6 +384,10 @@ class WriterShellTests(ShellCase):
              "        self.database.erasure_work().hold_family_closure().await?;\n        self.database.erasure_work().require_family_resolved()?;\n        if self",
              ("        if self", "        self.database.erasure_work().hold_family_closure().await?;\n        if self",
               "        self.database.erasure_work().require_family_resolved()?;\n        if self")),
+            # The separating history: a merge drops a version under an erase below no mark, and a follower counts its retraction.
+            ('k12-refreeze-after-clear', "a derived file is published only after the member's resolution, and a job that met one is planned again",
+             "        self.database.erasure_work().finish_owed_erasure().await?;\n        self.database.erasure_work().hold_family_closure().await?;\n",
+             ("        self.database.erasure_work().hold_family_closure().await?;\n",)),
             # The separating history: a mask without a resolution proves clean a recovered root that still holds the row.
             ('k12-refreeze-after-clear', "an inherited mask is recorded only for family erases that the same capture shows resolved",
              "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",

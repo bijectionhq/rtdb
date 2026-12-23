@@ -687,7 +687,7 @@ rule FamilyReadAdmitsCommittedErase {
 
 ---- Read-time family admission
 
--- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_replica_read, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
+-- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_head, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
 -- A source hands its head on unopened (UnopenedHead): the head gives its cut, registers and catalog, and only an admission opens it to rows.
 -- A local write cut is opened without an admission only when the database has neither a fork ancestor nor a lost predecessor.
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
@@ -905,10 +905,23 @@ invariant MasksHoldEveryPatchRead {
     -- A read that fails the check refuses `rtdb/erased-since-basis`. While nothing of its answer was delivered, the server runs it once more under a fresh admission. After that, or in a later part of an answer, the client opens the read again.
     -- A read in a transaction keeps the basis of the transaction, so a second attempt can refuse as well.
     -- A writer follows the successors and reads the ledgers anew, and decides once more.
-    -- A chain of successors that a pass folded names only its last erase. An erase of another issuer in the folded part is not judged.
+    -- A pass folds a chain of 32 patches or more of one file to a link that names only the last of them. An erase whose patch lies behind that link is not judged.
+    -- A read misses such an erase only if it was admitted before that erase was acknowledged, holds the erase of each link that it follows, and opens the file after both the patch and a fold. The erase of the last patch was then acknowledged earlier and patched the file later, which takes two passes over the file out of the order of their erases.
+    -- Such a read can count one row too few or show a version that ended.
     for read in Reads:
         for patch in read.patches_followed:
             patch.erase in read.admitted_masks
+}
+
+invariant MasksFollowTheHead {
+    -- A merge leaves out the versions that an erase hides, in every section that it writes. A retraction of such a version can stay in a file that the merge did not read.
+    -- No file says so, so a read under masks older than the merge would count the retraction alone.
+    -- So the masks of a read are taken after its head: `DatabaseHandle::admit_head` takes the head that it admits. A bounded read is refused below the floor before it waits for its head, and reads its masks after the wait.
+    -- A database applies its own ledger whole when it merges, also an entry that the masking mark has not reached. It publishes the merged files only after its mark reached the newest erase (`FlushWriter::publish_derived`), and an ancestor's entry counts for a merge only below that ancestor's mark.
+    -- So every erase that a file of the head was written under is in the masks.
+    for read in Reads:
+        for file in read.head.files:
+            file.masked_under in read.admitted_masks
 }
 
 invariant DisposalKeepsOwedErases {

@@ -110,16 +110,16 @@ impl HostedDatabase {
             let birth = rtdb_lineage::lineage::lineage(&site.store, site.database).await?
                 .born_of.ok_or_else(incomplete)?;
             let birth = Version(birth.source_through);
-            let admission = handle.admit_replica_read(None).await?;
             let head = match source {
                 MemberRead::Writer => handle.linearizable_head().await?.into_head(),
                 MemberRead::Dormant => DatabaseHandle::replayed(&handle.writes).await?,
             };
+            let admission = handle.admit_replica_read(&head, None).await?;
             let at = head.cut().basis.version();
             admission.require_cut(at.0)?;
             let admission = &admission;
             let (probes, delivery) = handle.protected_answer(
-                Arc::clone(&self.memory), admission, std::future::ready(Ok(head)), None, None,
+                Arc::clone(&self.memory), admission, head, None, None,
                 |head, ctx| async move {
                     let storage = self.storage.with_read_context(&ctx);
                     let fold = head.fold();
@@ -171,7 +171,7 @@ impl HostedDatabase {
                 };
                 grant.check().await?;
                 let handle = &self.handle;
-                let admission = handle.admit_replica_read(ceiling).await?;
+                let floor = handle.read_floor(ceiling).await?;
                 let head = match source {
                     MemberRead::Writer => {
                         handle.confirm_linearizable().await?;
@@ -181,6 +181,7 @@ impl HostedDatabase {
                         DatabaseHandle::replayed(&handle.writes).await?
                     }
                 };
+                let admission = handle.admit_head(floor, &head).await?;
                 let ceiling = ceiling.unwrap_or(head.cut().basis.position());
                 let scope = grant.reader_scope();
                 let admission = &admission;
@@ -188,7 +189,7 @@ impl HostedDatabase {
                     .protected_answer(
                         Arc::clone(&self.memory),
                         admission,
-                        std::future::ready(Ok(head)),
+                        head,
                         None,
                         None,
                         |head, ctx| async move {

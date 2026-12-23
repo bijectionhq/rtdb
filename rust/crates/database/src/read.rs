@@ -42,6 +42,9 @@ pub struct ReadAdmission {
     masks: Arc<LineageErasures>,
 }
 
+/// The floor that a read was let in above, before it took its head.
+pub(crate) struct ReadFloor(u64);
+
 impl ReadAdmission {
     /// An admission of `floor` and the committed `masks`, as a test reads them.
     #[cfg(test)]
@@ -86,18 +89,30 @@ impl DatabaseHandle {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
-    /// The shared admission for historical, followed and viewed reads. It takes the floor from the live head register
-    /// the handle was opened at, whatever the handle (`CutView` CV1), before a bounded read waits for apply, and checks
-    /// both its requested and selected cuts against that floor.
-    /// The capture uses the member's current durable family masks, even before its replica folds them.
-    /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
-    pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
+    /// The shared admission of historical, followed and viewed reads, for a `head` already taken: [`Self::read_floor`] and
+    /// then [`Self::admit_head`].
+    pub async fn admit_replica_read(&self, head: &UnopenedHead, requested: Option<u64>) -> Result<ReadAdmission> {
+        let floor = self.read_floor(requested).await?;
+        self.admit_head(floor, head).await
+    }
+
+    /// The floor in the live head register the handle was opened at, whatever the handle (`CutView` CV1). It refuses a
+    /// `requested` cut below it, so a bounded read asks before it waits for a head that holds its cut.
+    pub(crate) async fn read_floor(&self, requested: Option<u64>) -> Result<ReadFloor> {
         let floor = self.floor_in_force.run(false, |_| self.writes.read_floor_in_force()).await?;
         if let Some(position) = requested {
             require_floor(floor, position)?;
         }
+        Ok(ReadFloor(floor))
+    }
+
+    /// Admits a read of `_head` above `floor`, under the member's durable family masks, even before its replica folds them.
+    /// The masks are read here, after the head was taken. A merge leaves out the versions that an erase hides, so masks older
+    /// than the head could miss an erase that only some of its files show (spec/erasure.allium `MasksFollowTheHead`).
+    /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
+    pub(crate) async fn admit_head(&self, floor: ReadFloor, _head: &UnopenedHead) -> Result<ReadAdmission> {
         let (masks, _) = self.writes.read_masks().await?;
-        Ok(ReadAdmission { floor, masks })
+        Ok(ReadAdmission { floor: floor.0, masks })
     }
 
     pub(crate) async fn admit_speculative_read(
