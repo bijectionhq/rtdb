@@ -23,8 +23,10 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
   (`PageBuilder.Cuts`, link area `trie_insert`). A merge puts its outputs in the place of its inputs. A fork, and a restore in
   place, cap the files that they inherit. An erase by ledger and a drop of the table hide rows. The horizon rises.
 * `Catalogued.holds` and `Catalogued.described`: its files hold the history, and their records describe it.
-* `catalog_point_reads`: a point read of it shows what the history shows. `recovered_point_reads`: also after a recovery.
-* `catalog_scan_reads`: so does a scan, of all entities or of some, whose pages `select_step.rs` `select` chose.
+* `held_point_reads`, `held_scan_reads`: a point read of any files that hold the history and whose records describe it shows
+  what the history shows, and so does a scan, of all entities or of some, whose pages `select_step.rs` `select` chose.
+  `catalog_point_reads` and `catalog_scan_reads` say so of a catalog, and `recovered_point_reads` after a recovery.
+* `held_with_tail`, `served_head`: a catalog and the pages of the tail that was replayed over it are such files.
 * `prefix_grows`, `flush_window`: along a served history, each flush adds the events of its window.
 
 ## What stays an assumption
@@ -35,6 +37,7 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
 | `merge.law` | Link `compaction_step`: `a_merge_stands_for_its_inputs`, from the conclusions of Verus `a_merged_row_goes_only_where_no_read_finds_it` and `every_row_is_written_or_left_for_a_true_reason`. Read: that the cells of a version tell what replaced it (`cells_tell_ahead`), which is the polygon calculator, and that the merge visits the versions of an entity newest first. |
 | `merge.pages` | Link `compaction_step`: `a_dated_page_bounds_its_rows`, for a date from the cells. Verus `kept_date::kept` for a copied one. |
 | `fork.late` | The horizon is at or below the time of every fork edge and restore point: pins and holds. |
+| `served_head.cut` | Read: the live index of a head holds the events after the checkpoint, and its leaves cut them (Verus `trie_insert`). |
 | `decoded` | A record opens to the pages that were written under it (`PageBytes.read`). |
 
 A row without a position in a level-0 file may be split by the newer rows of its own time (`same_time_step.rs`). The rows of a
@@ -559,23 +562,29 @@ theorem Catalogued.described {put : Pages} {floor : Int} {events : List Event} {
       fun plain d dated e member => unmarked plain d dated e (List.mem_filter.mp member).1⟩
   | raise before rises ih => exact ih
 
-/-- **A point read of the catalog shows what the history shows**, from the horizon on. It opens each file that holds a row of
-the entity and passes the date and IID tests, and it applies the erases that it finds there. -/
-theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
-    (run : Catalogued erases top put horizon events catalog) {opened : List File} {floor valid cut : Int} {iid : Nat}
-    (sub : ∀ f ∈ opened, f ∈ catalog.live.flatMap put)
-    (opens : ∀ f ∈ catalog.live.flatMap put, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
+/-- The records of the files that a catalog lists describe the history. -/
+theorem Catalogued.records {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
+    (run : Catalogued erases top put horizon events catalog) :
+    ∀ f ∈ catalog.live.flatMap put, Described events top f ∧ Unmarked erases f := by
+  intro f member
+  obtain ⟨c, live, has⟩ := List.mem_flatMap.mp member
+  exact run.described c live f has
+
+/-- **A point read of files that hold the history shows what the history shows**, from the horizon on. It opens each file that
+holds a row of the entity and passes the date and IID tests, and it applies the erases that it finds there. -/
+theorem held_point_reads {files : List File} {horizon : Int} {events : List Event}
+    (held : Holds erases horizon events (rowsOf files))
+    (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f)
+    {opened : List File} {floor valid cut : Int} {iid : Nat}
+    (sub : ∀ f ∈ opened, f ∈ files)
+    (opens : ∀ f ∈ files, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
     (before : cut < top) (admitted : horizon ≤ cut) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     {e : Event} (asked : e.iid = iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
-  have held := run.holds
-  have records : ∀ f ∈ catalog.live.flatMap put, Described events top f ∧ Unmarked erases f := fun f member => by
-    obtain ⟨c, live, has⟩ := List.mem_flatMap.mp member
-    exact run.described c live f has
   have smaller := rows_sub sub
   have real : ∀ x ∈ rowsOf opened, x ∈ events := fun x member => held.real x (smaller x member)
   -- An erase of the entity is in an open file.
-  have marked : ∀ o ∈ rowsIn put catalog.live, erases o = true → o.iid = iid → o ∈ rowsOf opened := by
+  have marked : ∀ o ∈ rowsOf files, erases o = true → o.iid = iid → o ∈ rowsOf opened := by
     intro o member marks same
     obtain ⟨f, fm, has⟩ := mem_rowsOf.mp member
     have bounds := (records f fm).1.iids o has
@@ -617,15 +626,17 @@ theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} 
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
-/-- **A scan of the catalog shows what the history shows**, for each row that its filter `wanted` accepts and each entity that
-it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that may hold an
-asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a match. -/
-theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
-    (run : Catalogued erases top put horizon events catalog) {eligible opened : List File}
+/-- **A scan of files that hold the history shows what the history shows**, for each row that its filter `wanted` accepts and
+each entity that it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that
+may hold an asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a
+match. -/
+theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event}
+    (held : Holds erases horizon events (rowsOf files))
+    (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f) {eligible opened : List File}
     {lo hi since till valid cut oldest : Int} {asks : Nat → Prop} {content : File → Prop} {wanted : Event → Prop}
     {stale : Bool}
-    (within : ∀ f ∈ eligible, f ∈ catalog.live.flatMap put)
-    (holds : ∀ f ∈ catalog.live.flatMap put, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
+    (within : ∀ f ∈ eligible, f ∈ files)
+    (holds : ∀ f ∈ files, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
     (sub : ∀ f ∈ opened, f ∈ eligible)
     (sound : ∀ f ∈ eligible, ∀ x ∈ f.rows, wanted x → content f)
     (least : ∀ m ∈ eligible, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
@@ -637,10 +648,6 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
-  have held := run.holds
-  have records : ∀ f ∈ catalog.live.flatMap put, Described events top f ∧ Unmarked erases f := fun f member => by
-    obtain ⟨c, live, has⟩ := List.mem_flatMap.mp member
-    exact run.described c live f has
   have real : ∀ x ∈ rowsOf opened, x ∈ events := fun x member =>
     held.real x (rows_sub (fun f fm => within f (sub f fm)) x member)
   constructor
@@ -652,7 +659,7 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     have starts := ((records m (within m (sub m mm))).1.starts e inside).1
     have covered : e.start ≤ cut := covers.2.2
     -- A page that shows something and holds a row of the entity as new as `e` is read.
-    have read : ∀ f ∈ catalog.live.flatMap put, Shows f lo hi since till → ∀ x ∈ f.rows, x.iid = e.iid →
+    have read : ∀ f ∈ files, Shows f lo hi since till → ∀ x ∈ f.rows, x.iid = e.iid →
         e.start ≤ x.start → f ∈ opened := by
       intro f fm shown x has same newer
       have fits : f ∈ eligible := holds f fm ⟨x, has, same.symm ▸ asked⟩
@@ -707,6 +714,67 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
       (Or.inl (sound f fits e has want))
     exact ⟨mem_standing.mpr ⟨mem_rowsOf.mpr ⟨f, opens, has⟩, live, fun gone => kept (gone.mono real)⟩, current.2.1,
       fun o om => current.2.2 o (real o (mem_standing.mp om).1)⟩
+
+/-- A point read of the catalog. -/
+theorem catalog_point_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
+    (run : Catalogued erases top put horizon events catalog) {opened : List File} {floor valid cut : Int} {iid : Nat}
+    (sub : ∀ f ∈ opened, f ∈ catalog.live.flatMap put)
+    (opens : ∀ f ∈ catalog.live.flatMap put, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
+    (before : cut < top) (admitted : horizon ≤ cut) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
+    {e : Event} (asked : e.iid = iid) :
+    Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
+  held_point_reads run.holds run.records sub opens before admitted fromValid fromCut asked
+
+/-- A scan of the catalog. -/
+theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {catalog : TableCat}
+    (run : Catalogued erases top put horizon events catalog) {eligible opened : List File}
+    {lo hi since till valid cut oldest : Int} {asks : Nat → Prop} {content : File → Prop} {wanted : Event → Prop}
+    {stale : Bool}
+    (within : ∀ f ∈ eligible, f ∈ catalog.live.flatMap put)
+    (holds : ∀ f ∈ catalog.live.flatMap put, (∃ x ∈ f.rows, asks x.iid) → f ∈ eligible)
+    (sub : ∀ f ∈ opened, f ∈ eligible)
+    (sound : ∀ f ∈ eligible, ∀ x ∈ f.rows, wanted x → content f)
+    (least : ∀ m ∈ eligible, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
+    (decides : ∀ f ∈ eligible, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened)
+    (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
+    (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
+    (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
+    (ordered : ∀ a ∈ events, ∀ b ∈ events, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
+    {e : Event} (want : wanted e) (asked : asks e.iid) :
+    Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
+  held_scan_reads run.holds run.records within holds sub sound least decides fresh erasing spans ordered before admitted
+    valids cuts want asked
+
+/-! ## The catalog and the tail after it -/
+
+/-- The pages of the replayed tail. They have no cap and no date. -/
+def tailPages (erases : Event → Bool) (runs : List (List Event)) : List File :=
+  runs.filterMap fun rows => page erases rows false none
+
+/-- **Files that hold the history, with pages of the later events, hold the longer history**, and the records describe it. The
+pages are cut from the later events as a flush cuts them (`PageBuilder.Cuts`). -/
+theorem held_with_tail {files : List File} {horizon : Int} {events new : List Event} {runs : List (List Event)}
+    (held : Holds erases horizon events (rowsOf files))
+    (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f) (cut : Cuts runs new)
+    (addressable : ∀ e ∈ new, erases e = true → Addressable e) :
+    Holds erases horizon (events ++ new) (rowsOf (files ++ tailPages erases runs)) ∧
+      ∀ f ∈ files ++ tailPages erases runs, Described (events ++ new) top f ∧ Unmarked erases f := by
+  refine ⟨held.add fun x => ?_, fun f member => ?_⟩
+  · have kept : x ∈ rowsOf (tailPages erases runs) ↔ x ∈ new := cut_pages_keep cut x
+    unfold rowsOf at kept ⊢
+    rw [List.flatMap_append, List.mem_append]
+    exact or_congr_right kept
+  · rcases List.mem_append.mp member with old | fresh
+    · obtain ⟨described, unmarked⟩ := records f old
+      exact ⟨described.more fun x present => List.mem_append_left _ present, unmarked⟩
+    · obtain ⟨rows, chunk, built⟩ := List.mem_filterMap.mp fresh
+      refine ⟨page_described built
+        (fun e inRows => addressable e ((cut e).mpr ⟨rows, chunk, inRows⟩)) (fun _ d dated => by cases dated), ?_⟩
+      obtain ⟨s, _, rfl⟩ := page_some built
+      intro _ d dated
+      have none_ : (none : Option Int) = some d := dated
+      cases none_
 
 end Catalogued
 
@@ -837,6 +905,20 @@ theorem flush_window (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef
   rw [prefix_grows iidOf table h later]
   exact before.flush inputs outputs cut written (fun e _ marks => erases_span_all_time iidOf table h e marks) applied
 
+/-- **What a serving head reads.** The catalog covers the history through `n`, and the pages of the replayed tail are cut from the
+events of `(n, m]`. Together they hold the history through `m`, and their records describe it, which is what
+`held_point_reads` and `held_scan_reads` take. -/
+theorem served_head (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) {h : List (Database.Slot V)} {n m : Nat}
+    (later : n ≤ m) {top floor : Int} {put : Pages} {catalog : TableCat} {runs : List (List Event)}
+    (run : Catalogued (erasesIn iidOf table h) top put floor (prefixEvents iidOf table h n) catalog)
+    (cut : Cuts runs (windowEvents iidOf table h n m)) :
+    Holds (erasesIn iidOf table h) floor (prefixEvents iidOf table h m)
+        (rowsOf (catalog.live.flatMap put ++ tailPages (erasesIn iidOf table h) runs)) ∧
+      ∀ f ∈ catalog.live.flatMap put ++ tailPages (erasesIn iidOf table h) runs,
+        Described (prefixEvents iidOf table h m) top f ∧ Unmarked (erasesIn iidOf table h) f := by
+  rw [prefix_grows iidOf table h later]
+  exact held_with_tail run.holds run.records cut fun e _ marks => erases_span_all_time iidOf table h e marks
+
 /-! ## 64-bit times -/
 
 /-- Both ends of the event are values of a stored 64-bit field (`Timestamp(i64)`, microseconds). -/
@@ -886,5 +968,6 @@ theorem a_read_below_the_horizon_misses_a_version :
 #print axioms catalog_scan_reads
 #print axioms recovered_point_reads
 #print axioms flush_window
+#print axioms served_head
 
 end RTDB.Read.CatalogHistory
