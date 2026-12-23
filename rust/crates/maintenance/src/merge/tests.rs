@@ -2441,6 +2441,87 @@ async fn stored_file(
     })
 }
 
+/// One state, held as the snapshot that a merge reads.
+struct Held(Arc<PartitionValue>);
+
+impl SnapshotSource for Held {
+    fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
+}
+
+#[tokio::test]
+async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() -> Result<()> {
+    use std::collections::BTreeSet;
+    use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::{
+        catalog::{BoundedCatalog, PageCache, database_id}, head::HeadState, history::DbHead, index::derive::version_of, live::LiveIndex,
+    };
+    use rtdb_index::{occupancy, section::{Section, SectionKey}};
+    use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0092);
+    let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
+    let memory = MemoryBudget::new(64 << 20);
+    let table = TableRef::new("public", "rows");
+    let row = StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: 1 }), origin: None, commit_position: 0,
+        entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(3))])),
+    };
+    let flushed = TrieKey::l0(Version(3))?;
+    let mut file = stored_file(&store, &memory, database, 1, &flushed, std::slice::from_ref(&row)).await?;
+    let unmaintained = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
+    let intrinsic = occupancy::key(table.clone());
+    let section = Section::new(vec![occupancy::posting(b"place", version_of(&row), 3, row.valid_time.lower().0, [])]);
+    let names = store.object_allocator()?;
+    for key in [&unmaintained, &intrinsic] {
+        file.sections.push(crate::key_tables::put_section(&store, &names, key, &section).await?);
+    }
+
+    let tables = TableCatalog::default().with_entries_for([table.clone()])?;
+    let publication = Publication {
+        table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(3))),
+        outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+    };
+    let catalog = BoundedCatalog::empty(
+        database_id(database), tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)),
+    ).step(Version(4), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![file.clone()])?)).unwrap();
+    let config = rtdb_format::trie::TrieConfig::default();
+    let meta = Arc::new(DbHead::genesis(*database.as_bytes()));
+    let head = HeadState::from_parts(catalog, meta, LiveIndex::new(None, config.clone()), rtdb_keys::memory::lineage_keys())?
+        .make_resident(std::slice::from_ref(&table)).await?;
+    let compactor = SegmentCompactor::new(
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(PartitionValue::at_head(&head, None, config)))), memory,
+        MergeConfig::default(), rtdb_effects::system::monotonic(),
+    )?;
+
+    let mut closing = LineageErasures::default();
+    closing.close_units([UnitDigest::of(b"closed").0], Timestamp(5));
+    let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?;
+    for (mask, carried) in [
+        (None, BTreeSet::from([unmaintained.identity, intrinsic.identity])),
+        (Some(Arc::new(closing)), BTreeSet::from([intrinsic.identity])),
+    ] {
+        let job = CompactionJob {
+            table: table.clone(), base: Version(4), inputs: vec![input.clone()], part: Vec::new(),
+            output: TrieKey::compacted(1, None, Vec::new(), [&flushed])?, recency_mode: RecencyMode::Partition,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask, purge: None,
+        };
+        let merged = compactor.execute(&job, &CancellationToken::new()).await?;
+        let [output] = merged.wire().outputs.as_slice() else { panic!("one row that is still current makes one file") };
+        let sections = output.sections.iter()
+            .map(|section| <[u8; 32]>::try_from(section.identity.as_deref().unwrap()).unwrap()).collect::<BTreeSet<_>>();
+        assert_eq!(sections, carried);
+        for section in &output.sections {
+            let name: rtdb_value::object::ObjectName = section.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
+            let object = ObjectKey::new(rtdb_value::object::published_object_key(name)?)?;
+            let bytes = store.read_object(&object, rtdb_store::ObjectRead::Whole).await?;
+            assert_eq!(Section::decode(&bytes)?.into_entries().len(), 1, "the row stays, and so does its entry");
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()> {
     use rtdb_catalog::{CatalogEvent, ColdArchiveRoot, ColdManifest, ColdRunEntry, ColdSource, TableCatalog, publish::Publication, put_cold_manifest};
@@ -2452,11 +2533,6 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     use rtdb_value::{
         coord::{Lsn, Version}, object::{ObjectName, ObjectRef, published_object_key}, position::TxId, schema::Framed, time::EventPosition,
     };
-
-    struct Held(Arc<PartitionValue>);
-    impl SnapshotSource for Held {
-        fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
-    }
 
     let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0091);
     let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));

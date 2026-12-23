@@ -2245,6 +2245,89 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel, false).await.is_err());
 }
 
+/// A typed table whose place `public` holds `rows` vectors in the first quarter circle, each at its own angle, and the
+/// router that maintenance trained, activated and calibrated for them.
+async fn routed_vectors(rows: u16) -> (HostedCell, HostedDatabase) {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, submit::{Mutation, Term}};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "by_v".into(),
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let rows: Vec<_> = (0..rows).map(|row| {
+        let mut mutation = note_write(&row.to_be_bytes(), Some("routed"));
+        let Mutation::Put { row: put, .. } = &mut mutation else { unreachable!() };
+        put.columns.insert("v".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(f32::from(row) / 256.0)])));
+        mutation
+    }).collect();
+    for (retry, batch) in (1..).zip(rows.chunks(64)) {
+        submit_typed!(&writer, epoch, retry, batch.to_vec());
+    }
+
+    let dispatcher = fixtures::jobs::without_workers(cell.jobs());
+    let turns = rtdb_maintenance::jobs::PlanningTurns::default();
+    let cancel = CancellationToken::new();
+    let mut settled = false;
+    for _ in 0..16 {
+        clock.fetch_add(61_000_000, Ordering::SeqCst);
+        settled = !dispatcher.pass(id, &*writer, &turns, &cancel).await.unwrap();
+        if settled { break; }
+    }
+    assert!(settled, "a router takes a bounded number of passes");
+    let database = HostedDatabase::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    (cell, database)
+}
+
+#[tokio::test]
+async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repeat_no_row() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::{F32, F64}, query::{Answer, Nearness, Projection, Shape, VectorRoute}};
+
+    const ROWS: u16 = 768;
+    const PAGE: u32 = 64;
+    let (_cell, driver) = routed_vectors(ROWS).await;
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Vector {
+        index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: PAGE, after: None, within: None,
+    });
+    let mut cut = None;
+    let mut seen = BTreeSet::new();
+    let mut farthest = 0.0;
+    let mut approximate = false;
+    for page_number in 0.. {
+        assert!(page_number <= u32::from(ROWS) / PAGE, "the continuation ends");
+        let (read, _) = driver.adapter_read(vec![query.clone()], cut, NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
+        cut = Some(read.cut.basis.position());
+        let Answer::Nearest { page, served } = &read.answers[0].answer else { panic!("expected vector hits") };
+        assert_eq!(served.route, VectorRoute::Router);
+        assert_eq!(served.mode, Nearness::Approximate { recall: F64(0.9) });
+        assert_eq!(served.after_approximate, approximate, "a page tells whether an earlier one was approximate");
+        if page_number == 0 { assert!(!served.exact, "the first page leaves the far cells closed"); }
+        approximate |= !served.exact;
+        for ((row, _), distance) in &page.rows {
+            assert!(seen.insert(row.id.clone()), "a row is on one page only");
+            assert!(farthest <= distance.0, "the pages go on by distance");
+            farthest = distance.0;
+        }
+        let Some(resume) = page.resume.clone() else { break };
+        let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
+        *after = Some(resume);
+    }
+    assert!(seen.len() > PAGE as usize, "the read has more than one page");
+}
+
 #[tokio::test]
 async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
