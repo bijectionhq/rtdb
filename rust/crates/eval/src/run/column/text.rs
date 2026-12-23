@@ -64,9 +64,10 @@ pub(super) fn concat_text_inputs(
     let mut output = FundedStringBuilder::with_capacity(&credit, mask.len(), bytes)?;
     for (index, row) in mask.iter().enumerate() {
         if index & 0x3ff == 0 { ctx.check_cancelled()?; }
-        match parts(row).expect("the immutable input was sized") {
-            Some(parts) => output.append_value_parts(parts)?,
-            None => output.append_null()?,
+        match parts(row) {
+            Some(Some(parts)) => output.append_value_parts(parts)?,
+            Some(None) => output.append_null()?,
+            None => return Ok(None),
         }
     }
     let output = output.finish()?;
@@ -223,8 +224,9 @@ impl ProgramRun<'_> {
                         return Ok(None);
                     }
                     if text_only {
-                        let lhs = input.text(row)?.expect("present text");
-                        let rhs = patterns.text(row)?.expect("present pattern");
+                        let (Some(lhs), Some(rhs)) = (input.text(row)?, patterns.text(row)?) else {
+                            return Ok(None);
+                        };
                         return Ok(Some(
                             compile_like_pattern(&rhs, escape, case_insensitive)?.is_match(&lhs)
                                 != negated,
@@ -306,7 +308,7 @@ impl ProgramRun<'_> {
                 .transpose()?;
             programs.push(program);
         }
-        let demand = selection::lift_bits(&wanted, programs.iter().map(Option::is_some));
+        let demand = selection::lift_bits(&wanted, programs.iter().map(Option::is_some))?;
         let active = filtered_mask(mask, &demand, ctx)?;
         let text = self.eval_vector(text, batch, &active, ctx)?;
         let mut programs = programs.into_iter().flatten().enumerate();
@@ -314,9 +316,7 @@ impl ProgramRun<'_> {
             if !demand.value(row) {
                 return Ok(None);
             }
-            let (position, program) = programs
-                .next()
-                .expect("each demanded row has a compiled pattern");
+            let (position, program) = programs.next().ok_or_else(row_missing)?;
             let text = text
                 .text(position)
                 .map_err(|error| replace_type_mismatch(error, "LIKE_REGEX requires text input"))?;

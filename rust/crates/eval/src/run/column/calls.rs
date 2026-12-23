@@ -65,7 +65,7 @@ impl ProgramRun<'_> {
                 let compared =
                     self.compare_candidate(BinaryOp::Eq, &left, right, batch, mask, &demand, ctx)?;
                 let keep =
-                    selection::lift_bits(&demand, compared.iter().map(|value| !truth::tested(value, Definite::IsTrue)));
+                    selection::lift_bits(&demand, compared.iter().map(|value| !truth::tested(value, Definite::IsTrue)))?;
                 let picked = left.pick(&keep.set_indices().collect::<Vec<_>>(), ctx)?;
                 return merge_vectors(len, ty, vec![SelectedPiece::new(&keep, picked, ctx)?], ctx);
             }
@@ -86,7 +86,7 @@ impl ProgramRun<'_> {
             .then_some(args.len())
         });
         if let Some(end) = skipped {
-            for arg in args[..end].iter().filter(|arg| selects_payload(arg)) {
+            for arg in args.iter().take(end).filter(|arg| selects_payload(arg)) {
                 self.eval_vector(arg, batch, mask, ctx)?;
             }
             return Ok(BatchValue::Scalar(Value::Null));

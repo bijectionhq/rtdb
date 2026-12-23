@@ -228,6 +228,10 @@ fn column_index_error() -> Anomaly {
     )
 }
 
+fn outside_type(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_columnar::errors::PAGE_OUTSIDE_DECLARED_TYPE, message)
+}
+
 impl ProgramRun<'_> {
     pub(super) fn evaluate_page(
         &mut self,
@@ -303,14 +307,14 @@ impl ProgramRun<'_> {
                 }),
             ProgramNode::Lowered(LoweredNode::RunConst { slot, inner, .. })
             | ProgramNode::RowOnly(RowOnlyNode::RunConst { slot, inner, .. }) => {
-                if let Slot::Ready(value) = &self.slots[slot.0] {
+                if let Some(value) = self.ready(*slot) {
                     return Ok(BatchValue::Scalar(value.clone()));
                 }
-                let first = mask.iter().next().expect("nonempty selection");
+                let first = mask.iter().next().ok_or_else(row_missing)?;
                 let value = self
                     .eval_vector(inner, batch, &RowMask::One(first), ctx)?
                     .read(0)?;
-                self.slots[slot.0] = Slot::Ready(value.clone());
+                self.settle(*slot, value.clone());
                 Ok(BatchValue::Scalar(value))
             }
             ProgramNode::Lowered(LoweredNode::Binary {
@@ -383,8 +387,11 @@ impl ProgramRun<'_> {
                 args,
                 ..
             }) => {
-                let documents = self.eval_vector(&args[0], batch, mask, ctx)?;
-                let probes = self.eval_vector(&args[1], batch, mask, ctx)?;
+                let [document, probe] = args.as_slice() else {
+                    return Err(text_score_arity());
+                };
+                let documents = self.eval_vector(document, batch, mask, ctx)?;
+                let probes = self.eval_vector(probe, batch, mask, ctx)?;
                 self.eval_vector_text_score(*column, analyzer, documents, probes, mask.len(), ctx)
             }
             ProgramNode::Lowered(LoweredNode::Like {
@@ -484,7 +491,7 @@ impl ProgramRun<'_> {
             Ok(value)
         })?;
         let BatchValue::Array(vector) = answer else {
-            unreachable!("evaluated rows produce an Arrow vector");
+            return Err(outside_type("Evaluated rows are not an Arrow vector"));
         };
         Ok(vector)
     }
@@ -759,15 +766,14 @@ fn evaluate_chunked(
         cells.clear();
         chunks.push(chunk);
     }
-    if chunks.is_empty() {
-        return build_values(ty, &[], ctx).map(BatchValue::Array);
-    }
     let chunks = chunks
         .into_iter()
         .map(|chunk| chunk.conform(&logical, ctx))
         .collect::<Result<Vec<_>>>()?;
     let mut chunks = chunks.into_iter();
-    let first = chunks.next().expect("a nonempty evaluation has a chunk");
+    let Some(first) = chunks.next() else {
+        return build_values(ty, &[], ctx).map(BatchValue::Array);
+    };
     if chunks.len() == 0 {
         return Ok(BatchValue::Array(first));
     }
@@ -923,8 +929,11 @@ fn compare_arrow(
         return Ok(None);
     }
     if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
+        let Some(scalar) = crate::program::binary_op_to_scalar(op) else {
+            return Ok(None);
+        };
         let result = rtdb_lang::functions::comparison::try_compare_arrow(
-            crate::program::binary_op_to_scalar(op).expect("comparison operator"),
+            scalar,
             left.operand(),
             right.operand(),
             len,
@@ -943,7 +952,7 @@ fn compare_arrow(
         BinaryOp::LtEq => cmp::lt_eq,
         BinaryOp::Gt => cmp::gt,
         BinaryOp::GtEq => cmp::gt_eq,
-        _ => unreachable!("comparison operator"),
+        _ => return Ok(None),
     };
     let _scratch = bitmap_scratch(len, ctx)?;
     boolean_result(

@@ -52,6 +52,13 @@ fn checked_length(len: usize) -> Result<i32> {
     })
 }
 
+fn not_a_list() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_columnar::errors::PAGE_OUTSIDE_DECLARED_TYPE,
+        "An array operand is not a list",
+    )
+}
+
 impl ProgramRun<'_> {
     pub(super) fn eval_array_call(
         &mut self,
@@ -133,10 +140,9 @@ impl ProgramRun<'_> {
         row: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
-        Ok(self
-            .eval_node_masked(node, input, row, ctx)?
+        self.eval_node_masked(node, input, row, ctx)?
             .pop()
-            .expect("an array operand receives one row"))
+            .ok_or_else(row_missing)
     }
 
     fn prepare_array<'a>(
@@ -172,7 +178,10 @@ impl ProgramRun<'_> {
                 if dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim) =>
             {
                 let [array, count] = args.as_slice() else {
-                    unreachable!("bound TRIM_ARRAY arity");
+                    return Err(Anomaly::from_code(
+                        rtdb_lang::errors::ARITY,
+                        "Invalid array call arity",
+                    ));
                 };
                 return self.prepare_trim(array, count, input, row, ctx, false);
             }
@@ -185,7 +194,7 @@ impl ProgramRun<'_> {
             {
                 // Keep the compact time-bin list until the array consumer asks for its contents.
                 self.eval_call(dispatch, args, result_type, input, row, ctx)?
-                    .pop().expect("an array operand receives one row")
+                    .pop().ok_or_else(row_missing)?
             }
             _ => self.array_operand(node, input, row, ctx)?,
         };
@@ -315,8 +324,9 @@ impl ProgramRun<'_> {
                         len,
                         std::mem::size_of::<Value>(),
                     )?)?;
-                items[..len]
+                items
                     .iter()
+                    .take(len)
                     .map(|item| self.array_operand(item, input, row, ctx))
                     .collect::<Result<Vec<_>>>()?
             }
@@ -336,7 +346,7 @@ impl ProgramRun<'_> {
                         std::mem::size_of::<Value>(),
                     )?)?;
                 let Value::List(list) = value else {
-                    unreachable!("materialized array");
+                    return Err(not_a_list());
                 };
                 let mut items = list.into_values();
                 items.resize(len, Value::Null);
@@ -358,7 +368,10 @@ impl ProgramRun<'_> {
             return Ok(Value::Null);
         }
         match array.contents {
-            ArrayContents::Constructed(items) => self.array_operand(&items[index], input, row, ctx),
+            ArrayContents::Constructed(items) => match items.get(index) {
+                Some(item) => self.array_operand(item, input, row, ctx),
+                None => Ok(Value::Null),
+            },
             ArrayContents::Materialized(items) => {
                 Ok(items.get(index).map_or(Value::Null, Cow::into_owned))
             }
@@ -368,12 +381,9 @@ impl ProgramRun<'_> {
                 let singleton = Value::list(vec![value]);
                 let cast = plan.apply_value(&singleton, ctx)?;
                 let Value::List(cast) = cast else {
-                    unreachable!("cast returned a list");
+                    return Err(not_a_list());
                 };
-                Ok(cast
-                    .get(0)
-                    .expect("cast preserves cardinality")
-                    .into_owned())
+                cast.get(0).map(Cow::into_owned).ok_or_else(row_missing)
             }
         }
     }

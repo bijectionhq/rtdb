@@ -183,12 +183,8 @@ impl ParameterTypes {
 
     pub fn from_scope(types: Vec<LogicalType>, scope: AllocationScope) -> Result<Arc<Self>> {
         let bytes = type_bytes(&types)?;
-        let mut reservation = scope
-            .into_reservation()?
-            .expect("Parameter type scope admitted the layout");
-        Arc::get_mut(&mut reservation)
-            .expect("Parameter type scope owns its reservation")
-            .shrink_to(bytes)?;
+        let mut reservation = scope.into_reservation()?.ok_or_else(shared_reservation)?;
+        owned(&mut reservation)?.shrink_to(bytes)?;
         Ok(Arc::new(Self {
             types,
             _reservation: reservation,
@@ -319,11 +315,13 @@ impl ArrowBinding {
     }
 
     fn cell(&self) -> Option<ArrowCell<'_>> {
-        self.batch.columns[self.column].expression_cell(self.row)
+        self.batch.columns.get(self.column)?.expression_cell(self.row)
     }
 
     fn value(&self) -> Result<&Value> {
-        let column = &self.batch.columns[self.column];
+        let column = self.batch.columns.get(self.column).ok_or_else(|| {
+            invalid(crate::errors::COLUMN_INDEX, "An Arrow binding lies past its batch")
+        })?;
         self.scalar.read(
             &self.memory,
             || column.bound(self.row),
@@ -394,8 +392,7 @@ impl LazyValue {
         }
         let mut reservation = memory.reserve(bound()?)?;
         let value = read()?;
-        Arc::get_mut(&mut reservation)
-            .expect("Decoded parameter owns its reservation")
+        owned(&mut reservation)?
             .shrink_to(value.retained_bytes()?)?;
         Ok(&self
             .value
@@ -434,7 +431,7 @@ impl BoundParameters {
         }
         match &self.input {
             Input::Row(row) => row.values.get(index),
-            Input::Arrow(row) => row.values[index].value.get().map(|value| &value.value),
+            Input::Arrow(row) => row.values.get(index)?.value.get().map(|value| &value.value),
             Input::Overlay { outer, values, .. } => {
                 match values.iter().rev().find(|(slot, _)| *slot == index) {
                     Some((_, value)) => value.known(),
@@ -455,7 +452,7 @@ impl BoundParameters {
         }
         let (batch, row) = self.arrow_input(index)?;
         Some(ArrowCell {
-            field: batch.as_record_batch().schema_ref().fields()[index].as_ref(),
+            field: batch.as_record_batch().schema_ref().fields().get(index)?.as_ref(),
             array: batch.as_record_batch().column(index).as_ref(),
             row,
         })
@@ -479,7 +476,7 @@ impl BoundParameters {
             return None;
         };
         match values.iter().rev().find(|(slot, _)| *slot == index) {
-            Some((_, OverlayValue::Arrow(binding))) => binding.batch.columns[binding.column]
+            Some((_, OverlayValue::Arrow(binding))) => binding.batch.columns.get(binding.column)?
                 .funded_arrow_cell(binding.row, binding.batch.column_reservation(binding.column))?,
             Some((_, OverlayValue::Scalar(_))) => None,
             None => outer.captured_arrow_cell(index),
@@ -573,9 +570,7 @@ impl BoundParameters {
                 .checked_add(slots)
                 .ok_or_else(size_error)?,
         )?;
-        let reservation = Arc::get_mut(&mut type_reservation)
-            .expect("Arrow parameters own their reservation")
-            .split_off(slots)?;
+        let reservation = owned(&mut type_reservation)?.split_off(slots)?;
         let values = (0..types.len()).map(|_| LazyValue::default()).collect();
         let types = Arc::new(ParameterTypes {
             types,
@@ -604,9 +599,7 @@ impl BoundParameters {
         let type_bytes = type_bytes(&types)?;
         let bytes = overlay_bytes(&values, type_bytes)?;
         let mut type_reservation = memory.reserve(bytes)?;
-        let reservation = Arc::get_mut(&mut type_reservation)
-            .expect("Overlay parameters own their reservation")
-            .split_off(bytes - type_bytes)?;
+        let reservation = owned(&mut type_reservation)?.split_off(bytes - type_bytes)?;
         let types = Arc::new(ParameterTypes {
             types,
             _reservation: type_reservation,
@@ -699,6 +692,15 @@ fn overlay_bytes(values: &Vec<(usize, OverlayValue)>, fixed: usize) -> Result<us
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
+}
+
+/// The one lease of a reservation that nothing else holds yet.
+fn owned(reservation: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
+    Arc::get_mut(reservation).ok_or_else(shared_reservation)
+}
+
+fn shared_reservation() -> Anomaly {
+    invalid(rtdb_columnar::errors::SHARED_ALLOCATION_RESERVATION, "Parameters do not own their reservation")
 }
 
 fn size_error() -> Anomaly {

@@ -10,6 +10,7 @@
 //!   `Immutable` calls/casts on literals (failed fold is a bind error, zero catch-and-discard).
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod fold;
 pub mod parameters;

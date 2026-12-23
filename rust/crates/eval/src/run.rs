@@ -247,6 +247,19 @@ impl<'a> ProgramRun<'a> {
         self.eval_row(ExpressionRow::Values(&[]), ctx)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The program counts the slots it numbers, and the run opens that many.")]
+    fn ready(&self, slot: RunConstSlot) -> Option<&Value> {
+        match &self.slots[slot.0] {
+            Slot::Ready(value) => Some(value),
+            Slot::Pending => None,
+        }
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "The program counts the slots it numbers, and the run opens that many.")]
+    fn settle(&mut self, slot: RunConstSlot, value: Value) {
+        self.slots[slot.0] = Slot::Ready(value);
+    }
+
     fn eval_run_const(
         &mut self,
         slot: RunConstSlot,
@@ -255,16 +268,16 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        if mask.is_empty() {
+        let Some(first) = mask.iter().next() else {
             return Ok(Vec::new());
-        }
-        if let Slot::Ready(value) = &self.slots[slot.0] {
+        };
+        if let Some(value) = self.ready(slot) {
             return Ok(vec![value.clone(); mask.len()]);
         }
-        let single_mask = RowMask::One(mask.iter().next().expect("nonempty selection"));
+        let single_mask = RowMask::One(first);
         let mut evaluated = self.eval_node_masked(inner, input, &single_mask, ctx)?;
         let value = evaluated.pop().unwrap_or(Value::Null);
-        self.slots[slot.0] = Slot::Ready(value.clone());
+        self.settle(slot, value.clone());
         Ok(vec![value; mask.len()])
     }
 
@@ -346,11 +359,8 @@ impl<'a> ProgramRun<'a> {
         let active: Vec<_> = mask.iter().enumerate().zip(selector)
             .filter_map(|(position, value)| demanded(value).then_some(position)).collect();
         let rows = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
-        let mut output = vec![Value::Null; mask.len()];
-        for ((position, _), value) in active.into_iter().zip(self.eval_node_masked(node, batch, &rows, ctx)?) {
-            output[position] = value;
-        }
-        Ok(output)
+        let values = self.eval_node_masked(node, batch, &rows, ctx)?;
+        spread(mask.len(), active.into_iter().map(|(position, _)| position), values)
     }
 
     fn eval_lowered(
@@ -398,8 +408,11 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::TextScore { column, analyzer, args, .. } => {
-                let documents = self.eval_node_masked(&args[0], batch, mask, ctx)?;
-                let probes = self.eval_node_masked(&args[1], batch, mask, ctx)?;
+                let [document, probe] = args.as_slice() else {
+                    return Err(text_score_arity());
+                };
+                let documents = self.eval_node_masked(document, batch, mask, ctx)?;
+                let probes = self.eval_node_masked(probe, batch, mask, ctx)?;
                 documents.iter().zip(&probes).map(|(document, probe)| {
                     let Value::Utf8(document) = document else { return Ok(Value::Null); };
                     let Value::Utf8(probe) = probe else {
@@ -449,7 +462,7 @@ impl<'a> ProgramRun<'a> {
                 left.iter().map(|left| {
                     ctx.check_cancelled()?;
                     if is_null(left) { return Ok(Value::Null); }
-                    let right = right.next().expect("Concatenation evaluates the right side for each non-null left operand");
+                    let right = right.next().ok_or_else(row_missing)?;
                     if is_null(right) { return Ok(Value::Null); }
                     self.eval_binary(kernel, left, right, ctx)
                 }).collect()
@@ -501,7 +514,7 @@ impl<'a> ProgramRun<'a> {
                 for row_pos in 0..n {
                     let mut row_items = Vec::with_capacity(evaluated.len());
                     for col in &evaluated {
-                        row_items.push(col[row_pos].clone());
+                        row_items.push(value_at(col, row_pos)?);
                     }
                     out.push(Value::List(ListValue::from(row_items)));
                 }
@@ -518,7 +531,7 @@ impl<'a> ProgramRun<'a> {
                 for row_pos in 0..n {
                     let mut map = StructFields::with_capacity(evaluated.len());
                     for (name, col) in &evaluated {
-                        map.insert((*name).to_owned(), col[row_pos].clone());
+                        map.insert((*name).to_owned(), value_at(col, row_pos)?);
                     }
                     out.push(Value::Struct(map));
                 }
@@ -569,8 +582,8 @@ impl<'a> ProgramRun<'a> {
                         let mut patterns = patterns.iter();
                         for input in &inputs {
                             let pattern = (selecting || !is_null(input)).then(|| {
-                                patterns.next().expect("LIKE evaluates a pattern for each selected row")
-                            });
+                                patterns.next().ok_or_else(row_missing)
+                            }).transpose()?;
                             let matched = match (input, pattern) {
                                 (_, None | Some(Value::Null | Value::Undefined))
                                 | (Value::Null | Value::Undefined, _) => None,
@@ -615,9 +628,11 @@ impl<'a> ProgramRun<'a> {
             _ => "",
         };
         let selected_flags = selects_payload(flag).then(|| self.eval_node_masked(flag, batch, mask, ctx)).transpose()?;
-        let rows: Vec<_> = mask.iter().enumerate()
-            .filter(|&(position, _)| selected_flags.as_ref().is_none_or(|values| !is_null(&values[position])))
-            .collect();
+        let rows: Vec<_> = match &selected_flags {
+            Some(flags) => mask.iter().enumerate().zip(flags)
+                .filter_map(|(row, flag)| (!is_null(flag)).then_some(row)).collect(),
+            None => mask.iter().enumerate().collect(),
+        };
         let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
         let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
         let mut compiled = std::collections::BTreeMap::<&str, RegexProgram>::new();
@@ -634,8 +649,11 @@ impl<'a> ProgramRun<'a> {
         }
         let wanted = RowMask::Indices(matched.iter().map(|&(_, row, _)| row).collect());
         for ((position, _, pattern), text) in matched.into_iter().zip(self.eval_node_masked(text, batch, &wanted, ctx)?) {
-            result[position] = match text {
-                Value::Utf8(text) => Value::Bool(compiled[pattern].is_match(&text)),
+            *result.get_mut(position).ok_or_else(row_missing)? = match text {
+                Value::Utf8(text) => {
+                    let program = compiled.get(pattern).ok_or_else(row_missing)?;
+                    Value::Bool(program.is_match(&text))
+                }
                 Value::Null | Value::Undefined => Value::Null,
                 _ => return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text input")),
             };
@@ -654,7 +672,9 @@ impl<'a> ProgramRun<'a> {
                     && args.iter().all(|arg| arg.data_type() != &LogicalType::Nothing
                         && arg.data_type().legs().iter().all(|ty| matches!(ty, LogicalType::Struct(_) | LogicalType::Null))) =>
             {
-                let [base, updates] = args.as_slice() else { unreachable!("bound PATCH arity"); };
+                let [base, updates] = args.as_slice() else {
+                    return Err(Anomaly::from_code(rtdb_lang::errors::ARITY, "PATCH takes a record and its updates"));
+                };
                 let base = self.eval_patch_field(base, name, input, mask, ctx)?;
                 let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
                 return Ok(base.into_iter().zip(updates).map(|(old, new)| if is_null(&new) { old } else { new }).collect());
@@ -699,12 +719,11 @@ impl<'a> ProgramRun<'a> {
         }
         if policy.access == OperandAccess::NullIf && let [left, right] = args {
             let mut values = self.eval_node_masked(left, batch, mask, ctx)?;
-            let active: Vec<_> = mask.iter().enumerate().zip(&values)
-                .filter_map(|((position, row), value)| (!is_null(value)).then_some((position, row))).collect();
-            let rows = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
+            let rows = RowMask::Indices(mask.iter().zip(&values)
+                .filter_map(|(row, value)| (!is_null(value)).then_some(row)).collect());
             let right = self.eval_node_masked(right, batch, &rows, ctx)?;
-            for ((position, _), right) in active.into_iter().zip(right) {
-                if sql_eq_true(&values[position], &right, ctx)? { values[position] = Value::Null; }
+            for (value, right) in values.iter_mut().filter(|value| !is_null(value)).zip(right) {
+                if sql_eq_true(value, &right, ctx)? { *value = Value::Null; }
             }
             return Ok(values);
         }
@@ -740,7 +759,7 @@ impl<'a> ProgramRun<'a> {
             LiteralNull::SelectBeforePrefix(prefix) => args.iter().take(prefix).position(is_null_literal),
         };
         if let Some(null) = skipped {
-            for arg in args[..null].iter().filter(|arg| selects_payload(arg)) {
+            for arg in args.iter().take(null).filter(|arg| selects_payload(arg)) {
                 self.eval_node_masked(arg, batch, mask, ctx)?;
             }
             return Ok(vec![Value::Null; mask.len()]);
@@ -783,15 +802,16 @@ impl<'a> ProgramRun<'a> {
         {
             let strides = self.eval_node_masked(stride, batch, mask, ctx)?;
             let origins = origin.first().map(|origin| self.eval_node_masked(origin, batch, mask, ctx)).transpose()?;
-            let source_rows = mask.iter().enumerate().filter_map(|(position, row)| {
-                let present = |value: &Value| !matches!(value, Value::Null | Value::Undefined);
-                (present(&strides[position]) && origins.as_ref().is_none_or(|origins| present(&origins[position]))).then_some((position, row))
-            }).collect::<Vec<_>>();
-            let selected = RowMask::Indices(source_rows.iter().map(|&(_, row)| row).collect());
-            let mut sources = vec![Value::Null; mask.len()];
-            for ((position, _), source) in source_rows.into_iter().zip(self.eval_node_masked(source, batch, &selected, ctx)?) {
-                sources[position] = source;
+            let mut source_rows = Vec::new();
+            for ((position, row), stride) in mask.iter().enumerate().zip(&strides) {
+                let origin = origins.as_ref().map(|origins| origins.get(position).ok_or_else(row_missing)).transpose()?;
+                if !is_null(stride) && !origin.is_some_and(is_null) {
+                    source_rows.push((position, row));
+                }
             }
+            let selected = RowMask::Indices(source_rows.iter().map(|&(_, row)| row).collect());
+            let reached = self.eval_node_masked(source, batch, &selected, ctx)?;
+            let sources = spread(mask.len(), source_rows.into_iter().map(|(position, _)| position), reached)?;
             eval_args.extend([strides, sources]);
             eval_args.extend(origins);
         } else if policy.order == ArgumentOrder::DeferNonNullCast && let [left, right] = args {
@@ -808,10 +828,8 @@ impl<'a> ProgramRun<'a> {
                         positions.push(position);
                     }
                 }
-                let mut values = vec![Value::Null; mask.len()];
                 let reached = self.eval_node_masked(second, batch, &RowMask::Indices(selected), ctx)?;
-                for (position, value) in positions.into_iter().zip(reached) { values[position] = value; }
-                values
+                spread(mask.len(), positions, reached)?
             } else {
                 self.eval_node_masked(second, batch, mask, ctx)?
             };
@@ -834,7 +852,7 @@ impl<'a> ProgramRun<'a> {
                     }
                     row_args.clear();
                     for col in &eval_args {
-                        row_args.push(col[row_pos].clone());
+                        row_args.push(value_at(col, row_pos)?);
                     }
                     out.push(ov.kernel.eval_row(&row_args, result_type, ctx)?);
                 }
@@ -846,7 +864,7 @@ impl<'a> ProgramRun<'a> {
                     }
                     row_args.clear();
                     for col in &eval_args {
-                        row_args.push(col[row_pos].clone());
+                        row_args.push(value_at(col, row_pos)?);
                     }
                     let handle = select_leg_handle(legs, &row_args)?;
                     let ov = self.catalog.compute_overload(handle)?;
@@ -884,7 +902,7 @@ impl<'a> ProgramRun<'a> {
         debug_assert_eq!(mask.len(), 1);
         let mut value = |node: &ProgramNode| -> Result<Value> {
             let mut rows = self.eval_node_masked(node, input, mask, ctx)?;
-            Ok(rows.pop().expect("one active row"))
+            rows.pop().ok_or_else(row_missing)
         };
         let result = match selection {
             SelectionNode::Case { branches, otherwise, .. } => {
@@ -968,6 +986,27 @@ impl<'a> ProgramRun<'a> {
         Ok(vec![result])
     }
 
+}
+
+/// `len` values, null but for each of `values` at its place in `positions`.
+fn spread(len: usize, positions: impl IntoIterator<Item = usize>, values: Vec<Value>) -> Result<Vec<Value>> {
+    let mut output = vec![Value::Null; len];
+    for (position, value) in positions.into_iter().zip(values) {
+        *output.get_mut(position).ok_or_else(row_missing)? = value;
+    }
+    Ok(output)
+}
+
+fn value_at(column: &[Value], row: usize) -> Result<Value> {
+    column.get(row).cloned().ok_or_else(row_missing)
+}
+
+fn row_missing() -> Anomaly {
+    Anomaly::from_code(crate::errors::COLUMN_INDEX, "An operand has no value for an active row")
+}
+
+fn text_score_arity() -> Anomaly {
+    Anomaly::from_code(rtdb_lang::errors::ARITY, "SEARCH_SCORE takes a document and a query")
 }
 
 fn unwrap_run_const(mut node: &ProgramNode) -> &ProgramNode {
@@ -1126,7 +1165,9 @@ impl ProgramRun<'_> {
                 _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
             },
             UnaryOp::Negate | UnaryOp::BitNot => eval_bound_operator(
-                bound.expect("Compute unary operator must bind a kernel"),
+                bound.ok_or_else(|| {
+                    Anomaly::from_code(rtdb_lang::errors::UNKNOWN_OVERLOAD, "Unary operator has no bound kernel")
+                })?,
                 std::array::from_ref(val),
                 &mut self.late_unary,
                 self.catalog,
@@ -1153,7 +1194,7 @@ fn eval_bound_operator<const N: usize>(
     catalog: &FunctionCatalog,
     ctx: &EvalContext<'_>,
 ) -> Result<Value> {
-    let types = std::array::from_fn(|i| args[i].logical_type());
+    let types = args.each_ref().map(Value::logical_type);
     let resolved = match bound.row(&types) {
         Some(kernel) => kernel,
         // Deferred parameters and widened intermediate values can reveal a new type at execution.

@@ -114,10 +114,9 @@ fn fold_node(
         Expr::Cast { expr: inner, plan } => {
             let inner = fold_node(inner, catalog, ctx, unconditional)?;
             if unconditional
-                && matches!(inner, Expr::Literal(_))
+                && let Expr::Literal(val) = &inner
                 && plan.volatility() == Volatility::Immutable
             {
-                let Expr::Literal(val) = &inner else { unreachable!() };
                 let cast_val = plan.apply_value(val, ctx)?;
                 return Ok(Expr::Literal(cast_val));
             }

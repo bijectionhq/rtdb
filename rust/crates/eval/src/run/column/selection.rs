@@ -84,8 +84,10 @@ pub(super) fn merge_vectors(
     if pieces.is_empty() {
         return Ok(BatchValue::Scalar(Value::Null));
     }
-    if pieces.len() == 1 && pieces[0].positions.len() == len {
-        return Ok(pieces.pop().expect("one complete result piece").value);
+    if pieces.len() == 1
+        && let Some(piece) = pieces.pop_if(|piece| piece.positions.len() == len)
+    {
+        return Ok(piece.value);
     }
     let covered = pieces
         .iter()
@@ -114,7 +116,7 @@ pub(super) fn merge_vectors(
     for piece in pieces {
         let source = columns.len();
         for (offset, row) in piece.positions.iter().copied().enumerate() {
-            picks[row] = (source, offset);
+            *picks.get_mut(row).ok_or_else(row_missing)? = (source, offset);
         }
         columns.push(
             piece
@@ -154,7 +156,7 @@ impl ProgramRun<'_> {
                     return evaluate_rows(data_type, len, ctx, {
                         let mut rows = mask.iter();
                         move |_| {
-                            let row = RowMask::One(rows.next().expect("one active row"));
+                            let row = RowMask::One(rows.next().ok_or_else(row_missing)?);
                             for (test, value) in branches {
                                 let test = self.eval_vector(test, batch, &row, ctx)?;
                                 if truth::tested(truth_of(&test.read(0)?), Definite::IsTrue) {
@@ -204,7 +206,7 @@ impl ProgramRun<'_> {
                     let active = filtered_mask(mask, &remaining, ctx)?;
                     let value = self.eval_vector(item, batch, &active, ctx)?;
                     let present = value.present(active.len());
-                    let taken = lift_bits(&remaining, present.iter());
+                    let taken = lift_bits(&remaining, present.iter())?;
                     remaining = &remaining & &!&taken;
                     if taken.count_set_bits() != 0 {
                         let positions = present.set_indices().collect::<Vec<_>>();
@@ -236,7 +238,7 @@ impl ProgramRun<'_> {
                 }
                 let right = self.eval_vector(right, batch, &active, ctx)?
                     .boolean(active.len(), ctx, message)?;
-                let right = if active.len() == len { right } else { expand_boolean(&demand, &right) };
+                let right = if active.len() == len { right } else { expand_boolean(&demand, &right)? };
                 boolean_result(kleene(&left, &right, and), ctx)
             }
             SelectionNode::In {
@@ -262,7 +264,7 @@ impl ProgramRun<'_> {
                         &demand,
                         ctx,
                     )?;
-                    state = kleene(&state, &expand_boolean(&demand, &compared), false);
+                    state = kleene(&state, &expand_boolean(&demand, &compared)?, false);
                 }
                 if *negated {
                     state = negation(&state);
@@ -322,7 +324,7 @@ impl ProgramRun<'_> {
                 let test = self.eval_vector(test, batch, &active, ctx)?;
                 case_truth(&test, active.len(), ctx)?
             };
-            let taken = lift_bits(&remaining, tested_bits(&decisions, Definite::IsTrue).iter());
+            let taken = lift_bits(&remaining, tested_bits(&decisions, Definite::IsTrue).iter())?;
             remaining = &remaining & &!&taken;
             if taken.count_set_bits() > 0 {
                 let rows = filtered_mask(mask, &taken, ctx)?;
@@ -398,12 +400,12 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
         let lower = self.compare_candidate(BinaryOp::GtEq, lhs, low, batch, mask, demand, ctx)?;
-        let upper_rows = lift_bits(demand, lower.iter().map(|value| !truth::absorbs(true, value)));
+        let upper_rows = lift_bits(demand, lower.iter().map(|value| !truth::absorbs(true, value)))?;
         let upper =
             self.compare_candidate(BinaryOp::LtEq, lhs, high, batch, mask, &upper_rows, ctx)?;
         Ok(kleene(
-            &expand_boolean(demand, &lower),
-            &expand_boolean(&upper_rows, &upper),
+            &expand_boolean(demand, &lower)?,
+            &expand_boolean(&upper_rows, &upper)?,
             true,
         ))
     }
@@ -456,23 +458,29 @@ pub(super) fn negation(array: &BooleanArray) -> BooleanArray {
 pub(super) fn lift_bits(
     active: &BooleanBuffer,
     mut bits: impl Iterator<Item = bool>,
-) -> BooleanBuffer {
-    BooleanBuffer::collect_bool(active.len(), |row| {
-        active.value(row) && bits.next().expect("one decision for each active row")
-    })
+) -> Result<BooleanBuffer> {
+    let mut short = false;
+    let lifted = BooleanBuffer::collect_bool(active.len(), |row| {
+        active.value(row)
+            && bits.next().unwrap_or_else(|| {
+                short = true;
+                false
+            })
+    });
+    if short { Err(row_missing()) } else { Ok(lifted) }
 }
 
-fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> BooleanArray {
+fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> Result<BooleanArray> {
     let mut values = values.iter();
     let mut builder = arrow_array::builder::BooleanBuilder::with_capacity(active.len());
     for present in active.iter() {
         builder.append_option(if present {
-            values.next().expect("one value for each active row")
+            values.next().ok_or_else(row_missing)?
         } else {
             None
         });
     }
-    builder.finish()
+    Ok(builder.finish())
 }
 
 /// `AND` (`and`) or `OR` of two boolean columns of one length, row by row through verified `truth::and_words` or

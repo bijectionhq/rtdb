@@ -74,7 +74,7 @@ impl ProgramRun<'_> {
         };
         let field = rtdb_columnar::to_field("value", &list_type)?;
         let DataType::List(child) = field.data_type() else {
-            unreachable!("list has a list field");
+            return Err(outside_type("A list has no list field"));
         };
         let values = if vectors.is_empty() {
             arrow_array::new_empty_array(child.data_type())
@@ -173,7 +173,7 @@ fn struct_column(
     );
     let field = rtdb_columnar::to_field("value", &logical)?;
     let DataType::Struct(fields) = field.data_type() else {
-        unreachable!("struct has a struct field");
+        return Err(outside_type("A struct has no struct field"));
     };
     let array = StructArray::try_new_with_length(
         Fields::clone(fields),
@@ -266,6 +266,7 @@ impl ListVector<'_> {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Callers pass a row of the array, which has one offset more than rows.")]
     fn elements(&self, row: usize) -> std::ops::Range<usize> {
         match self {
             Self::Variable(array) => {

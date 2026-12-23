@@ -57,7 +57,9 @@ impl<const N: usize> BoundOperator<N> {
             signatures = signatures.into_iter().flat_map(|signature| {
                 legs.iter().map(move |leg| {
                     let mut signature = signature.clone();
-                    signature[index] = leg.clone();
+                    #[allow(clippy::indexing_slicing, reason = "`index` counts `types`, which has as many entries as a signature.")]
+                    let slot = &mut signature[index];
+                    *slot = leg.clone();
                     signature
                 })
             }).collect();
@@ -612,13 +614,14 @@ impl<'a> ProgramBinder<'a> {
             }
 
             Expr::Column { id, .. } => {
-                let index = self.schema.position(*id).ok_or_else(|| {
+                let position = self.schema.position(*id);
+                let (index, field) = position.and_then(|index| Some((index, self.schema.fields().get(index)?))).ok_or_else(|| {
                     Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("Column {:?} is absent from input schema", id))
                 })?;
                 Ok((
                     ProgramNode::Lowered(LoweredNode::Column {
                         index,
-                        data_type: self.schema.fields()[index].data_type.clone(),
+                        data_type: field.data_type.clone(),
                     }),
                     NodeFacts {
                         has_column_ref: true,
@@ -705,7 +708,9 @@ impl<'a> ProgramBinder<'a> {
                 let (l, lf) = self.bind_node(left)?;
                 let (r, rf) = self.bind_node(right)?;
                 let facts = lf.combine(rf);
-                let scalar = binary_op_to_scalar(*op).expect("Boolean operators lower to selections");
+                let scalar = binary_op_to_scalar(*op).ok_or_else(|| {
+                    Anomaly::from_code(rtdb_lang::errors::UNKNOWN_SCALAR, "Boolean operators lower to selections")
+                })?;
                 let kernel = BoundOperator::new(scalar, [l.data_type(), r.data_type()], self.catalog);
                 let node = ProgramNode::Lowered(LoweredNode::Binary {
                     op: *op,
@@ -719,11 +724,11 @@ impl<'a> ProgramBinder<'a> {
 
             Expr::Call { dispatch, args, return_type } => {
                 if dispatch.scalar_id() == ScalarId::SearchScore {
-                    let [Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
+                    let [document @ Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
                         return Err(Anomaly::from_code(rtdb_lang::errors::REQUIRES_INDEX, "SEARCH_SCORE requires a stored column"));
                     };
                     let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?.name();
-                    let args = [&args[0], probe].into_iter()
+                    let args = [document, probe].into_iter()
                         .map(|arg| self.bind_node(arg).map(|(node, _)| node))
                         .collect::<Result<_>>()?;
                     return Ok((ProgramNode::Lowered(LoweredNode::TextScore {
