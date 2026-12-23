@@ -74,17 +74,31 @@ impl State {
         self.tables.values().flat_map(move |table| table.erased_unit_events(units))
     }
 
-    /// Refuses the table whose definition declares another visibility than the table has or had when it was dropped, or a
-    /// first visibility over rows. The hosted catalog refuses the same declarations.
-    pub(super) fn admit_visibility(&self, writes: &[Write], erased: &BTreeSet<UnitDigest>) -> Result<(), TableName> {
+    /// Refuses the table whose definition declares another visibility or another placement than the table has or had when
+    /// it was dropped, or a first visibility over rows. The hosted catalog refuses the same declarations.
+    pub(super) fn admit_declarations(&self, writes: &[Write], erased: &BTreeSet<UnitDigest>) -> Result<(), TableName> {
         let (mut dropped, mut put) = (BTreeSet::<&TableName>::new(), BTreeSet::<&TableName>::new());
+        let mut placed = BTreeSet::<&TableName>::new();
         for write in writes {
+            if let Write::Define { def, .. } = write {
+                let held = if placed.contains(&def.table) {
+                    Some(true)
+                } else {
+                    self.tables.get(&def.table).map(|table| table.def.def.place_by.is_some())
+                        .or_else(|| self.dropped.get(&def.table).map(|dropped| dropped.placed))
+                };
+                let places = def.place_by.is_some();
+                if held.is_some_and(|held| held != places) { return Err(def.table.clone()); }
+                if places { placed.insert(&def.table); }
+            }
             match write {
                 Write::Drop(table) => { dropped.insert(table); }
                 Write::Put { table, .. } => { put.insert(table); }
                 Write::Define { def, visibility: Some(visibility), .. } => {
                     let stored = self.tables.get(&def.table);
-                    let declared = stored.map_or_else(|| self.dropped_visibility.get(&def.table), |table| table.visibility.as_ref());
+                    let declared = stored.map_or_else(
+                        || self.dropped.get(&def.table).and_then(|dropped| dropped.visibility.as_ref()), |table| table.visibility.as_ref(),
+                    );
                     let admitted = match declared {
                         Some(declared) => declared == visibility,
                         None => !put.contains(&def.table)
@@ -144,7 +158,7 @@ impl State {
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
-                    let kept = self.dropped_visibility.remove(&def.table);
+                    let kept = self.dropped.remove(&def.table).and_then(|dropped| dropped.visibility);
                     let table = Arc::make_mut(self.tables.entry(def.table.clone()).or_insert_with(|| {
                         Arc::new(Table::new(Defined::fresh(def.clone()), Version(at), kept, at))
                     }));
@@ -177,9 +191,9 @@ impl State {
                 Write::Drop(table) => {
                     if let Some(removed) = self.tables.remove(table) {
                         Arc::make_mut(&mut self.definitions).remove(table);
-                        if let Some(visibility) = &removed.visibility {
-                            self.dropped_visibility.insert(table.clone(), visibility.clone());
-                        }
+                        self.dropped.insert(table.clone(), Dropped {
+                            visibility: removed.visibility.clone(), placed: removed.def.def.place_by.is_some(),
+                        });
                         for (_, projection, _, key) in maintained_keys(&removed.def, removed.generation, time) {
                             if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. })) {
                                 delta.remove(&key);

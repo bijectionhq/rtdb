@@ -2035,8 +2035,10 @@ rule RefuseIncompatibleDefinition {
     -- Any other change to a defined table, a changed or newly set backfill on a kept column included, refuses the batch
     -- IncompatibleDefinition; a drop and a define reinstall it.
     -- A table's placement is part of its definition and never changes: a define that adds, changes or drops place_by is
-    -- refused IncompatibleDefinition, and a define after a drop that does not repeat the placement the catalog holds for the
-    -- table is refused rtdb.place/immutable.
+    -- refused IncompatibleDefinition.
+    -- The name keeps its placement across a drop, in the batch of the drop too, so a later define that does not repeat it is refused the same.
+    -- A native placement that changes is refused rtdb.place/immutable.
+    -- Durable and embedded engines refuse the same definitions, and an embedded snapshot carries what each dropped name keeps.
     when: TypedDefinitionIncompatible(submit)
     ensures:
         submit.applied = false

@@ -286,6 +286,15 @@ struct HeldAnswer {
     erasure: AnswerErasure,
 }
 
+/// The declarations that a table name keeps when its table is dropped.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Dropped {
+    /// A later definition has it again.
+    visibility: Option<Visibility>,
+    /// Whether the keys of the table determined its placement. A later definition repeats it.
+    placed: bool,
+}
+
 #[derive(Clone, Default)]
 struct State {
     /// The log this cut descends from.
@@ -297,8 +306,8 @@ struct State {
     time: Option<Timestamp>,
     incarnation: u64,
     tables: imbl::OrdMap<TableName, Arc<Table>>,
-    /// The visibility that each dropped table had. A later definition of its name has it again, as in the hosted catalog.
-    dropped_visibility: imbl::OrdMap<TableName, Visibility>,
+    /// What each dropped table leaves to a later definition of its name, as in the hosted catalog.
+    dropped: imbl::OrdMap<TableName, Dropped>,
     definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,

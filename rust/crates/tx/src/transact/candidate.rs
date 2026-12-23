@@ -55,10 +55,11 @@ pub(super) enum NotApplied {
 }
 
 impl NotApplied {
-    /// The cause of a declaration of `table`. A first visibility over rows, another visibility than the declared one, and
-    /// a domain that the head cannot hold are refusals of the definition, and every other error is a failure.
+    /// The cause of a declaration of `table`. A first visibility over rows, another visibility or placement than the
+    /// declared one, and a domain that the head cannot hold are refusals of the definition, and every other error is a failure.
     fn declaring(table: &TableRef, error: Anomaly) -> Self {
-        if error.code == crate::errors::VISIBILITY_DECLARATION || error.code == rtdb_value::errors::DOMAIN_INVALID {
+        let codes = [crate::errors::VISIBILITY_DECLARATION, rtdb_catalog::errors::PLACEMENT_IMMUTABLE, rtdb_value::errors::DOMAIN_INVALID];
+        if codes.contains(&error.code) {
             Self::Definition { table: table.clone(), error }
         } else {
             Self::Failed(error)

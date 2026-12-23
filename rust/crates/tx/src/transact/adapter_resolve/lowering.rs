@@ -135,7 +135,7 @@ pub(super) fn lower_onto<'a>(
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
                 let table = def.table.table_ref();
                 // A table is placed by what it declares and never changes it: a define of a table the head places that
-                // does not repeat the declaration is refused `rtdb.place/immutable`, as the catalog keeps the class the
+                // does not repeat the declaration is refused as incompatible, because the catalog keeps the class the
                 // table was declared with, even across a drop.
                 if def.place_by.is_some() || placed(&table) {
                     let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |_|

@@ -74,6 +74,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
+    vectors.push(f.placement_declarations());
     vectors.push(f.keyed_reactions());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
@@ -2222,6 +2223,36 @@ impl Fixture {
                         ("n", Value::Int64(2)),
                     ]),
                 ),
+            ],
+        }
+    }
+
+    fn placement_declarations(&self) -> Vector {
+        let home = self.def("placement_home");
+        let placed = TableDef { place_by: Some(PlaceBy::place()), ..self.def("placement_keyed") };
+        let moved = [
+            TableDef { place_by: Some(PlaceBy::place()), ..home.clone() },
+            TableDef { place_by: None, ..placed.clone() },
+        ];
+        let drop = |def: &TableDef| Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
+        let incompatible = |mutation, def: &TableDef| {
+            Expected::Refused(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() })
+        };
+        Vector {
+            name: "a table name keeps its placement across a drop",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&home), define(&placed)])],
+            operation: vec![
+                submit(self.batch(2, vec![drop(&home), define(&moved[0])]), incompatible(1, &home)),
+                submit(self.batch(3, vec![drop(&placed), define(&moved[1])]), incompatible(1, &placed)),
+                applied(self.batch(4, vec![drop(&home), drop(&placed)]), "dropped"),
+                submit(self.batch(5, vec![define(&moved[0])]), incompatible(0, &home)),
+                submit(self.batch(6, vec![define(&moved[1])]), incompatible(0, &placed)),
+                applied(self.batch(7, vec![
+                    define(&home), define(&placed), put(&home, row(HERE, 1, "home")), put(&placed, row(HERE, 1, "keyed")),
+                ]), "again"),
+                read(Some("again"), rows(&home), cells(HERE, 1, [("body", Value::Utf8("home".into()))])),
+                read(Some("again"), rows(&placed), cells(HERE, 1, [("body", Value::Utf8("keyed".into()))])),
             ],
         }
     }

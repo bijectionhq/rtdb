@@ -1595,7 +1595,38 @@ fn a_visibility_is_declared_before_the_first_row_and_outlives_a_drop() {
         assert_eq!(submit(db, 8, vec![governed("label")]), refused(0), "the name keeps its declaration");
         apply(db, 9, vec![define()]);
         assert_eq!(column(db).as_deref(), Some(place));
-        assert!(db.state.dropped_visibility.is_empty());
+        assert!(db.state.dropped.is_empty());
+    }
+}
+
+#[test]
+fn a_placement_outlives_a_drop() {
+    let Mutation::Define(home) = definition() else { panic!("a table definition") };
+    let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..home.clone() };
+    let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
+    let submit = |db: &mut MemoryDatabase, time: u8, ops| {
+        let request = Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let refused = |mutation| Err(Refusal::IncompatibleDefinition { mutation, table: table() });
+    for (first, other) in [(&home, &placed), (&placed, &home)] {
+        let (keep, change) = (|| Mutation::Define(first.clone()), || Mutation::Define(other.clone()));
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![keep()]);
+        assert_eq!(submit(&mut db, 2, vec![dropped(), change()]), refused(1), "in the batch of the drop");
+        apply(&mut db, 3, vec![dropped()]);
+        let reopened = [
+            MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap(),
+            MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap(),
+        ];
+        for mut db in reopened.into_iter().chain([db]) {
+            assert_eq!(submit(&mut db, 4, vec![change()]), refused(0), "the name keeps its placement");
+            apply(&mut db, 5, vec![keep()]);
+            assert!(db.state.dropped.is_empty());
+        }
     }
 }
 
