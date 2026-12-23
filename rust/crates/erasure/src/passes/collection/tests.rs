@@ -385,7 +385,8 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         }
         if after == After::KeyringNotCreated {
             let ring = rtdb_keys::names::KeyringId { lineage: family, keyring: [9; 16] };
-            assert!(store.keys().ensure_keyring(ring).await.is_err(), "the writer that slept creates the keyring it claimed");
+            assert_eq!(store.keys().settle(ring).await.unwrap(), rtdb_keys::keyrings::KeyringRegions::Retired,
+                "the writer that slept can still create the keyring it claimed");
         }
     }
 }
