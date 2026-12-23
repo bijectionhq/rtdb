@@ -62,6 +62,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     /// `planned` carries one operation's lowered statement from each argument row to the next, which reuses it while
     /// the transaction's catalog answers the planning's lookups the same.
     async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
+        // A statement runs once for each argument row, and a session cancels one only where it yields.
+        rtdb_effects::consume_budget().await;
         let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned)?;
         self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.into()))
     }
@@ -347,6 +349,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     async fn patch_in_rounds(&mut self, table: &TableRef, rounds: &[ArrowDocuments], from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         for round in rounds {
+            rtdb_effects::consume_budget().await;
             self.reads.context.check_cancelled()?;
             self.patch_round(table, round, from, to).await?;
         }
@@ -464,9 +467,33 @@ fn named_fields<'a>(record: &'a RecordFields, arguments: Option<BoundArgumentRow
     }
 }
 
+/// The metadata key of an Arrow argument schema that says what a null field of a record means to PATCH: `absent`, the
+/// record does not name the field, or `stored`, it names it as null.
+const RECORD_NULLS: &str = "rtdb.record_nulls";
+
+#[derive(Clone, Copy)]
+enum RecordNulls { Absent, Stored, Unstated }
+
+impl RecordNulls {
+    /// A page of one record holds a column only for a field that its record names. In a longer page a null also stands for
+    /// a field that only another record names.
+    fn unmarked(records: usize) -> Self { if records > 1 { Self::Unstated } else { Self::Stored } }
+
+    fn of(page: &RecordBatch) -> Result<Self> {
+        match page.schema_ref().metadata().get(RECORD_NULLS).map(String::as_str) {
+            None => Ok(Self::unmarked(page.num_rows())),
+            Some("absent") => Ok(Self::Absent),
+            Some("stored") => Ok(Self::Stored),
+            Some(other) => Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
+                "The argument schema states {RECORD_NULLS} = {other}, and only absent and stored are known"))),
+        }
+    }
+}
+
 fn argument_fields(page: &RecordBatch, index: usize, row: usize) -> Result<BTreeSet<String>> {
+    let nulls = RecordNulls::of(page)?;
     match page.columns().get(index).and_then(|column| mutation_encoding::mutation_document(column.as_ref(), row)) {
-        Some((document, row)) => document_fields(document, row, page.num_rows()),
+        Some((document, row)) => document_fields(document, row, nulls),
         None => Ok(BTreeSet::new()),
     }
 }
@@ -479,24 +506,28 @@ pub(super) fn named_documents(documents: &ArrowDocuments, memory: &Arc<MemoryBud
         bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow)
     })?)?;
     let rows = rows.rows().iter().enumerate().map(|(at, row)| {
-        let names = document_fields(array, at, array.len())?;
+        let names = document_fields(array, at, RecordNulls::unmarked(array.len()))?;
         Ok(row.iter().filter(|(name, _)| names.contains(*name)).map(|(name, value)| (name.clone(), value.clone())).collect())
     }).collect::<Result<Vec<_>>>()?;
     Documents::new(rows, memory)
 }
 
-/// The fields that the document in `row` names, where its page holds `rows` documents. A page of one document holds a
-/// column only for a field that the document names. In a longer page a null also stands for a field that only another
-/// document names, so it is refused.
-fn document_fields(document: &StructArray, row: usize, rows: usize) -> Result<BTreeSet<String>> {
+/// The fields that the document in `row` names, where `nulls` says what a null field means. A null that nothing explains
+/// is refused.
+fn document_fields(document: &StructArray, row: usize, nulls: RecordNulls) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     for (field, column) in document.fields().iter().zip(document.columns()) {
         match cell_state(field, column.as_ref(), row) {
             CellState::Undefined => {}
-            CellState::Null if rows > 1 => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
-                "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
-                 leave the column out, or send the record in a batch of its own", field.name()))),
-            CellState::Null | CellState::Value => { names.insert(field.name().clone()); }
+            CellState::Null => match nulls {
+                RecordNulls::Absent => {}
+                RecordNulls::Stored => { names.insert(field.name().clone()); }
+                RecordNulls::Unstated => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
+                    "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
+                     leave the column out, send the record in a batch of its own, or state {RECORD_NULLS} in the metadata of an argument schema",
+                    field.name()))),
+            },
+            CellState::Value => { names.insert(field.name().clone()); }
         }
     }
     Ok(names)

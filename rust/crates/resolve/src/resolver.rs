@@ -444,6 +444,142 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_patch_page_can_state_what_its_nulls_mean() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let page = |nulls: &str, rows: &[(i64, Option<i64>)]| {
+            use arrow_array::{ArrayRef, Int64Array, RecordBatch, StructArray};
+            use arrow_schema::{DataType, Field, Fields, Schema};
+            let fields: Fields = ["_id", "a"].into_iter().map(|name| Field::new(name, DataType::Int64, true)).collect();
+            let columns: Vec<ArrayRef> = vec![
+                Arc::new(Int64Array::from_iter(rows.iter().map(|row| Some(row.0)))), Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.1))),
+            ];
+            let schema = Schema::new(vec![Field::new("record", DataType::Struct(fields.clone()), false)])
+                .with_metadata([("rtdb.record_nulls".to_owned(), nulls.to_owned())].into());
+            let batch = RecordBatch::try_new(Arc::new(schema), vec![Arc::new(StructArray::new(fields, columns, None))]).unwrap();
+            rtdb_tx::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
+        };
+        let patch = "PATCH INTO docs RECORDS ?";
+        let stored = "SELECT a FROM docs ORDER BY _id";
+        tx.sql().execute_sql("INSERT INTO docs RECORDS {_id: 1, a: 1}, {_id: 2, a: 2}", None).await?;
+        tx.sql().execute_sql_arguments(patch, &page("absent", &[(1, None)])?).await?;
+        tx.sql().execute_sql_arguments(patch, &page("absent", &[(1, None), (2, Some(20))])?).await?;
+        assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(1)], vec![Value::I64(20)]]);
+        tx.sql().execute_sql_arguments(patch, &page("stored", &[(1, Some(10)), (2, None)])?).await?;
+        assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(10)], vec![Value::Null]]);
+        let error = tx.sql().execute_sql_arguments(patch, &page("omitted", &[(1, None)])?).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.tx/patch-null");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_execution_is_planned_under_its_own_argument_types() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let row = |id: i64, day: Value| rtdb_tx::SqlArguments::from_rows(vec![vec![Value::I64(id), day]], &memory);
+        let mut executions = row(1, Value::DateDay(18_262))?;
+        executions.append(row(2, Value::Utf8("2020-01-01".into()))?)?;
+        tx.sql().execute_sql_arguments("INSERT INTO docs RECORDS {_id: ?, same: ? = '2020-01-01'}", &executions).await?;
+        assert_eq!(query_rows(&tx, "SELECT same FROM docs ORDER BY _id").await?, [vec![Value::Bool(true)], vec![Value::Bool(true)]]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_insert_that_names_one_id_twice_keeps_the_last_row_and_returns_both() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let returned = tx.sql().execute_returning("INSERT INTO docs (_id, v) VALUES (1, 1), (1, 2) RETURNING v", None).await?;
+        assert_eq!(returned.batches().iter().map(|batch| batch.as_record_batch().num_rows()).sum::<usize>(), 2);
+        assert_eq!(query_rows(&tx, "SELECT v FROM docs").await?, [vec![Value::I64(2)]]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_update_keeps_the_sign_of_a_stored_zero_and_a_patch_does_not() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let bits = |rows: Vec<Vec<Value>>| rows.into_iter().flatten().map(|value| match value {
+            Value::F64(value) => value.to_bits(),
+            other => panic!("a double: {other:?}"),
+        }).collect::<Vec<_>>();
+        let negative = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(-0.0)]], &memory)?;
+        let zero = rtdb_tx::SqlArguments::from_rows(vec![vec![Value::F64(0.0)]], &memory)?;
+        tx.sql().execute_sql_arguments("INSERT INTO docs (_id, x) VALUES (1, ?)", &zero).await?;
+        tx.sql().execute_sql_arguments("UPDATE docs SET x = ? WHERE _id = 1", &negative).await?;
+        assert_eq!(bits(query_rows(&tx, "SELECT x FROM docs").await?), [0.0f64.to_bits()]);
+        tx.sql().execute_sql_arguments("PATCH INTO docs RECORDS {_id: 1, x: ?}", &negative).await?;
+        assert_eq!(bits(query_rows(&tx, "SELECT x FROM docs").await?), [(-0.0f64).to_bits()]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_update_reads_the_row_as_it_was_before_the_statement() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        tx.sql().execute_sql("INSERT INTO docs (_id, a, b) VALUES (1, 1, 10), (2, 2, 20)", None).await?;
+        tx.sql().execute_sql("UPDATE docs SET a = a + 1, b = a WHERE a = 1", None).await?;
+        assert_eq!(query_rows(&tx, "SELECT a, b FROM docs ORDER BY _id").await?, [
+            vec![Value::I64(2), Value::I64(1)], vec![Value::I64(2), Value::I64(20)],
+        ]);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_patch_bounds_the_sets_of_fields_that_its_records_name() -> Result<()> {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {

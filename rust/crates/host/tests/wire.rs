@@ -1157,6 +1157,36 @@ async fn dml_missing_sql_arguments_fail_their_statement_in_a_read_write_transact
 }
 
 #[tokio::test]
+async fn two_patch_binds_with_different_fields_keep_what_each_record_omits() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs RECORDS {_id: 1, a: 1, b: 1}, {_id: 2, a: 2, b: 2}").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    client.parse("patch", "PATCH INTO docs RECORDS $1", &[16384]).await;
+    for record in [r#"["^ ","_id",1,"a",10]"#, r#"["^ ","_id",2,"b",20]"#] {
+        let mut bind = cstring("patch");
+        bind.extend_from_slice(&cstring("patch"));
+        bind.extend_from_slice(&0u16.to_be_bytes());
+        bind.extend_from_slice(&1u16.to_be_bytes());
+        bind.extend_from_slice(&(record.len() as i32).to_be_bytes());
+        bind.extend_from_slice(record.as_bytes());
+        bind.extend_from_slice(&0u16.to_be_bytes());
+        client.send(b'B', &bind).await;
+        client.execute("patch", 0).await;
+        client.send(b'C', &cstring("Ppatch")).await;
+    }
+    client.send(b'S', &[]).await;
+    let patched = client.through(b'Z').await;
+    assert!(!tags(&patched).contains(&b'E'), "{patched:?}");
+    assert_eq!(tags(&client.query("COMMIT").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT a, b FROM docs ORDER BY _id").await), [
+        vec![Some(b"10".to_vec()), Some(b"1".to_vec())],
+        vec![Some(b"2".to_vec()), Some(b"20".to_vec())],
+    ]);
+    drop(client); running.stop().await;
+}
+
+#[tokio::test]
 async fn sql_execute_binds_derived_dml_arguments_without_wire_oid_descriptors() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

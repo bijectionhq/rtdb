@@ -248,6 +248,9 @@
 -- A record argument names the fields of its own value, also where the statement runs together with others whose records have other fields.
 -- An Arrow page of one record names every column of its record, so a null there is stored.
 -- In an Arrow page of several records a null does not say whether the record names the field, so a PATCH that meets one is refused with `rtdb.tx/patch-null`.
+-- An argument schema can state in its metadata what a null field of a record means to PATCH: `rtdb.record_nulls` is `absent`, and the field stays as stored in the row, or `stored`, and the null is written, for a page of any length.
+-- Another value of `rtdb.record_nulls` is refused.
+-- A server that does not know the key ignores it, so it stores the null of a page of one record that states `absent`.
 -- The rows of one PATCH, after those of one row are merged, name at most 256 different sets of fields, and more are refused with `rtdb.tx/patch-field-sets`.
 -- PATCH is shallow: a nested record or a list replaces the stored one whole.
 -- A PATCH whose valid-time bound is outside the microsecond timestamp range is refused, never moved to the end of the range.
@@ -369,6 +372,7 @@ entity Transaction {
 -- Both stages enforce current erasure authority when required.
 -- A batch containing unclassified operations is inspected in order at submission.
 -- INSERT and UPDATE RETURNING project the new row image and DELETE RETURNING projects the removed image.
+-- Executions of one statement text can run together, and each is planned under the types of its own arguments, so another execution's types decide no overload, no cast and no field of it.
 -- INSERT, INSERT RECORDS and COPY replace the whole row over the valid time they write, so a field that a record omits reads as null there, as an explicit null does.
 -- A field that one nested record or one element of a list omits, and that others of its column hold, can read as null too.
 -- An SQL INSERT is a put: it does not refuse a row that exists, while a document insert refuses one with `rtdb.tx/exists`.

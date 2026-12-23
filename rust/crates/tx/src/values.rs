@@ -186,7 +186,7 @@ impl EntityIds {
 
 #[derive(Clone, Debug)]
 enum ArgumentChunk {
-    Rows { rows: Vec<Vec<Value>>, _reservation: Arc<MemoryReservation> },
+    Rows { rows: Vec<Vec<Value>>, types: Arc<Vec<LogicalType>>, _reservation: Arc<MemoryReservation> },
     Arrow { batch: FundedBatch, types: Arc<Vec<LogicalType>>, _reservation: Arc<MemoryReservation> },
 }
 
@@ -307,8 +307,9 @@ impl SqlArguments {
         }
         let schema_reservation = memory.reserve(schema_bytes(&types)?)?;
         let row_count = rows.len();
-        let chunk = Arc::new(ArgumentChunk::Rows { rows, _reservation: memory.reserve(bytes.checked_add(256).ok_or_else(overflow)?)? });
-        Ok(Self { types: Arc::new(types), chunks: Arc::new(vec![(0, chunk)]), memory: Arc::clone(memory), schema_reservation, row_count })
+        let types = Arc::new(types);
+        let chunk = Arc::new(ArgumentChunk::Rows { rows, types: Arc::clone(&types), _reservation: memory.reserve(bytes.checked_add(256).ok_or_else(overflow)?)? });
+        Ok(Self { types, chunks: Arc::new(vec![(0, chunk)]), memory: Arc::clone(memory), schema_reservation, row_count })
     }
     pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let admitted = ArrowArgumentTypes::translate(batch.as_record_batch().schema(), memory, |_, _, _| Ok(()))?;
@@ -377,25 +378,26 @@ impl SqlArguments {
         })
     }
 
+    /// Each row with the types that its statement is planned under: those of the arguments it was submitted with. The
+    /// types of all arguments together can hold the types and fields of other executions, and a type decides which
+    /// overload runs and whether a literal beside a parameter is cast.
     pub fn indexed_bound_rows(&self) -> impl Iterator<Item = Result<(usize, BoundArgumentRow<'_>)>> {
-        self.indexed_bound_rows_with_source_types().map(|row| row.map(|(index, binding, _)| (index, binding)))
-    }
-
-    pub fn indexed_bound_rows_with_source_types(&self)
-        -> impl Iterator<Item = Result<(usize, BoundArgumentRow<'_>, Option<&[LogicalType]>)>> {
-        let types = self.types();
+        // Where the arguments differ in nullability alone, one plan answers for all of them.
+        let shared = self.types.iter().all(one_scalar).then_some(self.types());
         self.chunks.iter().flat_map(move |(start, chunk)| (0..chunk.len()).map(move |row| {
-            let (bound, source) = match chunk.as_ref() {
-                ArgumentChunk::Rows { rows, .. } => (BoundArgumentRow::Values { values: rows.get(row).ok_or_else(crate::overflow)?, types: Some(types) }, None),
+            let bound = match chunk.as_ref() {
+                ArgumentChunk::Rows { rows, types, .. } => BoundArgumentRow::Values {
+                    values: rows.get(row).ok_or_else(crate::overflow)?, types: Some(shared.unwrap_or(types.as_slice())),
+                },
                 ArgumentChunk::Arrow { batch, types: physical_types, .. } => {
                     let page = batch.as_record_batch();
                     for ((field, column), ty) in page.schema_ref().fields().iter().zip(page.columns()).zip(physical_types.iter()) {
                         rtdb_columnar::validate_readable_cell(field, column.as_ref(), ty, row, &self.memory)?;
                     }
-                    (BoundArgumentRow::Arrow { batch, row, types }, Some(physical_types.as_slice()))
+                    BoundArgumentRow::Arrow { batch, row, types: shared.unwrap_or(physical_types.as_slice()) }
                 }
             };
-            Ok((start + row, bound, source))
+            Ok((start + row, bound))
         }))
     }
 
@@ -424,6 +426,15 @@ impl SqlArguments {
         self.schema_reservation = reservation;
         self.row_count = count;
         Ok(())
+    }
+}
+
+/// Whether every value of `ty` is null or of one scalar type.
+fn one_scalar(ty: &LogicalType) -> bool {
+    match ty {
+        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => true,
+        LogicalType::Maybe(value) => matches!(value.as_ref(), LogicalType::Scalar(_)),
+        _ => false,
     }
 }
 
@@ -501,5 +512,23 @@ mod tests {
         let mut coalesced = SqlArguments::from_rows(vec![vec![Value::I64(1)]], &memory).unwrap();
         coalesced.append(SqlArguments::from_rows(vec![vec![Value::I64(2)]], &memory).unwrap()).unwrap();
         assert_eq!(coalesced.indexed_rows().map(|row| row.unwrap().0).collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn a_coalesced_row_keeps_the_types_it_was_submitted_with() {
+        let memory = MemoryBudget::new(1 << 20);
+        let args = |value| SqlArguments::from_rows(vec![vec![value]], &memory).unwrap();
+        let types = |arguments: &SqlArguments| arguments.indexed_bound_rows().map(|row| match row.unwrap().1 {
+            BoundArgumentRow::Values { types: Some(types), .. } => types.to_vec(),
+            _ => panic!("value rows carry types"),
+        }).collect::<Vec<_>>();
+        let mut nullable = args(Value::I64(1));
+        nullable.append(args(Value::Null)).unwrap();
+        assert_eq!(types(&nullable), [nullable.types().to_vec(), nullable.types().to_vec()]);
+
+        let (number, text) = (Value::I64(1), Value::Utf8("one".into()));
+        let mut mixed = args(number.clone());
+        mixed.append(args(text.clone())).unwrap();
+        assert_eq!(types(&mixed), [vec![number.logical_type()], vec![text.logical_type()]]);
     }
 }
