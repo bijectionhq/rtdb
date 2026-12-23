@@ -7124,6 +7124,49 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
     assert!(removal(&db, &scoped(b"one")).is_empty());
 }
 
+/// Every put says what it replaced, on an ordinary and on a keyed page. A reader of one label gets no such statement, so
+/// that its silence does not tell of an erase.
+#[test]
+fn an_embedded_put_says_what_it_replaced() {
+    use rtdb_domain::cell::KeyHashRange;
+    use rtdb_typed::changes::Replaced;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(def) = definition() else { panic!("a table definition") };
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 2, vec![put(1, "first", b"unit/erase")]);
+    apply(&mut db, 3, vec![put(1, "second", b"unit/keep")]);
+    apply(&mut db, 4, vec![put(1, "third", b"unit/keep")]);
+    let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
+    let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), KeyHashRange::new(0, 1 << 32).unwrap(), false).unwrap();
+    let start = ChangeCursor::Commit(Version(1));
+    let puts = |page: Changes| {
+        let Changes::Page { groups, .. } = page else { panic!("a change page") };
+        groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| (group.at.0, event)))
+            .filter(|(_, event)| matches!(event.change.action, ChangeAction::Put(_)))
+            .map(|(at, event)| (at, event.change.before.len(), event.replaced)).collect::<Vec<_>>()
+    };
+    let told = |db: &MemoryDatabase, scope: &ReaderScope| {
+        let ordinary = puts(db.changes(start, None, ChangeLimits::default(), &selection, scope).unwrap());
+        assert_eq!(puts(db.keyed_changes(start, None, ChangeLimits::default(), &keyed, scope).unwrap()), ordinary);
+        ordinary
+    };
+    let all = ReaderScope::Unrestricted;
+    let one = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..LabelScope::default() });
+    assert_eq!(told(&db, &all), [(2, 0, Replaced::Nothing), (3, 1, Replaced::Shown), (4, 1, Replaced::Shown)]);
+    assert!(told(&db, &one).iter().all(|(.., replaced)| *replaced == Replaced::NotStated));
+
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [b"unit/erase".to_vec()].into(), permit: [9; 32], hold: None, requested_at: None })]);
+    for purged in [false, true] {
+        if purged { db.purge(Timestamp(6)).unwrap(); }
+        assert_eq!(told(&db, &all), [(3, 0, Replaced::Masked), (4, 1, Replaced::Shown), (5, 0, Replaced::PutAgain)]);
+        assert!(told(&db, &one).iter().all(|(.., replaced)| *replaced == Replaced::NotStated));
+    }
+    let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(told(&reopened, &all), told(&db, &all));
+}
+
 /// A follower that clears a row at its erase marker and applies the puts after it holds what a read at the same cut
 /// returns, at the database that erased and at a fork that settles the inherited erase.
 #[test]

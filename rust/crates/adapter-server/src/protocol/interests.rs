@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
         use rtdb_typed::{
-            changes::{ChangeAction, RowChange},
+            changes::{ChangeAction, PutOrigin, RowChange},
             filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey},
             model::{Row, ValidTime, Value},
         };
@@ -777,7 +777,7 @@ mod tests {
             };
             let ChangeAction::Put(after) = &change.action else { unreachable!() };
             let project = |(id, selection, _): (InterestId, &Selection, &ReaderScope)| {
-                let action = change.clone().select_valid(selection, ValidSelect::All, true, 0, None, false, std::convert::identity).unwrap()?.action;
+                let action = change.clone().select_valid(selection, ValidSelect::All, true, 0, None, PutOrigin::Unstated, std::convert::identity).unwrap()?.change.action;
                 Some((id, action))
             };
             let shaped = index.reading(&name, b"home", Some((&[id], &change.before, after))).filter_map(project).collect::<Vec<_>>();
@@ -789,7 +789,7 @@ mod tests {
     #[test]
     fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
         use rtdb_typed::{
-            changes::{ChangeAction, RowChange},
+            changes::{ChangeAction, PutOrigin, RowChange},
             filter::{Column, Filter, Keyset, KeysetSide, OrderKey},
             model::{Row, ValidTime, Value},
         };
@@ -819,7 +819,7 @@ mod tests {
         let candidates = index.reading(&name, b"home", Some((b"a", &before, &after))).collect::<Vec<_>>();
         assert_eq!(candidates.iter().map(|(id, ..)| *id).collect::<Vec<_>>(), [1, 2, 3]);
         let projected = candidates.into_iter().filter_map(|(id, selection, _)| {
-            Some((id, change.clone().select_valid(selection, ValidSelect::All, true, 0, None, false, std::convert::identity).unwrap()?.action))
+            Some((id, change.clone().select_valid(selection, ValidSelect::All, true, 0, None, PutOrigin::Unstated, std::convert::identity).unwrap()?.change.action))
         }).collect::<Vec<_>>();
         assert_eq!(projected, [(1, ChangeAction::Delete), (3, ChangeAction::Put(after))]);
     }

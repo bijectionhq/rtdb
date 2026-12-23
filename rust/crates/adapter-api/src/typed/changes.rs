@@ -6,7 +6,7 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, HashMap}};
 
 use bytes::Bytes;
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeGroup, ChangeTransition, LeftOut, RowChange},
+    changes::{ChangeAction, ChangeGroup, ChangeTransition, LeftOut, Replaced, RowChange},
     interest::{ChangeProjection, Selection},
     model::{Defined, Row, TableName, Value},
 };
@@ -29,6 +29,8 @@ pub struct InterestChange<Image = Row> {
     pub interest: u64,
     pub change: HostedChange<Image>,
     pub transition: Option<ChangeTransition>,
+    /// Not stated for anything but a put, and by a server that does not know the statement.
+    pub replaced: Replaced,
     pub writer_receipt: Option<proto::ChangeWriterReceipt>,
 }
 
@@ -59,6 +61,42 @@ pub fn transition_shape(event: &proto::RowEvent, partial: bool) -> bool {
             && (matches!(event.event, Some(Event::Put(_)))
                 || transition.matched == 1 && matches!(event.event, Some(Event::Delete(_))))
     })
+}
+
+fn replaced_to_wire(replaced: Replaced) -> proto::Replaced {
+    match replaced {
+        Replaced::NotStated => proto::Replaced::Unspecified,
+        Replaced::Nothing => proto::Replaced::Nothing,
+        Replaced::Shown => proto::Replaced::Shown,
+        Replaced::Masked => proto::Replaced::Masked,
+        Replaced::Expired => proto::Replaced::Expired,
+        Replaced::Unselected => proto::Replaced::Unselected,
+        Replaced::PutAgain => proto::Replaced::PutAgain,
+    }
+}
+
+/// What the event says of the images that it replaces. A statement that this reader does not know states nothing to it.
+fn replaced(event: &proto::RowEvent) -> Replaced {
+    match proto::Replaced::try_from(event.replaced) {
+        Ok(proto::Replaced::Unspecified) | Err(_) => Replaced::NotStated,
+        Ok(proto::Replaced::Nothing) => Replaced::Nothing,
+        Ok(proto::Replaced::Shown) => Replaced::Shown,
+        Ok(proto::Replaced::Masked) => Replaced::Masked,
+        Ok(proto::Replaced::Expired) => Replaced::Expired,
+        Ok(proto::Replaced::Unselected) => Replaced::Unselected,
+        Ok(proto::Replaced::PutAgain) => Replaced::PutAgain,
+    }
+}
+
+/// Only a put says what it replaced, and it does not contradict the images that it shows.
+pub fn replaced_shape(event: &proto::RowEvent) -> bool {
+    let put = matches!(event.event, Some(proto::row_event::Event::Put(_)));
+    match replaced(event) {
+        Replaced::NotStated => true,
+        Replaced::Nothing | Replaced::PutAgain => put && event.before.is_empty(),
+        Replaced::Shown => put && !event.before.is_empty(),
+        Replaced::Masked | Replaced::Expired | Replaced::Unselected => put,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,7 +172,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
     let mut streams = BTreeMap::new();
     let mut groups: Vec<proto::RowChangeGroup> = groups.into_iter().map(|(at, group)| {
         let mut events = Vec::with_capacity(group.len());
-        for InterestChange { interest, change, writer_receipt, transition } in group {
+        for InterestChange { interest, change, writer_receipt, transition, replaced } in group {
             let (table, place, id, before, event) = match change {
                 HostedChange::Row(RowChange { table, place, id, before, action }) => {
                     let demand = projection(*interest).ok_or_else(invalid)?;
@@ -186,10 +224,11 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                 transition: transition.map(|value| proto::ChangeTransition {
                     binding: Bytes::copy_from_slice(&value.binding), matched: value.matched,
                 }),
+                replaced: replaced_to_wire(*replaced).into(),
                 interest: *interest, table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
                 id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: writer_receipt.clone(),
             };
-            if !transition_shape(&delivery, false) { return Err(invalid()); }
+            if !transition_shape(&delivery, false) || !replaced_shape(&delivery) { return Err(invalid()); }
             events.push(delivery);
         }
         Ok(proto::RowChangeGroup { at: at.0, events })
@@ -339,7 +378,7 @@ pub fn from_wire<'p>(
     for group in &page.groups {
         let partial = page.after_event.is_some() && group.at == page.after
             || page.through_event.is_some() && page.through.as_ref().is_none_or(|cut| cut.position == group.at);
-        if group.events.iter().any(|event| !transition_shape(event, partial)) { return Err(invalid()); }
+        if group.events.iter().any(|event| !transition_shape(event, partial) || !replaced_shape(event)) { return Err(invalid()); }
     }
     let mut rows = decode_images(&page.rows, Some(tables), |image| ImageSlot { image: Some(image), remaining: 0 })?;
     for event in page.groups.iter().flat_map(|group| &group.events) {
@@ -399,7 +438,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    transition: None, interest: event.interest,
+                    transition: None, replaced: Replaced::NotStated, interest: event.interest,
                     change: HostedChange::ErasedAddress { table },
                     writer_receipt: event.writer_receipt.clone(),
                 });
@@ -412,7 +451,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    transition: None, interest: event.interest,
+                    transition: None, replaced: Replaced::NotStated, interest: event.interest,
                     change: HostedChange::ErasedRange {
                         table, place: place.to_vec(), id: id.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
                     },
@@ -432,7 +471,7 @@ fn decode_group<'p>(
             })
         } else { None };
         Ok(InterestChange {
-            transition, interest: event.interest,
+            transition, replaced: replaced(event), interest: event.interest,
             change: HostedChange::Row(row),
             writer_receipt: event.writer_receipt.clone(),
         })
@@ -472,7 +511,7 @@ mod tests {
         let edit = Edit { table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3],
             label: vec![1], op: Op::Span { from: -10, to: Some(11) } };
         let event: InterestChange = InterestChange {
-            interest: 7, transition: None, writer_receipt: Some(proto::ChangeWriterReceipt {
+            interest: 7, transition: None, replaced: Replaced::NotStated, writer_receipt: Some(proto::ChangeWriterReceipt {
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
                 event_key: Bytes::from(vec![1; 32]), write_admission: None,
             }),
@@ -522,7 +561,7 @@ mod tests {
             columns: BTreeMap::from([("text".into(), Value::Utf8(text.into()))]),
         };
         let event = |before: Vec<Row>, after: Row| InterestChange {
-            transition: None, interest: 7,
+            transition: None, replaced: Replaced::NotStated, interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
@@ -545,6 +584,20 @@ mod tests {
         assert_eq!(wire.groups[0].events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
         assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
 
+        let reads = |replaced: Replaced, at: usize| {
+            let mut page = wire.clone();
+            page.groups[0].events[at].replaced = replaced_to_wire(replaced).into();
+            from_wire(&page, &tables, |_| Some(&ChangeProjection::Full)).ok().map(|groups| groups[0].events[at].replaced)
+        };
+        for stated in [Replaced::Shown, Replaced::Masked, Replaced::Expired, Replaced::Unselected] {
+            assert_eq!(reads(stated, 0), Some(stated));
+            assert_eq!(reads(stated, 1), None, "only a put says what it replaced");
+        }
+        for contradicted in [Replaced::Nothing, Replaced::PutAgain] { assert_eq!(reads(contradicted, 0), None); }
+        let mut later = wire.clone();
+        later.groups[0].events[0].replaced = 1000;
+        assert_eq!(from_wire(&later, &tables, |_| Some(&ChangeProjection::Full)).unwrap()[0].events[0].replaced, Replaced::NotStated);
+
         let mut orphan = wire.clone();
         orphan.groups[0].events.pop();
         assert!(from_wire(&orphan, &tables, |_| Some(&ChangeProjection::Full)).is_err());
@@ -560,7 +613,7 @@ mod tests {
     #[test]
     fn an_erased_address_requires_a_receipt_and_rejects_row_material() {
         let event: InterestChange = InterestChange {
-            transition: None, interest: 7,
+            transition: None, replaced: Replaced::NotStated, interest: 7,
             change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,

@@ -3510,7 +3510,7 @@ class HistoryShellTests(ShellCase):
             ("postings.range((Bound::Unbounded, Bound::Included(through)))",))
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
         self.check_rejected_replacements(shell, projection,
-            "stored.select(rows, valid, scope, &erased, time, def)", ("Some(stored.change.clone(, def))",))
+            "stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at))?", ("Some(untold(stored.change.clone()))",))
         self.check_rejected_replacements(shell, "an active declared key covers Changes only since its enrollment (R74)",
             "entry.enrolled_at.0.saturating_sub(1) <= predecessor.0", ("true",))
         self.check_rejected_replacements(shell,

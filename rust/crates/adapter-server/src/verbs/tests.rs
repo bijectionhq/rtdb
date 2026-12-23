@@ -1334,6 +1334,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         let table = rtdb_adapter_api::typed::selection(&items_selection()).unwrap().table;
         let events = read.interests.reading(&table, b"home", None).map(|(interest, ..)| proto::RowEvent {
             transition: None,
+            replaced: 0,
             interest,
             table: Some(items()),
             place: Bytes::from_static(b"home"),
@@ -1542,6 +1543,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     }
     let event = proto::RowEvent {
         transition: None,
+        replaced: 0,
         interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
@@ -2226,6 +2228,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     page.through = Some(cut(7));
     let event = |interest, table: &str, event| proto::RowEvent {
         transition: None,
+        replaced: 0,
         interest,
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         place: Bytes::from_static(b"public"),

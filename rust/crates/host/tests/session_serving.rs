@@ -5072,7 +5072,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let [definition, put] = of_redefinition.as_slice() else { panic!("a definition and a put: {of_redefinition:?}") };
     assert_eq!(definition.change, AdapterChange::Schema, "the definition goes before the rows of its commit");
     assert!(matches!(put.change, AdapterChange::Put { .. }));
-    assert!(put.before.is_empty() && !put.masked_before, "a row of the dropped table is not replaced");
+    assert!(put.before.is_empty() && put.origin == rtdb_typed::changes::PutOrigin::Written { masked: false }, "a row of the dropped table is not replaced");
     assert!(!touches.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Put { .. })));
 
     let stranger = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"unused".to_vec()]), ..LabelScope::default() });

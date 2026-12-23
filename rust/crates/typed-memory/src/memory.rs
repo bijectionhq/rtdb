@@ -27,7 +27,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, PastRestore, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -1330,7 +1330,11 @@ impl MemoryDatabase {
         }
         let mut page = self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)?;
         if let Changes::Page { groups, .. } = &mut page {
-            retain_latest_rows(groups, |event| event.change.coalescing_key());
+            retain_latest_rows(groups, |event| {
+                // The put stands for the earlier changes of its row that the page leaves out too.
+                event.replaced = Replaced::NotStated;
+                event.change.coalescing_key()
+            });
         }
         Ok(page)
     }
@@ -1502,7 +1506,7 @@ impl MemoryDatabase {
         // erase.
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
-            let Some(change) = stored.select(rows, valid, scope, &erased, time, def)? else {
+            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return Err(cut_retired(Version(after), Version(self.head)));
                 }
@@ -1542,7 +1546,7 @@ impl MemoryDatabase {
             if new_group {
                 groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
             }
-            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change, transition });
+            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change, transition, replaced });
             event_count += 1;
             bytes += charge;
         }
@@ -2034,8 +2038,8 @@ impl StoredChange {
 
     fn select(
         &self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>,
-        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
-    ) -> Result<Option<RowChange>> {
+        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>, commit: (&Entry, u64),
+    ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
@@ -2051,9 +2055,33 @@ impl StoredChange {
             ChangeAction::Schema => true,
         };
         change.before.retain(|row| admitted(row));
-        let masked_before = access == RowAccess::All && matches!(change.action, ChangeAction::Put(_))
-            && (self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased)));
-        change.select_valid(selection, valid, visible, time.0, def, masked_before, Row::clone)
+        let origin = if access == RowAccess::All && matches!(change.action, ChangeAction::Put(_)) {
+            self.origin(commit, erased)
+        } else {
+            PutOrigin::Unstated
+        };
+        change.select_valid(selection, valid, visible, time.0, def, origin, Row::clone)
+    }
+
+    fn row(&self) -> (&TableName, &[u8], &[u8]) {
+        (&self.change.table, self.change.place.as_slice(), self.change.id.as_slice())
+    }
+
+    /// What made this put of the commit `at`. An erase puts a row again only beside its marker, and the row's newest version
+    /// is then older than the commit. A commit that erases a row and also writes it does not say which made a put.
+    fn origin(&self, (entry, at): (&Entry, u64), erased: &BTreeSet<UnitDigest>) -> PutOrigin {
+        let first = entry.feed.partition_point(|event| event.row() < self.row());
+        let mut own = entry.feed.iter().skip(first).take_while(|event| event.row() == self.row());
+        if !own.any(|event| matches!(event.change.action, ChangeAction::Erased)) {
+            let masked = self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased));
+            return PutOrigin::Written { masked };
+        }
+        let key = rtdb_value::place::row_key(&self.change.place, &self.change.id);
+        let newest = entry.state.tables.get(&self.change.table).and_then(|table| table.rows.get(&key)?.last());
+        match newest {
+            Some(event) if event.version.version < at => PutOrigin::Again,
+            Some(_) | None => PutOrigin::Unstated,
+        }
     }
 
     /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.

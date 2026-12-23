@@ -1217,6 +1217,15 @@ entity SealedSnapshotRead {
 -- An interest whose projection the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns, so only a new definition after a drop can do that.
 -- The hosted feed refuses a name that no definition ever took as an unknown table; the embedded feed gives an empty page for it.
 -- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
+-- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.
+-- It says one of: nothing was replaced; every replaced image is shown; an erase hides one; a selected one had expired; the interest does not select one; an erase of another version put the row again, and the row and its content did not change.
+-- An erase counts before expiry, and expiry before selection.
+-- Each source of a put names its origin, and the statement is a total match on it: a put of the commit, a put that the erase of one row repeats, and a put that the erase of a range repeats.
+-- An image that an erase hides counts as replaced, whether the erase came before or after the put.
+-- A put may also say nothing, and then no conclusion holds from the images that it shows.
+-- That is so for a keys-only change, a latest-row interest, an erase at or after a put that left no trace of an image, an embedded commit that both erases and writes the row, and a server that does not know the statement.
+-- A label-restricted reader is never given the statement, whether or not an image is hidden, so what it receives of a put is the same whether or not a hidden image existed (`RTDB.Read.FeedReplaced`).
+-- A label-restricted reader of a row gets the marker of an erase of that row and then the row's surviving slices as puts; the marker tells it of the erase, and the puts add nothing to that.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
 -- A latest-row interest selects one place family of a table without valid time.
 -- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.

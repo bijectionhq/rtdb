@@ -6,6 +6,7 @@ use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
+use crate::replaced::{PutOrigin, Replaced, replaced};
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
@@ -365,6 +366,24 @@ pub fn a_raised_floor_keeps_it(from: u64, floor: u64, Ghost(written): Ghost<Vers
 {
     let next = trimmed(from, floor);
     assert(whole(written, |at: u64| signed(at) && floor <= at, Some(next)));
+}
+
+/// A reader who may not be told of an image hears the same of every put, however many images it replaced. The feed does not
+/// tell an erase by keeping silent where it speaks otherwise.
+pub fn an_unstated_put_tells_nothing_of_its_images(held: usize, selected: usize, live: usize)
+    requires live <= selected <= held,
+{
+    let told = replaced(PutOrigin::Unstated, held, selected, live);
+    let empty = replaced(PutOrigin::Unstated, 0, 0, 0);
+    assert(told == empty);
+}
+
+/// A put is called new only if its commit wrote it over nothing. A put that an erase repeats shows no image either.
+pub fn a_repeated_put_is_not_new(masked: bool) {
+    let again = replaced(PutOrigin::Again, 0, 0, 0);
+    assert(!(again is Nothing));
+    let written = replaced(PutOrigin::Written { masked }, 0, 0, 0);
+    assert(written is Nothing <==> !masked);
 }
 
 /// A reader that asked for `first` and got leave finds an address for every commit from there on.

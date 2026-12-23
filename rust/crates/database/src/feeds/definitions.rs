@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
-use rtdb_typed::{changes::WriterChangeCursor, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
+use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
 use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch, recorded_position}, page_start::PageStart};
@@ -70,7 +70,7 @@ pub(super) async fn add_schema_touches(
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
             at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema, admission: None,
-            before: Vec::new(), masked_before: false, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
+            before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
         });
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));

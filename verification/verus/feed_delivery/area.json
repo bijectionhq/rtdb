@@ -59,6 +59,9 @@
     "proof::laws::a_recorded_reflection_keeps_it": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_whole_window_misses_no_change": "verification/verus/feed_delivery/laws.rs",
     "proof::delivery::keep": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::replaced::replaced": "rust/crates/typed/src/changes/replaced.rs",
+    "proof::laws::an_unstated_put_tells_nothing_of_its_images": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_repeated_put_is_not_new": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_page_keeps_the_least": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_full_page_leaves_nothing_before_its_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_start::PageStart::first": "rust/crates/database/src/feeds/page_start.rs",
@@ -70,6 +73,57 @@
     "proof::laws::a_page_with_a_version_in_reach_advances": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
+    "a_repeated_put_reads_as_new": {
+      "defect": "A put that an erase repeats says that it replaced nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "find": "PutOrigin::Again => Replaced::PutAgain,",
+          "replace": "PutOrigin::Again => Replaced::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "function": "replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_image_reads_as_none": {
+      "defect": "A put over an erased image says that it replaced nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "find": "PutOrigin::Written { masked: true } => Replaced::Masked,",
+          "replace": "PutOrigin::Written { masked: true } => Replaced::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "function": "replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_gives_the_erase_away": {
+      "defect": "A reader of some rows is told of each put that replaced nothing, so silence tells of a hidden image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "find": "PutOrigin::Unstated => Replaced::NotStated,",
+          "replace": "PutOrigin::Unstated => if held == 0 { Replaced::Nothing } else { Replaced::NotStated },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "function": "replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_scan_skips_the_resumed_version": {
       "defect": "A scan that resumes inside a commit skips the commit.",
       "mutate": [

@@ -29,6 +29,8 @@ mod scoped_number;
 pub use scoped_number::scoped_number;
 mod delivery;
 pub use delivery::{Keep, examined, expired, keep, owed, within};
+mod replaced;
+pub use replaced::{PutOrigin, Replaced};
 pub mod events;
 pub mod lanes;
 
@@ -262,7 +264,16 @@ pub fn range_completeness(
 pub struct ReceiptedChange {
     pub receipt: ChangeReceipt,
     pub transition: Option<ChangeTransition>,
+    /// Not stated for anything but a put.
+    pub replaced: Replaced,
     pub change: RowChange,
+}
+
+/// A change as one interest is given it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Selected<Image = Row> {
+    pub change: RowChange<Image>,
+    pub replaced: Replaced,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -396,12 +407,13 @@ impl<Image> RowChange<Image> {
     /// Match only the admitted, masked images. Projection follows both predicate evaluations.
     ///
     /// A put that no longer matches still ends what it replaced (`RTDB.Read.FeedTold`). A row that expired unswept before
-    /// `at` ends as a delete that shows no image of it. `masked_before` says that an erase hides a replaced image from a
-    /// reader of every row: the image may have matched, so the event is told by its receipt alone.
+    /// `at` ends as a delete that shows no image of it. Where an erase hides a replaced image from a reader of every row
+    /// (`PutOrigin::masked`), the image may have matched, so the event is told by its receipt alone.
     fn matching(
-        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, masked_before: bool,
+        mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
         row: impl Fn(&Image) -> &Row,
-    ) -> Option<Self> {
+    ) -> Option<Selected<Image>> {
+        let untold = |change| Selected { change, replaced: Replaced::NotStated };
         if selection.table != self.table
             || (!matches!(self.action, ChangeAction::Schema) && !selection.admits_place(&self.place))
         {
@@ -411,7 +423,7 @@ impl<Image> RowChange<Image> {
             self.place.clear();
             self.id.clear();
             self.before.clear();
-            return visible.then_some(self);
+            return visible.then(|| untold(self));
         }
         if selection.projection == ChangeProjection::Ids && matches!(self.action, ChangeAction::Delete)
             && selection.filter.as_ref().is_some_and(|filter| !filter.may_match_id(&self.id))
@@ -422,19 +434,26 @@ impl<Image> RowChange<Image> {
             let row = row(image);
             valid.admits(&row.valid) && selection.matches(row)
         };
+        let held = self.before.len();
         self.before.retain(selects);
         let ended = !self.before.is_empty();
+        let selected = self.before.len();
         self.before.retain(|image| row(image).live_at(at));
+        let mut replaced = Replaced::NotStated;
         if let ChangeAction::Put(after) = &self.action {
             if visible && selects(after) && row(after).live_at(at) {
-                if selection.projection == ChangeProjection::Ids { self.action = ChangeAction::Touched; }
+                if selection.projection == ChangeProjection::Ids {
+                    self.action = ChangeAction::Touched;
+                } else {
+                    replaced = replaced::replaced(origin, held, selected, self.before.len());
+                }
             } else if ended {
                 self.action = ChangeAction::Delete;
-            } else if masked_before && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id)) {
+            } else if origin.masked() && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id)) {
                 self.action = ChangeAction::ErasedAddress;
                 self.place.clear();
                 self.id.clear();
-                return Some(self);
+                return Some(untold(self));
             } else {
                 return None;
             }
@@ -446,7 +465,7 @@ impl<Image> RowChange<Image> {
         if selection.projection == ChangeProjection::Ids || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {
             self.before.clear();
         }
-        Some(self)
+        Some(Selected { change: self, replaced })
     }
 
     /// Borrow retained images so that matching a narrow feed never clones the original payload.
@@ -473,16 +492,16 @@ impl<Image: Borrow<Row>> RowChange<Image> {
     /// Apply identical admission and image semantics to owned and shared changes.
     pub fn select_valid<Output: From<Row> + Clone>(
         self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64,
-        def: Option<&TableDef>, masked_before: bool, full: impl Fn(Image) -> Output,
-    ) -> Result<Option<RowChange<Output>>> {
-        self.select_valid_with(selection, valid, visible, at, def, masked_before, full, None)
+        def: Option<&TableDef>, origin: PutOrigin, full: impl Fn(Image) -> Output,
+    ) -> Result<Option<Selected<Output>>> {
+        self.select_valid_with(selection, valid, visible, at, def, origin, full, None)
     }
 
     fn select_valid_with<'a, Output: From<Row> + Clone>(
         self, selection: &'a Selection, valid: ValidSelect, visible: bool, at: i64,
-        def: Option<&TableDef>, masked_before: bool, full: impl Fn(Image) -> Output,
+        def: Option<&TableDef>, origin: PutOrigin, full: impl Fn(Image) -> Output,
         mut images: Option<&mut ProjectedImages<'a, Output>>,
-    ) -> Result<Option<RowChange<Output>>> {
+    ) -> Result<Option<Selected<Output>>> {
         let incomplete = || Anomaly::from_code(Kind::NotFound(NotFoundKind::IncompleteHistory).code(),
             "A projected change lacks required image evidence");
         if matches!(self.action, ChangeAction::InstantSeries(_)) && (valid != ValidSelect::All
@@ -490,12 +509,14 @@ impl<Image: Borrow<Row>> RowChange<Image> {
         {
             return Err(incomplete());
         }
-        if masked_before && matches!(selection.projection, ChangeProjection::Columns(_))
+        if origin.masked() && matches!(selection.projection, ChangeProjection::Columns(_))
             && selection.table == self.table && selection.admits_place(&self.place)
         {
             return Err(incomplete());
         }
-        let Some(change) = self.matching(selection, valid, visible, at, masked_before, |image| image.borrow()) else { return Ok(None) };
+        let Some(Selected { change, replaced }) = self.matching(selection, valid, visible, at, origin, |image| image.borrow()) else {
+            return Ok(None);
+        };
         let mut project = |image: Image| {
             let row: &Row = image.borrow();
             let key = (&selection.projection, std::ptr::from_ref(row));
@@ -525,7 +546,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             if let Some(images) = &mut images { images.insert(key, projected.clone()); }
             Ok(projected)
         };
-        Ok(Some(RowChange {
+        Ok(Some(Selected { replaced, change: RowChange {
             table: change.table, place: change.place, id: change.id,
             before: change.before.into_iter().map(&mut project).collect::<Result<_>>()?,
             action: match change.action {
@@ -541,7 +562,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                 ChangeAction::ErasedAddress => ChangeAction::ErasedAddress,
                 ChangeAction::Schema => ChangeAction::Schema,
             },
-        }))
+        } }))
     }
 }
 
@@ -549,11 +570,11 @@ impl RowChange<Arc<Row>> {
     /// Share the projected payload across interests on one admitted touch.
     /// Keep the originals alive for the lifetime of the cache and match each selection on them.
     pub fn shared_selection<'a>(
-        &'a self, visible: bool, at: i64, def: Option<&'a TableDef>, masked_before: bool,
-    ) -> impl FnMut(&'a Selection, ValidSelect) -> Result<Option<Self>> + 'a {
+        &'a self, visible: bool, at: i64, def: Option<&'a TableDef>, origin: PutOrigin,
+    ) -> impl FnMut(&'a Selection, ValidSelect) -> Result<Option<Selected<Arc<Row>>>> + 'a {
         let mut images = BTreeMap::new();
         move |selection, valid| {
-            self.clone().select_valid_with(selection, valid, visible, at, def, masked_before,
+            self.clone().select_valid_with(selection, valid, visible, at, def, origin,
                 std::convert::identity, Some(&mut images))
         }
     }
@@ -854,7 +875,9 @@ mod tests {
         };
         for projection in [ChangeProjection::Full, ChangeProjection::Ids] {
             let left = selection(projection.clone(), Column::Field("title".into()), Value::Utf8("old".into()));
-            let select = |change: RowChange, masked| change.matching(&left, ValidSelect::All, true, 10, masked, |row| row);
+            let select = |change: RowChange, masked| {
+                change.matching(&left, ValidSelect::All, true, 10, PutOrigin::Written { masked }, |row| row).map(|selected| selected.change)
+            };
 
             let expired = select(put(vec![row("old", Some(5))]), false).unwrap();
             assert_eq!((expired.action, expired.id, expired.before), (ChangeAction::Delete, b"m".to_vec(), Vec::new()));
@@ -866,8 +889,42 @@ mod tests {
             assert!(select(put(Vec::new()), false).is_none());
 
             let elsewhere = selection(projection, Column::Id, Value::Id(b"a".to_vec()));
-            assert!(put(Vec::new()).matching(&elsewhere, ValidSelect::All, true, 10, true, |row| row).is_none());
+            assert!(put(Vec::new()).matching(&elsewhere, ValidSelect::All, true, 10, PutOrigin::Written { masked: true }, |row| row).is_none());
         }
+    }
+
+    #[test]
+    fn a_put_says_what_became_of_the_images_it_replaces() {
+        let table = TableName::new("app", "offers").unwrap();
+        let row = |title: &str, expires| Row {
+            id: b"m".to_vec(), place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires,
+            units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
+        };
+        let mut selection = Selection {
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: ChangeProjection::Full,
+            filter: Some(Filter::Compare { column: Column::Field("title".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
+        };
+        let put = |before: Vec<Row>| RowChange {
+            table: table.clone(), place: b"shop".to_vec(), id: b"m".to_vec(), before, action: ChangeAction::Put(row("lamp", None)),
+        };
+        let says = |selection: &Selection, before, origin| {
+            put(before).matching(selection, ValidSelect::All, true, 10, origin, |row| row).unwrap().replaced
+        };
+        let written = PutOrigin::Written { masked: false };
+        let (lamp, late, desk) = (row("lamp", None), row("lamp", Some(5)), row("desk", None));
+        for (before, told) in [
+            (vec![], Replaced::Nothing),
+            (vec![lamp.clone()], Replaced::Shown),
+            (vec![lamp.clone(), late.clone(), desk.clone()], Replaced::Expired),
+            (vec![lamp.clone(), desk], Replaced::Unselected),
+        ] {
+            assert_eq!(says(&selection, before.clone(), written), told);
+            assert_eq!(says(&selection, before.clone(), PutOrigin::Written { masked: true }), Replaced::Masked);
+            assert_eq!(says(&selection, before, PutOrigin::Unstated), Replaced::NotStated);
+        }
+        assert_eq!(says(&selection, vec![], PutOrigin::Again), Replaced::PutAgain);
+        selection.projection = ChangeProjection::Ids;
+        assert_eq!(says(&selection, vec![lamp], written), Replaced::NotStated, "a keys-only change is no put");
     }
 
     #[test]
@@ -892,11 +949,11 @@ mod tests {
             table, place: before.place.clone(), id: before.id.clone(), before: vec![before.clone()], action: ChangeAction::Delete,
         };
         let select = |def: &TableDef| change.clone().select_valid(
-            &selection, ValidSelect::At(5), true, 6, Some(def), false, std::convert::identity,
+            &selection, ValidSelect::At(5), true, 6, Some(def), PutOrigin::Unstated, std::convert::identity,
         );
         assert!(select(&def).is_err());
         def.columns[0].nullable = true;
-        let delete = select(&def).unwrap().unwrap();
+        let delete = select(&def).unwrap().unwrap().change;
         assert_eq!(delete.action, ChangeAction::Delete);
         assert_eq!(delete.before[0].columns["title"], Value::Null);
         assert_ne!(transition_image(&delete.before[0]), transition_image(&before));
@@ -936,11 +993,11 @@ mod tests {
             table, place: b"shop".to_vec(), id: vec![1], before: vec![row("old")], action: ChangeAction::Put(row("new")),
         };
         assert!(!change.clear_point(&def, &selection.projection));
-        let mut select = change.shared_selection(true, 0, Some(&def), false);
-        let first = select(&selection, ValidSelect::All).unwrap().unwrap();
-        let second = select(&selection, ValidSelect::All).unwrap().unwrap();
-        let exit = select(&leaving, ValidSelect::All).unwrap().unwrap();
-        let all = select(&full, ValidSelect::All).unwrap().unwrap();
+        let mut select = change.shared_selection(true, 0, Some(&def), PutOrigin::Written { masked: false });
+        let first = select(&selection, ValidSelect::All).unwrap().unwrap().change;
+        let second = select(&selection, ValidSelect::All).unwrap().unwrap().change;
+        let exit = select(&leaving, ValidSelect::All).unwrap().unwrap().change;
+        let all = select(&full, ValidSelect::All).unwrap().unwrap().change;
         let (ChangeAction::Put(left), ChangeAction::Put(right)) = (first.action, second.action) else { panic!() };
         assert!(Arc::ptr_eq(&left, &right));
         assert!(Arc::ptr_eq(&first.before[0], &exit.before[0]));

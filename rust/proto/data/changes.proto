@@ -305,6 +305,9 @@ message RowEvent {
   // Only for complete, uncoalesced point transitions with clear retained history.
   // Absence never establishes insertion, even when before is empty.
   ChangeTransition transition = 15;
+  // What a put says of the images that it replaces. Set on a put alone, for
+  // every kind of interest. An empty before does not say that the row is new.
+  Replaced replaced = 17;
   oneof event {
     // The row's index across this page's streams for its table.
     uint32 put = 5;
@@ -322,6 +325,29 @@ message RowEvent {
     // All-time full interests receive every ordered point, span or put, including vacant spans.
     InstantSeriesEdit instant_series = 16;
   }
+}
+
+enum Replaced {
+  // Nothing is stated, and nothing follows from the images shown. An older
+  // server, a reader who may not read every row of the table (whether or not an
+  // image is hidden), a latest-rows interest, and a put whose history an erase
+  // or the start of the retained history left open.
+  REPLACED_UNSPECIFIED = 0;
+  // The put replaced no image. The row was not there over the put's valid time.
+  REPLACED_NOTHING = 1;
+  // Before holds every image that the put replaced.
+  REPLACED_SHOWN = 2;
+  // An erase hides at least one image that the row had. Before holds those of
+  // the others that can be shown.
+  REPLACED_MASKED = 3;
+  // At least one selected image had expired, so before leaves it out. No erase
+  // hides one.
+  REPLACED_EXPIRED = 4;
+  // The interest does not select at least one image. Before holds every other.
+  REPLACED_UNSELECTED = 5;
+  // An erase of another version put the row again at its own commit. The row
+  // and its content did not change.
+  REPLACED_PUT_AGAIN = 6;
 }
 
 // typed.change-transition binds this registration's selection, writer receipt,

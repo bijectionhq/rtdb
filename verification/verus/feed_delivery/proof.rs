@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
 mod delivery;
 
+#[path = "../../../rust/crates/typed/src/changes/replaced.rs"]
+mod replaced;
+
 #[path = "../../../rust/crates/typed/src/changes/coverage.rs"]
 mod coverage;
 

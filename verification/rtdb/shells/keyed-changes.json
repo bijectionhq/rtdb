@@ -139,7 +139,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "keyed candidates use original positions and the ordinary visibility and mask projection (R74)": "(?s)let mut keys = self\\.keyed_history\\.read\\(keyed, after, through\\)\\.peekable\\(\\);.*?\\(keyed\\.rows\\(\\), Box::new\\(positions\\.map\\(.*?&entry\\.feed\\[\\(ordinal - 1\\) as usize\\]\\).*?stored\\.select\\(rows, valid, scope, &erased, time,\\s*def\\)"
+        "keyed candidates use original positions and the ordinary visibility and mask projection (R74)": "(?s)let mut keys = self\\.keyed_history\\.read\\(keyed, after, through\\)\\.peekable\\(\\);.*?\\(keyed\\.rows\\(\\), Box::new\\(positions\\.map\\(.*?&entry\\.feed\\[\\(ordinal - 1\\) as usize\\]\\).*?stored\\.select\\(rows, valid, scope, &erased, time,\\s*def, \\(&self\\.history\\[&at\\], at\\)\\)"
       }
     },
     {

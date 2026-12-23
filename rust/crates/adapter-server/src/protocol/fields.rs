@@ -228,6 +228,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
             let partial = page.after_event.is_some() && group.at == page.after || page.through_event.is_some() && group.at == through;
             if table != Some(true) || event.event.is_none()
                 || !typed_wire::changes::transition_shape(event, partial)
+                || !typed_wire::changes::replaced_shape(event)
                 || event.transition.is_some() && !matches!(interests.target(event.interest), Some(super::interests::Target::Selection(_)))
                 || (matches!(event.event, Some(Event::Put(_))) || !event.before.is_empty()) && selection.projection == rtdb_typed::interest::ChangeProjection::Ids
                 || !event.before.is_empty() && !matches!(event.event, Some(Event::Put(_) | Event::Delete(_)))

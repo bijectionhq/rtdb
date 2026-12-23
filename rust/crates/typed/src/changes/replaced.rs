@@ -1,0 +1,70 @@
+//! What a put says of the images that it replaces.
+//!
+//! A put shows a replaced image only where its interest may see one, so an empty list of images does not say that the row
+//! is new. The feed says it, or says that it does not (`RTDB.Read.FeedReplaced`).
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Where a put comes from, and what its reader may be told of the images it replaces. Each source of a put names one.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum PutOrigin {
+    /// The reader does not read every row of the table, or the history does not settle what the put replaced.
+    Unstated,
+    /// The commit wrote the row. `masked` says that an erase hides an image that the row had before.
+    Written { masked: bool },
+    /// An erase put the row again. The row and its content did not change.
+    Again,
+}
+
+impl PutOrigin {
+    pub fn masked(self) -> bool { matches!(self, Self::Written { masked: true }) }
+}
+
+/// What the feed says with a put of the images that it replaces.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Replaced {
+    /// The feed does not say. No conclusion holds, whatever images the put shows.
+    NotStated,
+    /// The put replaced no image.
+    Nothing,
+    /// The put shows every image that it replaced.
+    Shown,
+    /// An erase hides at least one of the images.
+    Masked,
+    /// At least one of the images had expired and is not shown, and no erase hides one.
+    Expired,
+    /// The interest does not select at least one of the images, and it is told of every other one.
+    Unselected,
+    /// An erase put the row again. The row and its content did not change.
+    PutAgain,
+}
+
+/// `held` images were replaced and can be read. The interest selects `selected` of them, and `live` of those had not expired.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires live <= selected <= held,
+    ensures
+        out is NotStated <==> origin is Unstated,
+        out is PutAgain <==> origin is Again,
+        out is Masked <==> origin == (PutOrigin::Written { masked: true }),
+        out is Nothing <==> origin == (PutOrigin::Written { masked: false }) && held == 0,
+        out is Shown <==> origin == (PutOrigin::Written { masked: false }) && held > 0 && live == held,
+        out is Expired <==> origin == (PutOrigin::Written { masked: false }) && live < selected,
+))]
+pub fn replaced(origin: PutOrigin, held: usize, selected: usize, live: usize) -> Replaced {
+    match origin {
+        PutOrigin::Unstated => Replaced::NotStated,
+        PutOrigin::Again => Replaced::PutAgain,
+        PutOrigin::Written { masked: true } => Replaced::Masked,
+        PutOrigin::Written { masked: false } => {
+            if live < selected { Replaced::Expired }
+            else if selected < held { Replaced::Unselected }
+            else if held == 0 { Replaced::Nothing }
+            else { Replaced::Shown }
+        }
+    }
+}

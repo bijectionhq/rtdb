@@ -18,7 +18,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, LeftOut, PastRestore, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 
@@ -249,7 +249,7 @@ async fn project_change_window<A>(
                 for interest in keyed.map(|(id, _)| id).into_iter().chain(ordinary) {
                     if !owes(touch.at, &touch.event_key, interest) { continue; }
                     groups.entry(touch.at).or_default().push(InterestChange {
-                        transition: None, interest, change: HostedChange::Row(RowChange {
+                        transition: None, replaced: Replaced::NotStated, interest, change: HostedChange::Row(RowChange {
                             table: name.clone(), place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema,
                         }),
                         writer_receipt: Some(writer_receipt(touch.at, touch.event_key, None)?),
@@ -293,13 +293,13 @@ async fn project_change_window<A>(
                 AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased, &mut defaults)?,
             };
             let transition_cut = touch.transition_cut.filter(|cut| {
-                cut.database == database && cut.position() == touch.at && touch.visible && !touch.masked_before
+                cut.database == database && cut.position() == touch.at && touch.visible && !touch.origin.masked()
                     && def.is_some_and(|def| def.added.values().all(|added| *added < touch.at))
                     && !(touch.at == read.after && read.after_event.is_some())
             });
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let images = match &change {
-                _ if touch.masked_before => None,
+                _ if touch.origin.masked() => None,
                 HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
                 _ => None,
             };
@@ -312,13 +312,15 @@ async fn project_change_window<A>(
                 let selected = match &change {
                     HostedChange::Row(row) => {
                         let select = shared.get_or_insert_with(|| {
-                            row.shared_selection(touch.visible, time.0, def.map(|def| &def.def), touch.masked_before)
+                            row.shared_selection(touch.visible, time.0, def.map(|def| &def.def), touch.origin)
                         });
-                        select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?.map(HostedChange::Row)
+                        select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?
+                            .map(|selected| (HostedChange::Row(selected.change), selected.replaced))
                     }
-                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
+                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } =>
+                        touch.visible.then(|| (change.clone(), Replaced::NotStated)),
                 };
-                if let Some(selected) = selected {
+                if let Some((selected, replaced)) = selected {
                     let admission = touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld);
                     let transition = match (&change, &selected, transition_cut, read.interests.target(interest)) {
                         (HostedChange::Row(source), HostedChange::Row(row), Some(commit), Some(Target::Selection(_)))
@@ -327,7 +329,7 @@ async fn project_change_window<A>(
                         _ => None,
                     };
                     groups.entry(touch.at).or_default().push(InterestChange {
-                        transition, interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key, admission)?),
+                        transition, replaced, interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key, admission)?),
                     });
                 }
             }
@@ -342,7 +344,7 @@ async fn project_change_window<A>(
             for (interest, read_as) in selected.into_iter().chain(ordinary) {
                 if read_as != scope || !owes(at, &key, interest) { continue; }
                 groups.entry(at).or_default().push(InterestChange {
-                    transition: None, interest, change: HostedChange::ErasedAddress { table: name.clone() },
+                    transition: None, replaced: Replaced::NotStated, interest, change: HostedChange::ErasedAddress { table: name.clone() },
                     writer_receipt: Some(writer_receipt(at, key, None)?),
                 });
             }
@@ -386,6 +388,8 @@ async fn project_change_window<A>(
             }).collect::<Outcome<Vec<_>>>()?;
             retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
                 (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
+                    // The put stands for the earlier changes of its row that the page leaves out too.
+                    event.replaced = Replaced::NotStated;
                     row.coalescing_key().map(|key| (event.interest, key))
                 }
                 _ => None,
@@ -863,7 +867,7 @@ pub fn strict_scan_evidence(
 mod tests {
     use std::sync::Mutex;
 
-    use rtdb_typed::model::TableDef;
+    use rtdb_typed::{changes::PutOrigin, model::TableDef};
     use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
 
     use super::*;
@@ -1090,7 +1094,7 @@ mod tests {
         let point = rtdb_value::place::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
         let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
         };
@@ -1133,7 +1137,7 @@ mod tests {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
             let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
-                masked_before: false, transition_cut: None, admission: None,
+                origin: PutOrigin::Unstated, transition_cut: None, admission: None,
                 at: 1,
                 event_key: [id; 32],
                 key: rtdb_value::place::row_key(b"home", &[id]),
@@ -1177,7 +1181,7 @@ mod tests {
         let place = b"home";
         let id = b"one";
         let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
+            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
@@ -1245,7 +1249,7 @@ mod tests {
                     at: 1, event_key: [7; 32], key: rtdb_value::place::row_key(b"home", b"id"),
                     change: AdapterChange::Put { cells: after, valid: Interval::ALL },
                     before: if self.masked { Vec::new() } else { vec![(Interval::ALL, cells)] },
-                    masked_before: self.masked, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], 1)), admission: None, visible: true, withheld: false, latest_erasure: None,
+                    origin: PutOrigin::Written { masked: self.masked }, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], 1)), admission: None, visible: true, withheld: false, latest_erasure: None,
                 };
                 Recording(Mutex::default(), vec![touch], Vec::new()).touches(request).await
             }
@@ -1401,6 +1405,7 @@ mod tests {
             });
             InterestChange {
                 transition: None,
+                replaced: Replaced::NotStated,
                 interest,
                 writer_receipt: Some(proto::ChangeWriterReceipt {
                     write_admission: None,
@@ -1454,7 +1459,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }).collect();
@@ -1482,7 +1487,7 @@ mod tests {
         use rtdb_domain::tenant::TenantSelector;
 
         let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
         };
@@ -1534,7 +1539,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1557,7 +1562,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            masked_before: false, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1649,7 +1654,7 @@ mod tests {
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
-            masked_before: false, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
+            origin: PutOrigin::Unstated, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(
