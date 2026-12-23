@@ -373,7 +373,7 @@ pub fn framing(
                 for add in &group.adds {
                     bounded_add(add)?;
                     require(
-                        add.overflow() == proto::Overflow::Refuse,
+                        proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse),
                         "a condition add refuses overflow",
                     )?;
                     require(add.bindings.is_empty(), "a condition add binds no unit")?;
