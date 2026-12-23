@@ -1,0 +1,71 @@
+{
+  "summary": "Which rows of a page tree a range read takes: the rows of a leaf in the range exactly, and every child that can hold a key of it. The order of the rows, which the search needs, is what a reader and a writer check before they take a page. That the arrays hand out the row that is asked for, and that a stored child holds the keys its parent states, are premises.",
+  "caller_sources": [
+    "rust/crates/format/src/cow_page.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_range::in_order": "rust/crates/format/src/cow_page/page_range.rs",
+    "proof::page_range::below": "rust/crates/format/src/cow_page/page_range.rs",
+    "proof::page_range::rows_in": "rust/crates/format/src/cow_page/page_range.rs",
+    "proof::page_range::reaches": "rust/crates/format/src/cow_page/page_range.rs",
+    "proof::laws::a_range_read_of_a_leaf_is_exact": "verification/verus/cow_range/laws.rs",
+    "proof::laws::a_child_passed_over_holds_no_key": "verification/verus/cow_range/laws.rs",
+    "proof::laws::a_key_has_one_child": "verification/verus/cow_range/laws.rs"
+  },
+  "controls": {
+    "a_child_that_ends_at_the_start_is_passed_over": {
+      "defect": "A child whose last key is the start of the range is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "find": "!less(last, start) && less(first, end)",
+          "replace": "less(start, last) && less(first, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_read": {
+      "defect": "A range read of a leaf takes the rows up to the start only.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "find": "    (first, past)\n",
+          "replace": "    (first, first)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "function": "rows_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reversed_row_is_admitted": {
+      "defect": "A page is admitted with a row whose last key is below its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "find": "if less(last, first) || !less(before, first) {",
+          "replace": "if !less(before, first) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "function": "in_order",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

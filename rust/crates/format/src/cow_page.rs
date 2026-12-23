@@ -30,6 +30,9 @@ mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
 use reference::{ALLOCATION_BYTES, Invalid, Reference};
 
+mod page_range;
+use page_range::in_order;
+
 pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
 pub const COW_TREE_ERROR: &str = "rtdb.format/cow-tree";
@@ -195,14 +198,15 @@ impl Page {
     }
 
     /// Refuses what a reader of a page of `height` refuses, and a page whose cells alone pass the page limit.
+    #[allow(clippy::indexing_slicing, reason = "`in_order` asks for the rows below the count that it gets.")]
     fn check(&self, height: u8) -> Result<()> {
         let (rows, bytes) = match self {
             Self::Leaf(rows) if height == 0 => {
-                if !in_order(rows.iter().map(|row| (row.key.as_slice(), row.key.as_slice()))) { return Err(leaf_order()); }
+                if !in_order(rows.len(), |row| (rows[row].key.as_slice(), rows[row].key.as_slice())) { return Err(leaf_order()); }
                 (rows.len(), rows.iter().fold(0usize, |sum, row| sum.saturating_add(row.key.len()).saturating_add(row.value.len())))
             }
             Self::Branch(edges) if edges.iter().all(|edge| edge.root.height.checked_add(1) == Some(height)) => {
-                if !in_order(edges.iter().map(|edge| (edge.first.as_slice(), edge.last.as_slice()))) { return Err(branch_order()); }
+                if !in_order(edges.len(), |row| (edges[row].first.as_slice(), edges[row].last.as_slice())) { return Err(branch_order()); }
                 (edges.len(), edges.iter().fold(0usize, |sum, edge| {
                     sum.saturating_add(edge.first.len()).saturating_add(edge.last.len()).saturating_add(edge.root.summary.len())
                 }))
@@ -217,12 +221,6 @@ impl Page {
 
 /// The most rows a page of `height` holds.
 fn max_rows(height: u8) -> usize { if height == 0 { MAX_LEAF_ROWS } else { MAX_FANOUT } }
-
-/// Whether each row's first and last key are in order and after every key of the row before it. A leaf row is one key.
-fn in_order<'a>(mut fences: impl Iterator<Item = (&'a [u8], &'a [u8])>) -> bool {
-    let mut before: Option<&[u8]> = None;
-    fences.all(|(first, last)| first <= last && before.replace(last).is_none_or(|before| before < first))
-}
 
 fn leaf_order() -> Anomaly { invalid("Leaf keys are out of order") }
 fn branch_order() -> Anomaly { invalid("Branch fences overlap or are out of order") }
@@ -319,37 +317,13 @@ impl LeafRows {
         self.keys.len()
     }
 
-    fn lower_bound(&self, key: &[u8]) -> usize {
-        let (mut start, mut end) = (0, self.keys.len());
-        while start < end {
-            let mid = start + (end - start) / 2;
-            if end - start >= 8 {
-                for candidate in [start + (mid - start) / 2, mid + (end - mid) / 2] {
-                    if let Some(byte) = self.keys.value(candidate).first() {
-                        crate::probe::prefetch_read_l1(byte);
-                    }
-                }
-            }
-            let stored = self.keys.value(mid);
-            let less = match (stored.split_first_chunk::<16>(), key.split_first_chunk::<16>()) {
-                (Some((a, rest)), Some((b, other))) => crate::probe::compare16(a, b).then_with(|| rest.cmp(other)).is_lt(),
-                _ => stored < key,
-            };
-            if less {
-                start = mid + 1;
-            } else {
-                end = mid;
-            }
-        }
-        start
-    }
-
     pub fn into_rows(self, range: Option<&Range<Vec<u8>>>) -> Vec<Row> {
-        let indices = range.map_or(0..self.keys.len(), |range| {
-            self.lower_bound(&range.start)..self.lower_bound(&range.end)
+        let count = self.keys.len();
+        // `decode` admitted the order of the keys.
+        let (first, end) = range.map_or((0, count), |range| {
+            page_range::rows_in(count, |row| self.keys.value(row), &range.start, &range.end)
         });
-        let end = indices.end;
-        indices
+        (first..end)
             .map(|row| {
                 if row + 4 < end {
                     if let Some(byte) = self.keys.value(row + 4).first() {
@@ -380,9 +354,7 @@ impl BranchRows {
         self.addresses.iter().zip(&self.digests).enumerate()
             .filter_map(|(row, (address, digest))| {
                 let (first, last) = (self.firsts.value(row), self.lasts.value(row));
-                if range.is_some_and(|range| {
-                    last < range.start.as_slice() || first >= range.end.as_slice()
-                }) {
+                if range.is_some_and(|range| !page_range::reaches(first, last, &range.start, &range.end)) {
                     return None;
                 }
                 Some(Edge {
@@ -485,7 +457,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
     };
     if height == 0 {
         let (keys, values) = (binary(0)?, binary(1)?);
-        if !in_order((0..count).map(|row| (keys.value(row), keys.value(row)))) { return Err(leaf_order()); }
+        if !in_order(count, |row| (keys.value(row), keys.value(row))) { return Err(leaf_order()); }
         return Ok(DecodedPage::Leaf(LeafRows {
             keys: keys.clone(),
             values: values.clone(),
@@ -511,7 +483,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
         .map(|row| decode_allocation(allocations.value(row)))
         .collect::<Result<Vec<_>>>()?;
     let child_height = height - 1;
-    if !in_order((0..count).map(|row| (firsts.value(row), lasts.value(row)))) { return Err(branch_order()); }
+    if !in_order(count, |row| (firsts.value(row), lasts.value(row))) { return Err(branch_order()); }
     for row in 0..count { validate_reference(child_height, lengths.value(row))?; }
     Ok(DecodedPage::Branch(BranchRows {
         firsts: firsts.clone(),
@@ -630,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn prefetched_leaf_ranges_match_scalar_across_shared_prefixes() {
+    fn leaf_ranges_match_a_scan_across_shared_prefixes() {
         let keys: Vec<_> = (0..96u8).map(|i| {
             let mut key = vec![i / 32; 16];
             key.push(i * 2);
@@ -643,6 +615,23 @@ mod tests {
             let DecodedPage::Leaf(leaf) = decode(bytes.clone(), 0).unwrap() else { panic!("expected leaf") };
             let expected: Vec<_> = rows.iter().filter(|row| range.contains(&row.key)).cloned().collect();
             assert_eq!(leaf.into_rows(Some(&range)), expected);
+        }
+    }
+
+    #[test]
+    fn a_branch_range_leaves_out_only_children_without_a_key_of_it() {
+        let address = PhysicalObjectName { database_id: Uuid::nil(), sequence: 1 };
+        let child = RootRef::at(address, PageDescriptor { digest: PageDigest([1; 32]), length: 1, height: 0 }).unwrap();
+        let spans = [(1usize, 1usize), (3, 5), (8, 9)];
+        let edges = spans.map(|(first, last)| Edge { first: key(first), last: key(last), root: child.clone() }).to_vec();
+        let (_, bytes) = encode(&Page::Branch(edges), 1).unwrap();
+        for start in 0..11 {
+            for end in 0..11 {
+                let DecodedPage::Branch(rows) = decode(bytes.clone(), 1).unwrap() else { panic!("expected a branch") };
+                let read: Vec<_> = rows.into_edges(Some(&(key(start)..key(end)))).into_iter().map(|edge| edge.first).collect();
+                let wanted: Vec<_> = spans.iter().filter(|(first, last)| *last >= start && *first < end).map(|(first, _)| key(*first)).collect();
+                assert_eq!(read, wanted, "{start}..{end}");
+            }
         }
     }
 

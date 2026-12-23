@@ -1,4 +1,4 @@
-//! Fixed-width probes. Only complete arrays enter the architecture-specific kernels.
+//! Load hints and probe orders.
 #![allow(unsafe_code)]
 
 /// Hint that the caller will soon read this element.
@@ -26,53 +26,10 @@ pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
     order
 }
 
-/// Find the first unequal byte before comparing unsigned, big-endian keys.
-#[inline]
-pub(crate) fn compare16(a: &[u8; 16], b: &[u8; 16]) -> std::cmp::Ordering {
-    // SAFETY: all three loads below are bounded by complete 16-byte arrays.
-    #[cfg(target_arch = "x86_64")]
-    let first = unsafe {
-        use core::arch::x86_64::*;
-        let x = _mm_loadu_si128(a.as_ptr().cast());
-        let y = _mm_loadu_si128(b.as_ptr().cast());
-        _mm_movemask_epi8(_mm_cmpeq_epi8(x, y)).trailing_ones() as usize
-    };
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    // SAFETY: each load reads one complete 16-byte array.
-    let first = unsafe {
-        use core::arch::aarch64::*;
-        let lanes = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-        let eq = vceqq_u8(vld1q_u8(a.as_ptr()), vld1q_u8(b.as_ptr()));
-        vminvq_u8(vorrq_u8(eq, vld1q_u8(lanes.as_ptr()))) as usize
-    };
-    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_feature = "neon"))))]
-    let first = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(16);
-    // Equal keys have no first unequal byte, and nothing equals nothing.
-    a.get(first).cmp(&b.get(first))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{intersects_iids, matching_iid_rows};
     use rtdb_value::id::Iid;
-
-    #[test]
-    fn unaligned_unsigned_prefixes_match_scalar_order() {
-        for offset in 0..32 {
-            let buffer = [0x80; 63];
-            let a = buffer[offset..].first_chunk::<32>().unwrap();
-            for lane in 0..32 {
-                for byte in [0, 0x7f, 0x80, 0x81, 255] {
-                    let mut b = *a;
-                    b[lane] = byte;
-                    let x = a.first_chunk::<16>().unwrap();
-                    let y = b.first_chunk::<16>().unwrap();
-                    assert_eq!(compare16(x, y), x.cmp(y));
-                }
-            }
-        }
-    }
 
     #[test]
     fn sorted_leaf_merge_matches_scalar_with_gaps_and_multiple_versions() {
