@@ -20,7 +20,8 @@ const EVIDENCE_BYTES: u64 = 1 << 20;
 const ENTRY_EVIDENCE_BYTES: u64 = 32 << 20;
 
 impl WriterCore {
-    fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
+    /// The erases of the ancestors in `ledgers` that no record of this database names yet, the newest of each.
+    pub(super) fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Result<Vec<([u8; 16], u64)>> {
         let own = *self.options.database.as_bytes();
         let head = self.require_prefix()?.transactions.head();
         let mut databases = BTreeSet::new();
@@ -114,7 +115,8 @@ impl WriterCore {
         Ok(true)
     }
 
-    async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
+    /// Makes the next record of [`Self::apply_lineage_masks`], and answers whether there was one to make.
+    pub(super) async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
         self.erasure_work().finish_owed_erasure().await?;
         self.erasure_work().hold_family_closure().await?;
         let Some(read) = self.erasure_reader.reading() else { return Ok(false); };

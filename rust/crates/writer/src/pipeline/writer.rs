@@ -1950,6 +1950,11 @@ impl CutLifecycle {
     }
 
     /// Evaluates how `submission` interacts with the current cut, aborting and withdrawing waiters on shutdown/move.
+    /// Whether a mask record may be appended now, as [`ports::WriterControl::ApplyLineageMasks`] may.
+    fn admits_masks(&self) -> bool {
+        CutAction::classify(CutSubmissionKind::CheckpointSensitiveControl, self.phase()) == CutAction::ProceedConcurrently
+    }
+
     fn prepare_for(&mut self, submission: &Submission) -> CutAction {
         let action = CutAction::classify(CutSubmissionKind::of(submission), self.phase());
         if action == CutAction::AbortAndWithdrawWaiting {
@@ -2242,6 +2247,10 @@ impl WriterDesk {
             Submission::Write(work) if work.batchable() => {
                 Box::pin(burst(database, status, input, barrier, controls, pending,
                     revocations, work, submission::Turn::Foreground(cuts.task()))).await;
+                let leaves = matches!(*pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..)));
+                if !leaves && cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await {
+                    status.publish(database);
+                }
                 if let Some(slot) = cuts.idle() && !database.log_roll_next(relief_schedule, monotonic.now()) {
                     start_cut(database, slot).await;
                     status.publish(database);
@@ -2273,6 +2282,7 @@ impl WriterDesk {
                 Box::pin(origin.reply(database, result)).await;
                 // An erase too large for one record left its versions to later ones. No caller waits for them.
                 if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(database); }
+                if cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await { status.publish(database); }
                 if let Some(slot) = cuts.idle() && !database.log_roll_next(relief_schedule, monotonic.now()) {
                     start_cut(database, slot).await;
                     status.publish(database);

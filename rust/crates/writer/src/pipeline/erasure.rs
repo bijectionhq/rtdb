@@ -56,8 +56,8 @@ impl WriterCore {
     }
 }
 
-/// Paces the attempts to publish an erase that its writer could not publish at its commit. It decides nothing: whether decisions
-/// wait follows from the masks alone ([`WriterCore::unmasked_erase`]).
+/// Paces the attempts to publish an erase that its writer could not publish at its commit, or to record one of an ancestor. It
+/// decides nothing: whether decisions wait follows from the masks alone ([`WriterCore::unmasked_erase`]).
 #[derive(Default)]
 pub(super) struct FinishPause(Option<FailedFinish>);
 
@@ -381,6 +381,27 @@ impl ErasureWork<'_> {
         if let Err(error) = self.resolve_family_erasures().await {
             tracing::warn!(database = %self.database.options.database, code = %error.code,
                 "A family erase met in a burst waits for the next write or flush");
+        }
+        true
+    }
+
+    /// Makes one record towards the erases of the ancestors that the writes of this turn met and that no record of this
+    /// database names yet. Until one does, they have no position here, so a guard over their rows fails at every basis. A
+    /// refused write appends nothing that would make a maintenance pass due, and a pass can wait behind a long merge.
+    /// Erases that take several records get one in each turn, so waiting writes go between them. A failure leaves them to a
+    /// later write, after a pause, or to the next pass. Answers whether there was something to record.
+    pub(super) async fn record_inherited_erases(&mut self) -> bool {
+        let Some(read) = self.database.erasure_reader.reading() else { return false };
+        if read.erasures().has_unresolved() || self.database.settled_prefix().is_err() { return false; }
+        let Ok(erases) = self.database.unapplied_lineage_masks(read.mark()) else { return false };
+        let Some(&(_, erase)) = erases.first() else { return false };
+        let clock = self.database.monotonic();
+        if self.database.unrecorded_erase.due(erase, clock.now()) > clock.now() { return false; }
+        if let Err(error) = Box::pin(self.database.apply_lineage_mask_part()).await {
+            self.database.unrecorded_erase.failed(erase, clock.now());
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
+                "An erase of an ancestor is not recorded yet; a later write or the next maintenance pass tries again");
+            Box::pin(self.database.writes().recover_after_failure()).await;
         }
         true
     }

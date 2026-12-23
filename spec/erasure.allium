@@ -589,6 +589,10 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A member records an inherited mask only for erases it has resolved, read in one capture of the ledgers, because an image review takes the mask as proof that later roots hold none of their rows.
     -- A member resolves on its next write or flush without an erase-specific wake.
     -- A maintenance pass over an awake member records the inherited mask before it flushes, so a member that never parks reflects each erase of its ancestors within one pass of its next write.
+    -- A writer that decided a write under an erase that no record of the member names records it behind the answer of that write, once no write is in flight and no checkpoint is uploading, so a refused write needs no maintenance pass.
+    -- It makes at most one such record in a turn of writes. Erases that take several are recorded by as many turns, and waiting writes go between.
+    -- Until the record the erase has no position in the member, and a guard over its rows fails at every basis as basis-retired. So a caller that plans again at once can be refused a second time.
+    -- A failed attempt is made again by a write after a pause of 1 to 32 seconds, or by the next pass.
     -- For a quiet member the visit of the erase asks for that pass, or wakes a parked one, within 13 hours, and a failed visit comes again until the member's newest root shows the erase.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
     -- A write or flush that meets a failed attempt is refused as family-erase-unresolved with the code of the cause and nothing more, because the text of the cause can tell of rows. The incident has the whole cause.
@@ -1041,6 +1045,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Its own instances neither gate nor require settlement of its streams.
 -- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant instance stands.
 -- A gated frame writing a unit that an ancestor closed under a mark above the frame's own read is refused.
+-- The gate compares only the units that the frame writes, and not those of the rows that its guards read. Where an erase of such a unit is acknowledged between the frame's read and its append, the result equals the one of the frame committed just before the erase.
 
 -- Each gated physical stream holds a lease for its writer tenure, and the append path does no unit-store I/O while the lease is current.
 -- A lease announces Opening before it reads the slot, then reads each strict ancestor's mark of the member's birth chain, in that order and never in parallel, and admits no gated append until Open.

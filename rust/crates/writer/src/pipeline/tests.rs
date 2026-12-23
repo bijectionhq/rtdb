@@ -3536,6 +3536,53 @@ async fn a_fork_erases_the_models_that_it_trained_before_it_records_an_erase_in_
     assert!(!child.maintain_routers(&tokio_util::sync::CancellationToken::new()).await.unwrap(), "nothing is left to take");
 }
 
+/// A fork of a parent that then erased its row 1 by name, and the position of that erase. Nothing makes the fork record it: it
+/// has no unit to resolve.
+async fn fork_under_a_row_erase(cell: &Cell) -> (crate::WriterHandle, u64) {
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = crate::WriterHandle::new(cell.writer(CHILD, 1).await);
+    let erased = cell.erase(&mut parent, &erase(3, 1)).await.unwrap().basis.position();
+    (child, erased)
+}
+
+#[tokio::test]
+async fn a_write_refused_over_a_row_that_the_parent_erased_by_name_has_the_fork_record_it() {
+    let cell = Cell::new();
+    let (child, erased) = fork_under_a_row_erase(&cell).await;
+    let recorded = async || child.applied_head().await.unwrap().meta.erase_on_history(*DATABASE.as_bytes(), erased);
+    assert_eq!(recorded().await, None);
+
+    let mut guarded = put(4, 2, "guarded");
+    guarded.guards.push(rtdb_tx::transact::Guard::Version {
+        table: table(), id: EntityId::Integer(1), valid_at: None, expect: rtdb_tx::transact::Version::Present,
+    });
+    let refused = child.transact(guarded).await.unwrap();
+    assert!(!matches!(refused.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "the row is gone: {refused:?}");
+    assert!(recorded().await.is_some(), "no maintenance ran");
+}
+
+#[tokio::test(start_paused = true)]
+async fn writes_go_on_while_a_fork_cannot_record_an_erase_of_its_parent() {
+    let cell = Cell::new();
+    let (child, erased) = fork_under_a_row_erase(&cell).await;
+    let recorded = async || child.applied_head().await.unwrap().meta.erase_on_history(*DATABASE.as_bytes(), erased);
+
+    for key in 4..8 {
+        cell.faults.fail_next_write("/log-tail.");
+        child.transact(put(key, key.into(), "another row")).await.unwrap();
+        assert_eq!(recorded().await, None);
+    }
+    assert!(cell.faults.failures() > 0, "the writer tried to record the erase");
+    cell.faults.disarm();
+    child.monotonic().sleep(std::time::Duration::from_secs(40)).await;
+    child.transact(put(8, 8, "after the pause")).await.unwrap();
+    assert!(recorded().await.is_some());
+}
+
 #[tokio::test]
 async fn a_fork_without_a_model_answers_an_erase_in_its_parent_with_its_mask_alone() {
     let cell = Cell::new();

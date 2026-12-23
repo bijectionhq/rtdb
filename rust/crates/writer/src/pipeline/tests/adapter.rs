@@ -8204,6 +8204,40 @@ async fn a_guard_sees_the_row_that_a_family_resolution_ended() {
     }
 }
 
+/// A guard of a fork over a row that its parent erased fails at every basis until a record of the fork names the erase. The
+/// writer makes that record behind the refused write, without a maintenance pass.
+#[tokio::test(start_paused = true)]
+async fn a_write_refused_over_an_erase_of_the_parent_has_the_fork_record_it() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"inherited", b"value", UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, inherited).await.adapter, Some(Evidence::Applied { .. })));
+    let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    let write = submission(&cell, &fork, 3, vec![], vec![put_value(b"copy", b"x")]);
+    let guarded = |retry: u8, since| adapter::Submit {
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        guards: vec![Guard::Unchanged { predicate: ids_between(b"i", b"j"), since }], ..write.clone()
+    };
+    let fork = crate::WriterHandle::new(fork);
+    let since = fork.applied_head().await.unwrap().cut().basis.position();
+    let (refused, _) = fork.adapter_submit(epoch, PRINCIPAL, guarded(3, since), None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(!matches!(refused.adapter, Some(Evidence::Applied { .. })), "the guard read the row before the erase: {refused:?}");
+
+    let head = fork.applied_head().await.unwrap();
+    assert!(head.meta.erase_on_history(*DATABASE.as_bytes(), position).is_some(), "the fork orders the erase");
+    let since = head.cut().basis.position();
+    let (applied, _) = fork.adapter_submit(epoch, PRINCIPAL, guarded(4, since), None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a plan made after the record commits: {applied:?}");
+}
+
 /// The memory that the writers of a node share is full, and nothing of this writer is in flight. A write and a flush wait for
 /// it without end, and a shutdown still ends the writer.
 #[tokio::test]
