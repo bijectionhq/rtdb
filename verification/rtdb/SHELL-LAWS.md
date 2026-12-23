@@ -456,8 +456,10 @@ Add one by hand only when the function cannot leave its decisions to a proved ru
 
 ## How often a reviewed shell row is wrong
 
-A row says that its function decides nothing, and the census then counts the function as covered.
-A wrong row therefore hides an open decision, and the coverage number is only as true as this register.
+A row says that its function decides nothing.
+The census keeps such a function in scope with the status `shell` and does not count it as covered.
+It leaves the function out of the second number, `decisions covered`, which divides by the functions that decide something.
+A wrong row therefore hides an open decision from that number and from the list of open functions, and does not raise the strict coverage.
 The score above does not find such rows: all 17 wrong rows of the reading of 1,983 rows had a score of 8 or less.
 
 One sample measures the rest, drawn on 2026-12-23:
