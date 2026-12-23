@@ -306,8 +306,9 @@ message Answer {
     // BM25 sorts descending. Spatial distance sorts ascending in metres.
     // Spatial containment and intersection matches have score zero.
     bytes arrow_ipc = 1;
-    // The last returned row's position if the scan can continue, or the settled
-    // frontier key when PrimaryRows.resume_empty_window returns an empty partial page.
+    // Set where keys are left to read: the last returned row's position or, where
+    // the page ended early, the last key that it looked at. An empty page with
+    // resume means: go on. Only an answer without resume is the last one.
     // UnitRows and PrimaryRows carry cut-independent positions.
     Keyset resume = 2;
     // The last hit's position when more ranked matches follow.

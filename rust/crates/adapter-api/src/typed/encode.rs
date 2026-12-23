@@ -345,13 +345,11 @@ pub fn query_to_wire(
             project,
             limit,
             after,
-            resume_empty_window,
             include_system_from,
         } => q::Shape::PrimaryRows(q::PrimaryRows {
             project: projected(project),
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
-            resume_empty_window: *resume_empty_window,
             include_system_from: *include_system_from,
         }),
         Shape::StrictScan { cells, project, limit } => q::Shape::StrictScan(q::StrictScan {

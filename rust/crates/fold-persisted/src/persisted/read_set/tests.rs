@@ -90,12 +90,12 @@ fn settlement_waits_for_both_live_and_page_ties_in_each_direction() {
     for reverse in [false, true] {
         let seek = KeySeek { range: &range, reverse, wanted: Some(3) };
         let first = [if reverse { 6 } else { 2 }];
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(None), None), 0);
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), Some(&first)), 0);
-        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), None), 1);
-        assert_eq!(seek.settled_prefix(&pending, 3, None, Some(&[4])), 1);
-        assert_eq!(seek.settled_prefix(&pending, 2, None, None), 2);
-        assert_eq!(seek.settled_prefix(&pending, 3, None, None), 3);
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(None), None, None), 0);
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), Some(&first), None), 0);
+        assert_eq!(seek.settled_prefix(&pending, 3, Some(Some(&overlap)), None, None), 1);
+        assert_eq!(seek.settled_prefix(&pending, 3, None, Some(&[4]), None), 1);
+        assert_eq!(seek.settled_prefix(&pending, 2, None, None, None), 2);
+        assert_eq!(seek.settled_prefix(&pending, 3, None, None, None), 3);
     }
 }
 
@@ -149,8 +149,8 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     assert!(ended.entries[0].is_empty() && !ended.exhausted, "the window gave its keys and ends");
     let mut allowance = RowWindowAllowance::new(wanted);
     allowance.live_rows = rtdb_value::budget::Budget::new(0);
-    let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    let first = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
+    assert!(!first.entries[0].is_empty() && !first.exhausted, "a window without an allowance still names a key to go on from");
 }
 
 #[tokio::test]
@@ -201,17 +201,27 @@ async fn a_columnar_seek_keeps_hidden_put_coverage_without_a_document() {
 }
 
 #[test]
-fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
+fn a_row_window_is_spent_above_the_limit_plus_one_block() {
     let wanted = std::num::NonZeroUsize::new(4).unwrap();
     let mut allowance = RowWindowAllowance::new(wanted);
     let page_limit = rtdb_format::trie::TrieConfig::default().page_limit();
     let maximum = wanted.get() + page_limit;
-    allowance.read(maximum).unwrap();
-    assert_eq!(allowance.read(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
-    let persisted_max = allowance.remaining_persisted();
+    allowance.read(maximum);
+    assert!(!allowance.spent());
+    allowance.read(1);
+    assert!(allowance.spent() && !allowance.ended(), "a window that gave no key out reads on");
+    allowance.gave();
+    assert!(allowance.ended());
+
+    let mut allowance = RowWindowAllowance::new(wanted);
+    let persisted_max = allowance.persisted_rows.left() as usize;
     assert!(persisted_max >= 16 * page_limit);
-    allowance.read_persisted(persisted_max).unwrap();
-    assert_eq!(allowance.read_persisted(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    allowance.read_persisted(persisted_max);
+    assert!(!allowance.spent());
+    allowance.read_persisted(1);
+    assert!(allowance.spent());
+
+    let mut allowance = RowWindowAllowance::new(wanted);
     allowance.gave();
     for _ in 0..maximum {
         allowance.retain();
@@ -219,7 +229,7 @@ fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
     }
     assert!(!allowance.ended());
     allowance.retain();
-    assert!(allowance.ended(), "the versions of a settled key end the window, they do not refuse it");
+    assert!(allowance.ended(), "the versions of a settled key end the window");
 }
 
 #[test]
@@ -767,7 +777,7 @@ mod row_pages {
     async fn a_page_of_rows_opens_one_page_of_a_row_with_ten_thousand_versions() {
         for hot in [0u8, 5, 9] {
             let store = Store::new();
-            let history = (0..100).map(|page| (1..=100).rev().map(|at| put(hot, page * 100 + at)).collect()).collect();
+            let history = (0..10).map(|page| (1..=1_000).rev().map(|at| put(hot, page * 1_000 + at)).collect()).collect();
             let rows = (0..10).map(|row| put(row, 10_001)).collect();
             let files = vec![store.file(1, dated(10_000), history).await, store.file(2, current(10_001), vec![rows]).await];
             let snapshot = store.snapshot(files);
@@ -783,9 +793,9 @@ mod row_pages {
                 assert_eq!((&found.rows, found.exhausted), (&expected, true));
                 assert!(found.pages <= 2, "one page of the hot row beside the page of all rows, not {}", found.pages);
 
-                let earlier = reader(&store, &snapshot, &store.storage, 5_050);
+                let earlier = reader(&store, &snapshot, &store.storage, 5_500);
                 let found = page(&earlier, &store.table, (b"k", b"l"), reverse, 11, 1 << 20).await;
-                assert_eq!((found.rows, found.exhausted), (vec![(key(hot), 5_050)], true));
+                assert_eq!((found.rows, found.exhausted), (vec![(key(hot), 5_500)], true));
                 assert_eq!(found.pages, 1, "only the page that holds the version of the cut");
             }
         }
@@ -812,6 +822,54 @@ mod row_pages {
             assert_eq!(rows, expected);
             assert!(pages > 3, "the allowance ended some of the {pages} pages");
             assert_eq!(walk(&reader, &store.table, reverse, 13, 1 << 20).await, (expected, 1));
+        }
+    }
+
+    /// Files of 100 deleted rows each. The put and the delete of a row are on one page, or in files of their own.
+    async fn finished(store: &Store, rows: u16, together: bool) -> Vec<CatalogTrie> {
+        let wide = |row: u16, at: i64, operation: StoredOperation| {
+            let mut event = event(0, at, operation);
+            event.iid.0[14..].copy_from_slice(&row.to_be_bytes());
+            event
+        };
+        let id = |row: u16| Value::Binary([b"k".as_slice(), &row.to_be_bytes()].concat());
+        let mut files = Vec::new();
+        for first in (0..rows).step_by(100) {
+            let puts: Vec<_> = (first..first + 100)
+                .map(|row| wide(row, i64::from(row) + 1, StoredOperation::Put(StructFields::from([("_id".into(), id(row))])))).collect();
+            let deletes: Vec<_> = (first..first + 100)
+                .map(|row| wide(row, i64::from(row) + 1_000, StoredOperation::Delete(Default::default()))).collect();
+            let at = files.len() as u64 + 1;
+            if together {
+                let page = deletes.into_iter().zip(puts).flat_map(|(delete, put)| [delete, put]).collect();
+                files.push(store.file(at, current(2_000 + at), vec![page]).await);
+            } else {
+                files.push(store.file(at, current(2_000 + at), vec![puts]).await);
+                files.push(store.file(at + 1, current(2_001 + at), vec![deletes]).await);
+            }
+        }
+        files
+    }
+
+    #[tokio::test]
+    async fn a_spent_page_behind_deleted_rows_is_empty_with_a_key_to_go_on_from() {
+        for together in [true, false] {
+            let store = Store::new();
+            let mut files = finished(&store, 1_000, together).await;
+            let at = files.len() as u64 + 1;
+            // The one live row is the last in ascending order.
+            files.push(store.file(at, current(2_000 + at), vec![vec![put(200, 1_990)]]).await);
+            let snapshot = store.snapshot(files);
+            let reader = reader(&store, &snapshot, &store.storage, NOW);
+            for reverse in [false, true] {
+                let whole = page(&reader, &store.table, (b"k", b"l"), reverse, 2, 1 << 20).await;
+                assert_eq!((whole.rows, whole.exhausted), (vec![(key(200), 1_990)], true), "together {together}, reverse {reverse}");
+                let (rows, pages) = walk(&reader, &store.table, reverse, 2, 250).await;
+                assert_eq!(rows, [(key(200), 1_990)], "together {together}, reverse {reverse}");
+                assert!(pages > 1, "together {together}, reverse {reverse}");
+            }
+            let first = page(&reader, &store.table, (b"k", b"l"), false, 1, 250).await;
+            assert!(first.rows.is_empty() && !first.exhausted && first.last.is_some(), "together {together}");
         }
     }
 

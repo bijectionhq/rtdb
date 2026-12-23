@@ -5096,11 +5096,16 @@ mod columnar_read_tests {
         let Shape::Rows { limit, .. } = &mut sparse.shape else { panic!() };
         *limit = 1;
         for prefer_columnar in [false, true] {
-            let result = AdapterRows::read_typed_with_index_stats(
+            let (page, _) = AdapterRows::read_typed_with_index_stats(
                 &head_v3, &files, std::slice::from_ref(&sparse), None, &ReaderScope::Unrestricted,
                 TypedReadOptions { prefer_columnar, ..Default::default() }, ReadReport::default(),
-            ).await;
-            assert_eq!(result.err().unwrap().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+            ).await.unwrap();
+            let (rows, resume) = match (page.columnar_answers.get(&0), &page.answers[0].answer) {
+                (Some(page), _) => (page.num_rows(), page.resume.clone()),
+                (None, Answer::Rows { rows, resume }) => (rows.len(), resume.clone()),
+                _ => panic!("expected rows"),
+            };
+            assert!(rows == 0 && resume.is_some(), "an empty page with a cursor is not the last one");
         }
 
         let Shape::Rows { limit, .. } = &mut sparse.shape else { panic!() };
@@ -6217,7 +6222,7 @@ mod covering_scan_tests {
         let mut indexed = rows_at(ValidSelect::All, &["status", "notes"], 1);
         let Shape::Rows { project, .. } = &indexed.shape else { unreachable!() };
         let mut primary = Query {
-            shape: Shape::PrimaryRows { project: project.clone(), limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: project.clone(), limit: 1, after: None, include_system_from: false },
             ..indexed.clone()
         };
         for start in [100, 400] {
@@ -7453,7 +7458,7 @@ mod covering_scan_tests {
                     value: TV::Id(id_bytes.to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };
@@ -7614,7 +7619,7 @@ mod covering_scan_tests {
                 let mut pages_seen = 0usize;
                 loop {
                     let shape = if !descending && prefer_columnar {
-                        Shape::PrimaryRows { project: Projection::All, limit: 256, after: after.clone(), resume_empty_window: false, include_system_from: false }
+                        Shape::PrimaryRows { project: Projection::All, limit: 256, after: after.clone(), include_system_from: false }
                     } else {
                         Shape::Rows {
                             project: Projection::All,
@@ -8117,7 +8122,7 @@ mod covering_scan_tests {
                     value: TV::Id(b"k-0017".to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };
@@ -8129,7 +8134,7 @@ mod covering_scan_tests {
                 valid: ValidSelect::All,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 16, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 16, after: None, include_system_from: false },
             staged: Staged::default(),
             section_after: None,
         };

@@ -293,10 +293,10 @@ proof fn only_the_first_moves(before: Seek, after: Seek, key: Seq<u8>)
 }
 
 proof fn a_settled_candidate_leads(
-    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, batch: Set<Seq<u8>>, a: Seq<u8>, b: Seq<u8>,
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, a: Seq<u8>, b: Seq<u8>,
 )
     requires
-        sound(reverse, stored, seek), resolves(reverse, seek, batch), batch.contains(a),
+        sound(reverse, stored, seek), settles(reverse, a, bounds(seek.pages), seek.live),
         on_page(seek.pages, b) || seek.live.contains(b),
     ensures leads(reverse, a, b),
 {
@@ -363,7 +363,7 @@ pub proof fn a_step_keeps_every_key(reverse: bool, stored: spec_fn(Seq<u8>) -> b
             if !before.seen.contains(a) {
                 assert(batch.contains(a));
                 if on_page(before.pages, b) || before.live.contains(b) {
-                    a_settled_candidate_leads(reverse, stored, before, batch, a, b);
+                    a_settled_candidate_leads(reverse, stored, before, a, b);
                 }
             }
         }
@@ -394,6 +394,50 @@ pub proof fn a_stopped_seek_reports_its_prefix(
     requires sound(reverse, stored, seek), seek.seen.contains(frontier), stored(key), !leads(reverse, frontier, key),
     ensures seek.seen.contains(key),
 {}
+
+/// The stored keys that come before `end`.
+pub open spec fn stored_before(reverse: bool, stored: spec_fn(Seq<u8>) -> bool, end: Seq<u8>) -> spec_fn(Seq<u8>) -> bool {
+    |key: Seq<u8>| stored(key) && leads(reverse, key, end)
+}
+
+// LAW PRIMARY-WALK-23. A walk may give up waiting keys. Up to the first of them it loses no stored key, and reports none out
+// of turn. With law 9 that holds for each later step, so a report that ends before `end` is that of a stopped seek.
+pub proof fn a_walk_that_gives_keys_up_is_sound_before_them(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, before: Seek, after: Seek, end: Seq<u8>,
+)
+    requires
+        sound(reverse, stored, before),
+        after == (Seek { waiting: after.waiting, ..before }),
+        after.waiting.subset_of(before.waiting),
+        forall|key: Seq<u8>| #[trigger] before.waiting.contains(key) && leads(reverse, key, end) ==> after.waiting.contains(key),
+    ensures sound(reverse, stored_before(reverse, stored, end), after),
+{
+    let near = stored_before(reverse, stored, end);
+    assert forall|key: Seq<u8>| #[trigger] near(key) implies after.seen.contains(key) || left(after, key) by {
+        assert(stored(key));
+        assert(before.seen.contains(key) || left(before, key));
+    }
+    assert forall|a: Seq<u8>, b: Seq<u8>| #[trigger] after.seen.contains(a) && #[trigger] left(after, b)
+        implies leads(reverse, a, b) by {
+        assert(left(before, b));
+    }
+}
+
+// LAW PRIMARY-WALK-24. A key whose row shows nothing ends a page where no unread page, live key or waiting key can come
+// before it: `stored` are the keys whose rows show, and the seek has reported each one up to it.
+pub proof fn a_key_that_shows_nothing_ends_a_page(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, end: Seq<u8>, key: Seq<u8>,
+)
+    requires
+        sound(reverse, stored, seek), settles(reverse, end, bounds(seek.pages), seek.live),
+        forall|waits: Seq<u8>| #[trigger] seek.waiting.contains(waits) ==> leads(reverse, end, waits),
+        stored(key), !leads(reverse, end, key),
+    ensures seek.seen.contains(key),
+{
+    if on_page(seek.pages, key) || seek.live.contains(key) {
+        a_settled_candidate_leads(reverse, stored, seek, end, key);
+    }
+}
 
 /// What the shell knows when `walk_step` answers `Drained`: no page is unread, the least live key was not taken though
 /// there was room for it, and no candidate is settled.

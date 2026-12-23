@@ -2223,7 +2223,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
     let mut after = None;
     for first in [0u16, 4] {
-        let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, resume_empty_window: false, include_system_from: false });
+        let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, include_system_from: false });
         let (page, _) = driver.adapter_read(
             vec![query], None, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel, true,
         ).await.unwrap();
@@ -3625,7 +3625,7 @@ async fn spatial_split_survives_restore_and_takeover() {
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::Unrestricted;
     let cancel = CancellationToken::new();
-    let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None, resume_empty_window: false, include_system_from: false });
+    let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None, include_system_from: false });
     primary.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("fox".into()),
     });
@@ -6686,7 +6686,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let read = |valid: ValidSelect| {
-        let mut query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false });
+        let mut query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false });
         query.predicate.valid = valid;
         let driver = &driver;
         async move {

@@ -672,9 +672,12 @@ A row of a table with valid time holds each version of which a part still stands
 
 A read of rows in key order was refused with `row-page-unbounded` where one row of its range had many versions, or where many rows before the next one had been deleted.
 Such a page now reads what a row needs to be shown and passes over the rest.
-If it may read no more, it ends after its last row, with a cursor that goes on.
-So a page can hold fewer rows than its limit and still have a cursor: only an answer without a cursor is the last one.
-A page is still refused where it found no row at all within its limit of work.
+If it may read no more, it ends after the last key that it looked at, with a cursor that goes on.
+So a page can hold fewer rows than its limit, or none, and still have a cursor.
+*An empty page with a cursor means go on: only an answer without a cursor is the last one.*
+That holds for `Rows` and `PrimaryRows` in both directions, also for `limit` 1.
+The option `PrimaryRows.resume_empty_window` and the feature `typed.primary-rows-empty-window` are gone: every page now does what the option asked for, and `typed.rows-end-early` says so.
+A recorded answer handed out by an earlier version is refused as invalid, and the client reads again.
 The bounds `id >= k AND id < k` followed by a zero byte are now read as the one id that they hold.
 
 === A typed change feed reads only the rows that its page is about

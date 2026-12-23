@@ -768,7 +768,7 @@ fn scan(limit: u32, after: Option<Keyset>, descending: bool) -> Query {
     let shape = if descending {
         Shape::Rows { project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit, after }
     } else {
-        Shape::PrimaryRows { project: Projection::All, limit, after, resume_empty_window: false, include_system_from: false }
+        Shape::PrimaryRows { project: Projection::All, limit, after, include_system_from: false }
     };
     Query {
         predicate: Predicate {
@@ -2124,7 +2124,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
             op: Compare::Eq,
             value: Value::Int64(30),
         });
-        let make_query = |after: Option<Keyset>, resume_empty_window: bool| Query {
+        let make_query = |after: Option<Keyset>| Query {
             predicate: Predicate {
                 table: table(),
                 places: BTreeSet::from([PLACE.to_vec()]),
@@ -2136,24 +2136,21 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
                 project: Projection::All,
                 limit: 1,
                 after,
-                resume_empty_window,
                 include_system_from: true,
             },
             staged: Default::default(),
             section_after: None,
         };
 
-        // Without opt-in, an unresolved empty window still refuses identically on both engines.
-        let err = pair.page(make_query(None, false), Some(cut), false).await.unwrap_err();
-        assert_eq!(err.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        let Answer::Rows { rows, resume } = pair.page(make_query(None), Some(cut), false).await.unwrap() else { panic!("rows") };
+        assert!(rows.is_empty() && resume.is_some(), "an empty page with a cursor is not the last one");
 
-        // With opt-in, both hosted columnar and embedded resume across the empty window and emit _system_from.
         let mut after = None;
         let mut pages = 0usize;
         let mut seen_ids = Vec::new();
         let mut seen_sf = Vec::new();
         loop {
-            let query = make_query(after.take(), true);
+            let query = make_query(after.take());
             let scope = ReaderScope::Unrestricted;
             let memory = pair.embedded.read(&query, Some(cut), &scope, false, None).await.unwrap();
             let CommittedReadOutcome::Read(hosted) = pair.hosted.adapter_read_columnar_bounded(

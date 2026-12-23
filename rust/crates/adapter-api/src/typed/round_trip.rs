@@ -329,7 +329,6 @@ fn codec_round_trips_every_typed_query_shape() {
             project: project.clone(),
             limit: 3,
             after: Some(Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"place", b"row")), Value::Timestamp(-9)])),
-            resume_empty_window: true,
             include_system_from: true,
         },
         Shape::Count,

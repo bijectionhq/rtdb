@@ -2767,7 +2767,7 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
     };
     apply(&mut db, 2, vec![with_place(1, b"aa"), with_place(3, b"z"), with_place(5, b"z")]);
     let read = |db: &MemoryDatabase, at, after| {
-        let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, resume_empty_window: false, include_system_from: false }, ..text() };
+        let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, include_system_from: false }, ..text() };
         query.predicate.places.clear();
         let instant = std::time::Instant::now();
         let clock = || instant;
@@ -2800,7 +2800,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
     apply(&mut db, 3, (1..=3).map(|id| Mutation::Delete {
         table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default(),
     }).collect());
-    let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false }, ..text() };
+    let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }, ..text() };
     let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
     let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected a primary page"); };
     assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
@@ -2830,7 +2830,7 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
         limit: 1,
         after,
     };
-    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false }).unwrap();
+    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }).unwrap();
     let ascending = read(rows(false, None)).unwrap();
     assert_eq!(ascending.result.answers[0].answer, primary.result.answers[0].answer);
 
@@ -2875,7 +2875,7 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
         limit: 1,
         after,
     };
-    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false });
+    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false });
     let first = read(ordered(None));
     assert_eq!(first.result.answers[0].answer, primary.result.answers[0].answer);
     assert!(first.recorded_answers[0].is_none());
@@ -2895,7 +2895,7 @@ fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "skip", b"fixture/primary"), put(127, "skip", b"fixture/primary")]);
-    let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false }, ..text() };
+    let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }, ..text() };
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
     });
@@ -2904,7 +2904,55 @@ fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
     assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
     assert!(drained.recorded_answers[0].is_some());
     apply(&mut db, 3, vec![put(250, "match", b"fixture/primary")]);
-    assert_eq!(read(&db, 3).err().unwrap().reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    let early = read(&db, 3).unwrap();
+    assert!(matches!(&early.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows.is_empty()));
+    assert!(early.recorded_answers[0].is_none());
+}
+
+#[test]
+fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
+    use rtdb_typed::filter::{Column, OrderKey};
+
+    let key = |n: u16| n.to_be_bytes().to_vec();
+    let write = |n: u16| {
+        let mut op = put(1, "due", b"fixture/primary");
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.id = key(n);
+        op
+    };
+    let delete = |n: u16| Mutation::Delete { table: table(), place: b"one".to_vec(), id: key(n), units: Default::default() };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let finished: Vec<u16> = (1..=2_100).collect();
+    let mut step = 2;
+    for ids in finished.chunks(250) {
+        apply(&mut db, step, ids.iter().map(|&n| write(n)).collect());
+        apply(&mut db, step + 1, ids.iter().map(|&n| delete(n)).collect());
+        step += 2;
+    }
+    apply(&mut db, step, vec![write(0), write(3_000)]);
+    for descending in [false, true] {
+        let (mut after, mut found, mut empty) = (None, Vec::new(), 0);
+        loop {
+            let query = Query {
+                shape: Shape::Rows {
+                    project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit: 1, after: after.take(),
+                },
+                ..text()
+            };
+            let page = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(1_000), None)).unwrap();
+            let Answer::Rows { rows, resume } = &page.result.answers[0].answer else { panic!("expected rows") };
+            empty += usize::from(rows.is_empty());
+            found.extend(rows.iter().map(|(row, _)| row.id.clone()));
+            after.clone_from(resume);
+            if after.is_none() { break; }
+            assert!(empty < 8, "each page goes further than the one before it");
+        }
+        let mut expected = vec![key(0), key(3_000)];
+        if descending { expected.reverse(); }
+        assert_eq!(found, expected);
+        assert!(empty > 0, "a page passed over deleted rows alone");
+    }
 }
 
 #[test]
@@ -2926,7 +2974,6 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
                 project: Projection::All,
                 limit: 1,
                 after: after.take(),
-                resume_empty_window: true,
                 include_system_from: true,
             },
             ..text()
@@ -2985,7 +3032,6 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
                 project: Projection::All,
                 limit: 1,
                 after: after.take(),
-                resume_empty_window: true,
                 include_system_from: true,
             },
             ..text()
@@ -3010,7 +3056,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
 
 #[test]
 fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
-    use rtdb_typed::filter::{Column, OrderKey};
+    use rtdb_typed::filter::{Column, Keyset, OrderKey};
     use rtdb_typed::query::Staged;
     use rtdb_value::labels::LabelScope;
 
@@ -3051,7 +3097,10 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         let Answer::Rows { rows, resume: None } = &page.result.answers[0].answer else { panic!("terminal staged row") };
         assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
         apply(&mut db, 3, vec![committed(127, b"public")]);
-        assert_eq!(read(&db, &query).err().unwrap().reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        let page = read(&db, &query).unwrap();
+        let Answer::Rows { rows, resume: Some(looked) } = &page.result.answers[0].answer else { panic!("an early end") };
+        assert!(rows.is_empty() && page.recorded_answers[0].is_none());
+        assert_eq!(looked, &Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"one", &[id(3)]))]));
         query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
         let page = read(&db, &query).unwrap();
         let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
@@ -6063,7 +6112,7 @@ fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);
     let page = |after, witness| {
-        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, resume_empty_window: false, include_system_from: false }, ..text() };
+        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, include_system_from: false }, ..text() };
         complete(db.read_with_options(
             &[query], None, &ReaderScope::Unrestricted, 1 << 20,
             ReadOptions { witness, ..Default::default() }, Timestamp(2), None,
@@ -6135,7 +6184,7 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
         Query { shape: Shape::Count, ..text() },
         Query { shape: Shape::CompleteCount, ..text() },
         Query { shape: Shape::PrimaryRows {
-            project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false,
+            project: Projection::All, limit: 1, after: None, include_system_from: false,
         }, ..text() },
         Query { shape: Shape::EmptyRange { index: "by_hash".into(), after: initial, lower: vec![100], upper: vec![200] }, ..text() },
     ] {
@@ -8446,7 +8495,7 @@ fn reclaim_prunes_only_answers_strictly_below_the_floor() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let queries = [Query { shape: Shape::Count, ..text() }, Query {
-        shape: Shape::PrimaryRows { project: Projection::All, limit: 8, after: None, resume_empty_window: false, include_system_from: false }, ..text()
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 8, after: None, include_system_from: false }, ..text()
     }];
     let mut observations = Vec::new();
     for time in 2..=4 {
@@ -11276,13 +11325,13 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         Query {
             predicate: point_predicate.clone(),
             staged: Default::default(),
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             section_after: None,
         },
         Query {
             predicate: range_predicate,
             staged: Default::default(),
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             section_after: None,
         },
         Query {
@@ -11379,7 +11428,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
                 filter: None,
             },
             staged: Default::default(),
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             section_after: None,
         }],
         None,
@@ -11473,7 +11522,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
             filter: None,
         },
         staged: Default::default(),
-        shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
         section_after: None,
     };
 
@@ -11527,7 +11576,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     }]);
 
     let all_slices = Query {
-        shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, resume_empty_window: false, include_system_from: false },
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false },
         ..query
     };
     let read = complete(db.read(
@@ -12906,7 +12955,7 @@ fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasur
     assert_eq!(restored.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row(),
         db.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row());
     let scan = |db: &MemoryDatabase| {
-        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, resume_empty_window: false, include_system_from: false }, ..text() };
+        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false }, ..text() };
         let mut read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary scan") };
         rows
@@ -13060,7 +13109,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
                 valid,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };
@@ -13451,7 +13500,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
                 valid,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 100, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };

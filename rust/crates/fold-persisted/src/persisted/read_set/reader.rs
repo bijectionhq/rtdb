@@ -719,11 +719,7 @@ impl<'a> Reader<'a> {
             .collect();
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
 
-        // Admits the bytes of one more key that waits.
-        let mut hold = |key: usize| {
-            held = held.saturating_add(key).saturating_add(96);
-            grow(&mut scratch, held)
-        };
+        let mut hold = WaitingKeys { bytes: held, scratch };
         let mut entries = Vec::with_capacity(seeks.len());
         let mut exhausted = true;
         for (seek, iid_bounds) in seeks.iter().zip(&seek_iid_bounds) {
@@ -833,7 +829,7 @@ impl<'a> Reader<'a> {
             }
             for (id, iid) in &live {
                 if let Some(nominee) = seek.nominee(table, id, *iid)? {
-                    hold(nominee.0.len())?;
+                    hold.add(nominee.0.len())?;
                     waiting.insert(nominee);
                 }
             }
@@ -890,7 +886,7 @@ impl<'a> Reader<'a> {
                     let turn = walk.turn(room, &mut || {
                         work.versions = work.versions.saturating_add(1);
                         Ok(())
-                    }, &mut hold)?;
+                    }, &mut |key| hold.add(key))?;
                     let batch = match turn {
                         Turn::Drained => break,
                         Turn::Keys(batch) => batch,
@@ -932,9 +928,11 @@ impl<'a> Reader<'a> {
                             let (events, _, _charge) = events_res?;
                             decoded.insert((trie, page), events.len() as u64);
                             let source = numbered(&tries, trie, miss)?;
+                            let mut delete = None;
                             walk.read_page(events.len(), |seek, row, resolved| {
+                                if self.standing && self.is_deleted_on_page(source, &events, row, &mut delete)? { return Ok(None); }
                                 self.nominee_of_row(table, source, &events, row, seek, raw, None, resolved)
-                            }, &mut hold)?;
+                            }, &mut |key| hold.add(key))?;
                             continue;
                         }
                     };
@@ -955,36 +953,58 @@ impl<'a> Reader<'a> {
                 // Explicitly drop any unconsumed in-flight prefetch futures on early LIMIT exit.
                 drop(in_flight);
             } else {
+                // How many keys the next batch may take while a spent window has found no row.
+                let mut search = SEEK_HISTORY_BATCH;
                 while seek.wanted.is_none_or(|wanted| counted < wanted) {
-                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
-                    let turn = walk.turn(room, &mut || {
-                        if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1)?; }
-                        work.versions = work.versions.saturating_add(1);
-                        Ok(())
-                    }, &mut hold);
-                    let batch = match turn {
-                        Err(error) => last_keys(&mut walk, room, allowance.as_deref_mut(), error)?,
-                        Ok(Turn::Drained) => break,
-                        Ok(Turn::Keys(batch)) => batch,
-                        Ok(Turn::Page { trie, page, again }) => {
-                            let window = allowance.as_deref_mut().filter(|_| !again && !decoded.contains_key(&(trie, page)));
-                            let read = numbered_mut(&mut keyed, trie)?.event_page(page, &self.memory, Some(&identity), window).await;
-                            match read {
-                                Err(error) => last_keys(&mut walk, room, allowance.as_deref_mut(), error)?,
-                                Ok((events, _charge)) => {
-                                    if let Some(s) = stats.as_deref_mut() {
-                                        s.record_decoded();
-                                    }
-                                    decoded.insert((trie, page), events.len() as u64);
-                                    let source = numbered(&tries, trie, miss)?;
-                                    walk.read_page(events.len(), |seek, row, resolved| {
-                                        self.nominee_of_row(table, source, &events, row, seek, raw, allowance.as_deref(), resolved)
-                                    }, &mut hold)?;
-                                    continue;
+                    let spent = allowance.as_deref().is_some_and(RowWindowAllowance::spent);
+                    let mut room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
+                    if spent && counted == 0 { room = room.max(search); }
+                    let mut batch = if spent { walk.ready(room) } else { Vec::new() };
+                    if batch.is_empty() {
+                        if allowance.as_deref().is_some_and(RowWindowAllowance::ended) { break; }
+                        if spent && let Some(key) = walk.take_passed() {
+                            // The window found no row, and the next one starts after the rows that show nothing.
+                            found.push((EntityId::from_handle_bytes(&key)?, Vec::new()));
+                            if let Some(allowance) = allowance.as_deref_mut() { allowance.gave(); }
+                            break;
+                        }
+                        let turn = walk.turn(room, &mut || {
+                            if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1); }
+                            work.versions = work.versions.saturating_add(1);
+                            Ok(())
+                        }, &mut |key| hold.add(key))?;
+                        match turn {
+                            Turn::Drained => break,
+                            Turn::Keys(keys) => batch = keys,
+                            Turn::Page { trie, page, again } => {
+                                let (events, _charge) = numbered_mut(&mut keyed, trie)?.event_page(page, &self.memory, Some(&identity)).await?;
+                                if let Some(s) = stats.as_deref_mut() {
+                                    s.record_decoded();
                                 }
+                                if let Some(allowance) = allowance.as_deref_mut().filter(|_| !again && !decoded.contains_key(&(trie, page))) {
+                                    allowance.read_persisted(events.len());
+                                }
+                                decoded.insert((trie, page), events.len() as u64);
+                                let source = numbered(&tries, trie, miss)?;
+                                let (mut delete, mut gone) = (None, Vec::new());
+                                walk.read_page(events.len(), |seek, row, resolved| {
+                                    let deleted = self.standing && self.is_deleted_on_page(source, &events, row, &mut delete)?;
+                                    if deleted && !spent { return Ok(None); }
+                                    let nominee = self.nominee_of_row(table, source, &events, row, seek, raw, allowance.as_deref(), resolved)?;
+                                    if !deleted { return Ok(nominee); }
+                                    gone.extend(nominee.map(|(key, _)| key));
+                                    Ok(None)
+                                }, &mut |key| hold.add(key))?;
+                                if spent {
+                                    // Nothing says yet where the next window starts, so this one reads on until a key does.
+                                    walk.pass_over(gone);
+                                    hold.remove(walk.shed(SPENT_WINDOW_KEYS));
+                                    rtdb_effects::consume_budget().await;
+                                }
+                                continue;
                             }
                         }
-                    };
+                    }
                     let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
                     iids.sort();
                     iids.dedup();
@@ -993,6 +1013,11 @@ impl<'a> Reader<'a> {
                         history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
                     for (key, iid) in batch {
+                        if seek.wanted.is_some_and(|wanted| counted >= wanted) {
+                            // The batch was larger than the seek needed. The rest of its keys are left.
+                            exhausted = false;
+                            break;
+                        }
                         if !walk.resolve(iid) { continue; }
                         let events = std::mem::take(history_of(&iids, &mut histories, &iid)?);
                         if counts(events.as_slice()) { counted += 1; }
@@ -1000,8 +1025,10 @@ impl<'a> Reader<'a> {
                     }
                     if let Some(allowance) = allowance.as_deref_mut() {
                         if !found.is_empty() { allowance.gave(); }
-                        if allowance.ended() { break; }
+                        // A spent window that found no row looks at the rest of the keys that need no further page.
+                        if allowance.ended() && counted > 0 { break; }
                     }
+                    if spent { search = search.saturating_mul(2).min(SPENT_WINDOW_KEYS); }
                 }
             }
             // Prefetch submission is not consumption. Only a processed page leaves
@@ -1012,6 +1039,27 @@ impl<'a> Reader<'a> {
         work.pages = decoded.len() as u64;
         work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
         Ok(RangeSeek { entries, work, exhausted })
+    }
+
+    /// Whether a delete on the same page took the whole valid time of the put at `row`. Then the put shows nothing, and a
+    /// page of rows needs no key of it: a version that shows is named where it stands. The rows of a page are asked in
+    /// order, which has the newer versions of a row first, and `delete` holds the last delete met.
+    fn is_deleted_on_page(
+        &self, trie: &CatalogTrie, events: &EventBatch, row: usize, delete: &mut Option<EventHeader>,
+    ) -> Result<bool> {
+        let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(false); };
+        if !self.admits_header(header) { return Ok(false); }
+        match header.op {
+            EventOp::Delete => {
+                *delete = Some(header);
+                Ok(false)
+            }
+            EventOp::Put => Ok(delete.is_some_and(|delete| {
+                delete.iid == header.iid && delete.precedence() > header.precedence()
+                    && delete.valid_time.lower() <= header.valid_time.lower() && header.valid_time.upper() <= delete.valid_time.upper()
+            })),
+            EventOp::Erase | EventOp::Redacted => Ok(false),
+        }
     }
 
     /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits. `raw` reads the
@@ -1172,7 +1220,7 @@ impl<'a> Reader<'a> {
             // Every version on the page is of a row that was found.
             if row.is_some_and(|row| iids.contains(&row)) { continue; }
             let source = numbered(tries, trie, miss)?;
-            let (events, _charge) = numbered_mut(keyed, trie)?.event_page(page, &self.memory, Some(&columns), None).await?;
+            let (events, _charge) = numbered_mut(keyed, trie)?.event_page(page, &self.memory, Some(&columns)).await?;
             for row in 0..events.len() {
                 let event = events.read_event(row)?;
                 if lo <= event.iid && event.iid <= hi
@@ -1307,9 +1355,9 @@ impl<'a> Reader<'a> {
                 }
             }
             if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
-            let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, None).await?;
+            let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None).await?;
             if let Some(allowance) = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page))) {
-                allowance.read_history(events.len());
+                allowance.read_persisted(events.len());
             }
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decoded();
@@ -1472,8 +1520,8 @@ impl<'a> Reader<'a> {
         let source = numbered(tries, trie, miss)?;
         let keyed = numbered_mut(keyed, trie)?;
         if !keyed.admits_points(page, &[iid], &self.memory).await? { return Ok(()); }
-        let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, None).await?;
-        if let Some(allowance) = allowance.filter(|_| !decoded.contains_key(&(trie, page))) { allowance.read_history(events.len()); }
+        let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None).await?;
+        if let Some(allowance) = allowance.filter(|_| !decoded.contains_key(&(trie, page))) { allowance.read_persisted(events.len()); }
         decoded.insert((trie, page), events.len() as u64);
         let held = collect_matching_page_rows(source, &events, iids_sorted, &[iid], Some((iid, iid)), admitted)?;
         for (_, row, header) in held {
@@ -1759,17 +1807,25 @@ pub(super) fn learned_route(
     evidence.learn(pool, files, iid, routed.branch_depth, rows)
 }
 
-/// The keys that a window still gives out where `error` stops its walk: the settled ones, or none where it gave a key out
-/// before. The next window starts after the last key given out, so it meets every other one. An error that is not the end
-/// of the allowance refuses, and so does a window without any key: nothing would say where the next one starts.
-fn last_keys<'k, L: Iterator<Item = (&'k [u8], Iid)>>(
-    walk: &mut RangeWalk<'_, 'k, L>, room: usize, allowance: Option<&mut RowWindowAllowance>, error: Anomaly,
-) -> Result<Vec<(Vec<u8>, Iid)>> {
-    let Some(allowance) = allowance.filter(|_| error.code == rtdb_value::errors::ROW_PAGE_UNBOUNDED) else { return Err(error); };
-    let keys = walk.ready(room);
-    if keys.is_empty() && !allowance.has_given() { return Err(error); }
-    allowance.overrun();
-    Ok(keys)
+/// The memory of the keys that wait in a walk.
+struct WaitingKeys {
+    bytes: usize,
+    scratch: Arc<MemoryReservation>,
+}
+
+impl WaitingKeys {
+    /// What the walk holds for each key beside its bytes.
+    const EACH: usize = 96;
+
+    fn add(&mut self, key: usize) -> Result<()> {
+        self.bytes = self.bytes.saturating_add(key).saturating_add(Self::EACH);
+        grow(&mut self.scratch, self.bytes)
+    }
+
+    /// Frees the room of keys that the walk gave up, for the next ones.
+    fn remove(&mut self, Shed { keys, bytes }: Shed) {
+        self.bytes = self.bytes.saturating_sub(bytes.saturating_add(keys.saturating_mul(Self::EACH)));
+    }
 }
 
 /// Which versions of each key a seek resolves.

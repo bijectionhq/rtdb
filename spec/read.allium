@@ -559,9 +559,11 @@ entity TypedRead {
     -- A block without any key, and one that begins after the cut, nominates nothing and is not read.
     -- A read of rows also leaves out the blocks whose versions all ended at or before the least time that it shows, except in a file read under the cap of a fork or a restore, which can show an ended version again.
     -- Live nominations, retained versions, and examined live history headers are each bounded by the page limit plus one default trie block.
-    -- Before decoding a new persisted block body the reader checks its row count against a separate persisted-block allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly while unbounded scans refuse.
-    -- The versions of a settled key never refuse a window. They count toward its work, and the window ends after that key.
-    -- A window that gave a key out and may read no more ends there, and the next one starts after its last key. It refuses with a typed anomaly only if it gave none.
+    -- The rows of each persisted block read count toward a separate allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly.
+    -- A window never refuses for its work. Once an allowance is spent it ends after a key that it gave out, and the next one starts after that key.
+    -- A spent window that gave no key out reads on until one settles, because nothing else says where the next one starts. It then ends at that key, also where the key's row shows nothing.
+    -- While it reads on it holds a bounded number of waiting keys. It gives up the last ones, ends before the first of them, and the next window finds them again.
+    -- A put whose whole valid time a newer delete in the same block removed names no key to a read of rows.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
     -- The window settles a key only when no unread persisted page and no live key left can hold that key or an earlier one in the page's direction.
     -- A page without usable key bounds, or whose stored prefix ties the key, settles nothing until it is read.
@@ -580,13 +582,13 @@ entity TypedRead {
     -- Returned ordered positions append ascending id, place for cross-place or temporal reads, and valid start on temporal tables.
     -- An authored bound may skip all ties at its precision, while a returned cursor preserves every required tie.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
-    -- Unless PrimaryRows.resume_empty_window is set, a continuation names an admitted returned row and an unresolved empty matching prefix is refused.
-    -- With PrimaryRows.resume_empty_window, an unresolved empty matching window returns an empty partial page whose continuation is the settled frontier key (paired with i64::MAX on valid-time tables) and carries no answer witness.
+    -- A page that ends early continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not, and carries no answer witness.
+    -- So an empty page with a continuation means that keys are left. Only a page without a continuation is the last one.
     -- With PrimaryRows.include_system_from, the answered Arrow IPC stream appends nullable _system_from (Timestamp(Microsecond, "UTC"), null for staged rows) after _origin_database and carries no recorded answer witness.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
     -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
-    -- Either row spelling using the primary path can continue from its last admitted row when the bounded window could not establish the next match.
+    -- Either row spelling using the primary path ends early in this way, in both directions.
     -- The primary path records erasure subjects from admitted page inputs without a second data seek.
     -- The primary page distinguishes exhaustion, a known matching successor and unresolved progress.
     -- Each planned disjoint range opens in physical order and drains before the next range.

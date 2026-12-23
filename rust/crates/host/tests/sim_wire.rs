@@ -1709,7 +1709,6 @@ async fn adapter_read_all(
             project: rtdb_typed::query::Projection::All,
             limit,
             after: None,
-            resume_empty_window: false,
             include_system_from: false,
         },
         staged: Default::default(),

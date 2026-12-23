@@ -4240,7 +4240,6 @@ mod point_keys_tests {
                 project: Projection::All,
                 limit: 50,
                 after: None,
-                resume_empty_window: false,
                 include_system_from: false,
             },
             staged: Default::default(),

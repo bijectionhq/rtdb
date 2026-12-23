@@ -145,6 +145,8 @@ message Query {
     uint32 limit = 3;
     Keyset after = 4;
   }
+  // A page can end early, also without a row. Only an answer without
+  // Answer.Rows.resume is the last one.
   message Rows {
     Projection project = 1;
     repeated OrderKey order = 2;
@@ -166,6 +168,8 @@ message Query {
     Keyset after = 3;
   }
   // One committed page in ascending primary storage-key order.
+  // The page can end early, also without a row. Only an answer without
+  // Answer.Rows.resume is the last one.
   message PrimaryRows {
     Projection project = 1;
     // Number of visible row slices. Zero selects the default; at most 4096.
@@ -174,10 +178,8 @@ message Query {
     // followed by a valid start on valid-time tables. Omit ReadRequest.at
     // to select a fresh cut or supply a retained cut for a pinned sweep.
     Keyset after = 3;
-    // When true, an unresolved window in which no row matches returns an empty
-    // page with resume set to the settled frontier key instead of refusing
-    // rtdb.read/row-page-unbounded. The empty partial page carries no answer witness.
-    bool resume_empty_window = 4;
+    reserved 4;
+    reserved "resume_empty_window";
     // When true, the answered Arrow IPC stream appends _system_from:
     // Timestamp(Microsecond, "UTC") (nullable; null for staged rows) after
     // _origin_database. Such an answer carries no recorded answer witness.

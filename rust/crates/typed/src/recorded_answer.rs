@@ -158,8 +158,8 @@ const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
 const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
-const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x02";
-const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
+const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x03";
+const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x02";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecordedKind {
@@ -1150,7 +1150,6 @@ mod tests {
                 project: Projection::All,
                 limit: 16,
                 after: None,
-                resume_empty_window: false,
                 include_system_from: true,
             },
             staged: Default::default(),

@@ -6,7 +6,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "unlimited typed seeks resolve a bounded live prefix at a time (R75)": "(?s)if use_prefetch \\{\\s*let mut prefetch_next = 0usize;.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\) \\{\\s*let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);\\s*let turn = walk\\.turn\\(room, .*?\\} else \\{\\s*while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\) \\{\\s*let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);\\s*let turn = walk\\.turn\\(room, "
+        "unlimited typed seeks resolve a bounded live prefix at a time (R75)": "(?s)if use_prefetch \\{\\s*let mut prefetch_next = 0usize;.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\) \\{\\s*let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);\\s*let turn = walk\\.turn\\(room, .*?\\} else \\{\\s*(?://[^\\n]*\\s*)*let mut search = SEEK_HISTORY_BATCH;\\s*while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\) \\{\\s*let spent = [^;]*;\\s*let mut room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);\\s*if spent && counted == 0 \\{ room = room\\.max\\(search\\); \\}.*?let turn = walk\\.turn\\(room, "
       }
     },
     {

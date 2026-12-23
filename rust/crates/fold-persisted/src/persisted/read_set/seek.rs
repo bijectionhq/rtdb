@@ -67,12 +67,14 @@ impl KeySeek<'_> {
     }
 
     /// Recompute after each nomination. Equal live keys and equal truncated
-    /// page bounds can still change the history at the boundary.
+    /// page bounds can still change the history at the boundary. No key from `end` on is settled.
     pub(super) fn settled_prefix(
         &self, candidates: &BTreeSet<(Vec<u8>, Iid)>, room: usize,
-        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>,
+        following: Option<Option<&(Vec<u8>, Vec<u8>)>>, next_live: Option<&[u8]>, end: Option<&[u8]>,
     ) -> usize {
-        let settled = |(key, _): &&(Vec<u8>, Iid)| self.settled(key, following, next_live);
+        let settled = |(key, _): &&(Vec<u8>, Iid)| {
+            self.settled(key, following, next_live) && end.is_none_or(|end| leads(self.reverse, key, end))
+        };
         if self.reverse {
             candidates.iter().rev().take(room).take_while(settled).count()
         } else {
@@ -91,6 +93,9 @@ impl KeySeek<'_> {
         rtdb_format::key_bound::settles(self.reverse, key.get(1..).unwrap_or_default(), following, next_live)
     }
 }
+
+/// Whether `key` comes before `other` in a walk's direction.
+pub(super) fn leads(reverse: bool, key: &[u8], other: &[u8]) -> bool { if reverse { other < key } else { key < other } }
 
 pub(super) fn slices((min, max): &(Vec<u8>, Vec<u8>)) -> (&[u8], &[u8]) { (min.as_slice(), max.as_slice()) }
 
@@ -408,6 +413,9 @@ const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
 /// Keeps unindexed persisted range scans bounded even for large page limits.
 const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
 
+/// The most keys that wait in a spent window, and that it looks at while it finds no row.
+pub(super) const SPENT_WINDOW_KEYS: usize = 1 << 16;
+
 /// Rows read, of live files or of persisted pages.
 #[derive(Debug)]
 pub(super) struct RowReads;
@@ -424,11 +432,10 @@ pub(super) struct HistoryHeaders;
 ///
 /// Live nominations, retained versions, and examined live history headers are bounded by
 /// `limit + page_limit`. Distinct persisted leaf rows are bounded separately by a clamped multiple
-/// of `page_limit` so ordered `_id` range seeks over IID-partitioned flushed tries succeed while
-/// genuinely unbounded persisted scans still refuse before decoding.
+/// of `page_limit`, so that ordered `_id` range seeks over IID-partitioned flushed tries fill their page.
 ///
-/// A window that gave a key out does not refuse: it ends early, and the caller goes on after its last key. The history of a
-/// key is read whole once the key is settled, so the versions of one row cannot refuse a window either.
+/// A window never refuses for its work. Once it is spent it ends after a key that it gave out, and the caller goes on after
+/// that key. A spent window that gave none reads on to its first one, because nothing else says where the next one starts.
 pub struct RowWindowAllowance {
     pub(super) live_rows: Budget<RowReads>,
     pub(super) persisted_rows: Budget<RowReads>,
@@ -466,38 +473,21 @@ impl RowWindowAllowance {
     /// Notes that the window gave a key out.
     pub(super) fn gave(&mut self) { self.gave = true; }
 
+    /// Whether more was read than the window may read. It then reads another page only while it gave no key out.
+    pub(super) fn spent(&self) -> bool { self.over }
+
     /// Whether the window ends before its limit.
     pub(super) fn ended(&self) -> bool { self.gave && self.over }
 
-    pub(super) fn has_given(&self) -> bool { self.gave }
+    /// Charges live keys that were nominated.
+    pub(super) fn read(&mut self, rows: usize) { self.over |= !self.live_rows.spend(rows as u64); }
 
-    /// Notes that more would be read than the window may read.
-    pub(super) fn overrun(&mut self) { self.over = true; }
+    /// Charges the rows of a persisted page.
+    pub(super) fn read_persisted(&mut self, rows: usize) { self.over |= !self.persisted_rows.spend(rows as u64); }
 
-    pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
-        charge(&mut self.live_rows, rows)
-    }
+    pub(super) fn retain(&mut self) { self.over |= !self.kept.spend(1); }
 
-    pub(in crate::persisted) fn read_persisted(&mut self, rows: usize) -> Result<()> {
-        charge(&mut self.persisted_rows, rows)
-    }
-
-    #[cfg(test)]
-    pub(in crate::persisted) fn remaining_persisted(&self) -> usize {
-        self.persisted_rows.left() as usize
-    }
-
-    /// Charges the rows of a page read for the histories of settled keys.
-    pub(super) fn read_history(&mut self, rows: usize) { self.over |= charge(&mut self.persisted_rows, rows).is_err(); }
-
-    pub(super) fn retain(&mut self) { self.over |= charge(&mut self.kept, 1).is_err(); }
-
-    pub(super) fn examine_history_header(&mut self) { self.over |= charge(&mut self.history, 1).is_err(); }
-}
-
-/// Spends all of `ask`, or refuses the page and spends nothing.
-fn charge<U>(budget: &mut Budget<U>, ask: usize) -> Result<()> {
-    if budget.spend(ask as u64) { Ok(()) } else { Err(row_window_exhausted()) }
+    pub(super) fn examine_history_header(&mut self) { self.over |= !self.history.spend(1); }
 }
 
 pub(super) fn row_window_exhausted() -> Anomaly {

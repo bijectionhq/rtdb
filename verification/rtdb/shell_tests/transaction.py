@@ -4916,8 +4916,8 @@ class TransactionShellTests(ShellCase):
              "let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
              "let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
             ("unlimited typed seeks resolve a bounded live prefix at a time (R75)",
-             "} else {\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH))",
-             "} else {\n                while seek.wanted.is_none_or(|wanted| counted < wanted) {\n                    let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted)"),
+             "let mut room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));",
+             "let mut room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted);"),
             ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
              "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
@@ -4942,11 +4942,19 @@ class TransactionShellTests(ShellCase):
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
         window = "a Rows window cannot materialize beyond the limit plus one block"
         reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
-        page = "a persisted page is charged to the row window before it is decoded"
         moves = ("a seek moves only as its law steps: a live key joins the waiting ones, a page leaves after each of its "
                  "rows was asked, and the settled keys leave together")
         named = "a page leaves unread only where the one row it holds was named"
+        spent = ("a spent window reads another page only while it gave no key out, and ends at the first key that says "
+                 "where to go on")
+        shed = "a walk that gave keys up gives out none from the first of them on, and is not exhausted"
         for law, original, replacement in (
+            (spent, "if allowance.as_deref().is_some_and(RowWindowAllowance::ended) { break; }\n                        if spent", "if spent"),
+            (spent, "let mut batch = if spent { walk.ready(room) }", "let mut batch = if false { walk.ready(room) }"),
+            (spent, "hold.remove(walk.shed(SPENT_WINDOW_KEYS));", ""),
+            ("a walk that gave keys up settles no live key from the first of them on",
+             " && end.is_none_or(|end| leads(self.reverse, key, end))", ""),
+            (shed, "self.end.is_none() && self.read", "self.read"),
             (moves, "if !self.seek.settled(&handle, following, None) { break; }", ""),
             (moves, "                numbered_mut(&mut self.live, run)?.next();\n", ""),
             (moves, "                self.waiting.insert((key, iid));\n", ""),
@@ -4954,18 +4962,16 @@ class TransactionShellTests(ShellCase):
             (window, "live_rows: Budget::new(rows as u64),", "live_rows: Budget::new(u64::MAX),"),
             (window, "persisted_rows: Budget::new(persisted_rows as u64),", "persisted_rows: Budget::new(u64::MAX),"),
             (window, "history: Budget::new(rows as u64),", "history: Budget::new(u64::MAX),"),
-            (window, "if budget.spend(ask as u64) { Ok(()) } else { Err(row_window_exhausted()) }", "{ let _ = budget.spend(ask as u64); Ok(()) }"),
-            (reader, "{ allowance.read(1)?; }", "{ let _ = allowance; }"),
-            (reader, "event_page(page, &self.memory, Some(&identity), window)", "event_page(page, &self.memory, Some(&identity), None)"),
-            (reader, "                allowance.read_history(events.len());\n", ""),
-            (reader, "{ allowance.read_history(events.len()); }", "{}"),
-            (reader, "if allowance.ended() { break; }", ""),
+            (window, "self.over |= !self.live_rows.spend(rows as u64);", "self.live_rows.spend(rows as u64);"),
+            (reader, "{ allowance.read(1); }", "{ let _ = allowance; }"),
+            (reader, "                                    allowance.read_persisted(events.len());\n", ""),
+            (reader, "{\n                allowance.read_persisted(events.len());\n", "{\n"),
+            (reader, "{ allowance.read_persisted(events.len()); }", "{}"),
+            (reader, "if allowance.ended() && counted > 0 { break; }", ""),
             (named, "page.row.is_some_and(|row| self.named.contains(&row))", "page.row.is_some()"),
-            (page, "window.read_persisted(opened.file.page_rows(page)?)?;", ""),
-            (page, "window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;", ""),
             (reader, "if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }\n            charge(event)",
              "if let Some(allowance) = allowance.as_deref_mut() { let _ = allowance; }\n            charge(event)"),
-            (reader, "allowance.examine_history_header();", "let _ = allowance;"),
+            (reader, "{ allowance.examine_history_header(); }", "{ let _ = allowance; }"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 

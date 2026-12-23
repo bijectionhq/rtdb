@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::LastBelow, page_times::PageTimes, read_ahead::ReadAhead, read_set::RowWindowAllowance};
+use super::{last_below::LastBelow, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -693,21 +693,21 @@ impl PageReader {
 
     async fn decode_entry(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire, allowance).await
+        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire).await
     }
 
     async fn decode_entry_prepared(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.load_entry(page, memory, prepared, include_builder_bound, wire, allowance).await.map_err(|error| self.told(error))
+        self.load_entry(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
     }
 
     async fn load_entry(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
         let opened = self.open_layout_held()?;
         let layout = &opened.layout;
@@ -726,12 +726,8 @@ impl PageReader {
             },
         ) {
             self.storage.record_decoded_hit();
-            if let Some(window) = allowance { window.read_persisted(cached.entry.batch.num_rows())?; }
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
-        }
-        if let Some(window) = allowance {
-            window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;
         }
         let bytes = match wire {
             Some(bytes) => bytes,
@@ -781,7 +777,7 @@ impl PageReader {
     pub async fn decode_opened_event_page(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None, None).await?;
+        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None).await?;
         Ok((entry.batch.as_ref().clone(), charged))
     }
 
@@ -789,40 +785,37 @@ impl PageReader {
     pub async fn decode_opened_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        self.admit_event_batch(page, memory, projection, include_builder_bound, None).await
+        self.admit_event_batch(page, memory, projection, include_builder_bound).await
     }
 
     async fn admit_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
         let (events, _, charged) = self
-            .admit_event_batch_with_order(page, memory, projection, include_builder_bound, allowance)
+            .admit_event_batch_with_order(page, memory, projection, include_builder_bound)
             .await?;
         Ok((events, charged))
     }
 
     async fn admit_event_batch_with_order(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
-        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, allowance).await
+        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound).await
     }
 
     async fn admit_event_batch_prepared(
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
-        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+        include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         if let Some(opened) = &self.parquet {
-            if let Some(window) = allowance {
-                window.read_persisted(opened.file.page_rows(page)?)?;
-            }
             let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
             let built = Arc::new(self.events(batch)?);
             let sorted = event_batch_iids_sorted(&built);
             return Ok((built, sorted, charged));
         }
-        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None, allowance).await?;
+        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None).await?;
         let (events, iids_sorted) = match &entry.events {
             Some(events) => (Arc::clone(events), entry.iids_sorted),
             None => {
@@ -881,7 +874,7 @@ impl PageReader {
         let selected = put_columns();
         let narrow = reader.narrow_put_projection(&selected);
         if narrow.is_none() {
-            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire, None).await?;
+            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire).await?;
             return IndexBatch::from_funded(
                 FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory,
             );
@@ -1538,7 +1531,7 @@ impl RoutedPages {
         let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
         if self.file.ensure_parquet(memory).await?.is_none() { self.file.open(memory).await?; }
         self.file.storage().record_batch_requested();
-        let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true, None).await?;
+        let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true).await?;
         self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
         if rows.is_some_and(|count| count != read.0.len()) {
             return Err(self.file.damaged("Data page differs from its published row count"));
@@ -2308,20 +2301,18 @@ impl KeyedTrie {
 
     pub(crate) async fn event_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-        allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns, allowance).await?;
+        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns).await?;
         Ok((events, charge))
     }
 
     pub(crate) async fn event_page_with_order(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-        allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
         self.ensure_open(memory).await?;
         self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_with_order(page, memory, projection, true, allowance).await
+        self.file.admit_event_batch_with_order(page, memory, projection, true).await
     }
 
     /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
@@ -2336,7 +2327,7 @@ impl KeyedTrie {
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         self.file.storage().record_batch_requested();
-        self.file.admit_event_batch_prepared(page, memory, prepared, true, None).await
+        self.file.admit_event_batch_prepared(page, memory, prepared, true).await
     }
 
     #[allow(dead_code)]
@@ -3033,12 +3024,8 @@ pub(in crate::persisted) mod zone_map_tests {
 
         {
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
-            let mut window = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
-            let initial_persisted = window.remaining_persisted();
             let reads = data_reads.load(Ordering::SeqCst);
-            file.admit_event_batch(0, &memory, DataProjection::Full, true, Some(&mut window)).await.unwrap();
-            assert_eq!(window.remaining_persisted(), initial_persisted - 1);
-            assert!(window.read_persisted(initial_persisted).is_err());
+            file.admit_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert_eq!(reads, data_reads.load(Ordering::SeqCst));
             let tiny = MemoryBudget::new(1);
             assert!(file.decode_opened_event_batch(0, &tiny, DataProjection::Full, true).await.is_err());

@@ -184,7 +184,7 @@ impl Reader<'_> {
         for (page, bounds, newest) in pages {
             check()?;
             if !rows.takes_page(bounds, newest) || !keyed.admits_points(page, &open, &self.memory).await? { continue; }
-            let (events, sorted, _charge) = keyed.event_page_with_order(page, &self.memory, rows.opening.columns, None).await?;
+            let (events, sorted, _charge) = keyed.event_page_with_order(page, &self.memory, rows.opening.columns).await?;
             self.storage.record_page_visit(|| events.arrow().get_array_memory_size());
             self.take_page(table, file, (&events, sorted, bounds), rows, charge)?;
         }

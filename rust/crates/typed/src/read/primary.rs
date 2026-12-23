@@ -248,7 +248,6 @@ pub struct PrimaryColumnarPlan<'a> {
     reverse: bool,
     after: Option<(&'a [u8], Option<i64>)>,
     project: &'a Projection,
-    resume_empty_window: bool,
     include_system_from: bool,
 }
 
@@ -279,9 +278,9 @@ impl<'a> PrimaryColumnarPlan<'a> {
             return None;
         }
         let temporal = defined.def.valid_time();
-        let (project, limit, after, order, resume_empty_window, include_system_from) = match &query.shape {
-            Shape::PrimaryRows { project, limit, after, resume_empty_window, include_system_from } => {
-                (project, *limit, after.as_ref(), None, *resume_empty_window, *include_system_from)
+        let (project, limit, after, order, include_system_from) = match &query.shape {
+            Shape::PrimaryRows { project, limit, after, include_system_from } => {
+                (project, *limit, after.as_ref(), None, *include_system_from)
             }
             Shape::Rows { project, order, limit, after } => {
                 if !primary_order(&query.predicate, order) {
@@ -290,7 +289,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
                 if destinations.is_none() && !query.predicate.families.is_empty() {
                     return None;
                 }
-                (project, *limit, after.as_ref(), Some(order.as_slice()), false, false)
+                (project, *limit, after.as_ref(), Some(order.as_slice()), false)
             }
             _ => return None,
         };
@@ -311,7 +310,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
             return None;
         }
         let ranges = ranges(query, placed, destinations, after, reverse);
-        Some(Self { defined, predicate: &query.predicate, ranges, limit, reverse, after, project, resume_empty_window, include_system_from })
+        Some(Self { defined, predicate: &query.predicate, ranges, limit, reverse, after, project, include_system_from })
     }
 
     pub fn defined(&self) -> &Defined { self.defined }
@@ -321,7 +320,6 @@ impl<'a> PrimaryColumnarPlan<'a> {
     }
     pub fn limit(&self) -> usize { self.limit }
     pub fn project(&self) -> &Projection { self.project }
-    pub fn resume_empty_window(&self) -> bool { self.resume_empty_window }
     pub fn include_system_from(&self) -> bool { self.include_system_from }
 
     pub fn admits_slice(&self, key: &[u8], place: &[u8], valid: &crate::model::ValidTime) -> bool {
@@ -377,23 +375,12 @@ impl<'a> PrimaryColumnarPlan<'a> {
         };
         let output_end = successor.unwrap_or(batch.num_rows());
         let examined_end = output_end + usize::from(successor.is_some());
-        let progress = if successor.is_none() && !more {
-            PrimaryProgress::Exhausted
+        let progress = if successor.is_some() {
+            let last = last.ok_or_else(|| unbounded("A matching successor requires a page position"))?;
+            PrimaryProgress::Successor(self.resume_keyset(batch, last)?)
         } else {
-            let cursor = match last {
-                Some(index) => Some(self.resume_keyset(batch, index)?),
-                None if self.resume_empty_window && more => {
-                    let frontier = walk.frontier()
-                        .ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
-                    Some(position_keyset(frontier.to_vec(), self.defined.def.valid_time().then_some(i64::MAX)))
-                }
-                None => None,
-            };
-            if successor.is_some() {
-                PrimaryProgress::Successor(cursor.ok_or_else(|| unbounded("A matching successor requires a page position"))?)
-            } else {
-                PrimaryProgress::end_of_window(true, cursor)?
-            }
+            let looked = walk.frontier().filter(|_| more);
+            PrimaryProgress::end_of_window(more, looked.map(|key| after_key(key, self.defined.def.valid_time())))?
         };
         Ok(PrimaryPrefix { output_end, examined_end, mask, progress })
     }
@@ -576,6 +563,9 @@ fn position_keyset(key: Vec<u8>, start: Option<i64>) -> Keyset {
     Keyset(values)
 }
 
+/// The position after every slice of `key`, for a page that ends with the last key that it looked at.
+fn after_key(key: &[u8], temporal: bool) -> Keyset { position_keyset(key.to_vec(), temporal.then_some(i64::MAX)) }
+
 /// Intersect the explicit place's bounds with conjuncts on its id.
 fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
     let mut range = seek::place_rows(place);
@@ -664,10 +654,8 @@ pub(super) async fn answer<S: SectionSource>(
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
     let temporal = defined.def.valid_time();
     let spans_places = query.predicate.spans_places();
-    let (project, limit, after, order, resume_empty_window) = match &query.shape {
-        Shape::PrimaryRows { project, limit, after, resume_empty_window, .. } => {
-            (project, *limit, after.as_ref(), None, *resume_empty_window)
-        }
+    let (project, limit, after, order) = match &query.shape {
+        Shape::PrimaryRows { project, limit, after, .. } => (project, *limit, after.as_ref(), None),
         Shape::Rows { project, order, limit, after } => {
             if order.iter().any(|key| key.column != Column::Id) {
                 return Err(unbounded("Rows needs a compatible ordered index for this order"));
@@ -678,7 +666,7 @@ pub(super) async fn answer<S: SectionSource>(
             if super::query_unit(query).is_some() {
                 return Err(unbounded("A bounded unit lookup requires UnitRows"));
             }
-            (project, *limit, after.as_ref(), Some(order.as_slice()), false)
+            (project, *limit, after.as_ref(), Some(order.as_slice()))
         }
         _ => return Err(crate::query::other_shape()),
     };
@@ -785,21 +773,19 @@ pub(super) async fn answer<S: SectionSource>(
         }
         page.push((project.apply(row.into_owned()), origin));
     }
-    let last = match (resume_empty_window, more_keys, last) {
-        (true, true, None) => {
-            let frontier = walk.frontier()
-                .ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
-            let cursor = position_keyset(frontier.to_vec(), temporal.then_some(i64::MAX));
-            if let Some(cap) = max_page_bytes {
-                let cursor_bytes = crate::query::checked_keyset_bytes(&cursor)
-                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                if cursor_bytes > cap {
-                    return Err(crate::errors::read_page_bytes_exceeded(cap));
-                }
+    let last = if more_keys {
+        let looked = after_key(walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, temporal);
+        match max_page_bytes {
+            Some(cap) if crate::query::checked_keyset_bytes(&looked)
+                .and_then(|bytes| bytes.checked_add(kept_page_bytes)).is_none_or(|total| total > cap) =>
+            {
+                // The last row was admitted with its own cursor.
+                Some(last.ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?)
             }
-            Some(cursor)
+            _ => Some(looked),
         }
-        (_, _, last) => last,
+    } else {
+        None
     };
     let progress = PrimaryProgress::end_of_window(more_keys, last)?;
     let (answer, erasure) = progress.project(page, erasure);
@@ -808,7 +794,9 @@ pub(super) async fn answer<S: SectionSource>(
 
 enum PrimaryProgress {
     Exhausted,
+    /// A row matches after the page. The cursor names the page's last row.
     Successor(Keyset),
+    /// Keys are left that the page did not look at. The cursor names the last key that it did, a row of the page or not.
     Partial(Keyset),
 }
 
@@ -817,7 +805,7 @@ impl PrimaryProgress {
         match (key_walk::window_end(more_keys, last.is_some()), last) {
             (WindowEnd::Exhausted, _) => Ok(Self::Exhausted),
             (WindowEnd::Partial, Some(last)) => Ok(Self::Partial(last)),
-            _ => Err(unbounded("A primary row page cannot certify an empty matching prefix within its work allowance")),
+            _ => Err(unbounded("A page that leaves keys has to name the last one that it looked at")),
         }
     }
 
@@ -986,7 +974,6 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
             project: Projection::Columns(BTreeSet::new()),
             limit: 1,
             after: None,
-            resume_empty_window: false,
             include_system_from: false,
         },
         staged: Default::default(), section_after: None,
@@ -1003,25 +990,22 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     assert!(query.check_row_page(&def, Some(&cursor)).is_ok());
     assert!(query.check_row_page(&def, Some(&position_keyset(row_key(b"p", b"b"), None))).is_err());
     let partial = plan.prefix(&batch.slice(0, 2), walk_for(&plan)).unwrap();
-    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(cursor.clone()), None));
-    assert!(plan.prefix(&batch.slice(0, 0), walk_for(&plan)).is_err());
+    let looked = position_keyset(row_key(b"p", b"b"), Some(i64::MAX));
+    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(looked.clone()), None));
+    let empty = plan.prefix(&batch.slice(0, 0), walk_for(&plan)).unwrap();
+    assert_eq!(empty.finish(Some(AnswerErasure::default())), (Some(looked.clone()), None));
 
     let mut resume_query = query.clone();
     resume_query.shape = Shape::PrimaryRows {
         project: Projection::Columns(BTreeSet::new()),
         limit: 1,
         after: None,
-        resume_empty_window: true,
         include_system_from: true,
     };
     let resume_plan = PrimaryColumnarPlan::try_new(&resume_query, &defined, false, None).unwrap();
-    assert!(resume_plan.resume_empty_window());
     assert!(resume_plan.include_system_from());
-    let empty_window = resume_plan.prefix(&batch.slice(0, 0), walk_for(&resume_plan)).unwrap();
-    let expected_frontier = position_keyset(row_key(b"p", b"b"), Some(i64::MAX));
-    assert_eq!(empty_window.finish(Some(AnswerErasure::default())), (Some(expected_frontier.clone()), None));
     let all_filtered = resume_plan.prefix(&batch.slice(0, 1), walk_for(&resume_plan)).unwrap();
-    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())), (Some(expected_frontier), None));
+    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())), (Some(looked), None));
     let sf_schema = arrow_read_schema_with_system_from(&def);
     assert_eq!(sf_schema.fields().last().unwrap().name(), ARROW_SYSTEM_FROM);
     assert!(sf_schema.fields().last().unwrap().is_nullable());

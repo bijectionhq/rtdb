@@ -303,12 +303,17 @@ Every nominated identity counts against the window, including one with no surviv
 Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages via IID bounds and authenticated per-leaf membership blocks, and resolve directly from history pages newest-first across runs without decoding a nomination pass.
 A read at an older cut leaves out each page whose oldest system time is after the cut, and examines no live header that the cut does not admit, so the versions written since cost it nothing of its allowance.
 Live nominations, retained history versions, and examined live history headers each have a limit of the page size plus one default trie block.
-Before decoding a new persisted block body the reader charges its Arrow row count to a separate persisted-block allowance scaled to the page limit and clamped across IID-partitioned leaf blocks, returning `rtdb.read/row-page-unbounded` if a layout or history exceeds either allowance.
+The rows of each persisted block read count toward a separate allowance, scaled to the page limit and clamped across IID-partitioned leaf blocks.
+A window whose allowance is spent ends after a key that it gave out, and does not refuse.
+If it gave none it reads on until one settles, with a bounded number of waiting keys: it gives up the last ones, and the next window finds them again.
+That can take one pass over the blocks of the range, so the read cooperates with its deadline between blocks.
 `typed.primary-rows` opts into `Query.primary_rows`, which uses the same evaluator for embedded and hosted reads.
 It reads explicit places in storage-key order or considers the table's entire key interval as one range.
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
-The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses, unless `PrimaryRows.resume_empty_window` (`typed.primary-rows-empty-window`) opts into resuming from the settled frontier key (with `i64::MAX` as the valid start on valid-time tables) as a partial empty page with no answer witness.
+The evaluator considers at most the requested number of identities and one lookahead.
+A page that ends early resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables, and has no answer witness (`typed.rows-end-early`).
+It can be empty, so an empty page with a cursor means go on, and only an answer without a cursor is the last one.
 `PrimaryRows.include_system_from` (`typed.primary-rows-system-from`) appends `_system_from` (`Timestamp(Microsecond, "UTC")`, nullable and null for staged rows) after `_origin_database` in the answered Arrow IPC stream and carries no recorded answer witness.
 Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.
 

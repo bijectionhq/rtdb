@@ -3502,7 +3502,7 @@ mod tests {
                 valid: rtdb_typed::filter::ValidSelect::All,
                 filter: None,
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };
@@ -3744,7 +3744,7 @@ mod tests {
                     value: TV::Id(b"k2".to_vec()),
                 }),
             },
-            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false },
             staged: Default::default(),
             section_after: None,
         };
