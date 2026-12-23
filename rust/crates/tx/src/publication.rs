@@ -31,6 +31,8 @@ impl PublicationId {
 mod address;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gathered;
+mod stored_body;
+pub use stored_body::StoredPartBody;
 pub use address::{PartCell, PartKey, directory_end, parse_entry};
 
 impl PartCell {

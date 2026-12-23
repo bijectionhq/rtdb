@@ -272,7 +272,7 @@ impl WriterCore {
         let mut salt = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
         let mut prepared = if staged_units.is_empty() {
-            crate::publication::PreparedStagePart::new(part, salt)
+            crate::publication::PreparedStagePart::new(part, salt)?
         } else {
             let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
             let mark = lineage.newest(*self.options.database.as_bytes());

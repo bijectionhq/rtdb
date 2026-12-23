@@ -2019,7 +2019,7 @@ class WriterShellTests(ShellCase):
         mail = "rust/crates/shard/src/multi/home/staging_mail.rs"
         self.check_rejected_replacements(
             shell, "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)",
-            "if let Some(previous) = previous.filter(|part| part.commits(&encoded)) {", ("if let Some(previous) = previous {",))
+            "if let Some(previous) = previous.filter(|part| part.commits(body.bytes())) {", ("if let Some(previous) = previous {",))
 
     def test_home_stage_lease_admits_renews_and_lapses_at_ordered_time(self):
         shell = "stage-leases"

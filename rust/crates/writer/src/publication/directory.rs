@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
-use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
+use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
@@ -31,7 +31,7 @@ pub struct StagedPart {
 
 /// A part with the guard checks obtained by the writer before allocation.
 pub struct PreparedStagePart {
-    pub(crate) body: Part,
+    body: StoredPartBody,
     /// What a new leaf commits to its body under. A retry of the same body keeps the held leaf and its salt.
     salt: [u8; 32],
     pub(crate) unchanged_prefix: Option<StagedUnchangedPrefix>,
@@ -40,13 +40,15 @@ pub struct PreparedStagePart {
 
 #[cfg(test)]
 impl From<Part> for PreparedStagePart {
-    fn from(body: Part) -> Self { Self::new(body, [6; 32]) }
+    fn from(body: Part) -> Self { Self::new(body, [6; 32]).expect("a stored body") }
 }
 
 impl PreparedStagePart {
     /// `salt` is drawn at random for this call and never derived from the part, whose erased body it hides.
-    pub fn new(body: Part, salt: [u8; 32]) -> Self {
-        Self { body, salt, unchanged_prefix: None, decision_fold_set: None }
+    /// Refuses a part that its stored bytes would not answer.
+    pub fn new(body: Part, salt: [u8; 32]) -> Result<Self> {
+        let body = StoredPartBody::seal(body).map_err(|_| invalid("The bytes of a staged part do not answer the part"))?;
+        Ok(Self { body, salt, unchanged_prefix: None, decision_fold_set: None })
     }
 
     /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
@@ -54,7 +56,7 @@ impl PreparedStagePart {
         body: Part, salt: [u8; 32], closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
     ) -> Result<Self> {
         let decision_fold_set = StagedFoldSet::capture(closures, database_mark, lineage)?;
-        Ok(Self { decision_fold_set: Some(decision_fold_set), ..Self::new(body, salt) })
+        Ok(Self { decision_fold_set: Some(decision_fold_set), ..Self::new(body, salt)? })
     }
 }
 
@@ -103,7 +105,6 @@ impl<'a> Directory<'a> {
             return Err(invalid("A stage part name is outside its bounds"));
         }
         let mut parts = self.entries(root, id).await?;
-        let encoded = body.encode();
         let previous = parts.get(&address);
         use rtdb_tx::publication::StageLease;
         let lease = match body.stage_lease() {
@@ -115,7 +116,7 @@ impl<'a> Directory<'a> {
         {
             return Err(moved(PublicationMoveCause::Lease));
         }
-        if let Some(previous) = previous.filter(|part| part.commits(&encoded)) {
+        if let Some(previous) = previous.filter(|part| part.commits(body.bytes())) {
             let staged = StagedPart { part: previous.digest, manifest: manifest(&parts) };
             let Some((until, _)) = lease.filter(|(until, _)| previous.lease_until.is_none_or(|held| *until > held)) else {
                 return Ok((staged, None));
@@ -138,13 +139,13 @@ impl<'a> Directory<'a> {
             Some(part) => stored_charge(&address, &key, part).ok_or_else(exhausted)?,
             None => 0,
         };
-        let body_bytes = encoded.len() as u64;
+        let body_bytes = body.bytes().len() as u64;
         let extensions = StagingPartRef::charge_extensions(
             body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), lease.is_some(),
         ).ok_or_else(exhausted)?;
         let charge = part_charge(&address, &key, body_bytes, units.len(), extensions).ok_or_else(exhausted)?;
         let next_charge = revise(root.charged_bytes(), old_charge, charge, limit).map_err(stock_refusal)?;
-        let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, salt, units).await?;
+        let mut part = StagingPartRef::store_body(self.pages, self.memory, body.bytes(), salt, units).await?;
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
         part.lease_until = lease.map(|(until, _)| until);
@@ -898,9 +899,9 @@ mod tests {
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
         // A retry draws its own salt and still finds the held part. The same body staged anew commits to other digests.
-        let redrawn = PreparedStagePart::new(body(5), [7; 32]);
+        let redrawn = PreparedStagePart::new(body(5), [7; 32]).unwrap();
         assert_eq!(directory.stage(&held, &id, key.clone(), None, redrawn, 0).await.unwrap(), (first, None));
-        let anew = PreparedStagePart::new(body(5), [7; 32]);
+        let anew = PreparedStagePart::new(body(5), [7; 32]).unwrap();
         let (anew, _) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, anew, limit).await.unwrap();
         assert!(anew.part != first.part && anew.manifest != first.manifest);
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
