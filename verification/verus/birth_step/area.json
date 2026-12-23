@@ -1,0 +1,51 @@
+{
+  "summary": "Whose lineage manifest admits a birth and where the child begins. A birth root that names a database before its own is always admitted by it, and the successor of a lost fork by the lost one.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::birth_step::Birth::of": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+    "proof::birth_step::Birth::parent": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+    "proof::birth_step::Birth::begins": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+    "proof::laws::a_named_predecessor_admits_the_birth": "verification/verus/birth_step/laws.rs"
+  },
+  "controls": {
+    "the_successor_of_a_lost_fork_joins_its_parent": {
+      "defect": "The successor of a lost fork is recorded as a fork of the parent, so the lost database never names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "            Named::Selected { lost: Some(lost), fork, .. } => Self::Successor { lost, begins: Begins::Selected(fork) },\n            Named::Selected { parent, lost: None, fork } =>",
+          "replace": "            Named::Selected { parent, lost: _, fork } =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_is_a_founder": {
+      "defect": "The successor of a lost empty database is born without an admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Named::Stated { lost: Some(lost), at } => Self::Successor { lost, begins: Begins::At(at) }",
+          "replace": "Named::Stated { lost: Some(_), .. } => Self::Founder"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

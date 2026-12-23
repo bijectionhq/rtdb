@@ -1370,7 +1370,7 @@ class HistoryShellTests(ShellCase):
              "let registered = retained::RegisteredRetainedRoot::require_published(store, fork.parent",
              "let registered = retained::RegisteredRetainedRoot::require(store, fork.parent"),
             ("registering a new fork birth checks its source before writing references",
-             "Some(registered_fork_version(store, cold, fork).await?)", "Some(Version(fork.at))"),
+             "Begins::Selected(fork) => registered_fork_version(store, cold, fork).await?", "Begins::Selected(fork) => Version(fork.at)"),
             ("unflushed loss checks the registered prior birth before pinning another edge",
              "            registered_inherited_loss(store, lost, fork, &cold.basis).await?;\n", ""),
             ("K11 reads the root registry before the pins and includes registered birth catalogs",

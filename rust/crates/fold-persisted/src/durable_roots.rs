@@ -26,6 +26,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
+mod birth_step;
 mod fork_catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod object_frame;
@@ -38,6 +39,7 @@ pub mod staged_selection;
 
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
+use birth_step::{Begins, Birth, Named};
 use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_choice::{Found, RootSearch, Standing};
@@ -1819,24 +1821,19 @@ pub async fn put_birth_root(
 ) -> Result<()> {
     let root = cold.decode()?;
     let (object, bytes) = cold.named_object(child, None)?;
-    let parent = root.lost().or(match &root { ColdRoot::Fork(fork) => Some(fork.parent), _ => None });
+    let birth = birth_of(&root)?;
+    let parent = birth.parent();
     require_birth_open(store, child, parent).await?;
     let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
-    let source = match &root {
+    if !settled && matches!(root, ColdRoot::Imported(_)) { require_birth_source(store, child, &root, &cold.basis).await?; }
+    let version = match birth.begins() {
+        Begins::At(version) => version,
         // The birth object is published only after the selected version is written to the child's manifest.
-        ColdRoot::Fork(_) if settled => Some(rtdb_lineage::lineage::lineage(store, child).await?.born_of
-            .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered)?),
-        ColdRoot::Fork(fork) => Some(registered_fork_version(store, cold, fork).await?),
-        ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
-        ColdRoot::Imported(imported) => {
-            if !settled { require_birth_source(store, child, &root, &cold.basis).await?; }
-            imported.lost.map(|_| imported.birth_version())
-        }
-        ColdRoot::Root(_) => return Err(Anomaly::from_code(
-            crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
-        )),
+        Begins::Selected(_) if settled => rtdb_lineage::lineage::lineage(store, child).await?.born_of
+            .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered)?,
+        Begins::Selected(fork) => registered_fork_version(store, cold, fork).await?,
     };
-    if !settled && let (Some(parent), Some(version)) = (parent, source)
+    if !settled && let Some(parent) = parent
         && !rtdb_lineage::lineage::has_child(store, parent, child).await?
     {
         rtdb_lineage::lineage::require_fork_cut(store, parent, version.0).await?;
@@ -1857,15 +1854,14 @@ pub async fn put_birth_root(
         }
     }
     // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
-    let admitted = match (source, root.lost(), &root) {
-        (Some(version), Some(lost), _) => {
+    let admitted = match birth {
+        Birth::Founder => Ok(()),
+        Birth::Successor { lost, .. } => {
             rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await
         }
-        (Some(version), None, ColdRoot::Fork(fork)) => {
-            let birth = fork.manifest_birth(version);
-            rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await
+        Birth::Fork { parent, fork } => {
+            rtdb_lineage::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi).await
         }
-        _ => Ok(()),
     };
     if let Err(error) = admitted {
         // If `child` was refused or admitted under another parent while this attempt held a reference under `owner`,
@@ -1889,6 +1885,19 @@ pub async fn put_birth_root(
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.
     Ok(())
+}
+
+/// How the birth on `root` joins the lineage. A root that a database cut after its birth is refused.
+fn birth_of(root: &ColdRoot) -> Result<Birth<Uuid, &ForkRoot>> {
+    let named = match root {
+        ColdRoot::Empty { lost, .. } => Named::Stated { lost: *lost, at: Version(0) },
+        ColdRoot::Imported(imported) => Named::Stated { lost: imported.lost, at: imported.birth_version() },
+        ColdRoot::Fork(fork) => Named::Selected { parent: fork.parent, lost: root.lost(), fork },
+        ColdRoot::Root(_) => return Err(Anomaly::from_code(
+            crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
+        )),
+    };
+    Ok(Birth::of(named))
 }
 
 /// [`rtdb_lineage::lineage::require_birth_open`], which also takes back what an attempt wrote after `child` was disposed.
