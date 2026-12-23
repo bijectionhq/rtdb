@@ -16,9 +16,9 @@
     "paths": ["rust/crates/erase-ledger/src/erase_ledger.rs"],
     "require": {
       "the exact winner skips only proposal discovery": "(?s)fn scope_to_seal[(].*?if written_entry[(]&self[.]store, &self[.]domain, self[.]database, position[)][.]await[?][.]is_some[(][)]\\s*[|][|] self[.]store[.]restore_from_recovery[(]&entry_key[(]&self[.]domain, self[.]database, position[)][?][)][.]await[?]\\s*[{]\\s*return Ok[(]None[)];\\s*[}]\\s*let descendants = rtdb_lineage::lineage::descendants[(]&self[.]store, self[.]database[)][.]await[?];.*?std::iter::once[(]self[.]database[)][.]chain[(]descendants[)][.]collect",
-      "unit descendants need more than a watermark": "(?s)fn discharged_by[(].*?self[.]scope[.]iter[(][)][.]all.*?settlement[.]members[.]get.*?CoveredThrough.*?!family [|][|] [*]db == issuer",
+      "unit descendants need more than a watermark": "(?s)fn discharged_by[(].*?self[.]scope[.]iter[(][)][.]map.*?issuer: [*]db == issuer.*?settlement[.]members[.]get.*?CoveredThrough[(]_[)] => finished::Evidence::Covered.*?finished::is_discharged[(]finished::needs_claims[(]self[.]units[.]len[(][)], self[.]resolves[.]len[(][)][)], &members[)]",
       "the create-only entry freezes the sealing mount": "recovery_bucket: sealing[.]recovery_bucket[(][)][.]map[(]str::to_owned[)]",
-      "a positive sweep still requires its sibling after base loss": "(?s)fn puncture_logged[(].*?ObjectRead::Fresh.*?&& swept == 0.*?present[(]store, ObjectKey::new[(]format![(].*?database[.]0[.]simple"
+      "a positive sweep still requires its sibling after base loss": "(?s)fn puncture_logged[(].*?ObjectRead::Fresh.*?if !finished::owes_a_log_record[(]present[(].*?, swept[)] [{] return Ok[(]true[)]; [}].*?present[(]store, ObjectKey::new[(]format![(].*?database[.]0[.]simple"
     }
   },
   {

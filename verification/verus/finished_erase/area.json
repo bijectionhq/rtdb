@@ -1,0 +1,183 @@
+{
+  "summary": "By which answers of the ledger an erase counts as finished. A position is remembered as settled only if every erase of the log at or below it has its receipt, and a ledger whose mark is below the position that is asked for says nothing. The deadline that is answered is the earliest one owed. A scope is discharged only if evidence shows of each database that neither its files nor what it staged holds an erased row. A log owes its record of a puncture if either trace of one stands.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/erase-ledger/src/purge_archive.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/erasure/src/settlement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::finished::reached": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::earliest": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::settled_below": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::all_settled": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::settled_through": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::is_done": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::through": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::needs_claims": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::is_discharged": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::owes_a_log_record": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::laws::nothing_is_unsettled_below": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::what_is_remembered_settled": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::an_owed_erase_is_answered": "verification/verus/finished_erase/laws.rs",
+    "proof::laws::a_receipt_waits_for_every_database": "verification/verus/finished_erase/laws.rs"
+  },
+  "controls": {
+    "a_short_ledger_settles_everything": {
+      "defect": "A ledger that was lost, or whose newest entry is not published, says that every erase settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    if !entered { return Through::NotEntered; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_open_erase_counts_as_settled": {
+      "defect": "The position of an owed erase is remembered as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if first == 0 { 0 } else { first - 1 }",
+          "replace": "first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_deadline_is_answered": {
+      "defect": "A later deadline hides one that is due first.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if due < least { due } else { least }",
+          "replace": "if due < least { least } else { due }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "through",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_open_erase_is_forgotten": {
+      "defect": "An older erase that is owed counts as settled once a later one is met.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if erase.at < first { erase.at } else { first }",
+          "replace": "erase.at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "through",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "coverage_discharges_a_descendant": {
+      "defect": "A receipt of an erase by unit is published while a descendant still stages an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "        let done = match member.evidence {\n            None => false,\n            Some(Evidence::Covered) => !claims || member.issuer,\n",
+          "replace": "        let done = match member.evidence {\n            None => false,\n            Some(Evidence::Covered) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "is_discharged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_member_without_evidence_is_passed": {
+      "defect": "A database that no pass reached does not hold the receipt back.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "        let done = match member.evidence {\n            None => false,\n",
+          "replace": "        let done = match member.evidence {\n            None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "is_discharged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_empty_scope_is_discharged": {
+      "defect": "An entry that names no database is purged at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    n > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "is_discharged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_by_unit_needs_no_claims": {
+      "defect": "Coverage of the files is taken for a clear staging.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    units > 0 && resolves == 0\n",
+          "replace": "    units > 0 && resolves > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "needs_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_alone_owes_a_record": {
+      "defect": "The receipt of an erase that punctured is dated without the record in the log, because the marker was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    marked || swept > 0\n",
+          "replace": "    marked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "owes_a_log_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::retirement;
+use super::{finished, retirement};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -240,12 +240,15 @@ impl Entry {
     /// Coverage alone does not establish that the member's staging was clear.
     pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed::purge::DurableSettlement) -> bool {
         use rtdb_typed::purge::MemberDischarge;
-        let family = !self.units.is_empty() && self.resolves.is_empty();
-        self.scope.iter().all(|db| match settlement.members.get(&rtdb_value::coord::DatabaseId(*db)) {
-            None => false,
-            Some(MemberDischarge::CoveredThrough(_)) => !family || *db == issuer,
-            Some(MemberDischarge::RewrittenAt(_) | MemberDischarge::ClearAt(_) | MemberDischarge::Disposed { .. }) => true,
-        })
+        let members: Vec<finished::Member> = self.scope.iter().map(|db| finished::Member {
+            issuer: *db == issuer,
+            evidence: settlement.members.get(&rtdb_value::coord::DatabaseId(*db)).map(|discharge| match discharge {
+                MemberDischarge::CoveredThrough(_) => finished::Evidence::Covered,
+                MemberDischarge::RewrittenAt(_) | MemberDischarge::ClearAt(_) => finished::Evidence::Claimed,
+                MemberDischarge::Disposed { .. } => finished::Evidence::Disposed,
+            }),
+        }).collect();
+        finished::is_discharged(finished::needs_claims(self.units.len(), self.resolves.len()), &members)
     }
 
     pub fn scope(&self) -> Vec<Uuid> {
@@ -312,6 +315,18 @@ pub struct MaskingMarks {
     settled: Arc<std::sync::Mutex<BTreeMap<Uuid, u64>>>,
 }
 
+/// What a ledger says of the erases of its database through one position ([`MaskingMarks::earliest_unsettled`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsettled {
+    /// Each of them settled.
+    Nothing,
+    /// The earliest legal deadline of those that did not settle.
+    Due(Timestamp),
+    /// The ledger accounts for no erase at the position. Its entry is not published yet, or it was lost, or the erase is of
+    /// another ledger.
+    NotEntered,
+}
+
 impl MaskingMarks {
     pub fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
         Self { registers, domain, clock, held: Arc::default(), settled: Arc::default() }
@@ -361,8 +376,13 @@ impl MaskingMarks {
     }
 
     /// The positions a purge may act on and whether a prepared suffix still needs publication.
-    /// Take the mark before listing, so a concurrent preparation cannot become a purge target.
     pub async fn purge_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
+        self.accounted_positions(store, issuer).await.map(|(_, positions, prepared)| (positions, prepared))
+    }
+
+    /// [`Self::purge_positions`] with the newest erase that the ledger accounts for: each erase of the log through there is
+    /// listed or retired. Take the mark before listing, so a concurrent preparation cannot become a purge target.
+    async fn accounted_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Option<u64>, Vec<u64>, bool)> {
         if rtdb_effects::buggify!("erase_ledger.purge.yield_before_scan", 120_000) {
             rtdb_effects::yield_now().await;
         }
@@ -372,31 +392,33 @@ impl MaskingMarks {
         let count = positions.len();
         let positions = committed_prefix(positions, issuer, mark, retired)?;
         let prepared = positions.len() < count;
-        Ok((positions, prepared))
+        Ok((mark.erase, positions, prepared))
     }
 
-    /// The earliest legal deadline of `issuer`'s erases through `through` that have not settled: the entry stands and no receipt
-    /// of it is published. `None` where each of them settled. A later erase can be due first, because a deadline runs from the
-    /// request, so each of them is asked.
-    pub async fn earliest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Option<Timestamp>> {
+    /// Which of `issuer`'s erases through `through` have not settled: the entry stands and no receipt of it is published. A
+    /// later erase can be due first, because a deadline runs from the request, so each of them is asked.
+    pub async fn earliest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Unsettled> {
         let known = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&issuer).copied().unwrap_or(0);
-        if through.0 <= known { return Ok(None); }
+        if through.0 <= known { return Ok(Unsettled::Nothing); }
         let archive = self.purge_archive(store);
-        let (positions, _) = self.purge_positions(store, issuer).await?;
-        let (mut settled, mut owed) = (known, None::<Timestamp>);
-        for position in positions.into_iter().filter(|&at| known < at && at <= through.0) {
-            if archive.read(issuer, position).await?.is_none() {
-                let due = entry(store, &self.domain, issuer, position).await?.erase_by;
-                owed = Some(owed.map_or(due, |earlier| earlier.min(due)));
-            } else if owed.is_none() {
-                settled = position;
-            }
+        let (mark, positions, _) = self.accounted_positions(store, issuer).await?;
+        let mut listed = Vec::new();
+        for at in positions.into_iter().filter(|&at| known < at && at <= through.0) {
+            let owes = match archive.read(issuer, at).await? {
+                Some(_) => None,
+                None => Some(entry(store, &self.domain, issuer, at).await?.erase_by.0),
+            };
+            listed.push(finished::Listed { at, owes });
         }
-        if owed.is_none() { settled = through.0; }
+        let (settled, unsettled) = match finished::through(through.0, mark, &listed) {
+            finished::Through::Settled => (through.0, Unsettled::Nothing),
+            finished::Through::Owed { due, settled } => (settled, Unsettled::Due(Timestamp(due))),
+            finished::Through::NotEntered => return Ok(Unsettled::NotEntered),
+        };
         let mut held = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let held = held.entry(issuer).or_default();
         *held = settled.max(*held);
-        Ok(owed)
+        Ok(unsettled)
     }
 
     /// Admits the entry of `db`'s erase at `position`, which follows the one at `after`, and gives `db` a mark at no position
@@ -581,7 +603,7 @@ pub async fn puncture_logged(
         }
     }
     let base = format!("{}/{position:016x}", punctured_prefix(domain, issuer));
-    if !present(store, ObjectKey::new(base.clone())?).await? && swept == 0 { return Ok(true); }
+    if !finished::owes_a_log_record(present(store, ObjectKey::new(base.clone())?).await?, swept) { return Ok(true); }
     present(store, ObjectKey::new(format!("{base}/{}", database.0.simple()))?).await
 }
 
@@ -2038,20 +2060,39 @@ mod tests {
             after = Some(position);
         }
         let owed = async |through| marks.earliest_unsettled(store.as_ref(), issuer, Version(through)).await.unwrap();
-        assert_eq!(owed(7).await, None);
-        assert_eq!(owed(8).await, Some(Timestamp(200)));
-        assert_eq!(owed(9).await, Some(Timestamp(150)), "the later erase was asked for earlier");
+        assert_eq!(owed(7).await, Unsettled::Nothing);
+        assert_eq!(owed(8).await, Unsettled::Due(Timestamp(200)));
+        assert_eq!(owed(9).await, Unsettled::Due(Timestamp(150)), "the later erase was asked for earlier");
 
         let archive = marks.purge_archive(store.as_ref());
         archive.prepare(issuer, 8, &entry(issuer), receipt(issuer, 8)).await.unwrap();
-        assert_eq!(owed(8).await, Some(Timestamp(200)), "a proposal settles nothing");
+        assert_eq!(owed(8).await, Unsettled::Due(Timestamp(200)), "a proposal settles nothing");
         archive.publish(issuer, 8, &entry(issuer)).await.unwrap().unwrap();
-        assert_eq!(owed(8).await, None);
-        assert_eq!(owed(9).await, Some(Timestamp(150)));
-        assert_eq!(owed(12).await, Some(Timestamp(120)));
+        assert_eq!(owed(8).await, Unsettled::Nothing);
+        assert_eq!(owed(9).await, Unsettled::Due(Timestamp(150)));
+        assert_eq!(owed(12).await, Unsettled::Due(Timestamp(120)));
         archive.prepare(issuer, 12, &entry(issuer), receipt(issuer, 12)).await.unwrap();
         archive.publish(issuer, 12, &entry(issuer)).await.unwrap().unwrap();
-        assert_eq!(owed(12).await, Some(Timestamp(150)), "a settled erase does not hide an older one");
+        assert_eq!(owed(12).await, Unsettled::Due(Timestamp(150)), "a settled erase does not hide an older one");
+    }
+
+    #[tokio::test]
+    async fn an_erase_whose_entry_is_not_published_is_not_remembered_as_settled() {
+        use crate::purge_archive::tests::entry;
+
+        let store = rtdb_unit_store::memory::writer();
+        let (issuer, registers) = (Uuid::from_u128(118), Registers::in_memory());
+        let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let register = MaskingMarkRegisters::new(registers.objects());
+        let owed = async || marks.earliest_unsettled(store.as_ref(), issuer, Version(8)).await.unwrap();
+        assert_eq!(owed().await, Unsettled::NotEntered, "a ledger that reads as empty settles nothing");
+        register.open_masking_mark("test", Db(issuer)).await.unwrap();
+        let mut bytes = ENTRY.to_vec();
+        ciborium::into_writer(&Entry { number: 1, erase_by: Timestamp(200), ..entry(issuer) }, &mut bytes).unwrap();
+        put_unit(store.as_ref(), entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
+        assert_eq!(owed().await, Unsettled::NotEntered, "the mark has not reached the entry");
+        register.advance_masking_mark("test", Db(issuer), 8, None, 1).await.unwrap();
+        assert_eq!(owed().await, Unsettled::Due(Timestamp(200)));
     }
 
     #[tokio::test]

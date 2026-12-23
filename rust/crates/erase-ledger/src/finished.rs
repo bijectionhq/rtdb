@@ -1,0 +1,220 @@
+//! By which answers of the ledger an erase counts as finished: every erase through a position has its receipt, every database
+//! of its scope is discharged, and no log owes a record of a puncture.
+//!
+//! Verus area `finished_erase`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// An erase that the ledger lists. `owes` is its legal deadline while no receipt of it is published.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Listed {
+    pub at: u64,
+    pub owes: Option<i64>,
+}
+
+/// What a ledger says of the erases through one position.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Through {
+    /// Each of them settled.
+    Settled,
+    /// `due` is the earliest deadline of those that did not settle. Each one through `settled` did.
+    Owed { due: i64, settled: u64 },
+    /// The mark is below the position, so the ledger may lack an erase through there.
+    NotEntered,
+}
+
+/// The kind of evidence that a member database is done with an erase.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Evidence {
+    /// Its files are audited through the erase.
+    Covered,
+    /// A pass claimed it, and rewrote it or found it clear, what it staged included.
+    Claimed,
+    Disposed,
+}
+
+/// One database of the scope of an erase.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Member {
+    pub issuer: bool,
+    pub evidence: Option<Evidence>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn reached(mark: Option<u64>, asked: u64) -> bool {
+    match mark { Some(mark) => asked <= mark, None => false }
+}
+
+/// `due` is a deadline of the first `n` erases that is still owed, and none of them is due earlier.
+pub open spec fn earliest(listed: Seq<Listed>, n: int, due: i64) -> bool {
+    &&& exists|i: int| 0 <= i < n && (#[trigger] listed[i]).owes == Some(due)
+    &&& forall|i: int| 0 <= i < n ==> match (#[trigger] listed[i]).owes { Some(other) => due <= other, None => true }
+}
+
+/// None of the first `n` erases that stands below `first` is owed.
+pub open spec fn settled_below(listed: Seq<Listed>, n: int, first: u64) -> bool {
+    forall|i: int| 0 <= i < n && (#[trigger] listed[i]).at < first ==> listed[i].owes is None
+}
+
+/// Each of the first `n` erases settled.
+pub open spec fn all_settled(listed: Seq<Listed>, n: int) -> bool {
+    forall|i: int| 0 <= i < n ==> (#[trigger] listed[i]).owes is None
+}
+
+/// Each erase through the position settled. No erase stands at zero.
+pub open spec fn settled_through(listed: Seq<Listed>, through: u64) -> bool {
+    forall|i: int| 0 <= i < listed.len() && 0 < (#[trigger] listed[i]).at <= through ==> listed[i].owes is None
+}
+
+pub open spec fn is_done(claims: bool, member: Member) -> bool {
+    match member.evidence {
+        None => false,
+        Some(Evidence::Covered) => !claims || member.issuer,
+        Some(Evidence::Claimed) => true,
+        Some(Evidence::Disposed) => true,
+    }
+}
+
+}
+
+/// What the ledger says of the erases through `asked`. `mark` is the newest erase that it accounts for, and `listed` holds each
+/// one through `asked` of which it is not known yet that it settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Through::Settled => reached(mark, asked) && all_settled(listed@, listed@.len() as int),
+        Through::Owed { due, settled } => reached(mark, asked) && earliest(listed@, listed@.len() as int, due)
+            && settled <= asked && settled_through(listed@, settled),
+        Through::NotEntered => !reached(mark, asked),
+    },
+))]
+pub fn through(asked: u64, mark: Option<u64>, listed: &[Listed]) -> Through {
+    let entered = match mark { Some(mark) => asked <= mark, None => false };
+    if !entered { return Through::NotEntered; }
+    let mut owed: Option<(i64, u64)> = None;
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            n <= listed@.len(),
+            match owed {
+                None => all_settled(listed@, n as int),
+                Some((due, first)) => earliest(listed@, n as int, due) && settled_below(listed@, n as int, first),
+            },
+        decreases listed@.len() - n,
+    ))]
+    while n < listed.len() {
+        let erase = listed[n];
+        if let Some(due) = erase.owes {
+            owed = match owed {
+                None => Some((due, erase.at)),
+                Some((least, first)) => Some((
+                    if due < least { due } else { least },
+                    if erase.at < first { erase.at } else { first },
+                )),
+            };
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(listed@[n as int] == erase); }
+        n += 1;
+    }
+    match owed {
+        None => Through::Settled,
+        Some((due, first)) => {
+            let below = if first == 0 { 0 } else { first - 1 };
+            Through::Owed { due, settled: if below < asked { below } else { asked } }
+        }
+    }
+}
+
+/// Whether a descendant needs its own claim. An erase that closes `units` can have left rows that a descendant staged, and
+/// coverage speaks of files alone. An entry that `resolves` another member's erase is not one of a family.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (units > 0 && resolves == 0)))]
+pub fn needs_claims(units: usize, resolves: usize) -> bool {
+    units > 0 && resolves == 0
+}
+
+/// Whether every database of a scope is done with its erase. A scope names one at least.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (members@.len() > 0 && forall|i: int| 0 <= i < members@.len() ==> is_done(claims, #[trigger] members@[i])),
+))]
+pub fn is_discharged(claims: bool, members: &[Member]) -> bool {
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            n <= members@.len(),
+            forall|i: int| 0 <= i < n ==> is_done(claims, #[trigger] members@[i]),
+        decreases members@.len() - n,
+    ))]
+    while n < members.len() {
+        let member = members[n];
+        let done = match member.evidence {
+            None => false,
+            Some(Evidence::Covered) => !claims || member.issuer,
+            Some(Evidence::Claimed) => true,
+            Some(Evidence::Disposed) => true,
+        };
+        if !done {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!is_done(claims, members@[n as int])); }
+            return false;
+        }
+        n += 1;
+    }
+    n > 0
+}
+
+/// Whether the log of a covered database owes a record of the punctures of an erase. Either trace is enough: the marker says
+/// that a pass punctured where it stopped before it recorded its work, and the work says it where the marker is lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (marked || swept > 0)))]
+pub fn owes_a_log_record(marked: bool, swept: u64) -> bool {
+    marked || swept > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ledger_that_does_not_reach_the_erase_never_says_that_it_settled() {
+        assert_eq!(through(8, None, &[]), Through::NotEntered);
+        assert_eq!(through(8, Some(7), &[Listed { at: 7, owes: None }]), Through::NotEntered);
+        assert_eq!(through(8, Some(8), &[]), Through::Settled);
+    }
+
+    #[test]
+    fn the_earliest_deadline_is_owed_and_nothing_from_the_first_open_erase_on_counts_as_settled() {
+        let listed = |owes: [Option<i64>; 3]| [(8, owes[0]), (9, owes[1]), (12, owes[2])].map(|(at, owes)| Listed { at, owes });
+        assert_eq!(through(12, Some(12), &listed([None, None, None])), Through::Settled);
+        assert_eq!(through(12, Some(20), &listed([Some(200), Some(150), None])), Through::Owed { due: 150, settled: 7 });
+        assert_eq!(through(12, Some(12), &listed([None, Some(150), Some(200)])), Through::Owed { due: 150, settled: 8 });
+        assert_eq!(through(12, Some(12), &listed([None, None, Some(120)])), Through::Owed { due: 120, settled: 11 });
+    }
+
+    #[test]
+    fn coverage_discharges_a_descendant_only_of_an_erase_without_units() {
+        let member = |issuer, evidence| Member { issuer, evidence };
+        let covered = [member(true, Some(Evidence::Covered)), member(false, Some(Evidence::Covered))];
+        assert!(is_discharged(needs_claims(0, 0), &covered));
+        assert!(is_discharged(needs_claims(1, 1), &covered));
+        assert!(!is_discharged(needs_claims(1, 0), &covered));
+        for done in [Evidence::Claimed, Evidence::Disposed] {
+            assert!(is_discharged(true, &[member(true, Some(Evidence::Covered)), member(false, Some(done))]));
+        }
+        assert!(!is_discharged(false, &[member(true, Some(Evidence::Covered)), member(false, None)]));
+        assert!(!is_discharged(false, &[]));
+    }
+
+    #[test]
+    fn either_trace_of_a_puncture_makes_the_log_owe_its_record() {
+        assert!(!owes_a_log_record(false, 0));
+        assert!(owes_a_log_record(true, 0));
+        assert!(owes_a_log_record(false, 1));
+    }
+}

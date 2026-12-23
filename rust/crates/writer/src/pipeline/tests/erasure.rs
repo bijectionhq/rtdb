@@ -488,6 +488,13 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     cell.store.delete(&entry).await.unwrap();
     let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a damaged ledger hides no due") };
     assert!(at <= head.cut().system_time.0, "it is due at once");
+
+    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[1])).unwrap();
+    cell.store.delete(&entry).await.unwrap();
+    let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
+    rtdb_log::terminal_register::Registers::new(cell.marks_space()).objects().delete(&mark).await.unwrap();
+    let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a lost ledger hides no due") };
+    assert!(at <= head.cut().system_time.0, "a ledger that reads as empty settles nothing");
 }
 
 /// The mark and the entry of the first erase are gone. The writer cannot decide, however often it tries, and says so once.

@@ -694,6 +694,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- An entry closes at a later erase once its legal deadline passed and work that was in flight at its commit has ended (EraseInflight::MAX after the commit), whichever is later.
 -- A closed entry says nothing about the physical erasure. The due report of the issuer, and the incident for a segment that a suspended writer keeps, ask the erase ledger for the closed erases.
 -- So of the closed erases without a published receipt the earliest legal deadline stays due until that one settles, and an overdue erase never leaves the report because a later erase closed it.
+-- A ledger answers for the erases through its mark alone. Where the mark is below the last closed erase of the database's own line, the closed ones count as owed, and the writer logs it. So neither a lost ledger nor an entry that is not published yet reads as settled.
 -- Where the ledger does not answer, the closed erases count as due at once.
 -- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
 -- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.

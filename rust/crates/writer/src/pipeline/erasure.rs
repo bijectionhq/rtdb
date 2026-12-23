@@ -977,14 +977,14 @@ impl ErasureView<'_> {
     /// The earliest legal deadline of the own erases that still owe their physical erasure, `None` where none does.
     ///
     /// The head closes an erase at its deadline and forgets when that was. So the ledger is asked for the closed ones, and an
-    /// overdue one counts until its receipt is published. Where the ledger does not answer, the closed ones count as owed: the
-    /// head's time is past each of their deadlines.
+    /// overdue one counts until its receipt is published. Where the ledger does not answer, or does not know the last closed
+    /// one, the closed ones count as owed: the head's time is past each of their deadlines.
     pub(super) async fn earliest_owed_deadline(&self) -> Result<Option<Timestamp>> {
         let head = self.database.require_prefix()?.transactions.head();
         let open = head.meta.earliest_erase_by(u64::MAX);
         let options = &self.database.options;
         let (Some(closed), Some(marks)) = (head.meta.closed_own_erase(), options.masking_marks.as_ref()) else { return Ok(open) };
-        let overdue = match marks.earliest_unsettled(self.database.store.as_ref(), options.database, closed).await {
+        let overdue = match self.earliest_overdue(marks, closed).await {
             Ok(overdue) => overdue,
             Err(error) => {
                 tracing::warn!(code = %error.code, database = %options.database,
@@ -993,6 +993,23 @@ impl ErasureView<'_> {
             }
         };
         Ok(open.into_iter().chain(overdue).min())
+    }
+
+    /// The earliest legal deadline of the own erases through the closed one at `closed` that did not settle. Refuses where the
+    /// ledger does not account for that one, because its entry was lost or is not published yet.
+    async fn earliest_overdue(&self, marks: &rtdb_erase_ledger::erase_ledger::MaskingMarks, closed: Version) -> Result<Option<Timestamp>> {
+        use rtdb_erase_ledger::erase_ledger::Unsettled;
+
+        match marks.earliest_unsettled(self.database.store.as_ref(), self.database.options.database, closed).await? {
+            Unsettled::Nothing => Ok(None),
+            Unsettled::Due(due) => Ok(Some(due)),
+            Unsettled::NotEntered => match self.born_at().await? {
+                Some(born) if born < closed => Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
+                    format!("The erase ledger does not account for the closed erase at {}", closed.0))),
+                // The erase came with the image of a predecessor, whose own ledger answers for it.
+                _ => Ok(None),
+            },
+        }
     }
 
     /// Derives this database's whole [`crate::due::DueSet`] at its folded head via Pass D's pure
