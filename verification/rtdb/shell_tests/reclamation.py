@@ -1615,7 +1615,7 @@ class ReclamationShellTests(ShellCase):
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
              "parent: lineage::forked_from(store, parent).await.ok()?.map(|parent| parent.as_u128()),", "parent: None,"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
-             "let parent = lineage::fork_parent(store, branch).await.ok()??;", "let parent = lineage::forked_from(store, branch).await.ok()??;"),
+             "(None, Some(parent)) => dropped_original(store, parent, drops).await,", "(None, Some(_)) => dropped_original(store, database, drops).await,"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
              "founder: Some(lineage_secrets::lineage_of(store, parent).await.ok()?.as_u128()),", "founder: Some(parent.as_u128()),"),
             ("a branch is told the hold decision that its original was really dropped under",

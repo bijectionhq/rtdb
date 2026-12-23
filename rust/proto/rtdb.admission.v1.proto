@@ -97,9 +97,9 @@ message HoldDecision {
   // placed after the record cover the branch. A Drop of a branch that carries `none_stands` instead says nothing about
   // holds placed after it. If part of its history can never be certified, the branch then waits until its parent is dropped too,
   // over a suspension and with the same decision.
-  // The successor of a branch that was lost is dropped by the same end, and then it is `dropped_database_id`. A hold can have
-  // been placed in the successor itself, which the parent does not know. So the issuer suspends the successor too and
-  // reads its own holds before it sends the Drop.
+  // The successor of a branch that was lost is dropped by the same end, and then it is `dropped_database_id`.
+  // A branch, and what continues a lost branch, refuses holds of its own: that is a promise of the issuer, which RTDB cannot
+  // check. The issuer suspends the successor too before it sends the Drop.
   message BranchRetired {
     // The parent, which records the holds and the end of the branch. The branch is `dropped_database_id`, or was
     // continued by it after a declared loss.
