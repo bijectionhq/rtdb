@@ -18,6 +18,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementCl
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
+use crate::text_place_step::{Edit, Held, PlaceStep, Written, fits, needs_every_row, step};
 
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
@@ -63,7 +64,15 @@ pub(crate) fn needs_epoch_rows(
 
 /// Whether the counts `held` of a place are made again from every row of the table at `time`.
 fn counts_whole_table(held: Option<&PlaceEpochs>, time: i64) -> bool {
-    held.is_none_or(|held| !held.has_live_source_history() && !held.due_partitions(time).is_empty())
+    needs_every_row(sql_held(held), held.is_some_and(|held| !held.due_partitions(time).is_empty()))
+}
+
+fn sql_held(held: Option<&PlaceEpochs>) -> Held {
+    match held {
+        None => Held::Nothing,
+        Some(held) if held.has_live_source_history() => Held::Rows,
+        Some(_) => Held::Sums,
+    }
 }
 
 fn due_rows(held: &PlaceEpochs, time: i64) -> BTreeSet<Iid> {
@@ -157,37 +166,40 @@ pub(crate) fn derive_write<'a>(
             for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }
-                // A place several shards own takes this owner's deltas into its own partial: never a set, and never a recount
-                // of this owner's rows, which would count again the moved rows the giver's partial still counts (SHARD-v2
-                // R57 §3.1).
                 let located = rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, &place);
-                if shared_text_place(meta, &target.key, &place, located) {
-                    // The same-cut changes of a shared place this decision erases at join its correction (R51).
-                    if let TextPublication::Author { erases, .. } = &mut *publication
-                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
-                    {
-                        edit.changes = changes;
+                let shared = shared_text_place(meta, &target.key, &place, located);
+                let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
+                let held = sql_held(previous.as_ref());
+                // An erase corrects a place that this visibility does not count, but takes no changes there: the next write
+                // counts the rows. A typed erase takes them.
+                let joins = (shared || held == Held::Rows)
+                    && matches!(&*publication, TextPublication::Author { erases, .. } if erases.contains_key(&(target.key.clone(), place.clone())));
+                let retiring = retiring_places.contains(&(table.clone(), place.clone()))
+                    || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place));
+                let next = step(Written { held, shared, joins, retiring });
+                match next {
+                    PlaceStep::Leave => continue,
+                    PlaceStep::Partial => {
+                        meta.fold_text_partial(&target.key, &place, Version(at), &changes)?;
                         continue;
                     }
-                    meta.fold_text_partial(&target.key, &place, Version(at), &changes)?;
-                    continue;
-                }
-                let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
-                if previous.is_none() && (retiring_places.contains(&(table.clone(), place.clone()))
-                    || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)))
-                {
-                    continue;
+                    // The same-cut changes of a shared place this decision erases at join its correction (R51).
+                    PlaceStep::Join if shared => {
+                        join_erase(publication, &target.key, &place, changes);
+                        continue;
+                    }
+                    PlaceStep::Join | PlaceStep::Advance | PlaceStep::Reconcile | PlaceStep::Count => {}
                 }
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
-                work.push((place, changes, previous, due));
+                work.push((place, changes, previous, due, next));
             }
             let mut rebuilt = PlaceSourceDeltas::new();
-            if work.iter().any(|(_, _, previous, _)| counts_whole_table(previous.as_ref(), time)) {
+            if work.iter().any(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time)) {
                 let corpus = match &rows {
                     Some(corpus) => corpus,
                     None => &*rows.insert(rows_after_write(table, snapshot, histories, &events)?),
                 };
-                let due_places = work.iter().filter(|(_, _, previous, _)| counts_whole_table(previous.as_ref(), time))
+                let due_places = work.iter().filter(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time))
                     .map(|(place, ..)| place.as_slice()).collect();
                 rebuilt = rebuild_partitions(
                     target, class, corpus.values(),
@@ -195,10 +207,10 @@ pub(crate) fn derive_write<'a>(
                 )?;
             }
             let written_places: BTreeSet<_> = work.iter()
-                .filter(|(_, _, previous, _)| previous.as_ref().is_some_and(PlaceEpochs::has_live_source_history))
+                .filter(|(_, _, previous, ..)| previous.as_ref().is_some_and(PlaceEpochs::has_live_source_history))
                 .map(|(place, ..)| place.as_slice()).collect();
             // Time changes the counts of the due rows alone, so these are counted again beside the written ones.
-            let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, _)| previous.as_ref())
+            let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, ..)| previous.as_ref())
                 .filter(|previous| previous.has_live_source_history())
                 .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
             // Each one is asked for before the first refusal, so that one more round of reads brings them all.
@@ -209,17 +221,15 @@ pub(crate) fn derive_write<'a>(
             let mut written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
                 rebuild_partitions(target, class, written_rows.values().chain(&due_histories), snapshot, visibility.as_ref(), at, time, &written_places)?
             };
-            for (place, changes, previous, due) in work {
+            for (place, changes, previous, due, next) in work {
                 let observed = rebuilt.remove(&place).unwrap_or_default();
                 match previous {
                     Some(previous) if previous.has_live_source_history() => {
                         // Signed postings retract only the overwritten slice. The held corpus counts the
                         // source's whole coverage, so replace that source's numeric image at this cut.
                         let changes = previous.replace_written_sources(&counted, written.remove(&place).unwrap_or_default())?;
-                        if let TextPublication::Author { erases, .. } = &mut *publication
-                            && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
-                        {
-                            edit.changes = changes;
+                        if next == PlaceStep::Join {
+                            join_erase(publication, &target.key, &place, changes);
                             continue;
                         }
                         let edit = SqlTextWriteEdit::Advance(changes);
@@ -274,6 +284,15 @@ pub(crate) fn shared_text_table_place(meta: &DbHead, table: &TableRef, name: &[u
     meta.holds_text_place_partials(table, name)
 }
 
+/// Gives the changes of a place to the erase of the same decision that corrects it.
+pub(crate) fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], changes: SourceDeltas) {
+    if let TextPublication::Author { erases, .. } = publication
+        && let Some(edit) = erases.get_mut(&(key.clone(), place.to_vec()))
+    {
+        edit.changes = changes;
+    }
+}
+
 fn publish_sql_edit(
     meta: &mut DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>, edit: SqlTextWriteEdit,
 ) -> Result<()> {
@@ -281,14 +300,14 @@ fn publish_sql_edit(
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         SqlTextWriteEdit::Advance(changes) => {
-            let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::errors::invalid_record)?;
+            let previous = current.filter(|epochs| fits(Edit::Advance, sql_held(Some(epochs)))).ok_or_else(crate::errors::invalid_record)?;
             let floor = meta.floor_version();
             let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
             let next = previous.apply_sources(cut, changes, floor)?;
             meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
         }
         SqlTextWriteEdit::Initialize(observed) => {
-            if current.is_some() { return Err(crate::errors::invalid_record()); }
+            if !fits(Edit::Count, sql_held(current)) { return Err(crate::errors::invalid_record()); }
             let next = PlaceEpochs::from_sources(cut, visibility, observed)?;
             let next = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
                 Some(previous) => previous.with_restored_successor(next),

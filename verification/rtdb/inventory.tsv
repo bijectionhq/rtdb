@@ -4037,6 +4037,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/tx/src/text_place_step.rs	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/area.json	-	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/area.json	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/laws.rs	-	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/laws.rs	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/proof.rs	-	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
+verification/verus/text_place_step/proof.rs	text_place_step	verus	keep	r-w4-query	spec/index.allium text checkpoints: one step decides what a record does to the counts of a place, for both engines	design	active
 rust/crates/text/src/query/expr.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
 rust/crates/index-witness/src/reach.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
 verification/verus/text_reach/area.json	-	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active

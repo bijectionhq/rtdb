@@ -41,6 +41,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
+use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::router::CommittedRouter;
 use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
@@ -606,36 +607,36 @@ pub(crate) fn derive_write(
                 let entries = delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
                 for (place, changes) in text_source_deltas(at, time, entries, &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
-                    // The same-cut changes of a place this decision erases at join its correction, at a shared place too.
-                    if let TextPublication::Author { erases, .. } = &mut text_publication
-                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
-                    {
-                        edit.changes = changes;
-                        continue;
-                    }
-                    // A place several shards own takes this owner's deltas into its own partial: never a seed recounted
-                    // from this owner's rows, which would count again the moved rows the giver's partial still counts
-                    // (SHARD-v2 R57 §3.1).
-                    if meta.holds_text_partials(&target.key, &place) {
-                        meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
-                        continue;
-                    }
-                    let edit = if meta.current_text_checkpoint(&target.key, &place, visibility_column).is_some() {
-                        TextWriteEdit::Advance(changes)
-                    } else {
-                        if retiring_places.contains(&(table.clone(), place.clone()))
-                            || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
-                        {
+                    let held = typed_held(meta.current_text_checkpoint(&target.key, &place, visibility_column));
+                    let edit = match text_place_step::step(Written {
+                        held,
+                        shared: meta.holds_text_partials(&target.key, &place),
+                        joins: matches!(&text_publication, TextPublication::Author { erases, .. }
+                            if erases.contains_key(&(target.key.clone(), place.clone()))),
+                        retiring: retiring_places.contains(&(table.clone(), place.clone()))
+                            || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)),
+                    }) {
+                        PlaceStep::Leave => continue,
+                        // The same-cut changes of a place this decision erases at join its correction, at a shared place too.
+                        PlaceStep::Join => {
+                            crate::index_derive::join_erase(&mut text_publication, &target.key, &place, changes);
                             continue;
                         }
-                        let previous = if snapshot.contains_table(table) {
-                            histories.place_rows(table, &place)?
-                        } else {
-                            Vec::new()
-                        };
-                        let baseline = base.cut();
-                        let sources = place_sources(defined, target, &place, baseline, previous, erasures, snapshot, visibility.as_ref())?;
-                        TextWriteEdit::Seed { baseline, sources, changes }
+                        PlaceStep::Partial => {
+                            meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
+                            continue;
+                        }
+                        PlaceStep::Advance | PlaceStep::Reconcile => TextWriteEdit::Advance(changes),
+                        PlaceStep::Count => {
+                            let previous = if snapshot.contains_table(table) {
+                                histories.place_rows(table, &place)?
+                            } else {
+                                Vec::new()
+                            };
+                            let baseline = base.cut();
+                            let sources = place_sources(defined, target, &place, baseline, previous, erasures, snapshot, visibility.as_ref())?;
+                            TextWriteEdit::Seed { baseline, sources, changes }
+                        }
                     };
                     if let TextPublication::Author { writes, .. } = &mut text_publication {
                         writes.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
@@ -717,6 +718,11 @@ pub fn candidate_changes(
     Ok(changes)
 }
 
+/// A typed index moves whatever counts it holds by the changes of single rows.
+fn typed_held(held: Option<&PlaceEpochs>) -> Held {
+    if held.is_some() { Held::Rows } else { Held::Nothing }
+}
+
 fn publish_text_edit(
     meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey,
     place: &[u8], visibility: Option<&str>, edit: TextWriteEdit,
@@ -726,12 +732,12 @@ fn publish_text_edit(
     match edit {
         TextWriteEdit::Advance(changes) => {
             let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
-            let previous = current.ok_or_else(crate::errors::invalid_record)?;
+            let previous = current.filter(|epochs| fits(text_place_step::Edit::Advance, typed_held(Some(epochs)))).ok_or_else(crate::errors::invalid_record)?;
             let next = previous.apply_sources(meta.head(), changes, floor)?;
             meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
         }
         TextWriteEdit::Seed { baseline, sources, changes } => {
-            if current.is_some() { return Err(crate::errors::invalid_record()); }
+            if !fits(text_place_step::Edit::Count, typed_held(current)) { return Err(crate::errors::invalid_record()); }
             let baseline = PlaceEpochs::from_sources(baseline, visibility, sources)?;
             let baseline = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
                 Some(previous) => previous.with_restored_successor(baseline),

@@ -1284,6 +1284,8 @@ class TransactionShellTests(ShellCase):
              "before.prepare_text_erase(cut, retiring)",
              ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
             ("same-cut writes at a corrected place join the source evidence before publication",
+             "crate::index_derive::join_erase(&mut text_publication, &target.key, &place, changes);", ("",)),
+            ("the erase of the same decision gets the changes of the place that it corrects, for both engines",
              "edit.changes = changes;", ("",)),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
