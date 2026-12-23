@@ -354,7 +354,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 let deferred = batch.try_clone(memory)?.select_predicate(&deferred, memory)?;
                 let writer = match &mut spill.writer {
                     Some(writer) => writer,
-                    empty => empty.insert(HashWriter::new(spill.layout.clone(), 0, &spill.access, memory).await?),
+                    empty => empty.insert(HashWriter::new(spill.layout.clone(), &spill.access, memory).await?),
                 };
                 writer.append(deferred, context).await?;
                 if mapping.is_empty() { continue; }

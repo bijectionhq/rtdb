@@ -18,6 +18,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
 
 pub mod spill;
 mod hash_spill;
+mod hash_split;
 pub mod expression_execution;
 pub mod expressions;
 pub mod morsel;

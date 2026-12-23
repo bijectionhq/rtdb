@@ -13,6 +13,7 @@ use {
     crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{KeyHash, KeyColumns}},
 };
+use crate::hash_split::{Nesting, Split};
 use crate::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;
@@ -282,8 +283,8 @@ impl SpilledBlocks {
         self, minimum: usize, context: &dyn JoinWork,
         hash: impl Fn(&ColumnBatch, usize) -> Result<u32> + Send,
     ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, None, move |batch, partitions| {
-            partition_rows(batch.len, partitions, context, |row| hash(batch, row))
+        self.shuffle_with(minimum, context, None, move |batch, split, partitions| {
+            partition_rows(batch.len, split, partitions, context, |row| hash(batch, row))
         }).await
     }
 
@@ -291,16 +292,16 @@ impl SpilledBlocks {
         self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: KeyHash,
         total: Option<&mut u64>,
     ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, total, |batch, partitions| {
+        self.shuffle_with(minimum, context, total, |batch, split, partitions| {
             if !positions.is_empty()
                 && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)?
             {
                 let _scratch = context.memory().reserve(batch.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
                 let mut hashes = vec![0; batch.len];
                 keys.hash_into(&mut hashes, context, hashing)?;
-                return partition_rows(batch.len, partitions, context, |row| Ok(hashes[row]));
+                return partition_rows(batch.len, split, partitions, context, |row| Ok(hashes[row]));
             }
-            partition_rows(batch.len, partitions, context, |row| {
+            partition_rows(batch.len, split, partitions, context, |row| {
                 hash_join_row(batch, row, positions, shape, hashing, context)
             })
         }).await
@@ -308,10 +309,12 @@ impl SpilledBlocks {
 
     async fn shuffle_with(
         self, minimum: usize, context: &dyn JoinWork, total: Option<&mut u64>,
-        partition: impl Fn(&ColumnBatch, &mut [Vec<(usize, usize)>]) -> Result<()> + Send,
+        partition: impl Fn(&ColumnBatch, Split, &mut [Vec<(usize, usize)>]) -> Result<()> + Send,
     ) -> Result<Partitions> {
         let memory = context.memory();
         let count = partition_count(self.blocks, minimum)?;
+        let split = Split::of(count, 0)
+            .ok_or_else(|| invalid(crate::errors::JOIN_PARTITIONS, "Join partitions must be a power of two"))?;
         let base = count.checked_mul(size_of::<Vec<SpillPosition>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(base)?;
         let mut offsets = Vec::with_capacity(count);
@@ -327,7 +330,7 @@ impl SpilledBlocks {
                 .ok_or_else(size_error)?;
             let _picks = memory.reserve(scratch)?;
             let mut partitions = vec![Vec::new(); count];
-            partition(&batch, &mut partitions)?;
+            partition(&batch, split, &mut partitions)?;
             for (picks, offsets) in partitions.into_iter().zip(&mut offsets) {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
@@ -348,18 +351,17 @@ impl SpilledBlocks {
                 offsets.push(at);
             }
         }
-        Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total).await?).await?, offsets, schema: self.schema, _reservation: reservation })
+        Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total).await?).await?, offsets, split, schema: self.schema, _reservation: reservation })
     }
 }
 
 fn partition_rows(
-    rows: usize, partitions: &mut [Vec<(usize, usize)>], context: &dyn JoinWork,
+    rows: usize, split: Split, partitions: &mut [Vec<(usize, usize)>], context: &dyn JoinWork,
     hash: impl Fn(usize) -> Result<u32>,
 ) -> Result<()> {
-    let mask = partitions.len() - 1;
     for row in 0..rows {
         context.check_cancelled_at(row)?;
-        partitions[hash(row)? as usize & mask].push((0, row));
+        partitions[split.part(hash(row)?)].push((0, row));
     }
     Ok(())
 }
@@ -367,12 +369,20 @@ fn partition_rows(
 pub struct Partitions {
     reader: SpillReader,
     offsets: Vec<Vec<SpillPosition>>,
+    split: Split,
     schema: SpillSchema,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl Partitions {
     pub fn count(&self) -> usize { self.offsets.len() }
+
+    /// Which parts of `probe` each of these build parts reads.
+    pub(crate) fn nesting(&self, probe: &Self) -> Result<Nesting> {
+        Nesting::of(self.split, probe.split)
+            .ok_or_else(|| invalid(crate::errors::JOIN_PARTITIONS, "Join inputs are split by different hash bits"))
+    }
+
     pub fn frames(&self, partition: usize) -> usize { self.offsets[partition].len() }
 
     pub async fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {

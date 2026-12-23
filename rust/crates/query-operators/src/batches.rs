@@ -112,12 +112,12 @@ impl BatchDistinct {
     async fn partition(&mut self, seen: BatchKeyIndex, batch: ColumnBatch, input: BoxBatchCursor) -> Result<DistinctState> {
         let work = self.context.as_ref();
         let memory = work.memory();
-        let mut seeds = HashWriter::new(self.layout.clone(), 0, &self.spill, memory).await?;
+        let mut seeds = HashWriter::new(self.layout.clone(), &self.spill, memory).await?;
         let (pages, inventory) = seen.into_pages();
         for (page, _) in pages { seeds.append(page, work).await?; }
         drop(inventory);
         let seeds = seeds.finish(work).await?;
-        let mut unseen = HashWriter::new(self.layout.clone(), 0, &self.spill, memory).await?;
+        let mut unseen = HashWriter::new(self.layout.clone(), &self.spill, memory).await?;
         unseen.append(batch, work).await?;
         unseen.extend(input, work).await?;
         let unseen = unseen.finish(work).await?;
@@ -262,7 +262,7 @@ impl BatchSet {
             match input {
                 BufferedInput::Disk(file) => Ok(file),
                 BufferedInput::Memory(buffer) => {
-                    let mut writer = HashWriter::new(layout, 0, spill, work.memory()).await?;
+                    let mut writer = HashWriter::new(layout, spill, work.memory()).await?;
                     writer.extend(buffer.open(), work).await?;
                     writer.finish(work).await
                 }

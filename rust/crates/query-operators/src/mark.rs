@@ -15,6 +15,7 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::hash_split::Nesting;
 use crate::{
     batch_join::{JoinWork, ProbeInput},
     expression_execution::ExpressionExecution,
@@ -117,6 +118,7 @@ enum MembershipState {
 struct MembershipSpill {
     build: Partitions,
     probe: Partitions,
+    nesting: Nesting,
     index: Option<BatchKeyIndex>,
     build_partition: usize,
     probe_partition: usize,
@@ -220,7 +222,7 @@ impl BatchMembership {
             writer.append(batch, context).await?;
         }
         let probe = writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
-        let disk = MembershipSpill { build, probe, index: None, build_partition: 0, probe_partition: 0, ready: None };
+        let disk = MembershipSpill { nesting: build.nesting(&probe)?, build, probe, index: None, build_partition: 0, probe_partition: 0, ready: None };
         Ok(MembershipState::Spill(disk))
     }
 
@@ -253,9 +255,8 @@ impl MembershipSpill {
             context.check_cancelled()?;
             if let Some(batch) = self.ready.as_mut().and_then(|(batches, _)| batches.pop_front()) { return Ok(Some(batch)); }
             self.ready = None;
-            let builds = self.build.count();
-            if self.build_partition == builds { return Ok(None); }
-            if self.probe_partition == self.probe.count() / builds {
+            if self.build_partition == self.build.count() { return Ok(None); }
+            if self.probe_partition == self.nesting.turns() {
                 self.index = None;
                 self.build_partition += 1;
                 self.probe_partition = 0;
@@ -277,7 +278,7 @@ impl MembershipSpill {
                 self.index = Some(index);
             }
             let index = self.index.as_mut().expect("The build partition is loaded");
-            let partition = self.probe_partition * builds + self.build_partition;
+            let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
             let count = self.probe.frames(partition);
             let bytes = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
             let reservation = context.memory().reserve(bytes)?;

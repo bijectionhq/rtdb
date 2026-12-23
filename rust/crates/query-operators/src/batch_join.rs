@@ -16,6 +16,7 @@ use {
 };
 use crate::expression_execution::ExpressionExecution;
 use crate::flat_keys::KeyColumn;
+use crate::hash_split::Nesting;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_sides::{self, KeyFamily, Kept};
@@ -306,6 +307,7 @@ impl Table {
 struct DiskJoin {
     build: Partitions,
     probe: Partitions,
+    nesting: Nesting,
     table: Option<Table>,
     build_partition: usize,
     probe_partition: usize,
@@ -322,9 +324,8 @@ impl DiskJoin {
                 return Ok(Some(batch));
             }
             self.ready = None;
-            let builds = self.build.count();
-            if self.build_partition == builds { return Ok(None); }
-            if self.probe_partition == self.probe.count() / builds {
+            if self.build_partition == self.build.count() { return Ok(None); }
+            if self.probe_partition == self.nesting.turns() {
                 let table = self.table.take().expect("The completed partition has a build table");
                 self.build_partition += 1;
                 self.probe_partition = 0;
@@ -359,7 +360,7 @@ impl DiskJoin {
                 self.table = Some(table);
             }
             let table = self.table.as_mut().expect("The build partition is loaded");
-            let partition = self.probe_partition * builds + self.build_partition;
+            let partition = self.nesting.probe_part(self.build_partition, self.probe_partition);
             let count = self.probe.frames(partition);
             let reservation = memory.reserve(inventory(count)?)?;
             let mut ready = VecDeque::with_capacity(count);
@@ -626,7 +627,7 @@ impl Spec {
         }
         let probe = probe.finish_counted(context, bytes_written.as_deref_mut()).await?;
         let probe = probe.shuffle_keys(build.count(), context, &self.probe_keys, self.shape[1], self.hash, bytes_written).await?;
-        Ok(DiskJoin { build, probe, table: None, build_partition: 0, probe_partition: 0, ready: None })
+        Ok(DiskJoin { nesting: build.nesting(&probe)?, build, probe, table: None, build_partition: 0, probe_partition: 0, ready: None })
     }
 
     fn key_hash(&self, batch: &ColumnBatch, row: usize, side: usize) -> Result<u32> {

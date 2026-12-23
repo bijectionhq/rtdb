@@ -1,0 +1,258 @@
+//! Which part of a spill a row goes to: some neighbouring bits of the hash of its key.
+//!
+//! How many parts there are is a guess about size and never about the answer. [`Split::of`] checks a guess, and a row's
+//! part then depends on its hash alone, so all rows of one key share a part. A join may cut its probe side finer than its
+//! build side. [`Nesting`] checks the two splits and pairs their parts: while one build part is loaded, every probe row
+//! that can match it is read, and each probe part is read once. `verification/verus/hash_split` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The bits that name a part: `bits` of them, above the lowest `shift`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Split {
+    shift: u32,
+    bits: u32,
+    mask: u32,
+}
+
+/// A build split, and a probe split that cuts the same bits as fine or finer.
+#[derive(Clone, Copy)]
+pub struct Nesting {
+    build: Split,
+    probe: Split,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Split {
+    /// The split names bits that a hash has.
+    pub closed spec fn sound(self) -> bool {
+        self.bits < 32 && self.shift < 32 && self.shift + self.bits <= 32 && self.mask == sub(1u32 << self.bits, 1)
+    }
+
+    /// How many parts there are.
+    pub closed spec fn count(self) -> nat { (1u32 << self.bits) as nat }
+
+    /// The part of the rows with this hash.
+    pub closed spec fn part_of(self, hash: u32) -> nat { ((hash >> self.shift) & self.mask) as nat }
+
+    /// The lowest bit of a hash that the split reads, and the first above it that it does not.
+    pub closed spec fn reads(self) -> (nat, nat) { (self.shift as nat, (self.shift + self.bits) as nat) }
+}
+
+impl Nesting {
+    pub closed spec fn sound(self) -> bool {
+        &&& self.build.sound() && self.probe.sound()
+        &&& self.build.shift == self.probe.shift && self.build.bits <= self.probe.bits
+    }
+
+    pub closed spec fn build(self) -> Split { self.build }
+
+    pub closed spec fn probe(self) -> Split { self.probe }
+
+    /// How many probe parts stand under each build part.
+    pub closed spec fn turns_of(self) -> nat { (1u32 << sub(self.probe.bits, self.build.bits)) as nat }
+
+    /// The probe part that build part `part` reads at `turn`.
+    pub closed spec fn read_at(self, part: nat, turn: nat) -> nat {
+        ((turn as u32) << self.build.bits | (part as u32)) as nat
+    }
+
+    /// Each probe row is read while the build part of its hash is loaded.
+    pub proof fn every_probe_row_has_a_turn(self, hash: u32)
+        requires self.sound(),
+        ensures exists|turn: nat| turn < self.turns_of()
+            && #[trigger] self.read_at(self.build.part_of(hash), turn) == self.probe.part_of(hash),
+    {
+        let bits = hash >> self.build.shift;
+        let turn = (bits & self.probe.mask) >> self.build.bits;
+        a_part_splits(bits, self.build.bits, self.probe.bits);
+        assert(self.read_at(self.build.part_of(hash), turn as nat) == self.probe.part_of(hash));
+    }
+
+    /// No probe part is read twice.
+    pub proof fn a_probe_part_is_read_once(self, part: nat, turn: nat, other_part: nat, other_turn: nat)
+        requires
+            self.sound(), part < self.build.count(), other_part < self.build.count(),
+            turn < self.turns_of(), other_turn < self.turns_of(),
+            self.read_at(part, turn) == self.read_at(other_part, other_turn),
+        ensures part == other_part, turn == other_turn,
+    {
+        a_pair_is_told_apart(
+            part as u32, turn as u32, other_part as u32, other_turn as u32, self.build.bits, self.probe.bits,
+        );
+    }
+}
+
+proof fn a_part_is_below(bits: u32, width: u32) by (bit_vector)
+    requires width < 32u32,
+    ensures bits & sub(1u32 << width, 1) < 1u32 << width,
+{}
+
+proof fn a_part_splits(bits: u32, coarse: u32, fine: u32) by (bit_vector)
+    requires coarse <= fine, fine < 32u32,
+    ensures
+        (bits & sub(1u32 << fine, 1)) >> coarse < 1u32 << sub(fine, coarse),
+        ((bits & sub(1u32 << fine, 1)) >> coarse) << coarse | (bits & sub(1u32 << coarse, 1))
+            == bits & sub(1u32 << fine, 1),
+{}
+
+proof fn a_pair_is_a_part(part: u32, turn: u32, coarse: u32, fine: u32) by (bit_vector)
+    requires coarse <= fine, fine < 32u32, part < 1u32 << coarse, turn < 1u32 << sub(fine, coarse),
+    ensures turn << coarse | part < 1u32 << fine,
+{}
+
+proof fn a_pair_names_its_part(bits: u32, part: u32, turn: u32, coarse: u32, fine: u32) by (bit_vector)
+    requires
+        coarse <= fine, fine < 32u32, part < 1u32 << coarse, turn < 1u32 << sub(fine, coarse),
+        bits & sub(1u32 << fine, 1) == turn << coarse | part,
+    ensures bits & sub(1u32 << coarse, 1) == part,
+{}
+
+proof fn a_pair_is_told_apart(part: u32, turn: u32, other_part: u32, other_turn: u32, coarse: u32, fine: u32)
+    by (bit_vector)
+    requires
+        coarse <= fine, fine < 32u32, part < 1u32 << coarse, other_part < 1u32 << coarse,
+        turn < 1u32 << sub(fine, coarse), other_turn < 1u32 << sub(fine, coarse),
+        turn << coarse | part == other_turn << coarse | other_part,
+    ensures part == other_part, turn == other_turn,
+{}
+
+proof fn a_count_has_a_mask(width: u32) by (bit_vector)
+    requires width < 32u32,
+    ensures 1u32 << width >= 1u32,
+{}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Split {
+    /// Checks a split into `parts` parts by the bits from `shift` on. `None` unless `parts` is a power of two and the hash
+    /// has that many bits left.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out matches Some(split) ==> split.sound() && split.count() == parts && split.reads().0 == shift,
+    ))]
+    pub fn of(parts: usize, shift: u32) -> Option<Self> {
+        if shift >= 32 { return None; }
+        let mut bits = 0u32;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant bits < 32, shift < 32, shift + bits <= 32,
+            decreases 32 - bits,
+        ))]
+        while bits < 31 && bits < 32 - shift && ((1u32 << bits) as usize) < parts { bits = bits + 1; }
+        if (1u32 << bits) as usize != parts { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! { a_count_has_a_mask(bits); }
+        Some(Self { shift, bits, mask: (1u32 << bits) - 1 })
+    }
+
+    /// The split of one part into as many again by the next bits of the hash, or `None` when too few are left.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures out matches Some(next) ==> {
+            &&& next.sound() && next.count() == self.count()
+            &&& next.reads().0 == self.reads().1
+        },
+    ))]
+    pub fn next(self) -> Option<Self> { Self::of(self.parts(), self.shift + self.bits) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures out == self.count()))]
+    pub fn parts(self) -> usize { (1u32 << self.bits) as usize }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures out == self.part_of(hash), out < self.count(),
+    ))]
+    pub fn part(self, hash: u32) -> usize {
+        #[cfg(verus_keep_ghost)]
+        proof! { a_part_is_below(hash >> self.shift, self.bits); }
+        ((hash >> self.shift) & self.mask) as usize
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Nesting {
+    /// `None` unless both splits start at the same bit and the probe side is cut at least as fine as the build side.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires build.sound(), probe.sound(),
+        ensures out matches Some(nesting) ==> nesting.sound() && nesting.build() == build && nesting.probe() == probe,
+    ))]
+    pub fn of(build: Split, probe: Split) -> Option<Self> {
+        if build.shift != probe.shift || build.bits > probe.bits { return None; }
+        Some(Self { build, probe })
+    }
+
+    /// How many probe parts each build part reads.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures out == self.turns_of()))]
+    pub fn turns(self) -> usize { (1u32 << (self.probe.bits - self.build.bits)) as usize }
+
+    /// The probe part that build part `part` reads at `turn`. Its rows all belong to that build part.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(), part < self.build().count(), turn < self.turns_of(),
+        ensures
+            out == self.read_at(part as nat, turn as nat), out < self.probe().count(),
+            forall|hash: u32| #[trigger] self.probe().part_of(hash) == out ==> self.build().part_of(hash) == part,
+    ))]
+    pub fn probe_part(self, part: usize, turn: usize) -> usize {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (coarse, fine) = (self.build.bits, self.probe.bits);
+            a_pair_is_a_part(part as u32, turn as u32, coarse, fine);
+            assert forall|hash: u32| #[trigger] self.probe.part_of(hash)
+                == (((turn as u32) << coarse) | (part as u32)) as nat implies self.build.part_of(hash) == part by {
+                a_pair_names_its_part(hash >> self.build.shift, part as u32, turn as u32, coarse, fine);
+            }
+        }
+        (((turn as u32) << self.build.bits) | (part as u32)) as usize
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    const HASHES: [u32; 8] = [0, 1, 7, 0x1234_5678, 0x8000_0000, 0xdead_beef, u32::MAX - 1, u32::MAX];
+
+    #[test]
+    fn a_split_is_a_power_of_two_within_the_bits_that_are_left() {
+        for (parts, shift, admitted) in [
+            (1, 0, true), (16, 0, true), (16, 28, true), (1 << 30, 0, true), (0, 0, false), (3, 0, false),
+            (12, 0, false), (16, 29, false), (16, 32, false), (2, 33, false), (usize::MAX, 0, false),
+        ] {
+            assert_eq!(Split::of(parts, shift).map(Split::parts), admitted.then_some(parts), "{parts} from bit {shift}");
+        }
+    }
+
+    #[test]
+    fn sixteen_parts_split_eight_times_and_read_the_whole_hash() {
+        let depths: Vec<Split> = std::iter::successors(Split::of(16, 0), |split| split.next()).collect();
+        assert_eq!(depths.len(), 8);
+        for hash in HASHES {
+            assert_eq!(depths.iter().rev().fold(0, |read, split| read << 4 | split.part(hash) as u32), hash);
+        }
+    }
+
+    #[test]
+    fn a_probe_part_is_read_once_beside_the_build_part_of_its_rows() {
+        for (builds, probes) in [(1, 1), (1, 8), (4, 4), (4, 32)] {
+            let (build, probe) = (Split::of(builds, 0).unwrap(), Split::of(probes, 0).unwrap());
+            let nesting = Nesting::of(build, probe).unwrap();
+            let mut read: Vec<usize> = (0..builds)
+                .flat_map(|part| (0..nesting.turns()).map(move |turn| nesting.probe_part(part, turn)))
+                .collect();
+            read.sort_unstable();
+            assert_eq!(read, (0..probes).collect::<Vec<_>>());
+            for hash in HASHES {
+                assert!((0..nesting.turns()).any(|turn| nesting.probe_part(build.part(hash), turn) == probe.part(hash)));
+            }
+        }
+        assert!(Nesting::of(Split::of(4, 0).unwrap(), Split::of(2, 0).unwrap()).is_none());
+        assert!(Nesting::of(Split::of(2, 0).unwrap(), Split::of(2, 4).unwrap()).is_none());
+    }
+}

@@ -10,12 +10,12 @@ use rtdb_value::error::Result;
 
 use crate::{
     keys::{KeyWork, partition_hashes},
+    hash_split::Split,
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
 const HASH_RADIX_BITS: u32 = 4;
 const PARTITIONS: usize = 1 << HASH_RADIX_BITS;
-const HASH_MASK: u32 = PARTITIONS as u32 - 1;
 const FRAME_ROWS: usize = 1024;
 
 /// Keep the rest of the statement budget available for input, encoding, and the reducer's
@@ -102,7 +102,7 @@ pub(crate) async fn buffer(
         if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || Arc::get_mut(&mut buffered._reservation)
             .expect("Hash buffering owns its inventory").grow_to(inventory).is_err()
         {
-            let mut writer = HashWriter::new(layout.clone(), 0, spill, work.memory()).await?;
+            let mut writer = HashWriter::new(layout.clone(), spill, work.memory()).await?;
             while let Some(batch) = buffered.pages.pop_front() {
                 writer.append(batch, work).await?;
             }
@@ -131,7 +131,7 @@ struct Manifest {
 pub(crate) struct HashWriter {
     writer: SpillWriter,
     layout: HashLayout,
-    shift: u32,
+    split: Split,
     manifest: Manifest,
     frames: [PendingFrame; PARTITIONS],
     pending_bytes: usize,
@@ -144,15 +144,22 @@ struct PendingFrame {
     bytes: usize,
 }
 
+/// The split of the first pass. A part that stays too large splits again by the next bits.
+fn first_split() -> Split { Split::of(PARTITIONS, 0).expect("a hash has bits for the first parts") }
+
 impl HashWriter {
-    pub(crate) async fn new(layout: HashLayout, shift: u32, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) async fn new(layout: HashLayout, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::split_by(layout, first_split(), spill, memory).await
+    }
+
+    async fn split_by(layout: HashLayout, split: Split, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(size_of::<Manifest>())?;
         let writer = spill.create(memory).await?;
         let buffer_limit = (hash_memory(memory) / 2).min(2 << 20);
         let frames = std::array::from_fn(|_| PendingFrame {
             pages: FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()), rows: 0, bytes: 0,
         });
-        Ok(Self { writer, layout, shift, manifest: Manifest { partitions: Default::default(), reservation },
+        Ok(Self { writer, layout, split, manifest: Manifest { partitions: Default::default(), reservation },
             frames, pending_bytes: 0, buffer_limit })
     }
 
@@ -182,7 +189,7 @@ impl HashWriter {
                 *hash ^= *hash >> 16;
                 *hash = hash.wrapping_mul(0x7feb_352d);
                 *hash ^= *hash >> 15;
-                picks[((*hash >> self.shift) & HASH_MASK) as usize].push((0, row));
+                picks[self.split.part(*hash)].push((0, row));
             }
             for (index, positions) in picks.into_iter().enumerate() {
                 if positions.is_empty() { continue; }
@@ -319,7 +326,7 @@ impl BatchCursor for PartitionReader {
 /// A depth-first walk over corresponding partitions of one or more inputs, refining a large
 /// bucket by the remaining hash bits before opening its in-memory operator.
 pub(crate) struct HashPartitions<const INPUTS: usize> {
-    pending: Vec<(u32, [PartitionInput; INPUTS])>,
+    pending: Vec<(Split, [PartitionInput; INPUTS])>,
     layouts: [HashLayout; INPUTS],
     spill: SpillAccess,
     limit: usize,
@@ -332,38 +339,37 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
         limit: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let capacity = PARTITIONS + (u32::BITS / HASH_RADIX_BITS - 1) as usize * (PARTITIONS - 1);
-        let reservation = memory.reserve(capacity.saturating_mul(size_of::<(u32, [PartitionInput; INPUTS])>()))?;
+        let reservation = memory.reserve(capacity.saturating_mul(size_of::<(Split, [PartitionInput; INPUTS])>()))?;
         let mut pending = Vec::with_capacity(capacity);
-        Self::push(&mut pending, 0, &files);
+        Self::push(&mut pending, first_split(), &files);
         Ok(Self { pending, layouts, spill, limit, _reservation: reservation })
     }
 
-    fn push(pending: &mut Vec<(u32, [PartitionInput; INPUTS])>, shift: u32, files: &[PartitionFile; INPUTS]) {
+    fn push(pending: &mut Vec<(Split, [PartitionInput; INPUTS])>, split: Split, files: &[PartitionFile; INPUTS]) {
         for index in (0..PARTITIONS).rev() {
             if files.iter().all(|file| file.manifest.partitions[index].offsets.is_empty()) { continue; }
-            pending.push((shift, files.each_ref().map(|file| file.partition(index))));
+            pending.push((split, files.each_ref().map(|file| file.partition(index))));
         }
     }
 
     pub(crate) async fn next(&mut self, work: &(dyn KeyWork + Send)) -> Result<Option<[BoxBatchCursor; INPUTS]>> {
-        while let Some((shift, inputs)) = self.pending.pop() {
+        while let Some((split, inputs)) = self.pending.pop() {
             work.check_cancelled()?;
             let estimate = inputs.iter().fold(0usize, |total, input| total.saturating_add(input.inventory().estimate));
             let first = inputs.iter().find_map(|input| input.inventory().first_hash);
             let varied = inputs.iter().map(PartitionInput::inventory)
                 .any(|inventory| inventory.varied || inventory.first_hash.is_some_and(|hash| Some(hash) != first));
-            let next_shift = shift + HASH_RADIX_BITS;
-            if estimate <= self.limit || next_shift >= u32::BITS || !varied {
+            let Some(next) = split.next().filter(|_| estimate > self.limit && varied) else {
                 return Ok(Some(inputs.map(|input| input.open(&self.spill, work))));
-            }
+            };
             let mut files = Vec::with_capacity(INPUTS);
             for (input, layout) in inputs.into_iter().zip(&self.layouts) {
-                let mut writer = HashWriter::new(layout.clone(), next_shift, &self.spill, work.memory()).await?;
+                let mut writer = HashWriter::split_by(layout.clone(), next, &self.spill, work.memory()).await?;
                 writer.extend(input.open(&self.spill, work), work).await?;
                 files.push(writer.finish(work).await?);
             }
             let files = files.try_into().ok().expect("One file per input");
-            Self::push(&mut self.pending, next_shift, &files);
+            Self::push(&mut self.pending, next, &files);
         }
         Ok(None)
     }
@@ -384,7 +390,7 @@ mod tests {
             data_type: LogicalType::Scalar(ScalarType::I64),
         }]).unwrap());
         let spill = work.spill_access();
-        let mut writer = HashWriter::new(HashLayout::set(schema, BatchShape::Native), 0, &spill, work.memory()).await.unwrap();
+        let mut writer = HashWriter::new(HashLayout::set(schema, BatchShape::Native), &spill, work.memory()).await.unwrap();
         for _ in 0..17 {
             let batch = ColumnBatch::from_rows(&vec![vec![Value::I64(5)]; 64], work.memory()).unwrap();
             writer.append(batch, &work).await.unwrap();
