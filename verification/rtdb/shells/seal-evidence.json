@@ -330,7 +330,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/error.rs"
+        "rust/crates/value/src/error/kind.rs"
       ],
       "require": {
         "missing terminal evidence retries through lifecycle routing": "Self::Unavailable\\(UnavailableKind::Stopping\\s*\\|\\s*UnavailableKind::PeerIo\\s*\\|\\s*UnavailableKind::TerminalUnsealed\\)\\s*=>\\s*\\{\\s*Retry::Now\\s*\\}|Self::Unavailable\\(UnavailableKind::Stopping\\s*\\|\\s*UnavailableKind::PeerIo\\s*\\|\\s*UnavailableKind::TerminalUnsealed\\)\\s*=>\\s*Retry::Now,"

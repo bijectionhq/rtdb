@@ -1,0 +1,104 @@
+{
+  "summary": "What a refusal kind tells its caller in rtdb_value::error: its category, whether its attempt may have applied and what to do next. An attempt that only its receipt settles is never told to try again, and a refusal is told only where nothing was applied (Kind::effect, Kind::retry, outcome::classify).",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kind::AnomalyCategory::leaves_unjudged": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::category": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::retry": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::effect": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::limit": "rust/crates/value/src/error/kind.rs",
+    "proof::laws::the_fate_of_a_kind": "verification/verus/anomaly_kind/laws.rs"
+  },
+  "controls": {
+    "a_lost_completion_is_retried": {
+      "defect": "A request whose completion is unknown is retried without its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Interrupted(InterruptedKind::CompletionUnknown) => Retry::ResolveFirst",
+          "replace": "Self::Interrupted(InterruptedKind::CompletionUnknown) => Retry::Later"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_history_is_settled": {
+      "defect": "A write whose receipt a declared loss took is told as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => {",
+          "replace": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryAnotherPlace) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_database_is_unavailable": {
+      "defect": "A database that moved is told as unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => AnomalyCategory::NotFound",
+          "replace": "Self::Route(RouteRefusal::Gone) => AnomalyCategory::NotFound,\n            Self::Route(RouteRefusal::Moved { .. }) => AnomalyCategory::Unavailable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "category",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exhausted_budget_names_no_limit": {
+      "defect": "A refusal for the memory budget names no limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "            Self::Busy(BusyKind::ResourceExhausted) => Some(LimitKind::MemoryBudget),\n            _ => None,\n        }\n    }",
+          "replace": "            _ => None,\n        }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fault_judges_a_credential": {
+      "defect": "A check that a fault ended counts as made.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "Self::Busy | Self::Unavailable | Self::Interrupted | Self::Fault => true,\n            Self::Incorrect |",
+          "replace": "Self::Busy | Self::Unavailable | Self::Interrupted => true,\n            Self::Fault | Self::Incorrect |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "leaves_unjudged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

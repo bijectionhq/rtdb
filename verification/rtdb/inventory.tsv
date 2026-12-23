@@ -3992,6 +3992,14 @@ verification/verus/request_charge/laws.rs	-	verus	keep	r-w1-core	How many bytes 
 verification/verus/request_charge/laws.rs	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
 verification/verus/request_charge/proof.rs	-	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
 verification/verus/request_charge/proof.rs	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
+rust/crates/value/src/error/kind.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+rust/crates/value/src/outcome.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/area.json	-	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/area.json	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/laws.rs	-	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/laws.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/proof.rs	-	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
+verification/verus/anomaly_kind/proof.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
 rust/crates/value/src/calendar/civil_date.rs	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
 verification/verus/civil_date/area.json	-	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
 verification/verus/civil_date/area.json	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
