@@ -303,6 +303,7 @@ impl Projection {
                     Ordered::Rows { .. } => 1,
                     Ordered::Total { .. } => 5,
                     Ordered::SlicedRows { .. } => 6,
+                    // The numbers of the kept and expiry-folded totals never change: see the test of their names.
                     Ordered::KeptTotal { .. } => 7,
                     // 8 named the sections that ended a string with `00 00`, and 12 those that keyed unsigned values
                     // above the signed range.
@@ -769,6 +770,26 @@ mod tests {
         }
         let ordered = projection(Kind::Ordered(Ordered::Rows { columns: vec!["body".to_owned()] }));
         assert_eq!(ordered.identity(), ordered.identity_by(rtdb_text::ANALYZER_VERSION, Some([18, 0, 0])));
+    }
+
+    /// A head holds the counts of rows that are gone under these names, and nothing can count such rows again. Under another
+    /// name the counts stay behind, and the total is wrong for good without an error. A build that has to rename such a total
+    /// first moves the held counts, in heads and in records, to the new name.
+    #[test]
+    fn a_total_that_keeps_counts_of_gone_rows_is_never_renamed() {
+        let name = |kind, sums| {
+            let identity = Projection { sums, ..projection(Kind::Ordered(kind)) }.identity();
+            u64::from_be_bytes(identity[..8].try_into().unwrap())
+        };
+        let kind = || vec!["kind".to_owned()];
+        let int = || SumColumn::Int64("n".to_owned());
+        let price = SumColumn::Decimal { column: "price".to_owned(), precision: 12, scale: 2 };
+        assert_eq!(name(Ordered::ExpiryFoldedTotal { group_by: Vec::new(), keeps_erased: false }, Vec::new()), 0x0c9b_92b8_7e56_0c9d);
+        assert_eq!(name(Ordered::ExpiryFoldedTotal { group_by: Vec::new(), keeps_erased: true }, Vec::new()), 0xc3f9_517a_0953_2779);
+        assert_eq!(name(Ordered::KeptTotal { group_by: Vec::new() }, Vec::new()), 0x7856_ba70_d4aa_f2a4);
+        assert_eq!(name(Ordered::ExpiryFoldedTotal { group_by: kind(), keeps_erased: false }, vec![int()]), 0xfbcf_d2ae_44d1_d3ad);
+        assert_eq!(name(Ordered::ExpiryFoldedTotal { group_by: kind(), keeps_erased: true }, vec![int()]), 0x8103_19c2_4f64_6c16);
+        assert_eq!(name(Ordered::KeptTotal { group_by: kind() }, vec![int(), price]), 0x8a81_2719_bb24_b3c2);
     }
 
     #[test]

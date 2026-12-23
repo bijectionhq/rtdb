@@ -377,6 +377,7 @@ rule ReadTotal {
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
 -- That coverage rule applies to Int64 and Decimal measures alike.
 -- A total opts in with keeps_erased; the option is part of the projection identity.
+-- No build gives a kept or expiry-folded total another identity: its counts of rows that are gone are held under it, and nothing can count those rows again.
 -- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
 -- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
