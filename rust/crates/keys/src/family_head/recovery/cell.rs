@@ -1,5 +1,6 @@
 //! Whole-Cell coverage and regional succession over the independent key-home witness.
 
+pub use super::shipped::ShippedDatabaseCut;
 use super::{
     Bucket, ClosureLink, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
     verify_issuer_interval,
@@ -57,16 +58,6 @@ impl DatabaseCut {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "A certified Cell cut is retired"));
         }
         Ok(())
-    }
-}
-
-/// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
-pub struct ShippedDatabaseCut(pub(super) DatabaseCut);
-
-impl ShippedDatabaseCut {
-    /// The confirmed cut, which the node holding the writer seat returns to the pass's coordinator.
-    pub fn into_cut(self) -> DatabaseCut {
-        self.0
     }
 }
 
@@ -216,7 +207,7 @@ pub async fn publish_cell_cut(
     journal: &dyn CoverageJournal,
 ) -> Result<CellCertificate> {
     let barrier = journal.barrier(cell, barrier_id).await?;
-    let mut databases: Vec<_> = shipped.into_iter().map(|cut| cut.0).collect();
+    let mut databases: Vec<_> = shipped.into_iter().map(ShippedDatabaseCut::into_cut).collect();
     databases.sort_unstable_by_key(|cut| cut.bucket.database);
     if barrier.cell != cell
         || barrier.barrier != barrier_id

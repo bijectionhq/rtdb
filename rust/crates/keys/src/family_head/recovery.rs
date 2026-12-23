@@ -28,7 +28,9 @@ mod bucket_step;
 mod cose;
 mod destroyed;
 mod opened;
+mod shipped;
 pub use opened::EligibleBucket;
+pub use shipped::confirm_shipped_cut;
 
 const BUCKET: &str = "rtdb.recovery-bucket/v2";
 
@@ -305,83 +307,6 @@ pub struct CertifiedShipment<'a> {
     body: CertificateBody,
     locator: String,
     signed: Vec<u8>,
-}
-
-impl CertifiedShipment<'_> {
-    /// Publish the certificate after all covered objects read back from both regions.
-    ///
-    /// The first region of the signed pair fixes the signed certificate by create-only publication under its own
-    /// bucket generation. A retry authenticates that durable winner, seals its exact signed bytes under the partner
-    /// region's generation and reads them back there. The Cell manifest records the digest of the signed certificate,
-    /// which both regional seals open to.
-    pub async fn publish(
-        &self, active: &RecoveryActivation, authority: &dyn RecoveryAuthority,
-    ) -> Result<cell::ShippedDatabaseCut> {
-        let custody = self.custody;
-        let bucket = &self.body.bucket;
-        let through = self.body.through;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
-        let [first, partner] = &bucket.regional_keys;
-        let live = authority.open_regional_bucket(bucket, first).await?;
-        live.check_cut(bucket, through)?;
-        let sealed = seal_object(active, bucket, &self.locator, live.key(), &self.signed)?;
-        drop(live);
-        let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
-        let stored = match custody.read_sealed(bucket, &first.region, &self.locator).await {
-            Ok(stored) => stored,
-            Err(error) => { put?; return Err(error); }
-        };
-        let tenure = authority.tenure(bucket, self.body.writer_epoch, through).await?;
-        let live = authority.open_regional_bucket(bucket, first).await?;
-        live.check_cut(bucket, through)?;
-        let (winner, signed) = open_certificate(active, bucket, &live, &tenure, &self.locator, &stored)?;
-        drop(live);
-        if winner != self.body {
-            return Err(fault("The registered certificate locator holds a different recovery cut"));
-        }
-        let destination = RegisteredDestination { bucket, regional: partner, locator: &self.locator };
-        ship_regional(active, custody, authority, destination, through, &signed).await?;
-        authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
-        Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
-            bucket: self.body.bucket.clone(),
-            writer_epoch: self.body.writer_epoch,
-            covered_position: through,
-            covered_version: self.body.through_version,
-            covered_time: self.body.through_time,
-            bucket_time: self.body.bucket_time,
-            certificate_locator: self.locator.clone(),
-            certificate_digest: Sha256::digest(&signed).into(),
-        }))
-    }
-}
-
-/// Confirm a database cut the node holding its writer seat shipped and returned: the certificate it names reads back
-/// from both regions, opens under each region's own bucket generation, authenticates under the writer tenure the witness
-/// recorded for its exact cut, and is the cut's exact signed certificate, in a live bucket.
-/// A whole-Cell pass admits a cut into its manifest only this way, so no holder's answer alone certifies a cut.
-pub async fn confirm_shipped_cut(
-    active: &RecoveryActivation, cut: cell::DatabaseCut, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
-) -> Result<cell::ShippedDatabaseCut> {
-    let bucket = &cut.bucket;
-    let through = cut.covered_position;
-    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
-    let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
-    for regional in &bucket.regional_keys {
-        let stored = custody.read_sealed(bucket, &regional.region, &cut.certificate_locator).await?;
-        let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, through)?;
-        let (body, signed) = open_certificate(active, bucket, &live, &tenure, &cut.certificate_locator, &stored)?;
-        drop(live);
-        let digest: [u8; 32] = Sha256::digest(&signed).into();
-        if digest != cut.certificate_digest || body.writer_epoch != cut.writer_epoch || body.through != through
-            || body.through_version != cut.covered_version || body.through_time != cut.covered_time
-            || body.bucket_time != cut.bucket_time
-        {
-            return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
-        }
-    }
-    authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
-    Ok(cell::ShippedDatabaseCut(cut))
 }
 
 /// Check the plaintext capture against its certificate body and the committed family chain, then seal every inventoried

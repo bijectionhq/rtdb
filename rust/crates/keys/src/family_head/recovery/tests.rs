@@ -310,8 +310,8 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(!custody.stored.lock().contains_key("west"));
 
     let retry = candidate(body.clone(), &writer, &custody);
-    let settled = retry.publish(&active, &authority).await.unwrap();
-    assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first.signed)));
+    let settled = retry.publish(&active, &authority).await.unwrap().into_cut();
+    assert_eq!(settled.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first.signed)));
     let west = custody.stored.lock().get("west").cloned().unwrap();
     assert_eq!(custody.stored.lock().get("east"), Some(&east), "the first region's durable winner is never replaced");
     assert_ne!(west, east, "the partner holds its own seal, not a byte copy");
@@ -330,21 +330,21 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(candidate(body.clone(), &writer, &source_sealed_partner).publish(&active, &authority).await.is_err(),
         "a partner copy sealed under the source region's generation never counts as the partner's");
 
-    let confirmed = confirm_shipped_cut(&active, settled.0.clone(), &custody, &authority).await.unwrap();
-    assert_eq!(confirmed.0, settled.0, "the coordinator confirms the holder's cut from both regions");
+    let confirmed = confirm_shipped_cut(&active, settled.clone(), &custody, &authority).await.unwrap();
+    assert_eq!(confirmed.into_cut(), settled, "the coordinator confirms the holder's cut from both regions");
     for altered in [
-        cell::DatabaseCut { certificate_digest: [9; 32], ..settled.0.clone() },
-        cell::DatabaseCut { covered_time: Timestamp(19), ..settled.0.clone() },
-        cell::DatabaseCut { covered_version: 46, ..settled.0.clone() },
-        cell::DatabaseCut { writer_epoch: NonZeroU64::new(2).unwrap(), ..settled.0.clone() },
+        cell::DatabaseCut { certificate_digest: [9; 32], ..settled.clone() },
+        cell::DatabaseCut { covered_time: Timestamp(19), ..settled.clone() },
+        cell::DatabaseCut { covered_version: 46, ..settled.clone() },
+        cell::DatabaseCut { writer_epoch: NonZeroU64::new(2).unwrap(), ..settled.clone() },
     ] {
         assert!(confirm_shipped_cut(&active, altered, &custody, &authority).await.is_err(),
             "a cut the regions' certificate does not name is never confirmed");
     }
-    assert!(confirm_shipped_cut(&active, settled.0.clone(), &source_sealed_partner, &authority).await.is_err(),
+    assert!(confirm_shipped_cut(&active, settled.clone(), &source_sealed_partner, &authority).await.is_err(),
         "a cut the two regions do not both hold under their own generations is never confirmed");
 
-    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, east, first.signed, sealed_base, &body).await;
+    check_read_of_shipped_certificate(&active, &authority, family, header, settled, east, first.signed, sealed_base, &body).await;
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
@@ -774,12 +774,12 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
     let active = RecoveryActivation(());
     let barrier = NonZeroU64::new(7).unwrap();
 
-    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(a.clone())], &journal).await.is_err());
+    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.is_err());
     let other = DatabaseCut { covered_position: 8, ..b.clone() };
-    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(a.clone()), ShippedDatabaseCut(other)], &journal).await.is_err());
+    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone()), ShippedDatabaseCut::for_test(other)], &journal).await.is_err());
     assert_eq!(journal.published.load(Ordering::SeqCst), 0);
 
-    let manifest = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(b.clone()), ShippedDatabaseCut(a.clone())], &journal)
+    let manifest = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(b.clone()), ShippedDatabaseCut::for_test(a.clone())], &journal)
         .await.unwrap().manifest;
     assert_eq!(manifest.databases, [a, b]);
     assert_eq!(journal.published.load(Ordering::SeqCst), 1);

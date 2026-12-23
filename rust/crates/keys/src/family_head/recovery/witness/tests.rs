@@ -131,7 +131,7 @@ async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8;
         databases: vec![BarrierDatabase::from(&shipped)],
         parked: Default::default(),
     }).await.unwrap();
-    let certificate = publish_cell_cut(&activation_for_test(), CELL, barrier, vec![ShippedDatabaseCut(shipped)], witness)
+    let certificate = publish_cell_cut(&activation_for_test(), CELL, barrier, vec![ShippedDatabaseCut::for_test(shipped)], witness)
         .await
         .unwrap();
     certificate.manifest.digest().unwrap()
@@ -163,7 +163,7 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
     serving.reserve_barrier(&barrier(&cuts)).await.unwrap();
     let other: Vec<_> = cuts.iter().map(|cut| DatabaseCut { certificate_digest: [9; 32], ..cut.clone() }).collect();
     assert!(serving.reserve_barrier(&barrier(&other)).await.is_err(), "one barrier has one census, whatever its size");
-    let shipped = cuts.iter().cloned().map(ShippedDatabaseCut).collect();
+    let shipped = cuts.iter().cloned().map(ShippedDatabaseCut::for_test).collect();
     publish_cell_cut(&activation_for_test(), CELL, NonZeroU64::MIN, shipped, serving.as_ref()).await.unwrap();
 
     let recovery = witness(&table, RECOVERY, &clock);
@@ -214,7 +214,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         covered_time: Timestamp(90),
         ..cut(1, 10)
     };
-    source.record_parked(CELL, &park, ShippedDatabaseCut(cut.clone())).await.unwrap();
+    source.record_parked(CELL, &park, ShippedDatabaseCut::for_test(cut.clone())).await.unwrap();
     let observed = source.parked_cut(CELL, &park).await.unwrap().unwrap();
     assert_eq!(observed, cut);
     assert!(source.parked_cut(CELL, &ParkBinding { segment: 23, ..park }).await.unwrap().is_none());
@@ -232,7 +232,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         let reservation = barrier(id);
         source.reserve_barrier(&reservation).await.unwrap();
         let certificate = publish_cell_cut(
-            &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut(cut.clone())], source.as_ref(),
+            &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut::for_test(cut.clone())], source.as_ref(),
         ).await.unwrap();
         assert_eq!(certificate.manifest.databases, [cut.clone()]);
         let view = source.view(CELL, &[cut.bucket.database]).await.unwrap();
@@ -242,7 +242,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
     let reservation = barrier(3);
     source.reserve_barrier(&reservation).await.unwrap();
     assert!(publish_cell_cut(
-        &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut(cut)], source.as_ref(),
+        &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut::for_test(cut)], source.as_ref(),
     ).await.is_err());
 }
 
