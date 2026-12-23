@@ -510,6 +510,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "transaction_result_tx_key_loses_an_aborted_key": {
+      "defect": "`TransactionResult::tx_key` answers another key for an aborted transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "find": "Self::Aborted { tx_key, .. } => *tx_key,",
+          "replace": "Self::Aborted { tx_key, .. } => { let mut other = *tx_key; other.tx_id.0 = 0; other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_result/outcome.rs",
+          "function": "tx_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

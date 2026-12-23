@@ -196,6 +196,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "seatgrant_from_admission_forgets_some_scope": {
+      "defect": "`from_admission` answers `None` in place of `Some(scope)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "find": "scope: Some(scope),",
+          "replace": "scope: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "function": "from_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

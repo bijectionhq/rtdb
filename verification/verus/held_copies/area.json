@@ -89,6 +89,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "heldcopies_next_removal_confuses_parts": {
+      "defect": "`next_removal` answers `0` where it must answer `parts`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "HeldCopies::Removing { parts } => parts,",
+          "replace": "HeldCopies::Removing { parts } => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "next_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

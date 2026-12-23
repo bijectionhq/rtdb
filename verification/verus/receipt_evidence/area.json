@@ -548,6 +548,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "owedrows_send_answers_false": {
+      "defect": "`send` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "None => self.unsettled = true,",
+          "replace": "None => self.unsettled = false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receiptsnow_of_settled_omits_reads_settled_through_0_prefix_applied": {
+      "defect": "`of_settled` never takes the branch of `reads_settled(through.0, prefix.applied.0)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "if reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }",
+          "replace": "if false && reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "of_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_end_answered_loses_the_head": {
+      "defect": "`FreshEnd::answered` answers a head at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "epoch: epoch.0, head }",
+          "replace": "epoch: epoch.0, head: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_end_database_answers_no_database": {
+      "defect": "`FreshEnd::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_end_database_answers_no_database": {
+      "defect": "`SettledEnd::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "    pub(crate) fn settled(database: DatabaseId, segment: u128, end: u64) -> Self { Self { database, segment, end } }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub(crate) fn settled(database: DatabaseId, segment: u128, end: u64) -> Self { Self { database, segment, end } }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fresh_end_segment_answers_zero": {
+      "defect": "`FreshEnd::segment` answers segment zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]\n    pub fn segment(&self) -> u128 { self.segment }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]\n    pub fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_end_segment_answers_zero": {
+      "defect": "`SettledEnd::segment` answers segment zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "    pub(crate) fn settled(database: DatabaseId, segment: u128, end: u64) -> Self { Self { database, segment, end } }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]\n    pub fn segment(&self) -> u128 { self.segment }",
+          "replace": "    pub(crate) fn settled(database: DatabaseId, segment: u128, end: u64) -> Self { Self { database, segment, end } }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(&self) -> DatabaseId { self.database }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]\n    pub fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_end_settled_loses_the_end": {
+      "defect": "`SettledEnd::settled` answers an end at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "segment, end }",
+          "replace": "segment, end: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_of_loses_the_position": {
+      "defect": "`Prefix::of` answers a prefix at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "{ database, applied }",
+          "replace": "{ database, applied: Lsn(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_at_loses_the_prefix": {
+      "defect": "`Recorded::at` answers a receipt recorded at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "find": "{ prefix, receipt }",
+          "replace": "{ prefix: Prefix { applied: Lsn(0), ..prefix }, receipt }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -2467,6 +2467,108 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "prefix_omits_start_space_buffer": {
+      "defect": "`prefix` omits `start(space, &mut buffer)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "start(space, &mut buffer);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_omits_start_space_out": {
+      "defect": "`snapshot` omits `start(space, &mut out)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    start(space, &mut out);",
+          "replace": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    ;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "snapshot",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "observe_confuses_some_seq": {
+      "defect": "`observe` answers `next` where it must answer `crate::catalog::readback::include(next, seq)` for `Some(seq)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "find": "Some(seq) => crate::catalog::readback::include(next, seq),",
+          "replace": "Some(seq) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "function": "observe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "copy_leaves_out_a_page": {
+      "defect": "`copy` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push(pages[i]);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "copy",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "leaves_leaves_out_a_page": {
+      "defect": "`leaves` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push((Task::Page, pages[i]));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "leaves",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sequence_always_0": {
+      "defect": "`sequence` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "seq\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

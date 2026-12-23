@@ -116,6 +116,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "keptrun_from_forgets_some_position": {
+      "defect": "`from` answers `None` in place of `Some(position)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "pub(super) fn from(position: u64) -> Self { Self { end: Some(position) } }",
+          "replace": "pub(super) fn from(position: u64) -> Self { Self { end: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

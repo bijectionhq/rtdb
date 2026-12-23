@@ -84,6 +84,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "undoneversions_starting_below_moves_the_bound_of_span_cap_from": {
+      "defect": "`starting_below` compares `span.cap < from` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "|span: &UndoneSpan| -> bool { span.cap < from }",
+          "replace": "|span: &UndoneSpan| -> bool { span.cap <= from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "starting_below",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "undone_versions_new_holds_a_span": {
+      "defect": "`UndoneVersions::new` answers a list with a span.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "{ Self { spans: Vec::new() } }",
+          "replace": "{\n        let mut spans = Vec::new();\n        spans.push(UndoneSpan { cap: 0, marker: 0 });\n        Self { spans }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

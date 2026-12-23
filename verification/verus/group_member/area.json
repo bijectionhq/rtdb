@@ -159,6 +159,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "evidence_charge_omits_same_cut": {
+      "defect": "`evidence_charge` never takes the branch of `same_cut`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if same_cut { bytes.saturating_add(reserved) } else { bytes }",
+          "replace": "if false && same_cut { bytes.saturating_add(reserved) } else { bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "evidence_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

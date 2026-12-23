@@ -3780,6 +3780,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reading_from_always_0": {
+      "defect": "`from` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "self.from\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_stopped_omits_replay_order_following_last_some_at": {
+      "defect": "`stopped` omits the check `replay_order::following(self.last) != Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "if replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))",
+          "replace": "if false && replay_order::following(self.last) != Some(at) { return None; }\n        Some((self.floor, self.frames))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leading_removes_nothing": {
+      "defect": "`Charges::leading` finds no row to free.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "total\n",
+          "replace": "0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "leading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pivot_stays_at_the_start": {
+      "defect": "`Index::pivot` answers the start of its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "let at = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        at\n",
+          "replace": "let _ = cut::partition_within(self.runs.as_slice(), from, runs, test);\n        from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "pivot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_of_loses_the_target": {
+      "defect": "`Reading::of` answers a read of target zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "Self { target, ",
+          "replace": "Self { target: 0, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reading_span_always_probes": {
+      "defect": "`Reading::span` answers a probe for every pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "replay_order::retained_span(self.pass, self.from, newest)",
+          "replace": "Span::Probe"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_chain_anchored_loses_the_position": {
+      "defect": "`FrameChain::anchored` answers a chain at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "{ digest, through }",
+          "replace": "{ digest, through: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "anchored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_charges_holds_a_byte": {
+      "defect": "`empty` answers charges that hold a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "held: 0",
+          "replace": "held: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_index_holds_a_run": {
+      "defect": "`empty` answers an index with a run of no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Index { runs: Vec::new() }",
+          "replace": "let mut runs = Vec::new();\n    runs.push(Run { base: 0, bytes: Vec::new() });\n    Index { runs }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_covering_forgets_the_root": {
+      "defect": "`Standing::covering` answers a visit that covers no new root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.covering(root)",
+          "replace": "self.visited"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_database_answers_no_database": {
+      "defect": "`Replayed::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -69,6 +69,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "add_omits_at_held_len_held_at": {
+      "defect": "`add` omits the check `at < held.len() && held[at].0.0 == time.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "find": "if at < held.len() && held[at].0.0 == time.0 {",
+          "replace": "if false && at < held.len() && held[at].0.0 == time.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -124,6 +124,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "spelled_exchanges_two_bytes": {
+      "defect": "`spelled` answers a word with two bytes exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "w[0], w[1], ",
+          "replace": "w[1], w[0], "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "spelled",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

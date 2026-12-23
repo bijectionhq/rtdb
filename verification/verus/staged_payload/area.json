@@ -592,6 +592,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "begin_starts_at_the_second_page": {
+      "defect": "`begin` answers the second page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "index: 0",
+          "replace": "index: 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

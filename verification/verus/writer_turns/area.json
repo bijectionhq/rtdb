@@ -122,6 +122,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "turns_step_stays": {
+      "defect": "`Turns::step` answers no event.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "self.turn(message)",
+          "replace": "{ let _ = message; self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -141,6 +141,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "place_of_answers_the_end": {
+      "defect": "`TurnLine::place_of` puts every turn last.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "while at > 0 && ",
+          "replace": "while at > 0 && false && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "place_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "erasures_counts_none": {
+      "defect": "`TurnLine::erasures` finds no erasure at the front.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "while at < self.entries.len() && ",
+          "replace": "while at < self.entries.len() && false && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "erasures",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "turnline_drain_always_vec_new": {
+      "defect": "`drain` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "out\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "drain",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

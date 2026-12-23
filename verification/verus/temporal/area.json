@@ -516,6 +516,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "boundary_index_without_inclusive": {
+      "defect": "`boundary_index` no longer asks for `inclusive`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "|bound: &Timestamp| -> bool { bound.0 < at.0 || (inclusive && bound.0 == at.0) }",
+          "replace": "|bound: &Timestamp| -> bool { bound.0 < at.0 || (bound.0 == at.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "boundary_index",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "overwrite_omits_lower_0_upper_0": {
+      "defect": "`overwrite` omits the check `lower.0 == upper.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "if lower.0 == upper.0 {\n        #[cfg(verus_keep_ghost)]",
+          "replace": "if false && lower.0 == upper.0 {\n        #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "overwrite",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "merge_equal_boundary_omits_discard_span_bounds_boundary_boundary_1": {
+      "defect": "`merge_equal_boundary` omits `discard_span(bounds, boundary, boundary + 1)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "discard_span(bounds, boundary, boundary + 1);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "merge_equal_boundary",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "normalize_boundary_keeps_equal_ceilings": {
+      "defect": "`normalize_boundary` keeps a boundary between two equal ceilings.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "find": "ceilings[edge - 1].0 == ceilings[edge].0",
+          "replace": "ceilings[edge - 1].0 != ceilings[edge].0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "normalize_boundary",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admit_genesis_without_erase": {
+      "defect": "`admit_genesis` no longer asks for `erase`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "if erase && matches!(seen, Some(head) if time <= head) {",
+          "replace": "if matches!(seen, Some(head) if time <= head) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "admit_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_connected_asks_max_for_min": {
+      "defect": "`join_connected` calls `max` in place of `min` in `left.0.min(right.0)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "find": "(left.0.min(right.0), left.1.max(right.1))",
+          "replace": "(left.0.max(right.0), left.1.max(right.1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/steps.rs",
+          "function": "join_connected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

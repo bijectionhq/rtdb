@@ -142,6 +142,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cut_phase_confuses_some_task": {
+      "defect": "`cut_phase` answers `CutPhase::Idle` where it must answer `task.phase()` for `Some(task)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Some(task) => task.phase(),",
+          "replace": "Some(task) => CutPhase::Idle,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "cut_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cutstep_task_confuses_advance_task": {
+      "defect": "`task` answers `None` where it must answer `Some(task)` for `Self::Advance(task)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "pub(super) fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => Some(task),",
+          "replace": "pub(super) fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "task",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cutstep_advance_confuses_some_task": {
+      "defect": "`advance` answers `Self::Retire` where it must answer `Self::Advance(task)` for `Some(task)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "find": "Some(task) => Self::Advance(task),\n            None => Self::Retire,",
+          "replace": "Some(task) => Self::Retire,\n            None => Self::Retire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

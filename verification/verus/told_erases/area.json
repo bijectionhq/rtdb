@@ -338,6 +338,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "openerases_deadline_at_omits_entries_n_start_position": {
+      "defect": "`deadline_at` omits the check `self.entries[n].start <= position`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if self.entries[n].start <= position {",
+          "replace": "if false && self.entries[n].start <= position {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "deadline_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "earliest_below_keeps_the_later": {
+      "defect": "`OpenErases::earliest_below` keeps the later of two deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if sooner {",
+          "replace": "if !sooner {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "earliest_below",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

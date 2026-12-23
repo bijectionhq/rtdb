@@ -242,6 +242,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_through_database_answers_no_database": {
+      "defect": "`ReadThrough::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "    pub(crate) fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub(crate) fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

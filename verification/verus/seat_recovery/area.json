@@ -203,6 +203,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "attemptfailurekind_cause_after_resume_omits_resumed": {
+      "defect": "`cause_after_resume` never takes the branch of `resumed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "if resumed { None } else { Some(self.recovery_cause()) }",
+          "replace": "if false && resumed { None } else { Some(self.recovery_cause()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "cause_after_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

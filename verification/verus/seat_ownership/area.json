@@ -882,6 +882,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_key_omits_a_i_b_i_2": {
+      "defect": "`same_key` omits the check `a[i] != b[i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if a[i] != b[i] {",
+          "replace": "if false && a[i] != b[i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "same_key",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "named_learn_without_in_pool": {
+      "defect": "`learn` no longer asks for `in_pool`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if in_pool && bound { Some(Self { epoch: recorded }) } else { None }",
+          "replace": "if bound { Some(Self { epoch: recorded }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "learn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_tenure_at_turns_the_scope": {
+      "defect": "`HeldTenure::at` answers the opposite scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "        Self { epoch, scoped }",
+          "replace": "        Self { epoch, scoped: !scoped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -524,6 +524,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "records_of_exchanges_the_cuts": {
+      "defect": "`Records::of` answers a span that ends where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "Self { from, through }",
+          "replace": "Self { from: through, through: from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "of",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "row_step_at_answers_zero": {
+      "defect": "`RowStep::at` answers a step with no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "    pub(super) fn at(staged: u64) -> Self { Self { staged }",
+          "replace": "    pub(super) fn at(staged: u64) -> Self { Self { staged: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

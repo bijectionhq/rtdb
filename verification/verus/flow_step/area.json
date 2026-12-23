@@ -191,6 +191,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rated_forgets_the_rate": {
+      "defect": "`rated` answers zero over an empty interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if nanos == 0 { return previous; }",
+          "replace": "    if nanos == 0 { return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "rated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arriving_drops_what_overflows": {
+      "defect": "`arriving` answers zero where the bytes pass the largest number.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "    if bytes <= u64::MAX as u128 { bytes as u64 } else { u64::MAX }",
+          "replace": "    if bytes <= u64::MAX as u128 { bytes as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "arriving",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

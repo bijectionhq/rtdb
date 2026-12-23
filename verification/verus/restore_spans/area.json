@@ -2198,6 +2198,176 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "scan_omits_asked_holds_link_span": {
+      "defect": "`scan` omits the check `asked.holds(link.span())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if asked.holds(link.span()) {",
+          "replace": "if false && asked.holds(link.span()) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "scan",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "split_length_answers_nothing": {
+      "defect": "`split_length` finds no length in a whole field.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((n, &bytes[4..]))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "append_field_omits_append_length_bytes_n": {
+      "defect": "`append_field` omits `append_length(bytes, n)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "append_length(bytes, n);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "append_field",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "take_evidence_forgets_some_data_tail": {
+      "defect": "`take_evidence` answers `None` in place of `Some((data, tail))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((data, tail))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "take_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_epoch_takes_zero": {
+      "defect": "`split_epoch` takes epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "if epoch == 0 { return None; }",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "header_answers_nothing": {
+      "defect": "`header` writes no header.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "    Some(bytes)",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_birth_answers_nothing": {
+      "defect": "`split_birth` finds no birth in a whole field.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "Some((held, epoch, tail))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "split_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_swaps_the_words": {
+      "defect": "`read` exchanges the two halves of a revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "    Some((high, low))",
+          "replace": "    Some((low, high))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_asks_checked_sub_for_checked_add": {
+      "defect": "`successor` calls `checked_sub` in place of `checked_add` in `low.checked_add(1)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "if let Some(next) = low.checked_add(1) {",
+          "replace": "if let Some(next) = low.checked_sub(1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stamp_reports_the_wrong_failure": {
+      "defect": "`stamp` answers that a short buffer is an exhausted revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "if next.len() < END { return Err(Failure::Short); }",
+          "replace": "if next.len() < END { return Err(Failure::Exhausted); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -161,6 +161,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "standing_of_omits_holds": {
+      "defect": "`of` never takes the branch of `holds`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "if holds { Self::Held } else if supplies { Self::Superseded } else { Self::Released }",
+          "replace": "if false && holds { Self::Held } else if supplies { Self::Superseded } else { Self::Released }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rootsearch_pass_damaged_asks_is_some_for_is_none": {
+      "defect": "`pass_damaged` calls `is_some` in place of `is_none` in `self.damaged.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "if self.damaged.is_none() { self.damaged = Some(error); }",
+          "replace": "if self.damaged.is_some() { self.damaged = Some(error); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "pass_damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rootsearch_found_confuses_some_image": {
+      "defect": "`found` answers `None` where it must answer `Some(image)` for `Some((_, image))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some((_, image)) => Some(image),",
+          "replace": "Some((_, image)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "found_undamaged_confuses_some_error": {
+      "defect": "`undamaged` answers `Ok(self.image)` where it must answer `Err(error)` for `Some(error)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some(error) => Err(error),\n            None => Ok(self.image),",
+          "replace": "Some(error) => Ok(self.image),\n            None => Ok(self.image),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "undamaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "found_or_older_loses_the_image": {
+      "defect": "`Found::or_older` answers no image.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "(self.image, self.damaged)",
+          "replace": "(None, self.damaged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "or_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

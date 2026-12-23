@@ -121,6 +121,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "with_all_leaves_out_a_table": {
+      "defect": "`with_all` passes over a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "find": "next = with_table(next, oid, through);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
+          "function": "with_all",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

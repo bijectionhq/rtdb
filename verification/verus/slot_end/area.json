@@ -193,6 +193,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "slotends_live_moves_the_bound_of_ends_len_count": {
+      "defect": "`live` compares `ends.len() < count` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "while ends.len() < count { ends.push(SlotEnd::Live); }",
+          "replace": "while ends.len() <= count { ends.push(SlotEnd::Live); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "live",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "slotends_seal_omits_ends_slot_usize_slotend_sealed": {
+      "defect": "`seal` omits `self.ends[slot as usize] = SlotEnd::Sealed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "pub fn seal(&mut self, slot: u32) { self.ends[slot as usize] = SlotEnd::Sealed; }",
+          "replace": "pub fn seal(&mut self, slot: u32) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slotends_displace_omits_ends_slot_usize_end": {
+      "defect": "`displace` omits `self.ends[slot as usize] = end`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "self.ends[slot as usize] = end;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "displace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_ends_of_answers_live": {
+      "defect": "`SlotEnds::of` answers a live slot for each.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "{ self.ends[slot] }",
+          "replace": "{ let _ = slot; SlotEnd::Live }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

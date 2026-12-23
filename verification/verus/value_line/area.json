@@ -212,6 +212,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "valueline_reaching_moves_the_bound_of_entry_0_0_through_0": {
+      "defect": "`reaching` compares `entry.0.0 <= through.0` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "|entry: &(Version, T)| -> bool { entry.0.0 <= through.0 }",
+          "replace": "|entry: &(Version, T)| -> bool { entry.0.0 < through.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "reaching",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "valueline_at_confuses_some_entry": {
+      "defect": "`at` answers `None` where it must answer `Some(&entry.1)` for `Some(entry)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(entry) => Some(&entry.1),",
+          "replace": "Some(entry) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valueline_since_confuses_some_entry": {
+      "defect": "`since` answers `None` where it must answer `Some(entry.0)` for `Some(entry)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(entry) => Some(entry.0),",
+          "replace": "Some(entry) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_answers_nothing": {
+      "defect": "`ValueLine::last` finds no entry in a line that holds one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "        let count = self.entries.len();\n        if count == 0 { return None; }\n        Some(&self.entries[count - 1])",
+          "replace": "        let count = self.entries.len();\n        if count == 0 { return None; }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valueline_ends_by_omits_count_entries_len": {
+      "defect": "`ends_by` omits the check `count == self.entries.len()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if count == self.entries.len() { return Ok(()); }",
+          "replace": "if false && count == self.entries.len() { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "ends_by",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "valueline_restate_last_omits_entries_push_at_value": {
+      "defect": "`restate_last` omits `self.entries.push((at, value))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "self.entries.push((at, value));\n        }",
+          "replace": ";\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "restate_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

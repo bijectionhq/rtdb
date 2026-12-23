@@ -328,6 +328,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "burststage_take_omits_core_mem_swap_left": {
+      "defect": "`take` omits `core::mem::swap(self, &mut left)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "core::mem::swap(self, &mut left);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_acquire_omits_ready_authority_gate_sendgate_open": {
+      "defect": "`acquire` omits `*self = Self::Ready { authority, gate: SendGate::Open }`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "*self = Self::Ready { authority, gate: SendGate::Open };",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "acquire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_stop_omits_stopped_waiters_error": {
+      "defect": "`stop` omits `*self = Self::Stopped { waiters, error }`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "*self = Self::Stopped { waiters, error };\n    }",
+          "replace": ";\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_authority_confuses_some_authority": {
+      "defect": "`authority` answers `None` where it must answer `Some(authority)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Ready { authority, .. } => Some(authority),",
+          "replace": "Self::Ready { authority, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_take_preparing_forgets_some_preparing_gate": {
+      "defect": "`take_preparing` answers `None` in place of `Some((preparing, gate))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Preparing { preparing, gate } => Some((preparing, gate)),",
+          "replace": "Self::Preparing { preparing, gate } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "take_preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_finish_preparing_omits_unclaimed_push_back_waiters_batch": {
+      "defect": "`finish_preparing` omits `unclaimed.push_back((waiters, batch))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "unclaimed.push_back((waiters, batch));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "finish_preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_on_landing_omits_set_gate_gate": {
+      "defect": "`on_landing` omits `self.set_gate(gate)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "self.set_gate(gate);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "on_landing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_reopen_gate_omits_set_gate_sendgate_open": {
+      "defect": "`reopen_gate` omits `self.set_gate(SendGate::Open)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "pub(super) fn reopen_gate(&mut self) { self.set_gate(SendGate::Open); }",
+          "replace": "pub(super) fn reopen_gate(&mut self) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "reopen_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_clear_to_idle_omits_idle": {
+      "defect": "`clear_to_idle` omits `*self = Self::Idle`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "pub(super) fn clear_to_idle(&mut self) { *self = Self::Idle; }",
+          "replace": "pub(super) fn clear_to_idle(&mut self) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "clear_to_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_take_stopped_forgets_some_waiters_error": {
+      "defect": "`take_stopped` answers `None` in place of `Some((waiters, error))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Stopped { waiters, error } => Some((waiters, error)),",
+          "replace": "Self::Stopped { waiters, error } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "take_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burst_stage_set_gate_leaves_a_ready_gate": {
+      "defect": "`BurstStage::set_gate` does not move the gate of a ready burst.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Ready { authority, .. } => *self = Self::Ready { authority, gate: to },\n            ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "set_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

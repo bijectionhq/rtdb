@@ -86,6 +86,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "intake_over_counts_rounds": {
+      "defect": "`Intake::over` takes the rounds for the budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "{ capacity.saturating_mul(most) }",
+          "replace": "{ most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "intake_publish_omits_published_published_saturating_add_writes": {
+      "defect": "`publish` omits `self.published = self.published.saturating_add(writes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "self.published = self.published.saturating_add(writes);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "groupbudget_charge_omits_bytes_bytes_saturating_sub_bytes": {
+      "defect": "`charge` omits `self.bytes = self.bytes.saturating_sub(bytes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "self.bytes = self.bytes.saturating_sub(bytes);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_budget_of_counts_mutations_as_bytes": {
+      "defect": "`GroupBudget::of` answers the mutations as bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "{ bytes, mutations }",
+          "replace": "{ bytes: mutations, mutations }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

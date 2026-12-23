@@ -243,6 +243,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "caps_split_moves_the_bound_of_restores_all_len": {
+      "defect": "`split` compares `restores <= all.len()` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "if restores <= all.len() { Some(Self { all, restores }) } else { None }",
+          "replace": "if restores < all.len() { Some(Self { all, restores }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "caps_add_birth_omits_all_push_cap": {
+      "defect": "`add_birth` omits `self.all.push(cap)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "self.all.push(cap);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "add_birth",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "numbered_refuses_the_first": {
+      "defect": "`numbered` refuses the first entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/numbered.rs",
+          "find": "if at < entries.len() {",
+          "replace": "if at > 0 && at < entries.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/numbered.rs",
+          "function": "numbered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "countedbatches_add_without_meets": {
+      "defect": "`add` no longer asks for `meets`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs",
+          "find": "if meets && self.meeting < u64::MAX { self.meeting += 1; }",
+          "replace": "if self.meeting < u64::MAX { self.meeting += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/counted.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oldest_takes_the_newer": {
+      "defect": "`oldest` answers the newer of two times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "if oldest.0 <= at.0 { oldest } else { at }",
+          "replace": "if oldest.0 <= at.0 { at } else { oldest }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placeversions_see_moves_the_bound_of_from_0_at_0": {
+      "defect": "`see` compares `from.0 <= at.0` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "let stands = match self.selected_from { Some(from) => from.0 <= at.0, None => false };",
+          "replace": "let stands = match self.selected_from { Some(from) => from.0 < at.0, None => false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "see",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "caps_births_answers_every_cap": {
+      "defect": "`Caps::births` answers the restores as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "&all[self.restores..]",
+          "replace": "all"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "births",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_versions_unseen_loses_the_selection": {
+      "defect": "`PlaceVersions::unseen` answers no selected version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "{ selected_from, ",
+          "replace": "{ selected_from: None, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

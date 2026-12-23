@@ -675,6 +675,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "is_stored_omits_stored_i_same_name": {
+      "defect": "`is_stored` omits the check `stored[i].same(name)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "if stored[i].same(name) {",
+          "replace": "if false && stored[i].same(name) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "is_stored",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "stored_loses_the_expiry": {
+      "defect": "`stored` answers a claim that never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "{ named, claim }",
+          "replace": "{ named, claim: Claim { expires: 0, ..claim } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "covered_database_answers_no_database": {
+      "defect": "`Covered::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaving_database_answers_no_database": {
+      "defect": "`Leaving::database` answers the zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
