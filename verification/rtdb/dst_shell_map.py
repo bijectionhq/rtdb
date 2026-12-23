@@ -51,6 +51,7 @@ import argparse
 import csv
 import fnmatch
 import functools
+import gc
 import hashlib
 import json
 import math
@@ -611,7 +612,7 @@ class Graph:
     def place(self):
         for key in self.files:
             self.inherit(*key)
-        self.crate_dirs, by_package = {}, {}
+        self.crate_dirs, self.crate_ids, by_package = {}, {}, {}
         for r in self.repos.values():
             for c in r.crates():
                 c["repo"], c["id"] = r.name, f"{r.name}:{c['dir']}"
@@ -667,10 +668,10 @@ class Graph:
         return data
 
     def crate_of(self, repo: str, path: str) -> str | None:
-        for parent in Path(path).parents:
-            if (repo, str(parent)) in self.crate_dirs:
-                return self.crate_dirs[(repo, str(parent))]["id"]
-        return None
+        if (repo, path) not in self.crate_ids:
+            homes = (self.crate_dirs.get((repo, str(parent))) for parent in Path(path).parents)
+            self.crate_ids[(repo, path)] = next((home["id"] for home in homes if home), None)
+        return self.crate_ids[(repo, path)]
 
     def gate(self, repo: str, path: str) -> str:
         if (repo, path) in self.gates:
@@ -1066,7 +1067,7 @@ def run_harness(job):
 # ---------------------------------------------------------------- the map
 
 class Map:
-    def __init__(self, repos: list[Repo], jobs: int):
+    def __init__(self, repos: list[Repo], jobs: int, judged=True):
         global GRAPH
         self.repos = repos
         self.graph = GRAPH = Graph(repos, jobs)
@@ -1079,7 +1080,8 @@ class Map:
             + [f"{r.name}: host_only {t}: no such type has a method" for r in repos for t in sorted(r.host_only())
                if not any(f["type"] == t and f["repo"] == r.name for f in self.graph.fns)]
         self.stale, self.rows = [], []
-        self.targets()
+        if judged:
+            self.targets()
 
     def idle_injectors(self) -> list[str]:
         used = {i for h in self.harnesses.values() for hits in h["faults"].values() for i in hits}
@@ -1274,7 +1276,8 @@ def main(argv=None) -> int:
     parser.add_argument("--jobs", type=int, default=max(1, min(8, (os.cpu_count() or 2) // 2)))
     parser.add_argument("--config", type=Path, default=HERE / CONFIG, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    m = Map([Repo(args.config), *(Repo(find_config(p.resolve())) for p in args.others)], args.jobs)
+    gc.disable()    # The graph lives to the end. A collection walks all of it, and in a worker also copies its pages.
+    m = Map([Repo(args.config), *(Repo(find_config(p.resolve())) for p in args.others)], args.jobs, judged=not args.check)
     for r in m.repos:
         for p in r.unnamed:
             print(f"note: {r.name}: {p} looks like a simulation: give it an entry in {CONFIG}", file=sys.stderr)
