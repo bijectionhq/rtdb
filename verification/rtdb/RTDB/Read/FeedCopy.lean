@@ -17,10 +17,12 @@ or whose replaced image is erased he is told no key, or nothing, and so he does 
 * `a_copy_is_exact_or_a_marker_is_due` is the theorem. After the pages through `through`, the last of them served by head
   `n`, the copy at a key is the selected row there as head `n` reads it. The one exception is a key with an image that was
   written at or before `through` and that an erase in `(through, n]` hides. Its marker is still to come.
+* `a_copy_is_exact_or_no_marker_came` is the same without a premise about the store: the copy is exact, or an image of the
+  key is hidden and no marker of the key came since.
 * `a_reader_at_the_head_holds_the_table`: so the copy is exact at every key once the pages reach the head that served them.
 * `a_marker_follows`: each erased image that a page hides has a marker with its key after the image, on the same feed.
 * `whoever_applies_every_page_holds_the_rows` puts `FeedLog` before it, for a table without an erase: the pages of the log,
-  each served by its own head, give the newest write of each row.
+  each served by its own head, give the newest write of each row. `Read.ErasedCopy` does the same for a table with erases.
 
 ## Where a copy is not exact
 
@@ -46,7 +48,7 @@ erase can hide an old image first, and the put that replaces the row comes later
 | Premise | Where it comes from |
 | --- | --- |
 | `sorted` | `FeedLog.written_rises`, newest first. Read: the marker of an erase sorts before the writes of its commit. |
-| `recorded` | Read: the version of an erase is that of its record on the line of the serving head (`RangeErasures::boundaries_of`), it is later than each image that the erase names, and `project_row_touches` makes one marker for each such version in the window. Where no history names the row, the marker is that of the range. |
+| `recorded` | `Read.ErasedCopy` derives it for an entry that names its rows. Where an entry closes a unit and leaves the rows to later ones, it does not hold, and `a_copy_is_exact_or_no_marker_came` is what holds. Read: the version of an erase is that of its record on the line of the serving head (`RangeErasures::boundaries_of`), it is later than each image that the erase names, and `project_row_touches` makes one marker for each such version in the window. Where no history names the row, the marker is that of the range. |
 | `ahead`, `rising` | Read: a page ends at or below the head that serves it, and a later page is served by the same head or a later one. |
 | the marker's row | `Read.EraseRepair`: the slices put again after a marker are those that the key still holds. |
 | a lane of a declared column | Read: `check_erases_of_other_lanes` ends the lane where the marker is on another one. |
@@ -247,11 +249,12 @@ abbrev Recorded (history : List (Nat × Line V)) : Prop :=
 section Pages
 variable {head : Nat → Nat} {history : List (Nat × Line V)} {through : Nat}
 
-/-- **Each erased image has a marker with its key**, after the image, once the pages reach the version of the erase. -/
-theorem a_marker_follows (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (recorded : Recorded history)
-    (ahead : ∀ p, p ≤ head p) {newer older : List (Nat × Line V)} {h g : Nat} {w : Write V}
-    (split : served head history through = newer ++ (h, .write w) :: older) (gone : w.gone = some g) (reached : g ≤ through) :
-    ∃ m, (m, Line.erase) ∈ newer ∧ g ≤ m := by
+/-- A marker in the history after an image is given to the reader after the image, by a head at or above the marker. -/
+theorem a_later_marker_is_given_later (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (ahead : ∀ p, p ≤ head p)
+    {newer older : List (Nat × Line V)} {h : Nat} {w : Write V}
+    (split : served head history through = newer ++ (h, .write w) :: older) :
+    ∃ q, (q, Line.write w) ∈ history ∧ q ≤ through ∧
+      ∀ m, (m, Line.erase) ∈ history → q < m → m ≤ through → ∃ k, (k, Line.erase) ∈ newer ∧ m ≤ k := by
   obtain ⟨late, rest, parts, lateMap, restMap⟩ := List.map_eq_append_iff.1 split
   obtain ⟨x, early, own, made, _⟩ := List.map_eq_cons_iff.1 restMap
   obtain ⟨q, line⟩ := x
@@ -261,30 +264,40 @@ theorem a_marker_follows (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (rec
   have inside : (q, Line.write w) ∈ history.filter fun x => decide (x.1 ≤ through) := by
     rw [parts]
     exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨later, marker⟩ := recorded q w g (List.mem_filter.1 inside).1 gone
-  have there : (g, Line.erase) ∈ late ++ (q, Line.write w) :: early := by
+  refine ⟨q, (List.mem_filter.1 inside).1, of_decide_eq_true (List.mem_filter.1 inside).2, fun m marker later reached => ?_⟩
+  have there : (m, Line.erase) ∈ late ++ (q, Line.write w) :: early := by
     rw [← parts]
     exact List.mem_filter.2 ⟨marker, decide_eq_true reached⟩
   rcases List.mem_append.1 there with found | found
-  · refine ⟨head g, ?_, ahead g⟩
+  · refine ⟨head m, ?_, ahead m⟩
     rw [← lateMap]
-    exact List.mem_map.2 ⟨(g, .erase), found, rfl⟩
+    exact List.mem_map.2 ⟨(m, .erase), found, rfl⟩
   · rcases List.mem_cons.1 found with same | below
     · cases same
     · have order : (late ++ (q, Line.write w) :: early).Pairwise fun a b => b.1 ≤ a.1 := by
         rw [← parts]
         exact sorted.filter _
-      have least := (List.pairwise_cons.1 (List.pairwise_append.1 order).2.1).1 (g, .erase) below
+      have least := (List.pairwise_cons.1 (List.pairwise_append.1 order).2.1).1 (m, .erase) below
       exact absurd later (Nat.not_lt.2 least)
 
-/-- **A copy is the selected row of the table, or a marker is due.** `n` is the head that served the last page. -/
-theorem a_copy_is_exact_or_a_marker_is_due (S : V → Bool) (whole : Bool) {n : Nat}
-    (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (recorded : Recorded history)
+/-- **Each erased image has a marker with its key**, after the image, once the pages reach the version of the erase. -/
+theorem a_marker_follows (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (recorded : Recorded history)
+    (ahead : ∀ p, p ≤ head p) {newer older : List (Nat × Line V)} {h g : Nat} {w : Write V}
+    (split : served head history through = newer ++ (h, .write w) :: older) (gone : w.gone = some g) (reached : g ≤ through) :
+    ∃ m, (m, Line.erase) ∈ newer ∧ g ≤ m := by
+  obtain ⟨q, inside, _, given⟩ := a_later_marker_is_given_later sorted ahead split
+  obtain ⟨later, marker⟩ := recorded q w g inside gone
+  exact given g marker later reached
+
+/-- **A copy is the selected row of the table, or an image of the key is hidden and no marker of the key came since.** `n` is
+the head that served the last page. It assumes nothing of the store about markers. -/
+theorem a_copy_is_exact_or_no_marker_came (S : V → Bool) (whole : Bool) {n : Nat}
+    (sorted : history.Pairwise fun a b => b.1 ≤ a.1)
     (alive : ∀ q w, (q, Line.write w) ∈ history → ∀ v, w.image = some v → S v = true → w.live v = true)
     (ahead : ∀ p, p ≤ head p) (rising : ∀ p q, p ≤ q → head p ≤ head q) (last : ∀ p, p ≤ through → head p ≤ n) :
     copy S whole (served head history through) = kept S (rowAt history through n) ∨
-      ∃ q w g, (q, Line.write w) ∈ history ∧ w.gone = some g ∧ q ≤ through ∧ through < g ∧ g ≤ n ∧
-        (g, Line.erase) ∈ history := by
+      ∃ q w g, (q, Line.write w) ∈ history ∧ w.gone = some g ∧ q ≤ through ∧ g ≤ n ∧
+        ∀ m, (m, Line.erase) ∈ history → q < m → g ≤ m → through < m := by
   have given : ∀ h line, (h, line) ∈ served head history through → ∃ q, (q, line) ∈ history ∧ q ≤ through ∧ head q = h := by
     intro h line mem
     obtain ⟨⟨q, line'⟩, inside, made⟩ := List.mem_map.1 mem
@@ -305,12 +318,23 @@ theorem a_copy_is_exact_or_a_marker_is_due (S : V → Bool) (whole : Bool) {n : 
     show copy S whole (served head history through) =
       kept S ((newest (history.filter fun x => decide (x.1 ≤ through))).shown n)
     rw [exact_, served, newest_served]
-  · obtain ⟨q, inside, low, _⟩ := given h (.write w) (by
-      rw [split]
-      exact List.mem_append_right _ List.mem_cons_self)
-    refine Or.inr ⟨q, w, g, inside, gone, low, Nat.lt_of_not_le fun reached => ?_, within, (recorded q w g inside gone).2⟩
-    obtain ⟨m, mem, held⟩ := a_marker_follows sorted recorded ahead split gone reached
-    exact absurd (none_ m mem) (Nat.not_lt.2 held)
+  · obtain ⟨q, inside, low, follows⟩ := a_later_marker_is_given_later sorted ahead split
+    refine Or.inr ⟨q, w, g, inside, gone, low, within, fun m marker later above => Nat.lt_of_not_le fun reached => ?_⟩
+    obtain ⟨k, mem, held⟩ := follows m marker later reached
+    exact absurd (none_ k mem) (Nat.not_lt.2 (Nat.le_trans above held))
+
+/-- **A copy is the selected row of the table, or a marker is due**, where the store records each erase as a marker. -/
+theorem a_copy_is_exact_or_a_marker_is_due (S : V → Bool) (whole : Bool) {n : Nat}
+    (sorted : history.Pairwise fun a b => b.1 ≤ a.1) (recorded : Recorded history)
+    (alive : ∀ q w, (q, Line.write w) ∈ history → ∀ v, w.image = some v → S v = true → w.live v = true)
+    (ahead : ∀ p, p ≤ head p) (rising : ∀ p q, p ≤ q → head p ≤ head q) (last : ∀ p, p ≤ through → head p ≤ n) :
+    copy S whole (served head history through) = kept S (rowAt history through n) ∨
+      ∃ q w g, (q, Line.write w) ∈ history ∧ w.gone = some g ∧ q ≤ through ∧ through < g ∧ g ≤ n ∧
+        (g, Line.erase) ∈ history := by
+  rcases a_copy_is_exact_or_no_marker_came S whole sorted alive ahead rising last with exact_ | ⟨q, w, g, inside, gone, low, within, none_⟩
+  · exact Or.inl exact_
+  · obtain ⟨later, marker⟩ := recorded q w g inside gone
+    exact Or.inr ⟨q, w, g, inside, gone, low, none_ g marker later (Nat.le_refl g), within, marker⟩
 
 /-- **Once the pages reach the head that served them, the copy is exact.** -/
 theorem a_reader_at_the_head_holds_the_table (S : V → Bool) (whole : Bool)
@@ -502,6 +526,7 @@ theorem without_a_marker_the_copy_stays :
       some 0 := rfl
 
 #print axioms a_marker_follows
+#print axioms a_copy_is_exact_or_no_marker_came
 #print axioms a_copy_is_exact_or_a_marker_is_due
 #print axioms a_reader_at_the_head_holds_the_table
 #print axioms every_page_is_the_log
