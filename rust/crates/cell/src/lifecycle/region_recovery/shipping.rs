@@ -468,7 +468,7 @@ mod tests {
         }
     }
 
-    fn certified(pool: &str, role: PoolRole) -> Certified {
+    fn member(pool: &str, role: PoolRole) -> Certified {
         Certified {
             placement: None,
             node: rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(),
@@ -489,10 +489,10 @@ mod tests {
     #[test]
     fn only_the_designated_pools_member_asks_a_node_to_ship() {
         let coordinator = Pool::new("recovery");
-        assert!(admits_coordinator("source", &coordinator, &certified("recovery", PoolRole::Member)));
-        assert!(!admits_coordinator("source", &coordinator, &certified("app", PoolRole::Member)));
-        assert!(!admits_coordinator("other", &coordinator, &certified("recovery", PoolRole::Member)));
-        assert!(!admits_coordinator("source", &coordinator, &certified("recovery", PoolRole::Follower)));
+        assert!(admits_coordinator("source", &coordinator, &member("recovery", PoolRole::Member)));
+        assert!(!admits_coordinator("source", &coordinator, &member("app", PoolRole::Member)));
+        assert!(!admits_coordinator("other", &coordinator, &member("recovery", PoolRole::Member)));
+        assert!(!admits_coordinator("source", &coordinator, &member("recovery", PoolRole::Follower)));
     }
 
     #[test]
