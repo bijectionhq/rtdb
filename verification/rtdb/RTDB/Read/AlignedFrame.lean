@@ -4,7 +4,7 @@ import RTDB.Read.EpochView
 set_option autoImplicit false
 
 /-!
-RTDBAF01 in rtdb-value/src/aligned.rs, after successful allocation and projection.
+RTDBAF01 in `rust/crates/value/src/aligned.rs`, after successful allocation and projection.
 The two slices below are the directory and payload of one immutable borrow.
 A failed opening has no visitor prefix. Byte equality says nothing about read authority.
 -/

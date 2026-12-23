@@ -1,4 +1,4 @@
-use crate::leaf_merge_step::{ordered, RowRank};
+use crate::leaf_merge_step::{leaf_le, ordered, RowRank};
 use vstd::prelude::*;
 use vstd::relations::{sorted_by, total_ordering};
 use vstd::seq_lib::lemma_sorted_unique;
@@ -130,6 +130,9 @@ proof fn unsigned_bytes_preserves_order(left: Seq<u8>, right: Seq<u8>)
     }
 }
 
+/// An IID as the number its bytes spell, most significant first.
+pub closed spec fn iid_number(iid: Seq<u8>) -> nat { unsigned_bytes(iid) as nat }
+
 pub closed spec fn row_rank(iid: Seq<u8>, index: u32) -> int {
     unsigned_bytes(iid) * (u32::MAX as int + 1) + (u32::MAX as int - index as int)
 }
@@ -140,7 +143,11 @@ pub(crate) proof fn rank_is_unsigned_iid_then_descending_index(left: Seq<u8>, ri
         (row_rank(left, left_index) < row_rank(right, right_index)) == (lex_order(left, right) == core::cmp::Ordering::Less || left == right && left_index > right_index),
         (row_rank(left, left_index) == row_rank(right, right_index)) == (left == right && left_index == right_index),
         (lex_order(left, right) == core::cmp::Ordering::Equal) == (left == right),
+        (row_rank(left, left_index) <= row_rank(right, right_index))
+            == leaf_le(iid_number(left), left_index as nat, iid_number(right), right_index as nat),
 {
+    unsigned_bytes_fits(left);
+    unsigned_bytes_fits(right);
     unsigned_bytes_preserves_order(left, right);
     if left != right {
         unsigned_bytes_preserves_order(right, left);

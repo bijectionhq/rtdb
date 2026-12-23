@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Repr.Layout.LeafRuns
+import RTDB.Repr.Layout.OrderedRead
 
 namespace RTDB.Link.trie_leaf_merge
 
@@ -33,6 +34,14 @@ theorem link_ordered (rows : List Nat) (rank : Nat → Int) (nonnegative : ∀ r
     have weakOrder : rank rows[i.toNat] ≤ rank rows[j.toNat] := by omega
     exact weakOrder
 
+/-- `leaf_le`, the contract of `compare_row_keys`, is the order that `OrderedRead.leaf_merge_unique` merges by. -/
+theorem link_leaf_le (leftIid leftRow rightIid rightRow : Nat) :
+    leaf_le leftIid leftRow rightIid rightRow ↔
+      OrderedRead.leafOrder.le (leftIid, leftRow) (rightIid, rightRow) = true := by
+  simp only [leaf_le, OrderedRead.leafOrder, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] <;>
+    omega
+
 #print axioms link_ordered
+#print axioms link_leaf_le
 
 end RTDB.Link.trie_leaf_merge

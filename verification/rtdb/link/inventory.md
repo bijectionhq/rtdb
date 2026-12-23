@@ -128,7 +128,7 @@ Area owners can register additional links as the source definitions and projecti
 | `dated_file` | `Read.FileReach.{meets, Supersedes}` over `format/src/trie/reach_step.rs` `meets` and `supersedes`, and `Read.DatedFile.{MayHold, Cell.lastEnd}` over `format/src/dated_file.rs` `holds` and `last_end` | Ready over Int and Bool. | Verus `dated_file` checks `may_show` and `may_supersede`. `select_pages_reads_the_row` takes `select_pages`' reading as premises (`decides`: a showing page is read when it may match or `Supersedes` holds; `least`: the oldest start is a lower bound of the matching pages' starts); that the code applies them so is call-site reading. |
 | `page_summary` | `Repr.Summary.summarize` | Ready for bounds and join over position, time and IID range. | Arrow readers supply validated ranges. |
 | `iid_partition` | `Repr.Layout` IID partition and sibling ordering | Ready for byte-list projections and scalar comparisons. | Link signed Arrow word comparisons via the IID byte-rank proof. Check fixed width. |
-| `trie_leaf_merge` | `Repr.Layout` leaf emission | Project the selected child and row rank. | Arrow rows and the mutable leaf cursor by differential. |
+| `trie_leaf_merge` | `Repr.Layout` leaf emission and `OrderedRead.leafOrder` | Project the selected child and row rank; an IID is the number its bytes spell. | Arrow rows and the mutable leaf cursor by differential. |
 | `reclaim_kernel` | `Reclaim.belowHistoryFloor` over `reclaim/src/history.rs` `below_history_floor` | Ready over positions, an optional cap and the floor time. | The rest of the old reclaim kernel was deleted at `d2aee7a227`; see [Retired link areas](#retired-link-areas). The Pass D decision kernel links through `reclaim_kernel_step`. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
 
@@ -297,9 +297,12 @@ What ties each to production is named here, and `TRACE.md` lists its laws.
 | --- | --- | --- |
 | `Erase/ForkDiscardFence.lean` | The order of two create-only writes to one slot, one equality of receipts, and the step order of a disposal | `log/src/ended.rs` `retired_unborn`; the create-only condition is Logkeeper's |
 | `Log/FrameCommitment.lean` | Hashes, signatures and ciphertext as parameters; each Rust step is a call of one of them and a comparison | Shell `frame-commitment` and `dependencies/logkeeper-frame-commitment.json` |
+| `Read/AlignedFrame.lean` | The round trip of a frame's directory and payload, as lists of bytes | `rust/crates/value/src/aligned.rs`, by its tests; no proof covers its byte copies |
 | `Read/Sections.lean` | A read split over any partition of the versions; no Rust decides a partition by it | `cold_manifests.rs` `matching_cold_tries` selects runs, and the trie merge orders them |
+| `Read/ValueColumns.lean` | That a layout reads its rows back when its children do, for any column | Verus `value_columns`: `UnionPlaces::place` gives `offset`, and `a_row_reads_its_runs_value` the run; Arrow builds the columns |
 | `Reclaim/SegmentCustody.lean` | A run of Logkeeper's own system beside RTDB's release rows | Verus `annex_step::installs` and `release::release_complete`, named in the file |
 | `Repr/HomeFlush.lean` | One comparison for each table of a map | Shell `image-frontier` |
+| `Repr/Layout/MemoryTrie.lean` | That a tree split and grown any way holds its rows and finds them by IID, for any route and split | Verus `trie_insert` for the production tree, `iid_partition` for the route and `live_row_address` for the chunk addresses |
 | `Serve/ForkBirthRetention.lean` | The order of reads and writes in `ensure_durable_birth`, `require_durable_birth` and `fork_birth_proof` | Shell `inherited-restore` |
 | `System/CallReceipts.lean`, `System/LogCalls.lean`, `System/WriterReplacement.lean` | An execution of Logkeeper's model and the calls that make its events | Shell `log-calls` closes the list of calls; the rest is Logkeeper's |
 | `System/PublishedRestore.lean` | The writes that one head object can take | `unjudged_keeps` rests on `seat_ownership` `link_unsealed`; that these are all the writers is read from the code |

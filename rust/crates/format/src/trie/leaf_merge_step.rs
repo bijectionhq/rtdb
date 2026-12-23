@@ -64,6 +64,12 @@ pub(crate) open spec fn ordered(rows: Seq<u32>, rank: spec_fn(u32) -> int) -> bo
     forall |i: int, j: int| 0 <= i < j < rows.len() ==> rank(#[trigger] rows[i]) <= rank(#[trigger] rows[j])
 }
 
+/// The leaf order over an IID, read as a number, and an input index: IID ascending, then the later input first.
+// lean-link: trie_leaf_merge = RTDB.Repr.Layout.OrderedRead.leafOrder
+pub(crate) open spec fn leaf_le(left_iid: nat, left_row: nat, right_iid: nat, right_row: nat) -> bool {
+    left_iid < right_iid || (left_iid == right_iid && right_row <= left_row)
+}
+
 spec fn before(prefix: Seq<u32>, suffix: Seq<u32>, rank: RowRank) -> bool {
     forall |i: int, j: int| 0 <= i < prefix.len() && 0 <= j < suffix.len() ==>
         rank(#[trigger] prefix[i]) <= rank(#[trigger] suffix[j])
@@ -140,6 +146,9 @@ proof fn push_minimum(prefix: Seq<u32>, chosen: Seq<u32>, other: Seq<u32>, rank:
         (result == Ordering::Less) ==
             (super::laws::row_rank(left_iid@, left_row) < super::laws::row_rank(right_iid@, right_row)),
         (result == Ordering::Equal) == (left_iid@ == right_iid@ && left_row == right_row),
+        (result != Ordering::Greater) == leaf_le(
+            super::laws::iid_number(left_iid@), left_row as nat, super::laws::iid_number(right_iid@), right_row as nat,
+        ),
 ))]
 pub(crate) fn compare_row_keys(
     left_iid: &[u8; 16], left_row: u32, right_iid: &[u8; 16], right_row: u32,

@@ -5,5 +5,12 @@
     "find": "rank(#[trigger] rows[i]) <= rank(#[trigger] rows[j])",
     "replace": "rank(#[trigger] rows[i]) < rank(#[trigger] rows[j])",
     "theorem": "link_ordered"
+  },
+  {
+    "name": "an_earlier_input_comes_first",
+    "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+    "find": "(left_iid == right_iid && right_row <= left_row)",
+    "replace": "(left_iid == right_iid && left_row <= right_row)",
+    "theorem": "link_leaf_le"
   }
 ]

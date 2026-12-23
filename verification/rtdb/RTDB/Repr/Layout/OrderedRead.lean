@@ -76,9 +76,9 @@ theorem ordered_page (order : Order A) (streams : List (List A))
 
 /-! ### Trie leaves
 
-A trie leaf holds its rows in the leaf order (`format/src/trie/leaf_merge_step.rs` `RowRank`): IID ascending, then
+A trie leaf holds its rows in the leaf order (`format/src/trie/leaf_merge_step.rs` `compare_row_keys`): IID ascending, then
 the input index descending, so of two occurrences of one IID the later input comes first. The tie-break is complete,
-so merging sorted inputs yields the one list with their contents in this order (Verus area `trie_leaf_merge`). -/
+so merging sorted inputs yields the one list with their contents in this order (Verus and link area `trie_leaf_merge`). -/
 
 /-- The leaf order over (IID, input index). -/
 def leafOrder : Order (Nat × Nat) where
