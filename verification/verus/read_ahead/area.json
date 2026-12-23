@@ -1,0 +1,72 @@
+{
+  "summary": "How many pages a scan reads before it needs them. A scan with nothing in flight always reads its next page. Another page starts only while the window has a place and the estimates of all pages in flight fit the configured bytes and what memory has left. What is held is always the exact sum of the pages in flight.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_ahead::first_ends": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+    "proof::read_ahead::ReadAhead::new": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+    "proof::read_ahead::ReadAhead::has_room": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+    "proof::read_ahead::ReadAhead::start": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+    "proof::read_ahead::ReadAhead::end": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+    "proof::laws::an_idle_scan_reads_on": "verification/verus/read_ahead/laws.rs",
+    "proof::laws::two_pages_fit_and_go": "verification/verus/read_ahead/laws.rs"
+  },
+  "controls": {
+    "a_large_page_never_starts": {
+      "defect": "A page above the bound waits though nothing is in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "if self.pages == 0 {",
+          "replace": "if self.pages == 0 && bytes <= self.most_bytes {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "function": "ReadAhead::start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_left_is_ignored": {
+      "defect": "Pages start past what memory has left.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "let most = if left < self.most_bytes { left } else { self.most_bytes };",
+          "replace": "let most = self.most_bytes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "function": "ReadAhead::start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_page_stays_charged": {
+      "defect": "The bytes of an ended page stay held.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "find": "self.bytes = self.bytes.saturating_sub(page.bytes);",
+          "replace": "self.bytes = self.bytes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
+          "function": "ReadAhead::end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::read_set::RowWindowAllowance;
+use super::{read_ahead::ReadAhead, read_set::RowWindowAllowance};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -1005,6 +1005,9 @@ pub(super) async fn next_prefetched<F: std::future::Future>(
     }
 }
 
+/// What a scan may still take of `memory`. Its reservations check the shared limits themselves.
+pub(super) fn memory_left(memory: &MemoryBudget) -> usize { memory.limit_bytes().saturating_sub(memory.used_bytes()) }
+
 /// Bounded async parallel lookahead prefetcher over an already-opened [`PageReader`].
 ///
 /// Uses [`FuturesOrdered`] to fetch up to `prefetch.lookahead_pages` pages concurrently while
@@ -1023,39 +1026,28 @@ async fn visit_opened_pages_prefetched<M>(
     let lookahead = prefetch.normalized_lookahead();
     let mut pending = pages.into_iter().peekable();
     let mut in_flight = FuturesOrdered::new();
-    let mut in_flight_bytes = 0usize;
+    let mut ahead = ReadAhead::new(prefetch.max_in_flight_bytes);
 
     loop {
         if cancellation.is_cancelled() {
             drop(in_flight);
             return Err(point_cancelled());
         }
-        while in_flight.len() < lookahead {
-            let Some(&(page, _)) = pending.peek() else {
-                break;
-            };
-            let est_bytes = file.estimated_page_bytes(page);
-            if !in_flight.is_empty() {
-                let budget_headroom = memory.limit_bytes().saturating_sub(memory.used_bytes());
-                let effective_cap = prefetch.max_in_flight_bytes.min(budget_headroom);
-                if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
-                    break;
-                }
-            }
+        while let Some(&(page, _)) = pending.peek() {
+            let Some(place) = ahead.start(lookahead, memory_left(memory), file.estimated_page_bytes(page)) else { break };
             let (page, meta) = pending.next().expect("peeked page exists");
-            in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
             file.storage().record_batch_requested();
             if !in_flight.is_empty() { file.storage().record_lookahead(); }
             in_flight.push_back(async move {
                 let decoded = file.decode_opened_event_batch(page, memory, projection, true).await;
-                (page, meta, est_bytes, decoded)
+                (page, meta, place, decoded)
             });
         }
 
-        let Some((page, meta, est_bytes, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else {
+        let Some((page, meta, place, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else {
             break;
         };
-        in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+        ahead.end(place);
         if cancellation.is_cancelled() {
             drop(in_flight);
             return Err(point_cancelled());

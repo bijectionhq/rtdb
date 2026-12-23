@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::page_reader::{PrefetchConfig, next_prefetched};
+use crate::persisted::{page_reader::{PrefetchConfig, memory_left, next_prefetched}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_value::coord::Version;
@@ -917,7 +917,7 @@ impl<'a> Reader<'a> {
             if use_prefetch {
                 let mut prefetch_next = 0usize;
                 let mut in_flight = FuturesOrdered::new();
-                let mut in_flight_bytes = 0usize;
+                let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
                 while seek.wanted.is_none_or(|wanted| counted < wanted) {
                     let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
                     let turn = walk.turn(room, &mut || {
@@ -933,31 +933,24 @@ impl<'a> Reader<'a> {
                             } else {
                                 lookahead
                             };
-                            while in_flight.len() < window && prefetch_next < walk.pages().len() {
+                            while prefetch_next < walk.pages().len() {
                                 let (ptrie, ppage, _) = walk.pages()[prefetch_next];
-                                let est_bytes = keyed[ptrie].estimated_page_bytes(ppage);
-                                if !in_flight.is_empty() {
-                                    let headroom = self.memory.limit_bytes().saturating_sub(self.memory.used_bytes());
-                                    let effective_cap = self.prefetch.max_in_flight_bytes.min(headroom);
-                                    if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
-                                        break;
-                                    }
-                                }
+                                let bytes = keyed[ptrie].estimated_page_bytes(ppage);
+                                let Some(place) = ahead.start(window, memory_left(&self.memory), bytes) else { break };
                                 prefetch_next += 1;
-                                in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
                                 let trie_ref = &keyed[ptrie];
                                 let memory_ref = &self.memory;
                                 let id_cols = identity.as_slice();
                                 if !in_flight.is_empty() { self.storage.record_lookahead(); }
                                 in_flight.push_back(async move {
                                     let events = trie_ref.opened_event_batch(ppage, memory_ref, Some(id_cols)).await;
-                                    (ptrie, ppage, est_bytes, events)
+                                    (ptrie, ppage, place, events)
                                 });
                             }
                             // Pages are submitted in the walk's order, so the oldest one in flight is its first unread page.
-                            let (trie, page, est_bytes, events_res) =
+                            let (trie, page, place, events_res) =
                                 next_prefetched(&self.cancellation, &mut in_flight).await?.expect("in_flight contains the next nominated page");
-                            in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+                            ahead.end(place);
                             if let Some(s) = stats.as_deref_mut() {
                                 s.record_decoded();
                             }
@@ -1593,22 +1586,16 @@ impl<'a> Reader<'a> {
             }
             let mut pending = pages.into_iter().peekable();
             let mut in_flight = FuturesOrdered::new();
-            let mut in_flight_bytes = 0usize;
+            let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
             loop {
-                while in_flight.len() < lookahead {
+                while ahead.has_room(lookahead) {
                     let Some(&(page, bounds, newest)) = pending.peek() else { break };
                     if !needs_history_page(iids, &histories, bounds, newest) {
                         pending.next();
                         continue;
                     }
-                    let est_bytes = keyed_trie.estimated_page_bytes(page);
-                    if !in_flight.is_empty() {
-                        let headroom = self.memory.limit_bytes().saturating_sub(self.memory.used_bytes());
-                        let effective_cap = self.prefetch.max_in_flight_bytes.min(headroom);
-                        if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
-                            break;
-                        }
-                    }
+                    let bytes = keyed_trie.estimated_page_bytes(page);
+                    let Some(place) = ahead.start(lookahead, memory_left(&self.memory), bytes) else { break };
                     let (page, bounds, newest) = pending.next().expect("peeked history page exists");
                     if let Some(compiled) = compiled.as_ref() {
                         let decision = keyed_trie.evaluate_compiled_zone_map_query(page, compiled);
@@ -1616,23 +1603,23 @@ impl<'a> Reader<'a> {
                             s.record_decision(decision);
                         }
                         if !decision.may_match() {
+                            ahead.end(place);
                             continue;
                         }
                     }
-                    in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
                     let memory_ref = &self.memory;
                     if !in_flight.is_empty() { self.storage.record_lookahead(); }
                     in_flight.push_back(async move {
                         if !keyed_trie.admits_points(page, iids, memory_ref).await? {
-                            return Ok::<_, Anomaly>((page, bounds, newest, est_bytes, None));
+                            return Ok::<_, Anomaly>((page, bounds, newest, place, None));
                         }
                         let (events, iids_sorted, charge_res) = keyed_trie.opened_event_batch_prepared(page, memory_ref, prepared_proj).await?;
-                        Ok((page, bounds, newest, est_bytes, Some((events, iids_sorted, charge_res))))
+                        Ok((page, bounds, newest, place, Some((events, iids_sorted, charge_res))))
                     });
                 }
                 let Some(outcome) = next_prefetched(&self.cancellation, &mut in_flight).await? else { break };
-                let (page, bounds, newest, est_bytes, maybe_events) = outcome?;
-                in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+                let (page, bounds, newest, place, maybe_events) = outcome?;
+                ahead.end(place);
                 let Some((events, iids_sorted, _charge)) = maybe_events else { continue };
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decoded();
