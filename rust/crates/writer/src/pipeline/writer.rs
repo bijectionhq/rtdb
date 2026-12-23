@@ -1579,7 +1579,7 @@ pub fn record_min_census_moment(
     }
     let mut earliest = None;
     for transaction in projection.transactions() {
-        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref())?;
+        let TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::from_carried(transaction.as_ref())?;
         let moment = tx.census_moment();
         earliest = Some(earliest.map_or(moment, |held: Timestamp| held.min(moment)));
     }

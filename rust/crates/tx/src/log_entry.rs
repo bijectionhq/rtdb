@@ -2,7 +2,7 @@
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
 use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
-use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
+use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
@@ -28,11 +28,11 @@ impl FrameClass for HoldFrame<'_> {
         if let RecordProjection::Commit { transactions, .. } = projection {
             let mut written = HoldWrites::default();
             for transaction in &transactions {
-                let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref())?;
-                let share = transaction_holds(&tx);
-                written.units.extend(share.units);
-                written.masked.extend(share.masked);
-                written.touches_all |= share.touches_all;
+                let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
+                let holds = transaction_holds(&tx);
+                written.units.extend(holds.units);
+                written.masked.extend(holds.masked);
+                written.touches_all |= holds.touches_all;
             }
             return Ok(Some(GatedFrame::Commit(written)));
         }
@@ -563,7 +563,7 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
 pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
     let mut masks = false;
     for transaction in record_projection(record, facts)?.transactions() {
-        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref())?;
+        let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
         masks |= tx.effects().iter().any(effect_masks);
     }
     Ok(masks)
@@ -628,11 +628,6 @@ fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntr
 
 pub fn mixed_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::MIXED_ENTRY, "A dedicated turn or shard record has incompatible log sections")
-}
-
-/// The transaction a participant's share folds, with its placed-only sections paired.
-pub fn share_transaction(share: TransactionPayloadRef<'_>) -> Result<TransactionRecord> {
-    TransactionRecord::from_share(share)
 }
 
 /// Whether an effect masks what an older cut reads. A transaction's metadata never does, and is no effect: a cut below
@@ -757,7 +752,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     effects_commit_beyond_erasure(submission, tx.effects())
 }
 
-/// Every transaction the committed entry `record`/`sections` holds: its application batch, else each share of its record.
+/// Every transaction the committed entry `record`/`sections` holds: its application batch, else each transaction its record carries.
 pub fn committed_transactions(
     record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts,
 ) -> Result<Vec<crate::transact::ResolvedTransact>> {
@@ -765,7 +760,7 @@ pub fn committed_transactions(
         return Ok(vec![tx]);
     }
     record_projection(record, facts)?.transactions().iter().map(|transaction| {
-        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref())?;
+        let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
         Ok(tx)
     }).collect()
 }
@@ -791,7 +786,7 @@ pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &
     }
     let mut beyond = false;
     for transaction in projection.transactions() {
-        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref())?;
+        let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(transaction.as_ref())?;
         beyond |= tx_commits_beyond_erasure(&tx);
     }
     Ok(beyond)
@@ -1260,15 +1255,15 @@ mod tests {
     }
 }
 
-/// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
+/// The transaction a frame carries: its own, or the one its record holds as a payload.
 pub fn frame_transaction(
     projection: &RecordProjection, sections: &rtdb_history::Entry,
 ) -> Result<Option<crate::transact::ResolvedTransact>> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
         return Ok(Some(tx));
     }
-    let Some(share) = projection.local_transaction() else { return Ok(None); };
-    let TransactionRecord::Tx(tx) = share_transaction(share)?;
+    let Some(carried) = projection.local_transaction() else { return Ok(None); };
+    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;
     Ok(Some(tx))
 }
 

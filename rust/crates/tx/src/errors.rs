@@ -119,14 +119,14 @@ pub const REPLAY_REMOVED: Code = Code::new("rtdb/replay-removed", Kind::Fault(Fa
 pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::Conflict(ConflictKind::Conflict));
 pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_history::errors::SHARD_FRAME_UNSUPPORTED;
-pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+/// A payload that a record carries is not one resolved transaction. The code keeps the string that callers already know.
+pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TIME_OVERFLOW: Code = Code::new("rtdb.value/time-overflow", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
-/// Unique-key claims whose bytes are not canonical, or that list an owner twice (SHARD-v2 R45).
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(NotFoundKind::Table));
 pub const UNKNOWN_TRANSACTION: Code = Code::new("rtdb/unknown-transaction", Kind::NotFound(NotFoundKind::NotFound));

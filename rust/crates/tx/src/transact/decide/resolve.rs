@@ -160,7 +160,7 @@ mod tests {
         validate_admission(&tx)?;
         tx.check_owner_sections()?;
         let payload = TransactionRecord::Tx(tx.clone()).carried_payload()?;
-        let TransactionRecord::Tx(reopened) = crate::log_entry::share_transaction(
+        let TransactionRecord::Tx(reopened) = TransactionRecord::from_carried(
             payload.as_ref(),
         )?;
         assert!(reopened.metadata().is_empty());

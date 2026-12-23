@@ -113,6 +113,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | Seven laws of `owned-mask`, three of `merge-readmission`, and one each of `birth-compose` and `sealed-changes` | Nothing: only tests made a merge pending, no stored image can hold one, and the code is deleted. `decode_top` refuses the retired image formats that did. |
 
+| Prior law of `cross-fold` | What enforces it now |
+| --- | --- |
+| The share a participant folds is decoded by the share decoder. | The type. `share_transaction` is gone, and `TransactionRecord::from_carried` is the one decoder of a carried payload. |
+
 | Prior law of `copied-tail` | What enforces it now |
 | --- | --- |
 | `COPIED_FRAME_AMBIGUOUS is declared ...` | Nothing: no code raised it, so the constant and the shell are deleted. |

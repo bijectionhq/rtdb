@@ -1415,12 +1415,12 @@ mod tests {
 
 
     #[test]
-    fn an_encoded_owner_share_with_retired_routed_receipts_refuses_before_replay() {
+    fn a_carried_payload_with_retired_routed_receipts_refuses_before_replay() {
         use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
         use rtdb_value::schema::Schema;
 
         let mut payload = TransactionRecord::Tx(record(Vec::new(), Metadata::default())).carried_payload().unwrap();
-        let TransactionRecord::Tx(plain) = crate::log_entry::share_transaction(payload.as_ref()).unwrap();
+        let TransactionRecord::Tx(plain) = TransactionRecord::from_carried(payload.as_ref()).unwrap();
         assert!(plain.row_addresses().is_none());
 
         let address = |cell| RowAddress { table: rtdb_value::id::TableRef::new("public", "docs"), cell, owner: 1, governed: false };
@@ -1434,7 +1434,7 @@ mod tests {
             body: Some(addresses.encode().unwrap()),
         });
         payload.payload = record.encode_to_vec();
-        let refused = crate::log_entry::share_transaction(payload.as_ref()).err().unwrap();
+        let refused = TransactionRecord::from_carried(payload.as_ref()).err().unwrap();
         assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 }

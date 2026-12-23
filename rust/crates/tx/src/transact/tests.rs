@@ -2058,7 +2058,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     });
     let payload = tx.carried_payload()?;
-    assert_eq!(TransactionRecord::from_share(payload.as_ref())?.carried_payload()?, payload);
+    assert_eq!(TransactionRecord::from_carried(payload.as_ref())?.carried_payload()?, payload);
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
@@ -2066,7 +2066,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let version = 3;
     let share = payload.as_ref();
     assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
-    let TransactionRecord::Tx(resolved) = crate::log_entry::share_transaction(share)?;
+    let TransactionRecord::Tx(resolved) = TransactionRecord::from_carried(share)?;
     let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses())?;
     assert_eq!(installed.index().edep_at(Version(2)), Some(first));
     assert_eq!(installed.index().edep_at(Version(version)), Some(expected));
@@ -2603,7 +2603,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry)?
         else { panic!("expected an application batch") };
     let share = append.record().carried_payload()?;
-    let TransactionRecord::Tx(shared) = crate::log_entry::share_transaction(share.as_ref())?;
+    let TransactionRecord::Tx(shared) = TransactionRecord::from_carried(share.as_ref())?;
     let floors = decoded.metadata().generation_floors().unwrap();
     assert_eq!(shared.metadata().generation_floors(), Some(floors));
     assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(5));

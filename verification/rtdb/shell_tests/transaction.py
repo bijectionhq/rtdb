@@ -3212,8 +3212,8 @@ class TransactionShellTests(ShellCase):
     def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
         for law, original, replacement in (
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
-             "    let TransactionRecord::Tx(tx) = share_transaction(share)?;\n    Ok(Some(tx))",
-             "    let TransactionRecord::Tx(tx) = share_transaction(&[])?;\n    Ok(Some(tx))"),
+             "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(carried)?;\n    Ok(Some(tx))",
+             "    let TransactionRecord::Tx(tx) = TransactionRecord::from_carried(&[])?;\n    Ok(Some(tx))"),
             ("Home deadline settlement uses the transaction from its own frame",
              "let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
              "return Ok(None);"),

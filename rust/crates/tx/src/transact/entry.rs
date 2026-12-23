@@ -224,7 +224,7 @@ impl Metadata {
 }
 
 impl Metadata {
-    /// Its message in the tx outcome family, for a record that travels without its entry (a cross-shard share), or
+    /// Its message in the tx outcome family, for a record that travels without its entry (a carried payload), or
     /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
@@ -613,8 +613,8 @@ impl ResolvedTransact {
 }
 
 impl TransactionRecord {
-    /// The transaction in one owner's share and its placed-only sections, indexed after routing the effects, under the share's
-    /// role in its `Xact` (R87 X.37.1).
+    /// The transaction as a record carries it without an entry of its own: its message, and beside it the owner sections that
+    /// the message leaves out.
     pub fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
         tx.check_owner_sections()?;
@@ -636,24 +636,25 @@ impl TransactionRecord {
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
     }
 
-    pub(crate) fn from_share(share: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
-        let Self::Tx(mut tx) = Self::decode(share.payload).map_err(|error| {
+    /// The transaction that [`Self::carried_payload`] wrote.
+    pub fn from_carried(carried: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
+        let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(|error| {
             if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
                 return error;
             }
-            Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")
+            Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction")
         })?;
-        let entry = Entry::new(share.sections.to_vec())?;
+        let entry = Entry::new(carried.sections.to_vec())?;
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
         tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
-        if let Some(section) = share.sections.iter().find(|section| {
+        if let Some(section) = carried.sections.iter().find(|section| {
             !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME | DecisionBinding::NAME | ReactionRetirements::NAME)
         }) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
-                format!("Unknown cross-shard transaction section {}", section.family())));
+                format!("Unknown section {} beside a carried transaction", section.family())));
         }
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;

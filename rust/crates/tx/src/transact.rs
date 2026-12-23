@@ -300,7 +300,7 @@ impl WriteAuthority<'_> {
     }
 }
 
-/// A transaction as its log carries it: its entry's `TxBatch` section embeds it, a cross-shard share carries it whole,
+/// A transaction as its log carries it: its entry's `TxBatch` section embeds it, a record without an entry carries it whole,
 /// both as the tx outcome/retry family's `rtdb.tx.TransactionRecord` message ([`TransactionRecord::encode`]).
 #[derive(Debug)]
 pub enum TransactionRecord {
