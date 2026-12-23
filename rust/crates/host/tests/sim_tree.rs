@@ -68,8 +68,8 @@ use rtdb_session::{
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx::TxOp;
 use rtdb_typed::{
-    model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value as TypedValue},
-    submit::{EraseUnits, Evidence, Instant as TypedInstant, Mutation, PutRow, Submit, Term},
+    model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
+    submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_value::{
@@ -261,6 +261,7 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
             clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),
+            modules: Vec::new(),
         }),
     }
 }
@@ -403,21 +404,19 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
         guards: Vec::new(),
         alternative: None,
         within: None,
-        ops: vec![Mutation::Put(PutRow {
+        ops: vec![Mutation::Put {
             table: shadow_table().clone(),
-            row: Row {
+            row: PutRow {
                 place: b"p0".to_vec(),
                 id: key.to_be_bytes().to_vec(),
-                valid: ValidTime {
-                    from: ts,
-                    to: None,
-                },
-                columns: BTreeMap::from([("val".to_owned(), TypedValue::Utf8(val.to_owned()))]),
+                units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: BTreeMap::from([("val".to_owned(), Term::Value(TypedValue::Utf8(val.to_owned())))]),
+                bound_debits: Default::default(),
             },
-            unit: unit_tag.as_bytes().to_vec(),
-            if_absent: false,
-            term: Term::Indefinite,
-        })],
+        }],
     };
     let ev = db
         .submit(
@@ -441,9 +440,10 @@ fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
         alternative: None,
         within: None,
         ops: vec![Mutation::Erase(EraseUnits {
-            units: vec![unit_tag.as_bytes().to_vec()],
-            due: TypedInstant(ts.max(2)),
-            authority: b"sim-tree".to_vec(),
+            units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
+            permit: [1; 32],
+            hold: None,
+            requested_at: None,
         })],
     };
     let ev = db
@@ -1328,7 +1328,7 @@ impl DistributedUniverse {
                             version: ver,
                             system_time: ts,
                         });
-                        let unit_name = format!("unit/k{key}");
+                        let unit_name = format!("unit/key-{key}");
                         shadow_put(&mut self.typed_shadow, self.shadow_seq, key, &val, &unit_name, ts.0);
                         self.shadow_seq += 1;
                     }
@@ -1507,7 +1507,7 @@ impl DistributedUniverse {
                         self.shadow_seq,
                         key,
                         &val,
-                        &format!("unit/k{key}"),
+                        &format!("unit/key-{key}"),
                         ts.0,
                     );
                     self.shadow_seq += 1;
@@ -1555,7 +1555,7 @@ impl DistributedUniverse {
                 self.shadow_seq,
                 post_key,
                 &post_val,
-                &format!("unit/k{post_key}"),
+                &format!("unit/key-{post_key}"),
                 pt.0,
             );
             self.shadow_seq += 1;

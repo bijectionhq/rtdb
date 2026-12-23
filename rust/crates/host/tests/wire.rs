@@ -811,7 +811,7 @@ async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_reje
     let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(stream.read_u8().await.unwrap(), b'N');
     stream.write_i32(10_005).await.unwrap();
-    let mut client = Client { stream, process: 0 }; assert_eq!(client.receive().await.0, b'E');
+    let mut client = Client { stream, process: 0, secret: 0 }; assert_eq!(client.receive().await.0, b'E');
     let mut byte = [0]; assert_eq!(tokio::time::timeout(Duration::from_secs(5), client.stream.read(&mut byte)).await.unwrap().unwrap(), 0);
     running.stop().await;
 }
@@ -827,7 +827,7 @@ async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
     stream.write_i32((startup.len() + 4) as i32).await.unwrap();
     stream.write_all(&startup).await.unwrap();
 
-    let mut client = Client { stream, process: 0 };
+    let mut client = Client { stream, process: 0, secret: 0 };
     let (tag, body) = client.receive().await;
     assert_eq!(tag, b'E');
     assert!(body.split(|byte| *byte == 0).any(|field| field == b"C08P01"));
@@ -2355,7 +2355,7 @@ async fn start_as(server: &Served, user: &str) -> std::result::Result<Client, St
     for field in ["user", user, "database", "rtdb"] { bytes.extend_from_slice(&cstring(field)); }
     bytes.push(0);
     stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); stream.write_all(&bytes).await.unwrap();
-    let mut client = Client { stream, process: 0 };
+    let mut client = Client { stream, process: 0, secret: 0 };
     loop {
         match client.receive().await {
             (b'Z', _) => return Ok(client),
@@ -2726,7 +2726,7 @@ async fn startup_sends_default_application_name_before_server_parameters() {
         bytes.push(0);
         stream.write_i32((bytes.len() + 4) as i32).await.unwrap();
         stream.write_all(&bytes).await.unwrap();
-        let mut client = Client { stream, process: 0 };
+        let mut client = Client { stream, process: 0, secret: 0 };
         let frames = client.through(b'Z').await;
         assert_eq!(frames[0], (b'R', 0i32.to_be_bytes().to_vec()));
         let params: Vec<(String, String)> = frames.iter().filter(|(tag, _)| *tag == b'S').map(|(_, body)| {

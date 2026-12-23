@@ -50,7 +50,7 @@ use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_cell_due::due::{Disposition, DuePurpose, DueSet, ReportPosition};
+use rtdb_cell_due::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_cell_due::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
@@ -1560,7 +1560,11 @@ impl Node {
                 version,
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
-                "operator.e2e.alice".into(),
+                rtdb_cell_records::records::LossStated {
+                    holds: rtdb_cell_records::records::LossHolds::NoneKnown,
+                    stated_by: "operator.e2e.alice".into(),
+                    stated_at_millis: 1_000,
+                },
                 None,
             )
             .await
@@ -1568,8 +1572,7 @@ impl Node {
 
     /// Suspends `db` under `identity`.
     pub async fn suspend(&self, db: Db, identity: SuspensionId) -> Result<LifecycleOutcome> {
-        let parked = self.acts().heads().derive(db, Disposition::Parked).await?;
-        self.acts().suspend(db, identity, parked).await
+        self.acts().suspend(db, identity).await
     }
 
     /// What a session for `db` is told when it reaches this node: the relay's wake verdict, which wakes a parked
