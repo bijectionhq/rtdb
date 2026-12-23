@@ -892,6 +892,8 @@ rule DurablePrefixCuts {
     -- Writer applied: the RTDB writer installs a group, and answers it, only from that committed outcome; a speculative decision is never this cut.
     -- Commit evidence: a reader's quorum reports the writer's signed commit, and Logkeeper serves records only at or below it.
     -- A fresh head answers at the quorum's greatest accepted position only when its evidence covers it (commit >= target), so fresh heads never decrease (Logkeeper T2(iii)).
+    -- A round that answered from a segment which this seat has rolled off since is asked again. It shows no other writer.
+    -- A segment that the seat's own roll fenced is no fence of the seat. The seat waits for that roll before it reads one.
     -- Commit evidence alone can decrease between reads: another quorum can answer, and a restarted keeper may lose a commit note it published before syncing it (Logkeeper K7).
     -- Durable commit evidence: the Logkeeper writer keeps publishing until a quorum's Stamp replies, sent only after each member synced its commit notes, show its commit (Logkeeper K7-durable, COMMIT-DURABLE). After that, every quorum's evidence covers the commit across any keeper restarts. Before that, a quorum including a member that missed the append may requery; that is liveness, not loss.
     -- Commit notes are never Cert, never the committed cut and never a trim gate: the fence certificate, the recovery bound and a checkpoint's committed seal read only synced Accepted and Fenced positions (Logkeeper CONTRACT §6.4).

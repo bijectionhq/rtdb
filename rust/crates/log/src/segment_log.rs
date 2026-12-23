@@ -849,13 +849,21 @@ impl SegmentLog {
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
     pub async fn fresh_head(&self) -> SegmentLogResult<FreshHead> {
         let seat = self.seated_on()?;
-        let before = seat.stand();
-        let fresh = seat.log.head_reads.fresh(&seat.log.db).await;
-        // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
-        // than the published one waits for the roll in flight before it reads the seat as fenced.
-        let own = match &fresh {
-            Ok(Fresh::Hot { segment, .. }) if segment.id != seat.writer.stand().segment.id => seat.writer.settled().await,
-            _ => seat.writer.stand(),
+        let (before, fresh, own) = loop {
+            let before = seat.stand();
+            let fresh = seat.log.head_reads.fresh(&seat.log.db).await;
+            // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
+            // than the published one waits for the roll in flight before it reads the seat as fenced.
+            let own = match &fresh {
+                Ok(Fresh::Hot { segment, .. }) if segment.id != seat.writer.stand().segment.id => seat.writer.settled().await,
+                _ => seat.writer.stand(),
+            };
+            // The seat rolled off the segment that this round answered from, so the round names no successor of another
+            // writer. The next round starts after that roll.
+            if matches!(&fresh, Ok(Fresh::Hot { segment, .. }) if segment.id != own.segment.id && own.owns_segment(segment.id)) {
+                continue;
+            }
+            break (before, fresh, own);
         };
         match fresh {
             Ok(Fresh::Hot { segment, query, .. }) if segment.id == own.segment.id => {
@@ -876,6 +884,8 @@ impl SegmentLog {
             // seat no longer writes, though it answers no head; records above the commit are the tail moving.
             Err(Refusal::Unreachable) => match seat.log.segments.query(&own.segment).await {
                 Ok(query) if query.fenced => {
+                    // A roll of this seat fences the segment itself before it publishes the next one.
+                    if seat.writer.settled().await.segment.id != own.segment.id { return Err(SegmentLogError::Unavailable); }
                     own.mark_fenced();
                     Ok(FreshHead::Fenced)
                 }
@@ -3363,6 +3373,135 @@ mod tests {
         assert!(matches!(append_group_ranges(&records), Err(SegmentLogError::TooLarge { .. })));
         let many: Vec<_> = (0..=MAX_APPEND_RECORDS).map(|i| (Lsn(i as u64 + 1), small.clone())).collect();
         assert_eq!(append_group_ranges(&many).unwrap(), [0..MAX_APPEND_RECORDS, MAX_APPEND_RECORDS..many.len()]);
+    }
+
+    /// What happens to the seat while a fresh round is out.
+    enum DuringRound {
+        /// The round answers from the old segment, and its answer arrives after the roll.
+        Rolls,
+        /// The roll has fenced the old segment and waits for its registration, so the round finds no open segment.
+        IsRolling,
+    }
+
+    struct RollingReads {
+        inner: Arc<dyn logkeeper_contract::HeadReads>,
+        seat: Arc<crate::seat::Seat>,
+        during: std::sync::Mutex<Option<DuringRound>>,
+        registrar: Arc<GatedRegistrar>,
+    }
+
+    impl logkeeper_contract::HeadReads for RollingReads {
+        fn head<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef,
+        ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::Versioned<logkeeper_contract::Head>>>> {
+            self.inner.head(db)
+        }
+
+        fn fresh<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Fresh>> {
+            Box::pin(async move {
+                let during = self.during.lock().unwrap().take();
+                let from = self.seat.segment().id;
+                match during {
+                    None => self.inner.fresh(db).await,
+                    Some(DuringRound::Rolls) => {
+                        let answer = self.inner.fresh(db).await;
+                        self.seat.roll(from, None).await.unwrap();
+                        answer
+                    }
+                    Some(DuringRound::IsRolling) => {
+                        self.registrar.held.store(true, std::sync::atomic::Ordering::Release);
+                        let seat = Arc::clone(&self.seat);
+                        tokio::spawn(async move { seat.roll(from, None).await });
+                        self.registrar.entered.notified().await;
+                        Err(Refusal::Unreachable)
+                    }
+                }
+            })
+        }
+
+        fn feed<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef, from: Lsn, max: usize,
+        ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Feed>> {
+            self.inner.feed(db, from, max)
+        }
+    }
+
+    #[derive(Default)]
+    struct GatedRegistrar {
+        held: std::sync::atomic::AtomicBool,
+        entered: tokio::sync::Notify,
+        released: Arc<tokio::sync::Notify>,
+    }
+
+    impl crate::seat::SegmentRegistrar for GatedRegistrar {
+        fn binding(&self) -> u128 { 7 }
+
+        fn register(&self, _: crate::seat::SegmentOpening) -> futures::future::BoxFuture<'static, Result<()>> {
+            let held = self.held.load(std::sync::atomic::Ordering::Acquire);
+            if held { self.entered.notify_one(); }
+            let released = Arc::clone(&self.released);
+            Box::pin(async move {
+                if held { released.notified().await; }
+                Ok(())
+            })
+        }
+    }
+
+    async fn log_with_a_roll(during: DuringRound) -> (SegmentLog, Arc<GatedRegistrar>) {
+        use logkeeper_contract::{Birth, CellId, DbId, DbRef, Heads, Next, NoRoots, NodeId, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+
+        let world = MemoryLog::world(std::time::Duration::from_millis(100));
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(7) };
+        let born = handle.birth(&db, Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
+        let Sealed::Hot { writer, .. } = handle.seal(
+            logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot writer") };
+        let database = Uuid::from_u128(db.db.0);
+        let mut log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(
+                rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(),
+                crate::CellLimits::TEST_DEFAULT, Scope { cell, pool },
+            ).database(database)
+        };
+        let seat = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration());
+        let registrar = Arc::new(GatedRegistrar::default());
+        seat.register_segment(Arc::clone(&registrar) as Arc<dyn crate::seat::SegmentRegistrar>).await.unwrap();
+        log.head_reads = Arc::new(RollingReads {
+            inner: Arc::clone(&log.head_reads), seat: Arc::clone(&seat), during: std::sync::Mutex::new(Some(during)),
+            registrar: Arc::clone(&registrar),
+        });
+        let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
+            log, writer: seat, epoch: WriterEpoch(1), witnessed: Arc::new(crate::WitnessedTime::new()),
+        });
+        (log, registrar)
+    }
+
+    #[tokio::test]
+    async fn a_round_answered_before_a_roll_in_place_reads_no_fence() {
+        let (log, _) = log_with_a_roll(DuringRound::Rolls).await;
+        let old = log.seat().unwrap().stand();
+        assert!(!matches!(log.fresh_head().await, Ok(FreshHead::Fenced)));
+        assert_ne!(log.seat().unwrap().segment().id, old.segment.id);
+        assert!(!old.fence_seen(), "packets that settled on the old segment stay settled");
+        log.seat().unwrap().require_current().unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_fence_of_a_roll_in_flight_does_not_end_the_seat() {
+        let (log, registrar) = log_with_a_roll(DuringRound::IsRolling).await;
+        let old = log.seat().unwrap().stand();
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            registrar.released.notify_one();
+        };
+        let (answer, ()) = tokio::join!(log.fresh_head(), release);
+        assert!(matches!(answer, Err(SegmentLogError::Unavailable)));
+        assert_ne!(log.seat().unwrap().segment().id, old.segment.id, "the roll finished");
+        log.seat().unwrap().require_current().unwrap();
     }
 
     #[tokio::test]
