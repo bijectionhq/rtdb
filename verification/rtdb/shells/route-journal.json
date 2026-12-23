@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "a birth attempt spends one bound on its timer, its record and its birth": "let attempt = async \\{\\s+let unbound_due = if already_bound \\{ None \\} else \\{ self\\.heads\\.arm_unbound_birth\\(db\\)\\.await\\? \\};\\s+if recorded_first \\{\\s+self\\.record_birth\\(db, &named\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, plan, named\\.terms\\(db\\)\\?, admission\\)\\.await\\?;[\\s\\S]*?biased;\\s+outlived = self\\.heads\\.birth_outlived\\(\\) => return Err\\(outlived\\),\\s+attempted = attempt => attempted\\?,"
+        "a birth attempt spends one bound on its timer, its record and its birth": "let attempt = async \\{\\s+[^;]*let unbound_due = self\\.heads\\.arm_unbound_birth\\(db\\)\\.await\\?;\\s+if recorded_first \\{\\s+self\\.record_birth\\(db, &named\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, plan, named\\.terms\\(db\\)\\?, admission\\)\\.await\\?;[\\s\\S]*?biased;\\s+outlived = self\\.heads\\.birth_outlived\\(\\) => return Err\\(outlived\\),\\s+attempted = attempt => attempted\\?,"
       }
     },
     {

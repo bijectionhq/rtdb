@@ -92,7 +92,9 @@ impl LifecycleActs {
         // the access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
         let recorded_first = matches!(plan, BirthPlan::LossSuccessor { .. });
         let attempt = async {
-            let unbound_due = if already_bound { None } else { self.heads.arm_unbound_birth(db).await? };
+            // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and
+            // disposed of on another node meanwhile. The timer ends no database whose name binds it.
+            let unbound_due = self.heads.arm_unbound_birth(db).await?;
             if recorded_first {
                 self.record_birth(db, &named).await?;
             }

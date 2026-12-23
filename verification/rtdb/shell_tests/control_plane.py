@@ -1464,7 +1464,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a birth attempt spends one bound on its timer, its record and its birth",
              'outlived = self.heads.birth_outlived() => return Err(outlived),', ('',)),
             ("a birth attempt spends one bound on its timer, its record and its birth",
-             'let unbound_due = if already_bound { None } else { self.heads.arm_unbound_birth(db).await? };', ('let unbound_due = None;',)),
+             'let unbound_due = self.heads.arm_unbound_birth(db).await?;', ('let unbound_due = None;', 'let unbound_due = if already_bound { None } else { self.heads.arm_unbound_birth(db).await? };')),
             ("a disposal arms the timer of a late birth before it clears the timer of the attempt",
              'self.keep_late_birth(db).await?;', ('',)),
             ("a disposal arms the timer of a late birth before it clears the timer of the attempt",
