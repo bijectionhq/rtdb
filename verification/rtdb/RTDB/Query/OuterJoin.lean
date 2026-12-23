@@ -176,7 +176,7 @@ must let integers and doubles share (`Controls.sound_rule_shares_numbers`). Rust
 direct probe reads. A column's family is verified `join_sides::reader_family` of its reader, whose contract is
 `ranks` for every key the reader yields (`reader_rank`; that `ScalarColumn::visit` yields those keys is the reading
 `scalar_key.rs` states beside `ScalarColumn::reader`). The key hash puts an integer and a double it equals together:
-`KeyHash::scalar` hashes a double that is an integer as that integer, through verified `scalar_order::integral`,
+`KeyHash::scalar` hashes a double that is an integer as that integer, through verified `scalar_order::numeral`,
 which is `Some n` whenever `int_float` (Lean `Binary64.intFloat`, link area `scalar_order`) ties `n` with it. -/
 
 inductive KeyFamily where

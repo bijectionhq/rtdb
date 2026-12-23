@@ -1,4 +1,4 @@
-use rtdb_value::{error::{Anomaly, Result}, float_bits, order::OrderKey, scalar_order, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::{Anomaly, Result}, order::OrderKey, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{NullEquality, member_hash::{add_member, fold_member}}};
 #[cfg(test)]
@@ -42,8 +42,8 @@ const TEMPORAL_HASH: u32 = 0x7e3a_11c5;
 /// Contract, for every two values and at every depth (Lean `RTDB.Query.KeyHash.hash_of_together`):
 /// `same_sql_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
 /// `join`. A leaf hashes only what its equality reads: a double that is an integer as that integer does (verified
-/// `scalar_order::integral`, so `int_float`'s `=` never splits a bucket), another number its value rounded to binary64,
-/// with one zero and one NaN (Verus `float_bits::numeric_classes`), and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
+/// `scalar_order::numeral`, so `=` across numbers never splits a bucket), another number its value rounded to binary64,
+/// with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
 /// a time hashes the instant it is placed at (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
@@ -67,11 +67,9 @@ impl KeyHash {
     /// hashes as its other spellings do: groups and joins put together what `=` equates.
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
-            // A double that is an integer hashes as that integer (verified `scalar_order::integral`), so `=` across
-            // integers and doubles never splits a bucket.
-            ScalarKey::Float(value) => match scalar_order::integral(value.to_bits()) {
-                Some(integer) => ScalarKey::Signed(integer).hash(),
-                None => ScalarKey::Float(f64::from_bits(float_bits::numeric(value.to_bits()))).hash(),
+            ScalarKey::Float(value) => match scalar_order::numeral(value.to_bits()) {
+                Numeral::Integer(integer) => ScalarKey::Signed(integer).hash(),
+                Numeral::Double(bits) => ScalarKey::Float(f64::from_bits(bits)).hash(),
             },
             ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
             key => key.hash(),

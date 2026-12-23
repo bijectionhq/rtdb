@@ -44,6 +44,15 @@ use vstd::arithmetic::power2::pow2;
 #[cfg(verus_keep_ghost)]
 use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul, lemma_u64_shr_is_div};
 
+/// The one number a hash reads for a binary64 value ([`numeral`]).
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Numeral {
+    Integer(i64),
+    /// The numeric form of a value that no `i64` equals: one zero and one NaN.
+    Double(u64),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -548,6 +557,54 @@ pub proof fn equal_integer(n: int, bits: u64)
     }
 }
 
+/// What a binary64 value hashes as: the integer that `=` finds it equal to, or its own numeric form.
+pub open spec fn is_numeral(bits: u64, out: Numeral) -> bool {
+    let value = float_bits::numeric_of(bits);
+    match out {
+        Numeral::Integer(n) => int_float_order(n as int, value) == Order::Equal,
+        Numeral::Double(word) => word == value
+            && forall|n: i64| #[trigger] int_float_order(n as int, value) != Order::Equal,
+    }
+}
+
+/// A binary64 value equals at most one integer.
+pub proof fn one_integer(n: int, m: int, bits: u64)
+    requires
+        int_float_order(n, bits) == Order::Equal,
+        int_float_order(m, bits) == Order::Equal,
+    ensures
+        n == m,
+{
+    scale_positive(1074);
+    cancelled(n, m, scale(1074) as int);
+}
+
+/// Two values that `=` puts together have one numeral, so a hash of the numeral never separates them.
+pub proof fn one_numeral(left: u64, right: u64, a: Numeral, b: Numeral)
+    requires
+        is_numeral(left, a),
+        is_numeral(right, b),
+        key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal,
+    ensures
+        a == b,
+{
+    float_bits::numeric_classes(left, right);
+    if let (Numeral::Integer(n), Numeral::Integer(m)) = (a, b) {
+        one_integer(n as int, m as int, float_bits::numeric_of(left));
+    }
+}
+
+/// The numeral of a value that equals an integer is that integer.
+pub proof fn numeral_of_integer(n: i64, bits: u64, out: Numeral)
+    requires
+        is_numeral(bits, out),
+        int_float_order(n as int, float_bits::numeric_of(bits)) == Order::Equal,
+    ensures
+        out == Numeral::Integer(n),
+{
+    if let Numeral::Integer(m) = out { one_integer(n as int, m as int, float_bits::numeric_of(bits)); }
+}
+
 /// Two multiples of one positive factor are equal only with equal cofactors.
 pub proof fn cancelled(a: int, b: int, c: int)
     requires
@@ -562,9 +619,8 @@ pub proof fn cancelled(a: int, b: int, c: int)
 }
 
 /// The integer a binary64 value is, when it is one that `i64` holds: a finite value whose exact value
-/// (`float_bits::scaled_of`) is `n * 2^1074`, either zero being `0`. A double that is an integer hashes as that integer
-/// (`KeyHash::scalar`), so `=` across integers and doubles, which `int_float` decides, never splits a hash bucket:
-/// whenever `int_float(n, bits)` is `Equal`, `integral(bits)` is `Some(n)`.
+/// (`float_bits::scaled_of`) is `n * 2^1074`, either zero being `0`. Whenever `int_float(n, bits)` is `Equal`,
+/// `integral(bits)` is `Some(n)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         match out {
@@ -776,6 +832,18 @@ pub fn integral(bits: u64) -> Option<i64> {
     Some(n)
 }
 
+/// What a hash reads for a binary64 value. `=` across integers and doubles, which `int_float` and `floats` decide over
+/// numeric values, never splits a hash bucket: a double that equals an integer reads as that integer
+/// (`numeral_of_integer`), and two equal doubles read alike (`one_numeral`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures is_numeral(bits, out)))]
+pub fn numeral(bits: u64) -> Numeral {
+    let value = float_bits::numeric(bits);
+    match integral(value) {
+        Some(integer) => Numeral::Integer(integer),
+        None => Numeral::Double(value),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -811,6 +879,18 @@ mod tests {
         assert_eq!(integral(f64::to_bits(9223372036854775807.0)), None);
         assert_eq!(integral(f64::to_bits(-0.0)), Some(0));
         assert_eq!(integral(f64::to_bits(4503599627370497.0)), Some(4503599627370497));
+    }
+
+    #[test]
+    fn equal_doubles_have_one_numeral() {
+        let read = |double: f64| numeral(double.to_bits());
+        assert_eq!(read(-0.0), Numeral::Integer(0));
+        assert_eq!(read(0.0), Numeral::Integer(0));
+        assert_eq!(read(-3.0), Numeral::Integer(-3));
+        assert_eq!(read(2.5), Numeral::Double(2.5_f64.to_bits()));
+        assert_eq!(read(-f64::NAN), read(f64::from_bits(0x7ff0_0000_0000_0001)));
+        assert_ne!(read(f64::NAN), read(f64::INFINITY));
+        assert_eq!(read(9223372036854775808.0), Numeral::Double(9223372036854775808.0_f64.to_bits()));
     }
 
     #[test]

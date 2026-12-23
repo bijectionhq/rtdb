@@ -40,9 +40,47 @@
     "proof::production::order_negated": "rust/crates/value/src/scalar_order.rs",
     "proof::production::integral": "rust/crates/value/src/scalar_order.rs",
     "proof::production::equal_integer": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::cancelled": "rust/crates/value/src/scalar_order.rs"
+    "proof::production::cancelled": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::numeral": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::one_integer": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::one_numeral": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::numeral_of_integer": "rust/crates/value/src/scalar_order.rs"
   },
   "controls": {
+    "a_numeral_keeps_the_raw_bits": {
+      "defect": "A NaN hashes by its own bits, so two NaNs that a group puts together fall in two buckets.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        None => Numeral::Double(value),",
+          "replace": "        None => Numeral::Double(bits),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "numeral",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_numeral_forgets_the_integer": {
+      "defect": "A double that is an integer hashes as a double, so 3 and 3.0 fall in two buckets.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        Some(integer) => Numeral::Integer(integer),",
+          "replace": "        Some(_) => Numeral::Double(value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "numeral",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "signed_key_keeps_the_unsigned_word": {
       "defect": "The signed sort key reinterprets the unsigned key's bits, so every negative value sorts after every positive one.",
       "mutate": [{
