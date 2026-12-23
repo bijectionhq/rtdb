@@ -9891,8 +9891,9 @@ async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_store
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
+    let put = submission(&cell, &writer, 1, vec![], vec![put_unit(b"held", b"row", UNIT)]);
     assert!(matches!(
-        submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![put_unit(b"held", b"row", UNIT)])).await.adapter,
+        submit(&mut writer, epoch, put).await.adapter,
         Some(Evidence::Applied { .. }),
     ));
     let timers = Arc::new(DueItems::default());
