@@ -428,6 +428,10 @@ pub(super) fn block_message_bound(
     allocation_add(allocation_add(described, copied)?, if unknown { block } else { 0 })
 }
 
+/// How many times a read of an uncompressed page holds its bytes: as they were fetched, and as they are decoded. The descriptors
+/// of its columns and its metadata come on top, and do not grow with the size of its values.
+pub const PAGE_READ_COPIES: usize = 2;
+
 /// What an Arrow buffer of `length` bytes allocates.
 fn buffer_allocation(length: usize) -> Result<usize> { Ok(allocation_add(length, 63)? & !63) }
 

@@ -213,6 +213,10 @@ groups:
         expr: increase(rtdb_erase_history_too_long_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An erase was refused because the history of what it names is longer than one erase may read at once. Nothing was erased, the legal duty to erase stands, and no repeat succeeds. The log line names the database and the bytes
+      - alert: RtdbErasePageTooLarge
+        expr: increase(rtdb_erase_page_too_large_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: An erase was refused because a page of a file that it has to go through takes more memory than one erase may hold for a page. Nothing was erased, the legal duty to erase stands, and no repeat succeeds until a merge has rewritten the file. The log line names the database and the bytes
       - alert: RtdbErasePartsStalled
         expr: increase(rtdb_erase_parts_stalled_total{job="rtdb"}[15m]) > 0
         annotations:

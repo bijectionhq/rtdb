@@ -72,6 +72,10 @@ pub const ERASE_LEDGER_FULL_TOTAL: &str = "rtdb_erase_ledger_full_total";
 /// Nothing was erased, and the legal duty to erase stands.
 pub const ERASE_HISTORY_TOO_LONG_TOTAL: &str = "rtdb_erase_history_too_long_total";
 
+/// Erases refused before they were recorded, because a page of a file that they go through is larger than one erase may hold.
+/// Nothing was erased, and the legal duty to erase stands.
+pub const ERASE_PAGE_TOO_LARGE_TOTAL: &str = "rtdb_erase_page_too_large_total";
+
 /// Attempts to name the rows of an erase that failed: those that it left to later records, and those of a fork, which the
 /// erase of an ancestor hides there. The rows are hidden and stay stored, the database takes no write, and the erase is not
 /// reported purged. The legal deadline runs from the first record.
@@ -103,7 +107,7 @@ pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
 pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 28] = [
+pub const METRICS: [(&str, Code); 29] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
@@ -124,6 +128,7 @@ pub const METRICS: [(&str, Code); 28] = [
     (ERASE_LEDGER_FILLING_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
     (ERASE_LEDGER_FULL_TOTAL, rtdb_erase_ledger::errors::ERASE_LEDGER_BUDGET),
     (ERASE_HISTORY_TOO_LONG_TOTAL, crate::errors::ERASE_HISTORY_TOO_LONG),
+    (ERASE_PAGE_TOO_LARGE_TOTAL, crate::errors::ERASE_PAGE_TOO_LARGE),
     (ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED),
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),

@@ -20,6 +20,9 @@ pub const ERASURE_DEADLINE_UNKNOWN: Code =
 pub const EVIDENCE_FULL: Code = Code::new("rtdb/evidence-full", Kind::Busy(BusyKind::Busy));
 /// One erase reads more than an erase may hold in memory. Nothing of it applied, and the request is not at fault.
 pub const ERASE_HISTORY_TOO_LONG: Code = Code::new("rtdb.erasure/history-too-long", Kind::Fault(FaultKind::UnrecordableDecision));
+/// A page of a file that an erase has to go through is larger than an erase may hold in memory. Nothing of it applied, and the
+/// request is not at fault. A merge of the file cuts the page.
+pub const ERASE_PAGE_TOO_LARGE: Code = Code::new("rtdb.erasure/page-too-large", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault(FaultKind::Internal));
 /// The writer has not published an erase of its own log yet, so its masks still show the erased rows. Nothing was decided, and
 /// the same request is decided once the erase is published. The writer goes on trying by itself. A seat without a writer refuses

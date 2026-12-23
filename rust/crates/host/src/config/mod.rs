@@ -11,7 +11,7 @@ use rtdb_auth::AuthConfig;
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
-pub(crate) use node::require_page_schema;
+pub(crate) use node::{erase_reserve_shortage, require_page_schema};
 pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;

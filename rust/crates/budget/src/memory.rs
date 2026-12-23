@@ -1,4 +1,4 @@
-use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, AtomicUsize, Ordering}}};
+use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, AtomicUsize, Ordering}}};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -8,6 +8,11 @@ pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 /// The most that the reads of one erase hold on any node, and the most that a node holds beyond its budget for one of them.
 /// It is no setting: the replay of an erase reads what its decision read, and so needs no more memory on another node.
 pub const ERASE_READ_BYTES: usize = 256 * 1024 * 1024;
+
+/// The most that the pages hold which an erase goes through and which do not fit within [`ERASE_READ_BYTES`] beside what else
+/// it holds ([`MemoryBudget::pages_of_erase`]). A page is let go before the next one, and it takes about twice its size to
+/// read, so this admits one of about 250 MiB, the most that a flush writes. It is no setting, as the other limit is none.
+pub const ERASE_PAGE_BYTES: usize = 512 * 1024 * 1024;
 
 use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
 
@@ -53,7 +58,13 @@ pub struct MemoryBudget {
 #[derive(Debug, Default)]
 struct Beyond {
     bytes: usize,
-    turn: Option<OwnedSemaphorePermit>,
+    turn: Option<Arc<OwnedSemaphorePermit>>,
+    /// The turn that the large pages of this overdraft hold, which is also its own.
+    lent: Weak<OwnedSemaphorePermit>,
+    /// Where the large pages of this overdraft are held, while one is.
+    pages: Weak<MemoryBudget>,
+    /// This is where the large pages of an overdraft are held.
+    for_pages: bool,
     /// The turn was waited for, and ends with the overdraft instead of with the excess.
     keeps_turn: bool,
 }
@@ -80,6 +91,8 @@ enum Cause {
     Full,
     /// One erase alone reads more than [`ERASE_READ_BYTES`].
     EraseTooLong,
+    /// The pages that one erase goes through hold more than [`ERASE_PAGE_BYTES`].
+    PageTooLarge,
     /// Another erase of the node holds the bytes beyond the budget.
     ReserveLent,
 }
@@ -92,6 +105,8 @@ impl Refusal {
                 format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
             Cause::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
                 format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
+            Cause::PageTooLarge => Anomaly::from_code(crate::errors::ERASE_PAGE_TOO_LARGE,
+                format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
             Cause::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
                 format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
         }
@@ -171,11 +186,33 @@ impl MemoryBudget {
     /// the turn ends with it. The replays take turns in the order they asked. One that holds the turn never waits for another
     /// reservation, and one that waits must hold none, so each turn ends.
     pub async fn replay_overdraft_in_turn(self: &Arc<Self>) -> Arc<Self> {
-        let turn = self.root().turns().acquire_owned().await.ok();
-        self.overdraft_within(usize::MAX, Beyond { bytes: 0, keeps_turn: turn.is_some(), turn })
+        let turn = self.root().turns().acquire_owned().await.ok().map(Arc::new);
+        self.overdraft_within(usize::MAX, Beyond { keeps_turn: turn.is_some(), turn, ..Beyond::default() })
     }
 
-    fn reserve_turn(&self) -> Option<OwnedSemaphorePermit> { self.root().turns().try_acquire_owned().ok() }
+    /// Where an erase holds a page that does not fit within the limit of its reads beside what it holds already, or `None` where
+    /// this budget belongs to no erase. A reader lets a page go before it opens the next one, so [`ERASE_PAGE_BYTES`] bounds one
+    /// page and not a history. It needs the turn of the node to go beyond its memory, which the erase may hold already.
+    pub fn pages_of_erase(&self) -> Result<Option<Arc<Self>>> {
+        let mut erase = self;
+        let beyond = loop {
+            if let Some(beyond) = &erase.beyond { break beyond; }
+            let Some(parent) = &erase.parent else { return Ok(None); };
+            erase = parent;
+        };
+        let Some(node) = &erase.parent else { return Ok(None); };
+        let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if beyond.for_pages { return Ok(None); }
+        if let Some(pages) = beyond.pages.upgrade() { return Ok(Some(pages)); }
+        let turn = beyond.turn.clone().or_else(|| erase.reserve_turn()).ok_or_else(|| Anomaly::from_code(
+            crate::errors::ERASE_RESERVE_LENT, "An erase needs the reserve of the node for a large page, and another erase holds it"))?;
+        beyond.lent = Arc::downgrade(&turn);
+        let pages = node.overdraft_within(ERASE_PAGE_BYTES, Beyond { keeps_turn: true, turn: Some(turn), for_pages: true, ..Beyond::default() });
+        beyond.pages = Arc::downgrade(&pages);
+        Ok(Some(pages))
+    }
+
+    fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
 
     fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
         Arc::new(Self {
@@ -285,10 +322,13 @@ impl MemoryBudget {
             return self.acquire(bytes);
         }
         if let Some(beyond) = &self.beyond {
-            self.acquire(bytes).map_err(|refusal| Refusal { cause: Cause::EraseTooLong, ..refusal })?;
+            self.acquire(bytes).map_err(|refusal| {
+                let for_pages = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages;
+                Refusal { cause: if for_pages { Cause::PageTooLarge } else { Cause::EraseTooLong }, ..refusal }
+            })?;
             if bytes != 0 && self.parent.as_ref().is_some_and(|parent| parent.admit(bytes).is_err()) {
                 let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if beyond.turn.is_none() { beyond.turn = self.reserve_turn(); }
+                if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.reserve_turn()); }
                 if beyond.turn.is_none() {
                     let retained = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel) - bytes;
                     return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::ReserveLent }));
@@ -552,6 +592,29 @@ fn one_erase_reads_no_more_than_its_limit_on_any_node() {
         assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 0));
         assert!(node.overdraft().reserve(1).is_ok());
     }
+}
+
+#[test]
+fn a_large_page_of_an_erase_has_a_limit_beside_its_other_reads_and_shares_its_turn() {
+    let node = MemoryBudget::new(0);
+    let (erase, other) = (node.overdraft(), node.overdraft());
+    let reads = erase.reserve(ERASE_READ_BYTES).unwrap();
+    assert_eq!(erase.reserve(1).unwrap_err().code, crate::errors::ERASE_READS_TOO_LONG);
+    let pages = erase.scope().pages_of_erase().unwrap().unwrap();
+    assert!(Arc::ptr_eq(&pages, &erase.pages_of_erase().unwrap().unwrap()), "all large pages of one erase share the limit");
+    let page = pages.reserve(ERASE_PAGE_BYTES).unwrap();
+    assert_eq!(pages.reserve(1).unwrap_err().code, crate::errors::ERASE_PAGE_TOO_LARGE);
+    assert_eq!(other.pages_of_erase().unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+    drop((reads, page, pages));
+
+    let page = other.pages_of_erase().unwrap().unwrap().reserve(5).unwrap();
+    let read = other.reserve(5).expect("the turn that its page holds is its own");
+    drop(page);
+    assert!(erase.reserve(1).is_err());
+    drop(read);
+    assert!(erase.reserve(1).is_ok());
+    assert_eq!((erase.used_bytes(), other.used_bytes(), node.used_bytes()), (0, 0, 0));
+    assert!(node.pages_of_erase().unwrap().is_none(), "only an erase has such pages");
 }
 
 #[test]

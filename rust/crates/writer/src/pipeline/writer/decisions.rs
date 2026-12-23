@@ -1391,7 +1391,7 @@ impl WriterCore {
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
                     if error.code == rtdb_budget::errors::ERASE_RESERVE_LENT && self.waits_for_reserve(started).await { continue; }
-                    if error.code == rtdb_budget::errors::ERASE_READS_TOO_LONG { return Err(self.erase_too_long(&error)); }
+                    if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }
                     return Err(error);
                 }
             }
@@ -1416,15 +1416,22 @@ impl WriterCore {
         true
     }
 
-    /// Tells the operator and the caller that an erase reads more than one erase may. Nothing was decided.
-    fn erase_too_long(&self, cause: &Anomaly) -> Anomaly {
-        let refused = Anomaly::from_code(crate::errors::ERASE_HISTORY_TOO_LONG, format!(
-            "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. The history of what it names is too \
-            long to be read at once: {cause}"));
-        self.options.incidents.record(rtdb_observe::Incident::new(
-            crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL, refused.code.name, refused.to_string(),
-        ).with_database(self.options.database.to_string()));
-        if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused }
+    /// The answer to an erase that reads more than one erase may, told to the operator too. Nothing was decided.
+    fn erase_over_memory(&self, cause: &Anomaly) -> Option<Anomaly> {
+        let (code, metric, why) = if cause.code == rtdb_budget::errors::ERASE_READS_TOO_LONG {
+            (crate::errors::ERASE_HISTORY_TOO_LONG, crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL,
+                "The history of what it names is too long to be read at once")
+        } else if cause.code == rtdb_budget::errors::ERASE_PAGE_TOO_LARGE {
+            (crate::errors::ERASE_PAGE_TOO_LARGE, crate::incidents::ERASE_PAGE_TOO_LARGE_TOTAL,
+                "A page of a file that it has to go through is too large to be read")
+        } else {
+            return None;
+        };
+        let refused = Anomaly::from_code(code, format!(
+            "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. {why}: {cause}"));
+        self.options.incidents.record(rtdb_observe::Incident::new(metric, refused.code.name, refused.to_string())
+            .with_database(self.options.database.to_string()));
+        Some(if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused })
     }
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure

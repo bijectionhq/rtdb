@@ -702,7 +702,22 @@ impl PageReader {
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
         include_builder_bound: bool, wire: Option<CacheLease>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        self.load_entry(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
+        self.load_where_it_fits(page, memory, prepared, include_builder_bound, wire).await.map_err(|error| self.told(error))
+    }
+
+    /// The page held in `memory`. An erase goes through one page after another, so a page that does not fit beside what its reads
+    /// hold already is held alone.
+    async fn load_where_it_fits(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        include_builder_bound: bool, wire: Option<CacheLease>,
+    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+        match self.load_entry(page, memory, prepared, include_builder_bound, wire).await {
+            Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => match memory.pages_of_erase()? {
+                Some(pages) => self.load_entry(page, &pages, prepared, include_builder_bound, None).await,
+                None => Err(refused),
+            },
+            read => read,
+        }
     }
 
     async fn load_entry(
@@ -3033,6 +3048,11 @@ pub(in crate::persisted) mod zone_map_tests {
             let tiny = MemoryBudget::new(1);
             assert!(file.decode_opened_event_batch(0, &tiny, DataProjection::Full, true).await.is_err());
             assert_eq!(tiny.used_bytes(), 0);
+            let erase = MemoryBudget::new(0).overdraft();
+            let held = erase.reserve(rtdb_budget::memory::ERASE_READ_BYTES).unwrap();
+            let (_, large) = file.decode_opened_event_batch(0, &erase, DataProjection::Full, true).await.unwrap();
+            assert!(large.bytes() > 0 && erase.used_bytes() == held.bytes(), "an erase that holds all it may still goes through a page");
+            drop((held, large));
             let (_, base) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, false).await.unwrap();
             let (_, built) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
             assert!(built.bytes() > base.bytes() && base.bytes() > 0);

@@ -159,11 +159,12 @@
         "rust/crates/budget/src/memory.rs"
       ],
       "require": {
-        "one overdraft at a time holds bytes beyond the memory of the node": "if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{\\ beyond\\.turn\\ =\\ self\\.reserve_turn\\(\\);\\ \\}\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{",
+        "one overdraft at a time holds bytes beyond the memory of the node": "if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{\\ beyond\\.turn\\ =\\ beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\ self\\.reserve_turn\\(\\)\\);\\ \\}\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ beyond\\.turn\\.is_none\\(\\)\\ \\{",
         "an overdraft pays its excess before it gives room back": "if\\ let\\ Some\\(parent\\)\\ =\\ \\&self\\.parent\\ \\{\\ parent\\.release\\(bytes\\ \\-\\ repaid\\);\\ \\}",
         "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
+        "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",
         "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
-        "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ bytes:\\ 0,\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn\\ \\}\\)",
+        "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn,\\ \\.\\.Beyond::default\\(\\)\\ \\}\\)",
         "an overdraft gives its turn back with its excess": "if\\ !overdraft::keeps_turn\\(beyond\\.bytes,\\ beyond\\.keeps_turn\\)\\ \\{\\ beyond\\.turn\\ =\\ None;\\ \\}"
       }
     },
@@ -190,7 +191,7 @@
       ],
       "require": {
         "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ \\&self\\.database\\.options\\.memory\\),",
-        "an erase that reads too much is answered as a fault of the server, with an incident": "if\\ error\\.code\\ ==\\ rtdb_budget::errors::ERASE_READS_TOO_LONG\\ \\{\\ return\\ Err\\(self\\.erase_too_long\\(\\&error\\)\\);\\ \\}",
+        "an erase that reads too much is answered as a fault of the server, with an incident": "if let Some\\(refused\\) = self\\.erase_over_memory\\(&error\\) \\{ return Err\\(refused\\); \\}",
         "a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit nor for memory (K11)": "(?s)fn admit_resolution\\(&self\\) -> Result<Admission> \\{(?:(?!\\n    \\}).)*Admission::read\\(&self\\.database\\.options\\.memory\\.overdraft\\(\\)\\)\\n    \\}"
       }
     },

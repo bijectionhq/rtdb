@@ -239,6 +239,9 @@ impl ServerDriver {
         let execution_memory_bytes = options.execution_memory_bytes;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         crate::config::require_page_schema(execution_memory_bytes)?;
+        if let Some(missing) = crate::config::erase_reserve_shortage(allocation_limit_bytes) {
+            ::tracing::warn!(allocation_limit_bytes, missing, "The memory limit of this node is below what the largest erase may hold, so such an erase can end the process. Raise the memory limit by the missing bytes");
+        }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
         let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
             rtdb_outbound::binding::ExportEndpoint {
