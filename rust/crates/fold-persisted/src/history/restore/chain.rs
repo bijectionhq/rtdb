@@ -234,9 +234,12 @@ proof fn advance(
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Which restore a record of a fold names.
+pub(super) type Naming<T> = spec_fn(T) -> Named;
+
 /// The restores of a fold in the order in which they were done, whole and compact alike.
 pub(super) open spec fn kept_line<A, B>(
-    compact: Seq<A>, full: Seq<B>, older: spec_fn(A) -> Named, recent: spec_fn(B) -> Named,
+    compact: Seq<A>, full: Seq<B>, older: Naming<A>, recent: Naming<B>,
 ) -> Seq<Named> {
     compact.map_values(older) + full.map_values(recent)
 }
@@ -246,7 +249,7 @@ pub(super) open spec fn kept_line<A, B>(
 /// Adds the restore `next` to those that a fold keeps, and makes the oldest whole one compact once there are more than
 /// [`MAX_RESTORES`]. The line of restores gains exactly `next`. Gives back the record that is no longer kept whole.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(older): Ghost<spec_fn(A) -> Named>, Ghost(recent): Ghost<spec_fn(B) -> Named>
+    with Ghost(older): Ghost<Naming<A>>, Ghost(recent): Ghost<Naming<B>>
     requires
         forall|row: &B| #[trigger] call_requires(evict, (row,)),
         forall|row: &B, short: A| #[trigger] call_ensures(evict, (row,), short) ==> older(short) == recent(*row),
