@@ -37,7 +37,7 @@ impl BoundHeads {
                 .database_id
                 .as_ref()
                 .try_into()
-                .map_err(|_| Reason::InvalidRequest(Empty {}))?,
+                .map_err(|_| Reason::InvalidRequest(Default::default()))?,
         );
         let id = uuid::Uuid::from_bytes(database.0);
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;

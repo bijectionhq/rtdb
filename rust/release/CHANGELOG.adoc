@@ -152,6 +152,17 @@ An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expir
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
 
+=== A pin that would end too early is told apart from a malformed request
+
+A `PinFeed` whose `until_micros` is over already was refused with a bare `invalid_request`, on a new pin and on a repeat.
+Now `invalid_request` carries `pin_end_too_early`, and `earliest_until_micros` in it names the earliest end that can be admitted.
+No end before that is admitted, and time goes on, so ask for one that is later by more than a call can take.
+An `until_micros` that is not after the pinned time still gets `out_of_window`, which now carries `earliest_until_micros` too.
+
+The reason, the status code and the effect stay the same.
+A client that does not know the fields reads the same refusal as before.
+In Rust, `Reason::InvalidRequest` holds an `InvalidRequest` in place of `Empty`: write `InvalidRequest(Default::default())`.
+
 === A chain that is limited to pools places databases only there
 
 Control put the database of a Create or an Attach into any open pool of its class, also where the pool ceiling of the caller's chain did not cover that pool.

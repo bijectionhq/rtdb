@@ -482,7 +482,7 @@ impl MemoryDatabase {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
             settling: terms.settling, account: terms.account,
         };
-        check_window(pin)?;
+        check_window(pin, self.retention.witnessed_lo)?;
         let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
         self.retention.install(name, pin);
         self.publish_control(at, time);

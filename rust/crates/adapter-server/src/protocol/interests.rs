@@ -539,7 +539,7 @@ impl<A> InterestIndex<A> {
 
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
     pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
-        let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+        let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
         self.of_table(table).filter_map(|(id, target, selection)| {
             let refused = match target {
                 Target::Keyed(_) if def.instant_series() => invalid(),
@@ -663,7 +663,7 @@ impl<A> InterestIndex<A> {
 pub fn owner_row_interest(target: Option<&proto::interest::Target>) -> Outcome<()> {
     match target {
         Some(proto::interest::Target::Selection(_) | proto::interest::Target::LatestRows(_)) => Ok(()),
-        _ => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+        _ => Err(proto::refusal::Reason::InvalidRequest(Default::default())),
     }
 }
 

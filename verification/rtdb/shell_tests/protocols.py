@@ -301,8 +301,8 @@ class ProtocolsShellTests(ShellCase):
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",
-            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?;",
-            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?;", "",),
+            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?,",
+            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?,", "",),
         )
 
     def test_feed_renewal_must_select_the_later_requested_expiry(self):
@@ -387,7 +387,7 @@ class ProtocolsShellTests(ShellCase):
             ("a port gets only a request that names the bound database",
              "if named == Some(bound) { (port().await, true) }", ("if true { (port().await, true) }",)),
             ("erase status checks writer scope and reads the decoded erasure position",
-             "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
+             "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;",
              ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,",
@@ -2431,7 +2431,7 @@ class ProtocolsShellTests(ShellCase):
             ("let floor = archive.floor();\n        if after < floor.position {",
              "if archive.home().placed_from().is_none() { return Err(invalid_owner_feed()); }"),
             ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
-             "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Empty {})); }"),
+             "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Default::default())); }"),
             ("let limit = through.min(home.cut().basis.version());",
              "if home.meta.placed_from().is_none() { return Err(missing()); }"),
         ):

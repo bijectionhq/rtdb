@@ -1,5 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
+use rtdb_history::history_pin::earliest_until;
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
     InterruptedKind, Overload, PublicationMoveCause, ReservationStock, RouteRefusal, UnavailableKind,
@@ -317,6 +318,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
+            earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::MemoryBudget))
             if error.code.name == rtdb_typed::errors::READ_PAGE_BYTES.name => Reason::LimitExceeded(LimitExceeded {
@@ -332,7 +334,10 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::from(class).into(), limit: None, feed_item: None,
         }),
-        Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
+        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest {
+            pin_end_too_early: earliest_until(error)
+                .map(|earliest| proto::refusal::PinEndTooEarly { earliest_until_micros: Some(earliest.0) }),
+        }),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
             let root = error.rejected_grant_root();
             Reason::Unauthorized(Unauthorized {
@@ -414,7 +419,7 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
         NotFoundKind::CutRetired | NotFoundKind::NotRetained => Reason::BasisRetired(Default::default()),
         NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
         NotFoundKind::MissingObject => Reason::Unavailable(Empty {}),
-        _ => Reason::InvalidRequest(Empty {}),
+        _ => Reason::InvalidRequest(Default::default()),
     }
 }
 
@@ -425,7 +430,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
         // The same request can succeed later, such as a read whose lease ended. Called invalid, it would never be asked again.
         Kind::Conflict(_) if matches!(error.kind.retry(), rtdb_value::error::Retry::Later) =>
             Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
-        Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Empty {}),
+        Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Default::default()),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
         Kind::NotFound(missing) => absent_reason(missing),
         Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone::default()),
@@ -677,9 +682,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIN_OUT_OF_WINDOW, "")),
-            Some(Reason::OutOfWindow(OutOfWindow {
-                latest_until_micros: None
-            }))
+            Some(Reason::OutOfWindow(OutOfWindow::default()))
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIN_CONFLICT, "")),
@@ -694,6 +697,21 @@ mod tests {
             anomaly_refusal(&Anomaly::from_code(PIPELINE_FULL, "")),
             Some(Reason::Busy(Busy { code: PIPELINE_FULL.name.to_owned() }))
         );
+    }
+
+    #[test]
+    fn a_pin_that_ends_too_early_names_the_earliest_end_and_stays_an_invalid_request_to_an_older_client() {
+        use prost::Message as _;
+        use rtdb_history::history_pin::expiry_refusal;
+        use rtdb_value::timestamp::Timestamp;
+
+        let late = expiry_refusal(Timestamp(20), Some(Timestamp(50)));
+        let expected = proto::refusal::InvalidRequest {
+            pin_end_too_early: Some(proto::refusal::PinEndTooEarly { earliest_until_micros: Some(51) }),
+        };
+        assert_eq!(reason_for_anomaly(&late), Reason::InvalidRequest(expected.clone()));
+        Empty::decode(expected.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(proto::refusal::InvalidRequest::decode(Empty {}.encode_to_vec().as_slice()).unwrap(), Default::default());
     }
 
     #[test]
@@ -721,11 +739,11 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "stale")),
-            Some(Reason::InvalidRequest(Empty {}))
+            Some(Reason::InvalidRequest(Default::default()))
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "limit").with_context("kind", "limit".into())),
-            Some(Reason::InvalidRequest(Empty {})),
+            Some(Reason::InvalidRequest(Default::default())),
             "the context fills a payload; it never chooses the refusal"
         );
     }

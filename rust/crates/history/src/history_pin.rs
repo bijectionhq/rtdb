@@ -37,6 +37,7 @@ pub const MAX_CLOSED_PINS: usize = 4096;
 
 const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
+const EARLIEST_UNTIL: &str = "pin-earliest-until";
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
@@ -527,13 +528,15 @@ pub fn feed_renewal(
     Ok((until > held.expires).then_some(until).or(arms.then_some(held.expires)))
 }
 
-pub fn check_window(pin: HistoryPinState) -> Result<()> {
+/// The refusal names the latest end that the pin can have. If the end asked for is not after the pinned time, it also names the
+/// earliest one that `witnessed` admits.
+pub fn check_window(pin: HistoryPinState, witnessed: Option<Timestamp>) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
-    if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
-        return Err(Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
-            .with_context("latest-until", pin.time.0.saturating_add(most).into()));
-    }
-    Ok(())
+    let early = pin.expires <= pin.time;
+    if !early && pin.expires.0.saturating_sub(pin.time.0) <= most { return Ok(()); }
+    let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
+        .with_context("latest-until", pin.time.0.saturating_add(most).into());
+    Err(if early { refusal.with_context(EARLIEST_UNTIL, earliest_end(pin.time, witnessed)) } else { refusal })
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
@@ -703,12 +706,27 @@ fn admit_new_pin(
     name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
 ) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
-        return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
+        return Err(expiry_refusal(pin.expires, witnessed));
     }
     if !pin_charge::admits(count, limits.of(pin.class)) {
         return Err(capacity_refusal(pin.class, name));
     }
     Ok(pin)
+}
+
+/// The refusal of a pin that the witness has passed, or whose end `expires` another witness has. It names the earliest end that
+/// is admitted now.
+pub fn expiry_refusal(expires: Timestamp, witnessed: Option<Timestamp>) -> Anomaly {
+    Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held").with_context(EARLIEST_UNTIL, earliest_end(expires, witnessed))
+}
+
+fn earliest_end(refused: Timestamp, witnessed: Option<Timestamp>) -> serde_json::Value {
+    pin_charge::earliest_end(refused.0, witnessed.map(|lo| lo.0)).into()
+}
+
+/// The earliest end that the refusal of a pin says would be admitted, if it refused the pin for ending too early.
+pub fn earliest_until(refusal: &Anomaly) -> Option<Timestamp> {
+    refusal.context.get(EARLIEST_UNTIL)?.as_i64().map(Timestamp)
 }
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
@@ -867,6 +885,31 @@ mod tests {
     const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
 
     #[test]
+    fn a_window_refusal_names_the_earliest_end_only_to_a_pin_that_ends_too_early() {
+        let pin = |expires| HistoryPinState {
+            time: Timestamp(10), expires: Timestamp(expires), at: None, after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None,
+        };
+        let refused = |expires, witnessed: Option<i64>| {
+            let refusal = check_window(pin(expires), witnessed.map(Timestamp)).unwrap_err();
+            assert_eq!(refusal.code, OUT_OF_WINDOW);
+            earliest_until(&refusal)
+        };
+        assert_eq!(refused(10, None), Some(Timestamp(11)));
+        assert_eq!(refused(9, Some(30)), Some(Timestamp(31)));
+        assert_eq!(refused(i64::MAX, Some(30)), None);
+        assert!(check_window(pin(11), None).is_ok());
+    }
+
+    #[test]
+    fn the_refusal_of_a_late_pin_never_names_an_end_that_was_refused() {
+        for (expires, witnessed, earliest) in [
+            (20, Some(20), 21), (20, Some(50), 51), (20, Some(5), 21), (20, None, 21), (i64::MAX, Some(5), i64::MAX),
+        ] {
+            assert_eq!(earliest_until(&expiry_refusal(Timestamp(expires), witnessed.map(Timestamp))), Some(Timestamp(earliest)));
+        }
+    }
+
+    #[test]
     fn the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness() {
         let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None };
         let pins = BTreeMap::from([(String::from("first"), held)]);
@@ -879,7 +922,9 @@ mod tests {
         assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap().at, held.at);
         assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
         assert_eq!(fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err().code, PIN_EXPIRY);
+        let late = fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err();
+        assert_eq!((late.code, earliest_until(&late)), (PIN_EXPIRY, Some(Timestamp(21))));
+        assert!(fold_pin("second", HistoryPinState { expires: Timestamp(21), ..held }, &pins, ONE_EACH, Some(Timestamp(20))).is_ok());
 
         let started = Timestamp(19);
         let window = CursorPinWindow::starting(started, Some(held.time)).unwrap();

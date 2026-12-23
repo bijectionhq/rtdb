@@ -61,7 +61,7 @@ impl BoundHeads {
                     (database_id, answer)
                 }
                 FootprintQuery::InvalidIdentity(database_id) => {
-                    let reason = grant.as_ref().err().cloned().unwrap_or_else(|| Reason::InvalidRequest(Empty {}));
+                    let reason = grant.as_ref().err().cloned().unwrap_or_else(|| Reason::InvalidRequest(Default::default()));
                     (database_id, Err(reason))
                 }
             };
@@ -197,7 +197,7 @@ impl BoundHeads {
     /// A change feed asks the audience of every caller, a census client included.
     pub async fn floors_sealer(&self, database_id: &Bytes) -> Reply<(FloorsSealer, AnswerRelease)> {
         let grant = self.footprint_grant()?;
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
         let binding = self.footprint_access(database, grant, Reach::Audience).await?;
         let release = grant.release(self.renewed().await?, &binding)?;
         Ok((FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?, release))
@@ -312,7 +312,7 @@ impl NodeHeads {
     /// The restorable floors of `database_id`, unsealed and admitted to no caller: what a change feed compares its
     /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
         let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.floors_at(binding.pool.as_str(), binding.database, database_id).await
@@ -321,7 +321,7 @@ impl NodeHeads {
     /// One unsealed head observation for a held change feed.
     /// The feed checks its own interests before delivery.
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Default::default()))?;
         let (binding, _) = self.access.footprint_binding(database, FootprintAudience::Unreleased, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.retained_floor_at(binding.pool.as_str(), binding.database, database_id).await

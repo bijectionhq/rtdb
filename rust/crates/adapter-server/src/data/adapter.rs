@@ -592,7 +592,7 @@ impl ReadCall {
             let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
             let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
             let entries = held.entries.iter().map(|(record, generation)| {
-                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+                let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(Default::default()))?;
                 Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
             }).collect::<Outcome<_>>()?;
             let mut reply = proto::ReadGlobalGenerationsReply {
@@ -600,7 +600,7 @@ impl ReadCall {
                 entries, evidence: Some(evidence), seal: Default::default(),
             };
             let asked = records.iter().map(typed_wire::global_ref_to_wire).collect::<Result<Vec<_>, _>>()
-                .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+                .map_err(|_| Reason::InvalidRequest(Default::default()))?;
             pool_statement(&self.principal, |origin, signer| {
                 rtdb_adapter_api::evidence::answer::seal_generations(&mut reply, &database.0, at, &asked, origin, signer)
             })?;
@@ -1457,7 +1457,7 @@ impl WriteCall {
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
-        let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
+        let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;
         let rtdb_database::serving::EraseStatusRead { state, held_losses, read_at } = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| {

@@ -336,7 +336,7 @@ mod tests {
         let owner = |observation| data::refusal::RegistryOwnerEvidence {
             owner: 2, edep_evidence: Some(data::EdepEvidence { observation: Some(observation) }),
         };
-        let mut refusal = data::Refusal::new(Reason::InvalidRequest(data::Empty {}), data::RefusalEffect::NotApplied);
+        let mut refusal = data::Refusal::new(Reason::InvalidRequest(Default::default()), data::RefusalEffect::NotApplied);
         refusal.registry_owners.push(owner(Observation::Base(0)));
         assert_eq!(
             refusal.admitted_edep().unwrap_err().code,

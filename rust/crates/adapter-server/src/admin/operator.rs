@@ -241,13 +241,13 @@ impl OperatorService {
         let headers = metadata.into_headers();
         let before = Refused::before_order;
         let result: Result<Outcome, Refused> = async {
-            if body.writer_epoch.is_some() { return Err(before(Reason::InvalidRequest(Empty {}))); }
+            if body.writer_epoch.is_some() { return Err(before(Reason::InvalidRequest(Default::default()))); }
             let mode = match proto::PoolRetirementMode::try_from(body.mode) {
                 Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
-                Err(_) => return Err(before(Reason::InvalidRequest(Empty {}))),
+                Err(_) => return Err(before(Reason::InvalidRequest(Default::default()))),
             };
-            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Empty {})))?;
+            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
             if headers.contains_key("authorization") { return Err(before(Reason::Unauthorized(Default::default()))); }
             let chain = rtdb_grpc::login::capability_chain(&headers)
                 .map_err(|status| before(crate::protocol::status::decode_status_refusal(&status)

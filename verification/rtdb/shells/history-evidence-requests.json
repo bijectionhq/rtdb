@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
       ],
       "require": {
-        "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Empty \\{\\}\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
+        "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Default::default\\(\\)\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
       }
     },
     {

@@ -325,7 +325,7 @@ impl InstallationLifecycle for PoolLifecycle {
         self.api.require_current_installation_actor(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
         if request.writer_epoch == 0 { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
-        let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Empty {})))?;
+        let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
         let response = match self.api.delete_installation(&caller, &request, holds).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),

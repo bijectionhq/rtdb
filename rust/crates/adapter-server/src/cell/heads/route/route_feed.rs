@@ -44,7 +44,7 @@ impl BoundHeads {
             RouteChanges::Expired { floor } => Outcome::CursorExpired(proto::RouteCursorExpired {
                 floor: floor.0, pool: pool.to_string(),
             }),
-            RouteChanges::Ahead { .. } => return Err(Reason::InvalidRequest(Empty {})),
+            RouteChanges::Ahead { .. } => return Err(Reason::InvalidRequest(Default::default())),
         };
         Ok((outcome, self.journal_release().await?))
     }
@@ -56,9 +56,9 @@ impl BoundHeads {
         let pool = request.pool;
         let start = match request.continuation.as_deref() {
             Some(bytes) => {
-                let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+                let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Default::default()))?;
                 if cursor.cell != cell || cursor.pool != pool.as_str() || cursor.after.is_empty() {
-                    return Err(Reason::InvalidRequest(Empty {}));
+                    return Err(Reason::InvalidRequest(Default::default()));
                 }
                 Some((RoutePosition(cursor.position), cursor.after))
             }

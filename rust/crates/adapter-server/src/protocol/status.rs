@@ -400,7 +400,7 @@ fn reason_for_code(code: Code) -> Reason {
         Code::PermissionDenied => Reason::Forbidden(Empty {}),
         // A bare NOT_FOUND names nothing, so it does not say that the database is gone.
         Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists | Code::NotFound => {
-            Reason::InvalidRequest(Empty {})
+            Reason::InvalidRequest(Default::default())
         }
         Code::Unimplemented => Reason::Unsupported(Unsupported {
             feature: "adapter.command".into(),

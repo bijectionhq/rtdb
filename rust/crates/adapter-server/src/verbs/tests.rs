@@ -2231,7 +2231,7 @@ async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
     });
     let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a hold with no settling identity") }).await.unwrap();
     let Some(proto::pin_feed_reply::Outcome::Refusal(refusal)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
-    assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(proto::Empty {})));
+    assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(Default::default())));
 }
 
 #[test]

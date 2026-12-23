@@ -251,7 +251,7 @@ impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Default::default())); }
         let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != pool.as_str()
             || !capability.rights().contains(Right::Read)
@@ -494,7 +494,7 @@ fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
 }
 
 fn invalid_cursor() -> Reason {
-    Reason::InvalidRequest(Empty {})
+    Reason::InvalidRequest(Default::default())
 }
 
 #[cfg(test)]

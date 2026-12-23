@@ -3275,7 +3275,7 @@ class TransactionShellTests(ShellCase):
                                                                                     "        Ok(stored)")),
             ("an absent row is refused on the wire as RowAbsent naming the edit",
              "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
-             "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
+             "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Default::default()),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -5468,7 +5468,7 @@ class TransactionShellTests(ShellCase):
             ("ordinary and cursor admissions judge the selected account first",
              "            admit_account(name, &pin, pins.iter().copied(), witnessed)?;\n            admit_new_pin(name, pin, count, limits, witnessed)", "            \n            admit_new_pin(name, pin, count, limits, witnessed)"),
             ("the ordered pin fold charges only live keys",
-             "check_window(pin)?;\n        self.expire_pins(witnessed_lo);", "check_window(pin)?;"),
+             "check_window(pin, witnessed_lo)?;\n        self.expire_pins(witnessed_lo);", "check_window(pin, witnessed_lo)?;"),
             ("account admission uses exactly the scoped id and the same count step",
              "held.id == account.id", "true"),
             ("only opposite arms of one request receive credit",

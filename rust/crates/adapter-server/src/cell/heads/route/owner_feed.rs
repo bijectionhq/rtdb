@@ -350,7 +350,7 @@ async fn owner_interest_principal(
     chains.subscription(chain, origin.proof, opener, now).await.map_err(|error| refusal(&error))
 }
 
-fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Empty {}) }
+fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Default::default()) }
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for OwnerFeedPort {

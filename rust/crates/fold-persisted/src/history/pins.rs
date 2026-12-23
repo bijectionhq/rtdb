@@ -150,7 +150,7 @@ impl Retention {
     }
 
     pub(crate) fn apply_pin(&mut self, name: String, pin: HistoryPinState, witnessed_lo: Option<Timestamp>, limit: PinLimits) -> Result<()> {
-        check_window(pin)?;
+        check_window(pin, witnessed_lo)?;
         self.expire_pins(witnessed_lo);
         // Out-of-order `[close, acquire]`: a pin released before its acquire folded stays closed and never takes a slot.
         if self.closed.rejects(&name, pin.expires, witnessed_lo) {

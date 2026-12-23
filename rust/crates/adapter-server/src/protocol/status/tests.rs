@@ -159,7 +159,7 @@ fn all_reasons() -> Vec<Reason> {
             }),
         }),
         Reason::OutOfWindow(refusal::OutOfWindow {
-            latest_until_micros: Some(100),
+            latest_until_micros: Some(100), earliest_until_micros: Some(50),
         }),
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
@@ -249,7 +249,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::OutsideWindow(refusal::OutsideWindow {
             side: refusal::outside_window::Side::Early.into(),
         }),
-        Reason::InvalidRequest(Empty {}),
+        Reason::InvalidRequest(Default::default()),
         Reason::InvalidMutation(refusal::InvalidMutation { mutation_index: 0 }),
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0, table: None }),
         Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0, coverage: None }),
@@ -503,7 +503,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
 
     // Refusal with EFFECT_UNSPECIFIED -> None.
     let unspecified = Refusal {
-        reason: Some(Reason::InvalidRequest(Empty {})),
+        reason: Some(Reason::InvalidRequest(Default::default())),
         recorded_cut: None,
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
@@ -604,7 +604,7 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
 fn a_bare_not_found_does_not_say_that_the_database_is_gone() {
     let status = status_from_external(Status::not_found("unknown query ticket"), RefusalEffect::NotApplied);
     assert_eq!(status.code(), Code::NotFound);
-    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::InvalidRequest(Empty {})));
+    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::InvalidRequest(Default::default())));
 }
 
 #[test]

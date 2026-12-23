@@ -521,7 +521,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         if interests.unregister_authority(handle) {
                             yield FeedFrame::Control(reply(Reply::AuthorityUnregistered(handle)));
                         } else {
-                            yield FeedFrame::Control(reply(authority_refused(handle, proto::refusal::Reason::InvalidRequest(proto::Empty {}))));
+                            yield FeedFrame::Control(reply(authority_refused(handle, proto::refusal::Reason::InvalidRequest(Default::default()))));
                         }
                     }
                     Some(Command::Unregister(id)) => {
@@ -762,7 +762,7 @@ async fn register<P: ChangeFeedPort>(
     report: &ReadReport,
 ) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
     use prost::Message as _;
-    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     if open.owner_scope.is_some() {
         owner_row_interest(interest.target.as_ref())?;
     }
@@ -856,7 +856,7 @@ async fn set_authority<P: ChangeFeedPort>(
     renew: bool,
 ) -> Outcome<Option<i64>> {
     use prost::Message as _;
-    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let previous = interests.admission(handle);
     if previous.is_some() != renew {
         return Err(invalid());
@@ -937,10 +937,10 @@ where
     let (recorded, after_handoff) = match request.order {
         PinFeedOrder::MissingExpiry => (Err(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
-                latest_until_micros: None,
+                latest_until_micros: None, earliest_until_micros: None,
             },
         )), false),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})), false),
+        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(proto::refusal::Reason::InvalidRequest(Default::default())), false),
         PinFeedOrder::UnboundDatabase => (Err(rebound(bound)), false),
         PinFeedOrder::Record(hold, settlement) => {
             let (cut, handed_off) = at_bound(bound, Some(hold.database), || record(hold, settlement)).await;

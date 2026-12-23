@@ -432,7 +432,7 @@ impl CellService {
         let _charged = charge(call.memory(), body.encoded_len(), 32)?;
         let mut handed_off = false;
         let result = async {
-            let invalid = || Reason::InvalidRequest(Empty {});
+            let invalid = || Reason::InvalidRequest(Default::default());
             let root_id = RootId::try_from(body.root_id).map_err(|_| invalid())?;
             if body.from_version == 0 {
                 return Err(invalid());

@@ -46,7 +46,7 @@ pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::
     match error.category() {
         _ if error.is(&Kind::Fault(FaultKind::Internal)) => Reason::Internal(Empty {}),
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
+        AnomalyCategory::Incorrect => Reason::InvalidRequest(Default::default()),
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
     }
 }

@@ -752,6 +752,9 @@ entity FeedPin {
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (36,525 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
+    -- An until that is not after the pinned time refuses OutOfWindow too, and that refusal names the earliest until that can be admitted.
+    -- An until that the witness has reached refuses InvalidRequest with pin_end_too_early, which names the earliest until that can be admitted, on a new pin and on a repeat alike.
+    -- A cursor that a Changes feed enrolls names no until, because the register sets its deadline.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
     -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.
@@ -1023,6 +1026,7 @@ rule PinFenceSettlement {
     -- The record is sealed only while its witness is below the pin's expiry, the expiry of the live pin that it renews, and every fence that its admission counts on.
     -- Below them a later witness never raises the charged count, so the fold admits what the writer ordered.
     -- A pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
+    -- The refusal names an end after the refused one and after the newest witness, and no earlier end could be admitted (rtdb_history::pin_charge::earliest_end).
     -- Late means late by that witness and not by true time.
     -- An ordered placement that its own record's witness has passed folds to a pin that is not held, on every node alike, and its caller is told rtdb/pin-expiry.
     -- A database of an earlier fold encoder is refused at its opening for its encoder, whatever pins it holds.

@@ -11770,7 +11770,7 @@ fn an_embedded_pin_whose_submission_never_answers_settles_at_its_fence_not_its_e
 #[test]
 fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire() {
     use rtdb_history::history_pin::{
-        FeedPinRequest, PIN_EXPIRY, PinClass, PinOccupancy, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key,
+        FeedPinRequest, PIN_EXPIRY, PinClass, PinOccupancy, PinSettling, PinTerms, SettlesOn, earliest_until, feed_pin_name, settling_key,
     };
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -11801,6 +11801,7 @@ fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire
     assert!(!db.retention.is_closed(&name));
     let expired = db.pin_feed(hold(1), b"holder", PinTerms::default(), Timestamp(101)).unwrap_err();
     assert_eq!(expired.code, PIN_EXPIRY);
+    assert_eq!(earliest_until(&expired), Some(Timestamp(101)));
     assert!(db.retention.live_pin(&name).is_none());
 
     // A late placement armed on a request whose refusal fence is already active is also refused and not held.

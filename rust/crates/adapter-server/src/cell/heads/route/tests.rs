@@ -1835,7 +1835,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Default::default())));
     let partial = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: None,
     })).await.unwrap().0;
@@ -1844,7 +1844,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     };
     assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: Some("other".into()), limit: 1, continuation: Some(continuation.clone()),
-    })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Empty {})));
+    })).await.map(|(page, _)| page), Err(Reason::InvalidRequest(Default::default())));
     let resumed = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: Some(continuation),
     })).await.unwrap().0;
@@ -3264,7 +3264,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
     let request = proto::PoolWatchRequest {
         pool: "pool".into(), intervals, follow: [idle, outside, hidden, late].map(|db| query(db).database_id).into(), ..Default::default()
     };
-    assert_eq!(backend.pool_watch(request.clone().try_into().unwrap()).await.err(), Some(Reason::InvalidRequest(Empty {})),
+    assert_eq!(backend.pool_watch(request.clone().try_into().unwrap()).await.err(), Some(Reason::InvalidRequest(Default::default())),
         "a poll reads no head");
     let mut subscription = backend.subscribe_feed(request.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
     let started = tokio::time::Instant::now();
@@ -3541,7 +3541,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     let inverted = backend.pool_head_replay(proto::PoolHeadReplayRequest {
         after: Some(through), through: Some(after.clone()), ..request.clone()
     }.try_into().unwrap()).await.map(|(page, _)| page);
-    assert_eq!(inverted, Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(inverted, Err(Reason::InvalidRequest(Default::default())));
     assert!(source.replays.lock().unwrap().is_empty());
 
     let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;

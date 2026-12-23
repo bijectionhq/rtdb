@@ -1286,6 +1286,10 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
     let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
+    let ended = proto::PinFeedRequest { pin_id: 4, until_micros: Some(first.system_time.0), ..request(database) };
+    let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, ended).await else { panic!("expected a refusal") };
+    let Some(proto::refusal::Reason::OutOfWindow(window)) = refusal.reason else { panic!("expected the window: {refusal:?}") };
+    assert!(window.earliest_until_micros.unwrap() > first.system_time.0);
     running.stop().await;
 }
 

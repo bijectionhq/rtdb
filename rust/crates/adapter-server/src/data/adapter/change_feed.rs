@@ -305,7 +305,7 @@ impl ReadCall {
     }
 
     async fn open_bound_lane(&self, rows: &KeyedRows) -> Outcome<Lane<WriterChangeCursor>> {
-        let invalid = || Reason::InvalidRequest(proto::Empty {});
+        let invalid = || Reason::InvalidRequest(Default::default());
         let (reaction, guard) = rows.binding.ok_or_else(invalid)?;
         let place = rows.selection.places.first().ok_or_else(invalid)?;
         let address = ReactionAddress::new(rows.selection.table.table_ref(), place, reaction).ok_or_else(invalid)?;

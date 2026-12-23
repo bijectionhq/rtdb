@@ -34,6 +34,11 @@ pub open spec fn stands_until_spec(expires: i64, held: Option<i64>, fence: Optio
     let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };
     match fence { Some(fence) => if fence < first { fence } else { first }, None => first }
 }
+
+/// Whether a pin that ends at `end` still holds under the witness `lo`.
+pub open spec fn stands_spec(end: i64, lo: Option<i64>) -> bool {
+    lo matches Some(lo) ==> lo < end
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_slots_spec(durable)))]
@@ -72,4 +77,16 @@ pub fn admits(count: usize, limit: usize) -> bool {
 pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {
     let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };
     match fence { Some(fence) => if fence < first { fence } else { first }, None => first }
+}
+
+/// The earliest end that the witness admits, after the end `refused` that it did not. No instant lies after the last one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        refused < i64::MAX ==> refused < out,
+        (witnessed matches Some(lo) ==> lo < i64::MAX) && refused < i64::MAX ==> stands_spec(out, witnessed),
+        forall|end: i64| refused < end && #[trigger] stands_spec(end, witnessed) ==> out <= end,
+))]
+pub fn earliest_end(refused: i64, witnessed: Option<i64>) -> i64 {
+    let passed = match witnessed { Some(lo) => if refused < lo { lo } else { refused }, None => refused };
+    if passed < i64::MAX { passed + 1 } else { passed }
 }

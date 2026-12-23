@@ -198,7 +198,7 @@ impl BoundHeads {
         report: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
         if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
-            return Err(Reason::InvalidRequest(Empty {}));
+            return Err(Reason::InvalidRequest(Default::default()));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
         let mut archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;

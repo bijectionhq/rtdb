@@ -121,5 +121,5 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
 }
 
 fn invalid() -> Reason {
-    Reason::InvalidRequest(Empty {})
+    Reason::InvalidRequest(Default::default())
 }

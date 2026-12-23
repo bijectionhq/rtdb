@@ -6001,7 +6001,7 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
 
 #[tokio::test]
 async fn a_pin_that_expires_before_its_own_records_witness_is_refused_and_the_database_opens_again() {
-    use rtdb_history::history_pin::{PIN_EXPIRY, PinClass, PinTerms};
+    use rtdb_history::history_pin::{PIN_EXPIRY, PinClass, PinTerms, earliest_until};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6017,8 +6017,11 @@ async fn a_pin_that_expires_before_its_own_records_witness_is_refused_and_the_da
 
     let timed = writer.forks().pin_time("nightly", first.system_time, until).await.unwrap_err();
     assert_eq!(timed.code, PIN_EXPIRY);
+    let earliest = earliest_until(&timed).unwrap();
+    assert!(earliest > until, "the refusal names a later end");
     let fed = writer.forks().pin_feed("feed", first.basis.position(), until, PinClass::Read, PinTerms::default()).await.unwrap_err();
     assert_eq!(fed.code, PIN_EXPIRY);
+    assert!(earliest_until(&fed).unwrap() >= earliest);
     assert_eq!(writer.head().applied_version(), ordered, "a refused pin orders nothing");
 
     let later = longest(first.system_time);
@@ -6026,6 +6029,28 @@ async fn a_pin_that_expires_before_its_own_records_witness_is_refused_and_the_da
     let mut reopened = cell.writer(DATABASE, 2).await;
     assert_eq!(reopened.head().meta.pin("nightly").map(|pin| pin.expires), Some(later));
     reopened.apply_transaction(&put(2, 2, "after")).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_repeat_of_a_hold_that_the_next_witness_has_passed_names_a_later_end() {
+    use rtdb_history::history_pin::{PIN_EXPIRY, PinClass, PinTerms, earliest_until};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
+    let after = first.basis.position();
+    let until = Timestamp(first.system_time.0 + 1_000_000);
+    writer.forks().pin_feed("feed", after, until, PinClass::Read, PinTerms::default()).await.unwrap();
+    cell.at(until.0 + 1_000_000);
+    let epoch = writer.authority().unwrap();
+    writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
+
+    let repeated = writer.forks().pin_feed("feed", after, until, PinClass::Read, PinTerms::default()).await.unwrap_err();
+    assert_eq!(repeated.code, PIN_EXPIRY);
+    assert!(earliest_until(&repeated).unwrap() > until);
+    writer.forks().pin_feed("feed", after, longest(first.system_time), PinClass::Read, PinTerms::default()).await.unwrap();
 }
 
 #[tokio::test]

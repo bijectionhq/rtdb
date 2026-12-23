@@ -209,7 +209,7 @@ async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
     for holder in [chain(Right::ReadFootprint), footprint_reader(&["orders"]).await] {
         assert_eq!(asks(holder.clone(), Vec::new()).await, Outcome::Read(proto::RetainedFootprints::default()));
         let Outcome::Read(read) = asks(holder, vec![b"fifteen bytes..".as_slice()]).await else { panic!("each malformed id has its own refusal") };
-        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Empty {})))));
+        assert_eq!(read.databases[0].outcome, Some(Entry::Refusal(not_applied(Reason::InvalidRequest(Default::default())))));
     }
     for stranger in [
         chain(Right::Read),

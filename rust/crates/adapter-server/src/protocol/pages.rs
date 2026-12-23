@@ -66,7 +66,7 @@ pub async fn project_typed_changes<A>(
     read: TypedChangesRead<'_, A>,
 ) -> Outcome<RowChangeResponse> {
     if read.interests.is_empty() {
-        return Err(Reason::InvalidRequest(proto::Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     let mut scanned = None;
     let mut mask_covers = Vec::new();
@@ -102,7 +102,7 @@ async fn project_change_window<A>(
     mask_covers: &mut Vec<u64>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
-        .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        .map_err(|_| Reason::InvalidRequest(Default::default()))?;
     let scan_after = scanned.map_or(read.after, |(at, _)| at);
     let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
     let mut tables = BTreeMap::new();
@@ -119,7 +119,7 @@ async fn project_change_window<A>(
     let defined = |name: &TableName| tables.get(name).ok_or(Reason::Internal(proto::Empty {}));
     for rows in read.interests.latest_rows() {
         if read.event_pages.is_none() || tables.get(&rows.selection().table).is_some_and(|table| table.def.valid_time()) {
-            return Err(Reason::InvalidRequest(proto::Empty {}));
+            return Err(Reason::InvalidRequest(Default::default()));
         }
     }
     let mut seen = u64::MAX;
@@ -153,7 +153,7 @@ async fn project_change_window<A>(
         let columns = if !tables.contains_key(name) {
             Some(std::collections::BTreeSet::new())
         } else if let Some((_, interest)) = keyed {
-            if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
+            if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(Default::default())); }
             let selection = &interest.rows.selection;
             selection.check_projection(&defined(name)?.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());

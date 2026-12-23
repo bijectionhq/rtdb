@@ -303,6 +303,8 @@ A renewal of the same pin uses its existing slot.
 A repeated feed hold that needs no renewal, and a history window that is already in force, append nothing, so the writer reads the log first and a deposed writer refuses instead of confirming what its successor changed.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
 It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the maximum history window (36,525 days) after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
+An `until` that comes too early is refused with the earliest one that can be admitted.
+It stands in `pin_end_too_early` of `InvalidRequest` if the witness has reached the `until`, and in `earliest_until_micros` of `OutOfWindow` if the `until` is not after the pinned time.
 An embedded cursor enrollment shares that register's `read` class and collection floor.
 It pins the whole commit of a partial cursor and moves the pin only on consumer acknowledgement.
 The deadline is fixed at enrollment and is capped at ten minutes.

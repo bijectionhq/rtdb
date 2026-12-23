@@ -79,7 +79,7 @@ impl DataSubmitError {
             Self::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             Self::Malformed(status) => super::status::decode_status_refusal(&status)
                 .and_then(|refusal| refusal.reason)
-                .unwrap_or(Reason::InvalidRequest(proto::Empty {})),
+                .unwrap_or(Reason::InvalidRequest(Default::default())),
         }
     }
 }
@@ -422,7 +422,7 @@ fn fence_lineage(
 }
 
 pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
-    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let attempt = ticket.map(|ticket| {
         if ticket.sequence == 0 { return Err(invalid()); }
         let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;

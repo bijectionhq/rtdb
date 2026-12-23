@@ -259,7 +259,7 @@ impl PoolWatch {
         target: AccessTarget<'_>,
     ) -> Reply<AdmittedCapability> {
         if pool != self.pool.as_str() {
-            return Err(Reason::InvalidRequest(Empty {}));
+            return Err(Reason::InvalidRequest(Default::default()));
         }
         let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
@@ -279,7 +279,7 @@ impl PoolWatch {
         request: DecodedPoolWatch,
     ) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
         // One poll reads no head, so it could only stay silent about a database asked for by id.
-        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Empty {})); }
+        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Default::default())); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
@@ -437,7 +437,7 @@ impl PoolWatch {
         Box::pin(async move {
             let ranges = &request.intervals;
             let target_ranges = key_ranges(ranges)?;
-            let Some(first) = ranges.first() else { return Err(Reason::InvalidRequest(Empty {})) };
+            let Some(first) = ranges.first() else { return Err(Reason::InvalidRequest(Default::default())) };
             let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
                 id: *db.as_bytes(),
                 birth_key: &first.start,
@@ -1055,18 +1055,18 @@ fn request_position<'a>(cell: &str, selection: &'a PoolWatchSelection) -> Reply<
     if prior.cell.as_str() != cell
         || !selection.intervals.iter().all(|range| prior.intervals.iter().any(|existing| existing.covers(range)))
     {
-        return Err(Reason::InvalidRequest(Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     Ok(prior.cursor.as_ref())
 }
 
 fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
     if ranges.is_empty() {
-        return Err(Reason::InvalidRequest(Empty {}));
+        return Err(Reason::InvalidRequest(Default::default()));
     }
     ranges
         .iter()
-        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Empty {})))
+        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Default::default())))
         .collect()
 }
 
@@ -1084,7 +1084,7 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
-        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Empty {}),
+        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Default::default()),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
         | FeedPollError::MalformedFrame { .. } => incomplete(),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),

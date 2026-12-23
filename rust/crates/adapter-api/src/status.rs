@@ -8,11 +8,11 @@ use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status};
 
-use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::{self, Reason}};
+use crate::data::v1::{Refusal, RefusalEffect, refusal::{self, Reason}};
 use crate::evidence::retired_wire;
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
-    let refusal = Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied);
+    let refusal = Refusal::new(Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied);
     Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
 }
 
@@ -38,7 +38,7 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
 pub(crate) fn edep_refusal(error: Anomaly) -> Status {
     let reason = match &error.kind {
         Kind::Unsupported(_) => Reason::Unsupported(refusal::Unsupported { feature: error.code.name.to_owned() }),
-        _ => Reason::InvalidRequest(Empty {}),
+        _ => Reason::InvalidRequest(Default::default()),
     };
     let status = rtdb_wire::grpc::anomaly(error);
     let refusal = Refusal::new(reason, RefusalEffect::MayHaveApplied);

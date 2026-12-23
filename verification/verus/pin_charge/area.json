@@ -9,10 +9,21 @@
     "proof::production::default_slots": "rust/crates/history/src/pin_charge.rs",
     "proof::production::admits": "rust/crates/history/src/pin_charge.rs",
     "proof::production::stands_until": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::earliest_end": "rust/crates/history/src/pin_charge.rs",
     "proof::laws::a_later_witness_below_every_fence_never_raises_the_count": "verification/verus/pin_charge/laws.rs",
     "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "a_refused_end_is_named_again": {
+      "defect": "The refusal of a pin names the end that the witness has reached, so the next request is refused too.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if passed < i64::MAX { passed + 1 } else { passed }","replace":"passed"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"earliest_end","category":"postcondition not satisfied"}]
+    },
+    "the_named_end_forgets_the_witness": {
+      "defect": "The refusal of a pin names an end that the witness has passed already.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"Some(lo) => if refused < lo { lo } else { refused }","replace":"Some(_) => refused"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"earliest_end","category":"postcondition not satisfied"}]
+    },
     "a_fence_does_not_bound_the_record": {
       "defect": "A record carries a witness past the fence of an arming that its admission counted on.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    match fence { Some(fence) => if fence < first { fence } else { first }, None => first }","replace":"pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {\n    let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };\n    first"}],

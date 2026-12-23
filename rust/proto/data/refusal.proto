@@ -364,11 +364,27 @@ message Refusal {
   // node. hint names the node holding the database when known so the client
   // can group its entries by route.
   message NotResident { Redirect hint = 1; }
-  // A pin's until is absent or lies more than the maximum history window after
-  // the pinned time. The database's own window does not bound it.
+  // A pin's until is absent, or not after the pinned time, or more than the
+  // maximum history window after it. The database's own window does not bound it.
   message OutOfWindow {
     // The latest until the database admits now, when known.
     optional sint64 latest_until_micros = 1;
+    // Set only if the until is not after the pinned time. Read it as that of
+    // PinEndTooEarly.
+    optional sint64 earliest_until_micros = 2;
+  }
+  // Wire-compatible with the Empty it replaces: every field is new, and a
+  // client that does not know a field reads a plain invalid request.
+  message InvalidRequest {
+    // The request is well formed, but the pin it asks for would end too early.
+    PinEndTooEarly pin_end_too_early = 1;
+  }
+  // The keeper-witnessed lower bound on now has reached the until of a new pin
+  // or of a renewal. No pin of the id is held. Ask again with a later until.
+  message PinEndTooEarly {
+    // No until before this one is admitted any more. Time goes on, so ask for
+    // one that is later than this by more than a call can take.
+    optional sint64 earliest_until_micros = 1;
   }
   // The request names a feature RTDB does not serve yet. Nothing was
   // applied.
@@ -667,7 +683,8 @@ message Refusal {
     // DEFINITE: the request, header, framing, cursor or argument is malformed,
     // or it names something in the database that is not there. The database
     // itself is refused Gone.
-    Empty invalid_request = 59;
+    // It says no more of the cause, unless a field of InvalidRequest is set.
+    InvalidRequest invalid_request = 59;
     // Internal server invariant failure.
     Empty internal = 60;
     // The call was cancelled before completing.
