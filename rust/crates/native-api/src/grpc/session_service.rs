@@ -277,7 +277,8 @@ impl NativeService {
         if let Some(births) = self.node().key_births() {
             let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
+            let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
@@ -303,7 +304,8 @@ impl NativeService {
         if let Some(births) = self.node().key_births() {
             let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
+            let recorded = admitted.recorded(&key, anchor.as_ref(), None);
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;

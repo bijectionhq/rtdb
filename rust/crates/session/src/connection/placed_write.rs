@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_database::{read_capture::DatabaseCapture, read_progress::InflightBasis};
 use rtdb_query::HeldJudgement;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
+use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent, intent_fingerprint};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
@@ -113,7 +113,7 @@ pub async fn submit_placed_write(
 ) -> Result<TransactionResult> {
     let driver = database.serving();
     let writer = driver.write();
-    let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
+    let intent = WriteIntent::new(operations, fingerprinted(options));
     let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory).map_err(|error| submitting.key().unasked(error))?;
     let mut force_linearizable = open.is_some();
@@ -138,6 +138,21 @@ pub async fn submit_placed_write(
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, force_linearizable };
     complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await
+}
+
+/// The options that a commit is fingerprinted with.
+fn fingerprinted(options: SubmitOptions) -> SubmitOptions { SubmitOptions { user_metadata: None, ..options } }
+
+/// The receipt that `database`'s own log holds for this very commit under `key`. It decides nothing.
+pub(crate) async fn recorded_commit(
+    database: &Arc<Database>, operations: &[TxOp], options: &SubmitOptions, key: &rtdb_value::retry_identity::RetryIdentity,
+    namespace: [u8; 32], cancellation: &CancellationToken,
+) -> Result<rtdb_tx::transact::Receipt> {
+    let fingerprint = intent_fingerprint(operations, &fingerprinted(options.clone()), &database.memory)?;
+    let writer = database.serving().write();
+    writer.require_recorded(key, namespace, rtdb_value::id::Place::Home, fingerprint, cancellation).await?;
+    let receipt = writer.tx_status_at(key, namespace, rtdb_value::id::Place::Home, cancellation).await?;
+    crate::key_births::own_receipt(receipt, database.database_id())
 }
 
 fn admit_first_attempt(

@@ -693,6 +693,11 @@ rule CommitTransaction {
 -- An end by an ordinary seal or by a split counts. After a declared loss or an incident seal the log can have lost records that a client was told of, so its end releases nothing.
 -- The horizon of the key releases nothing either. The writer refuses a request whose horizon its keeper-witnessed time has reached, but it can have admitted one just before, and from the horizon on a receipt can be deleted. A lookup past the horizon is refused KeyExpired with MAY_HAVE_APPLIED.
 -- Any uncertainty about the original directory returns Unavailable with prior use unknown and preserves the caller's key.
+-- While no Control replica answers, a repeated keyed write and a TxStatus are answered from the receipts of the named database alone, and nothing is decided.
+-- A key is bound before it is written, so a receipt that the named database decided itself under the caller's namespace, the key and the anchor is the one outcome of the key.
+-- A repeated write gets it only when the ledger recorded the same request, and only with the rights that the write needs.
+-- Another request, an unknown key, another caller, an inherited receipt and an unreadable log are refused as Unavailable with prior use unknown.
+-- A refusal by Control is an answer, and it stands.
 -- A name that moved to the successor of a declared loss is a rebound name. The checked End head of the lost birth names the successor, which answers for the history it inherited.
 -- A receipt at or below the surviving cut is answered from the successor. A key with none there returns RetryHistoryLost (162), MAY_HAVE_APPLIED, and is never decided afresh.
 -- An unreadable loss, an unreadable successor, or a receipt the successor cannot place on the lost history returns Unavailable with prior use unknown.
@@ -1156,6 +1161,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- The namespace is its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
 -- In a cell a commit under a client key binds the key to the attached name's current birth in Control before the writer can admit anything under it, as Native Transact does (session key_births, one port for both protocols).
 -- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none (MAY_HAVE_APPLIED while that birth can still take a write), RetryHistoryLost (162) when that birth ended in a declared loss and no receipt survived, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
+-- While no Control replica answers, a commit that comes again under its client key gets the receipt that the attached database recorded for the same operations, and any other keyed commit is refused.
 -- A minted session key lives in one commit call on one attachment, which a rebind ends, so it is never bound.
 -- A principal without a stable actor (a named development account) cannot bind a client key, and its keyed commit is refused before any effect.
 -- A session commit's receipt anchor is Home: no production resolution anchors session effects elsewhere, so the Home slot a binding names is the slot the commit decided in.

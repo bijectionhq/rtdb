@@ -94,6 +94,18 @@ impl DatabaseHandle {
         self.tx_status_at_via(key, namespace, place, route).await
     }
 
+    /// The place that a client's `anchor` names in this database's lineage, `Home` where it names none.
+    pub fn place_of(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Place {
+        anchor.map_or(Place::Home, |anchor| anchor.place(&self.lineage_keys))
+    }
+
+    /// Refuses unless this database's log holds the receipt that the request with `fingerprint` got under `key`.
+    pub async fn require_recorded(
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], place: Place, fingerprint: [u8; 32],
+    ) -> Result<()> {
+        self.writes.anchored_receipt(key, Some(namespace), place, rtdb_tx::transact::ReceiptMatch::WriteFingerprint(fingerprint)).await.map(drop)
+    }
+
     pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Receipt::into_answer)
     }

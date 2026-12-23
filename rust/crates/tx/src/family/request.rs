@@ -542,7 +542,14 @@ impl GuardedWrite {
         }
     }
 
-    pub fn canonical_request(&self) -> Result<CanonicalRequest> {
+    /// The fingerprint that a ledger keeps of this request when it is anchored at `anchor`.
+    pub fn recorded_fingerprint(&self, anchor: Place) -> Result<[u8; 32]> {
+        Ok(self.retry_fingerprint(&self.canonical_request_at(anchor)?))
+    }
+
+    pub fn canonical_request(&self) -> Result<CanonicalRequest> { self.canonical_request_at(self.anchor) }
+
+    fn canonical_request_at(&self, anchor: Place) -> Result<CanonicalRequest> {
         if !self.cells_open() {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
@@ -556,7 +563,7 @@ impl GuardedWrite {
         };
         let payload = bind_client_admission(payload, self.client_admission_digest());
         let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
-        Ok(CanonicalRequest(bind_place(payload, self.anchor)))
+        Ok(CanonicalRequest(bind_place(payload, anchor)))
     }
 
     /// Whether a decoder reads back every cell the request writes. A cell lies six messages deep: branch, row effect, put,

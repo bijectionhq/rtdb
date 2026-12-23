@@ -7,6 +7,8 @@
 //! shape, `(key, the actor's receipt namespace, anchor)`, so the slot a binding names is the slot the original write
 //! decided in, whichever protocol sent it.
 
+use std::future::Future;
+
 use rtdb_auth::Principal;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
@@ -25,6 +27,9 @@ pub enum KeyOrigin {
     Unbound,
     /// The key is bound to another birth: the name was rebound since its first admission.
     Rebound { original: Db },
+    /// Control did not answer. A key is bound before it is written, so a receipt of it in the named database's own log is its
+    /// one outcome. A log without one proves nothing, because the key can be bound elsewhere.
+    Unanswered,
 }
 
 /// The cell's principal-scoped `(actor, key) -> birth` bindings, which a node consults on behalf of its authenticated
@@ -68,14 +73,32 @@ pub enum OriginalReceipt {
 }
 
 /// The answer a keyed request whose key lies at `origin` takes before admission: the original birth's receipt for a
-/// rebound key, or `None` to decide at the named birth.
+/// rebound key, the receipt that the named database `recorded` while Control does not answer, or `None` to decide at the
+/// named birth.
 pub async fn settle_origin(
     origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &RetryIdentity,
+    recorded: impl Future<Output = Result<Receipt>>,
 ) -> Result<Option<Receipt>> {
     match origin {
         KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),
         KeyOrigin::Rebound { original } => settle(births.original_receipt(principal, key, original).await).map(Some),
+        KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| unanswered(&error)),
     }
+}
+
+/// The refusal while Control does not answer and the named database has no receipt to give, for whatever reason.
+fn unanswered(error: &Anomaly) -> Anomaly {
+    tracing::debug!(code = %error.code.name, "The named database gives no receipt for a key while Control does not answer");
+    Anomaly::from_code(
+        Kind::Unavailable(UnavailableKind::Unavailable).code(),
+        "Control does not answer, and the named database has no receipt for this request; ask again with the same key",
+    ).with_prior_use_unknown()
+}
+
+/// `receipt` if `database` decided it. One that it inherited is of a key of its ancestor, which only Control may point to.
+pub(crate) fn own_receipt(receipt: Receipt, database: [u8; 16]) -> Result<Receipt> {
+    if receipt.basis.database_id() == database { return Ok(receipt); }
+    Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The receipt is of an ancestor of the named database"))
 }
 
 /// The answer of a rebound key: its receipt, or the refusal that says whether the key is free ([`settled`]). An expired key

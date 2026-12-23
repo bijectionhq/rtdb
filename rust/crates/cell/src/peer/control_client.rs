@@ -20,6 +20,34 @@ use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identit
 use crate::lifecycle::{dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer};
 
+/// Why Control did not serve a request.
+#[derive(Debug)]
+pub enum Unserved {
+    /// A control replica refused it, or this node did before it asked.
+    Refused(Anomaly),
+    /// No control replica answered.
+    Unanswered(Anomaly),
+}
+
+impl Unserved {
+    fn with_prior_use_unknown(self) -> Self {
+        match self {
+            Self::Refused(error) => Self::Refused(error.with_prior_use_unknown()),
+            Self::Unanswered(error) => Self::Unanswered(error.with_prior_use_unknown()),
+        }
+    }
+}
+
+impl From<Anomaly> for Unserved {
+    fn from(error: Anomaly) -> Self { Self::Refused(error) }
+}
+
+impl From<Unserved> for Anomaly {
+    fn from(unserved: Unserved) -> Self {
+        match unserved { Unserved::Refused(error) | Unserved::Unanswered(error) => error }
+    }
+}
+
 /// A pool's passive forwarding port to the control lifecycle desk.
 pub struct ControlLifecycleClient {
     records: ControlRecords,
@@ -54,21 +82,21 @@ impl ControlLifecycleClient {
         }
     }
 
-    pub async fn original_receipt_birth(&self, caller: KeyCaller, issued_key: &RetryIdentity) -> Result<Option<ReceiptBirth>> {
+    pub async fn original_receipt_birth(&self, caller: KeyCaller, issued_key: &RetryIdentity) -> std::result::Result<Option<ReceiptBirth>, Unserved> {
         let key = birth_key(issued_key)?;
-        match self.ask(&hex_bytes(key.as_bytes()), peer::Request::ReadReceiptBirth { caller, key }).await.map_err(Anomaly::with_prior_use_unknown)? {
+        match self.reach(ControlRank::Lifecycle(&hex_bytes(key.as_bytes())), peer::Request::ReadReceiptBirth { caller, key }).await.map_err(Unserved::with_prior_use_unknown)? {
             Answer::ReceiptBirth(birth) => Ok(birth),
-            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown().into()),
         }
     }
 
     pub async fn bind_original_receipt_birth(
         &self, caller: KeyCaller, issued_key: &RetryIdentity, birth: ReceiptBirth,
-    ) -> Result<ReceiptBirth> {
+    ) -> std::result::Result<ReceiptBirth, Unserved> {
         let key = birth_key(issued_key)?;
-        match self.ask(&hex_bytes(key.as_bytes()), peer::Request::BindReceiptBirth { caller, key, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
+        match self.reach(ControlRank::Lifecycle(&hex_bytes(key.as_bytes())), peer::Request::BindReceiptBirth { caller, key, birth }).await.map_err(Unserved::with_prior_use_unknown)? {
             Answer::ReceiptBirth(Some(birth)) => Ok(birth),
-            other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+            other => Err(unexpected_control_answer(&other).with_prior_use_unknown().into()),
         }
     }
 
@@ -136,18 +164,22 @@ impl ControlLifecycleClient {
     }
 
     async fn ask_ranked(&self, rank: ControlRank<'_>, request: peer::Request) -> Result<Answer> {
+        Ok(self.reach(rank, request).await?)
+    }
+
+    async fn reach(&self, rank: ControlRank<'_>, request: peer::Request) -> std::result::Result<Answer, Unserved> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let ordered = budget.run(Membership::resolve_control(
             &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
-        )).await.ok_or_else(dispatch_unavailable)??;
+        )).await.ok_or_else(|| Unserved::Unanswered(dispatch_unavailable()))?.map_err(Unserved::Unanswered)?;
         // A Control that did not answer can have acted, and another one's refusal does not say that it did not.
         let mut unanswered = false;
         for member in ordered.iter().take(CANDIDATES) {
-            if budget.expired() { return Err(dispatch_unavailable()); }
+            if budget.expired() { return Err(Unserved::Unanswered(dispatch_unavailable())); }
             match budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
-                .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
+                .ok_or_else(|| Unserved::Unanswered(dispatch_unavailable().with_prior_use_unknown()))?
             {
-                Ok(Answer::Refused(error)) => return Err(if unanswered { error.with_prior_use_unknown() } else { error }),
+                Ok(Answer::Refused(error)) => return Err(Unserved::Refused(if unanswered { error.with_prior_use_unknown() } else { error })),
                 Ok(answer) => return Ok(answer),
                 Err(error) => {
                     unanswered = true;
@@ -155,7 +187,7 @@ impl ControlLifecycleClient {
                 }
             }
         }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request"))
+        Err(Unserved::Unanswered(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request")))
     }
 }
 

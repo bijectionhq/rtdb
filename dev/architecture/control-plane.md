@@ -599,7 +599,7 @@ These stand still:
 
 | What | What users see |
 | --- | --- |
-| A commit under a client's retry key, and the question how such a commit ended (`BindReceiptBirth`, `ReadReceiptBirth`) | The request is refused as unavailable, with `prior use unknown`. Nothing is written. The caller repeats it under the same key. |
+| A commit under a client's retry key, and the question how such a commit ended (`BindReceiptBirth`, `ReadReceiptBirth`) | A commit that landed already, sent again by the same caller with the same content, gets its receipt from the log of the database, and so does the question. Every other one is refused as unavailable, with `prior use unknown`. Nothing is written. The caller repeats it under the same key. |
 | The first start of a node in a pool, and the first one with a wider clock policy (`RegisterReceiptPolicy`) | The node ends with an error before it serves, and is started again until Control answers. Every other node starts without Control: it reads in `pool-clock-statement` that Control already waits for its policy. |
 | A new database and the attach of a fork (`CreatePlaced`, `ClaimRoute`, `AttachPlaced`) | The call is refused or its outcome stays unknown. The caller repeats it. |
 | A move to another pool, and the balance between the pools of a class | A database that is under way stays stopped, with `rtdb.multi/move-in-flight`. |

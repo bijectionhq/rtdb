@@ -360,13 +360,7 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        let needed = RightSet::of_write(WritePath::Native, WriteUse {
-            erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
-        });
-        if needed.contains(Right::Erase) {
-            ports.principal.require_erasure(ports.database.name())?;
-        }
-        let permit = authorize_principal(ports.principal, ports.database, needed, ports.node.now())?;
+        let (needed, permit) = self.authorize_write(&request)?;
         // A transaction that only validates commits no event to record a Permit with.
         let provenance = if needed.contains(Right::Write) || needed.contains(Right::Erase) {
             write_provenance(ports.principal, ports.database.name(), permit)?
@@ -377,6 +371,34 @@ impl Admitted<'_> {
         let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
         confirm_transact_reply(receipt, || self.check_still_attached())
+    }
+
+    fn authorize_write(&self, request: &NativeWrite) -> Result<(RightSet, DatabaseAdmission)> {
+        let ports = &self.ports;
+        let needed = RightSet::of_write(WritePath::Native, WriteUse {
+            erases: request.uses_erasure(), writes: request.uses_other_writes(), reads: request.reads_rows(),
+        });
+        if needed.contains(Right::Erase) {
+            ports.principal.require_erasure(ports.database.name())?;
+        }
+        Ok((needed, authorize_principal(ports.principal, ports.database, needed, ports.node.now())?))
+    }
+
+    /// The receipt that this database's own log holds under `key` ([`KeyOrigin::Unanswered`]). It decides nothing. A write
+    /// that comes `again` needs its rights, and is answered only where the log recorded that very request.
+    ///
+    /// [`KeyOrigin::Unanswered`]: crate::key_births::KeyOrigin::Unanswered
+    pub async fn recorded(
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, again: Option<&NativeWrite>,
+    ) -> Result<rtdb_tx::transact::Receipt> {
+        let ports = &self.ports;
+        self.check_still_attached()?;
+        if let Some(write) = again {
+            self.authorize_write(write)?;
+            self.transaction_writer().require_recorded(key, write, ports.cancellation).await?;
+        }
+        let receipt = self.transaction_writer().receipt(key, anchor, ports.cancellation).await?;
+        crate::key_births::own_receipt(receipt, ports.database.database_id())
     }
 
     /// `TxStatus` for `key`, its receipt read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home`

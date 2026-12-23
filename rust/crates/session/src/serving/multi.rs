@@ -262,6 +262,19 @@ impl WritePort<'_> {
         }).await.ok_or_else(interrupted)?
     }
 
+    pub(crate) fn place_of(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
+        self.0.placed.handle().place_of(anchor)
+    }
+
+    /// Refuses unless the log holds the receipt that the request with `fingerprint` got under `key`. It decides nothing.
+    pub(crate) async fn require_recorded(
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], place: rtdb_value::id::Place, fingerprint: [u8; 32],
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
+        cancellation.run_until_cancelled(self.0.placed.handle().require_recorded(key, namespace, place, fingerprint))
+            .await.ok_or_else(interrupted)?
+    }
+
     pub fn features(&self) -> &'static [&'static str] { self.0.placed.handle().write_features() }
 }
 

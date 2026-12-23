@@ -123,6 +123,9 @@ impl OrderedTransaction {
     /// The anchor the request's client named, which [`Self::anchored`] places.
     pub fn anchor(&self) -> Option<&Anchor> { self.anchor.as_ref() }
 
+    /// The fingerprint that a ledger keeps of this request at `place`.
+    pub fn recorded_fingerprint(&self, place: rtdb_value::id::Place) -> Result<[u8; 32]> { self.request.recorded_fingerprint(place) }
+
     /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
     pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {

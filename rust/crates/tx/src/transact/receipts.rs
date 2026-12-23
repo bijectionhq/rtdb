@@ -23,11 +23,13 @@ pub(super) use retained::{from_read, same_row};
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
-/// Selects whether anchored receipt lookup also compares the retained adapter request.
+/// Selects whether anchored receipt lookup also compares the retained request.
 #[derive(Clone, Copy)]
 pub enum ReceiptMatch {
     Key,
     AdapterFingerprint([u8; 32]),
+    /// The request of a keyed native write or session commit ([`GuardedWrite::recorded_fingerprint`]).
+    WriteFingerprint([u8; 32]),
 }
 
 /// Project a status response onto the selected history. A missing row
@@ -396,7 +398,7 @@ impl TransactState {
         self.anchored_tx_status(set, key, namespace, Place::Home, ReceiptMatch::Key)
     }
 
-    /// Reads an anchored receipt, comparing its exact request when recovering an adapter result.
+    /// Reads an anchored receipt, comparing its exact request where `wanted` names one.
     pub fn anchored_tx_status(
         &self, set: &ReadSet, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
     ) -> Result<Lookup<Receipt>> {
@@ -404,6 +406,11 @@ impl TransactState {
             let retained = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
             let stored = match wanted {
                 ReceiptMatch::Key => retained.body()?,
+                ReceiptMatch::WriteFingerprint(fingerprint) => {
+                    let stored = retained.body()?;
+                    if !stored.compare(fingerprint) { return Err(conflicting_key()); }
+                    stored
+                }
                 ReceiptMatch::AdapterFingerprint(fingerprint) => {
                     let meta = &self.head().meta;
                     let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());

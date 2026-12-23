@@ -42,15 +42,20 @@ impl WriteIntent {
     /// Version 2 replaced the source-log envelope that version 1 hashed, so a retry digest taken before that cutover
     /// does not match one taken after it.
     pub fn fingerprint(&self, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
-        let mut digest = IntentDigest(Sha256::new());
-        digest.0.update(WRITE_INTENT_DOMAIN);
-        let SubmitOptions { default_tz, system_time, user, user_metadata } = &self.options;
-        digest.put(&(default_tz, system_time, user))?;
-        digest.put(&user_metadata.as_ref().map(UserMetadata::value))?;
-        digest.put(&self.operations.len())?;
-        for operation in &self.operations { digest.operation(operation, memory)?; }
-        Ok(digest.0.finalize().into())
+        intent_fingerprint(&self.operations, &self.options, memory)
     }
+}
+
+/// [`WriteIntent::fingerprint`] of a request whose operations stay with the caller.
+pub fn intent_fingerprint(operations: &[TxOp], options: &SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
+    let mut digest = IntentDigest(Sha256::new());
+    digest.0.update(WRITE_INTENT_DOMAIN);
+    let SubmitOptions { default_tz, system_time, user, user_metadata } = options;
+    digest.put(&(default_tz, system_time, user))?;
+    digest.put(&user_metadata.as_ref().map(UserMetadata::value))?;
+    digest.put(&operations.len())?;
+    for operation in operations { digest.operation(operation, memory)?; }
+    Ok(digest.0.finalize().into())
 }
 
 const WRITE_INTENT_DOMAIN: &[u8] = b"rtdb.write-intent.v2\0";

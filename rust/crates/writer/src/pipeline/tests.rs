@@ -933,6 +933,29 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 }
 
 #[tokio::test]
+async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_decision() {
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::{labels::DecisionVisibility, id::Place};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let namespace = [4; 32];
+    let visibility = DecisionVisibility::unrestricted();
+    let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
+    let before = writer.head().cut();
+    let asked = |request: &GuardedWrite| ReceiptMatch::WriteFingerprint(request.recorded_fingerprint(Place::Home).unwrap());
+    let (same, other) = (put(1, 1, "original"), put(1, 1, "changed"));
+    let answer = writer.writes().anchored_receipt(&same.key, Some(namespace), Place::Home, asked(&same)).await.unwrap();
+    assert_eq!(answer.basis, written.basis);
+    assert_eq!(writer.writes().anchored_receipt(&other.key, Some(namespace), Place::Home, asked(&other)).await.unwrap_err().code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    assert_eq!(writer.writes().anchored_receipt(&same.key, Some([5; 32]), Place::Home, asked(&same)).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    let unused = put(2, 1, "original");
+    assert_eq!(writer.writes().anchored_receipt(&unused.key, Some(namespace), Place::Home, asked(&unused)).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+    assert_eq!(writer.head().cut(), before);
+}
+
+#[tokio::test]
 async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
     use rtdb_value::{labels::DecisionVisibility, id::Place};
     let cell = Cell::new();

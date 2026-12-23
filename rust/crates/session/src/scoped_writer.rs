@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_budget::memory::MemoryReservation, rtdb_value::error::Result};
 use rtdb_database::transaction::{OrderedTransaction, native_receipt};
-use rtdb_tx::transaction_api::{NativeReceipt, request};
+use rtdb_tx::{transact::Receipt, transaction_api::{NativeReceipt, request}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ServingScope, serving::WritePort};
@@ -53,12 +53,30 @@ impl TransactionWriter<'_> {
     pub async fn tx_status(
         self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<NativeReceipt> {
-        let receipt = match (self, anchor) {
+        self.receipt(key, anchor, cancellation).await.map(native_receipt)
+    }
+
+    /// [`Self::tx_status`] before it takes its native form.
+    pub(crate) async fn receipt(
+        self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
+    ) -> Result<Receipt> {
+        match (self, anchor) {
             (Self::Unscoped { writer, namespace }, anchor) => writer.native_tx_status(key, namespace, anchor, cancellation).await,
             (Self::Scoped { writer, scope }, None) => writer.tx_status_scoped(key, &scope, cancellation).await,
             (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED,
                 "A scoped transaction's receipt is not anchored at a place")),
-        }?;
-        Ok(native_receipt(receipt))
+        }
+    }
+
+    /// Refuses unless the log holds the receipt that this very `request` got under `key`.
+    pub(crate) async fn require_recorded(
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, request: &NativeWrite, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let (writer, namespace) = match self {
+            Self::Unscoped { writer, namespace } => (writer, *namespace),
+            Self::Scoped { writer, scope } => (writer, scope.receipt_namespace),
+        };
+        let place = writer.place_of(request.0.anchor());
+        writer.require_recorded(key, namespace, place, request.0.recorded_fingerprint(place)?, cancellation).await
     }
 }

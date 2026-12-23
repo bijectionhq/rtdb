@@ -8,7 +8,7 @@ use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
-use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::ControlLifecycleClient};
+use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
 use rtdb_domain::names::CellName;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
 use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, Original, OriginalReceipt, another_place, history_read};
@@ -74,7 +74,7 @@ impl ControlKeyBirths {
     /// The binding of `key` that this principal made. Control keys it by the whole stable actor, so a local name given to
     /// another person meets no binding of its predecessor's. A key past its horizon keeps its binding, and the bound
     /// database refuses it.
-    async fn bound(&self, principal: &Principal, key: &RetryIdentity) -> Result<Option<ReceiptBirth>> {
+    async fn bound(&self, principal: &Principal, key: &RetryIdentity) -> std::result::Result<Option<ReceiptBirth>, Unserved> {
         let birth = self.control.original_receipt_birth(self.caller(principal)?, key).await?;
         if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
         Ok(birth)
@@ -156,9 +156,22 @@ fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>
     }
 }
 
-#[async_trait::async_trait]
-impl KeyBirths for ControlKeyBirths {
-    async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
+/// What Control said, or that it said nothing. A refusal stays one, whatever the database's own log holds.
+fn answered(asked: std::result::Result<KeyOrigin, Unserved>) -> Result<KeyOrigin> {
+    match asked {
+        Ok(origin) => Ok(origin),
+        Err(Unserved::Refused(error)) => Err(error),
+        Err(Unserved::Unanswered(error)) => {
+            tracing::debug!(code = %error.code.name, "Control does not say where a key is bound");
+            Ok(KeyOrigin::Unanswered)
+        }
+    }
+}
+
+impl ControlKeyBirths {
+    async fn bind_at_control(
+        &self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>,
+    ) -> std::result::Result<KeyOrigin, Unserved> {
         let database = Db(Uuid::from_bytes(database));
         let existing = self.bound(principal, key).await?;
         if existing.as_ref().is_some_and(|birth| birth.database() != database) {
@@ -177,9 +190,9 @@ impl KeyBirths for ControlKeyBirths {
         Ok(origin(Some(&original), database, Some(current.feed_key())))
     }
 
-    async fn resolve(
+    async fn resolve_at_control(
         &self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>,
-    ) -> Result<KeyOrigin> {
+    ) -> std::result::Result<KeyOrigin, Unserved> {
         let original = self.bound(principal, key).await?;
         let db = Db(Uuid::from_bytes(database));
         let named = self.records.named(&self.cell, db).await?.ok_or_else(unknown)?;
@@ -193,6 +206,19 @@ impl KeyBirths for ControlKeyBirths {
             require_anchor(birth, place)?;
         }
         Ok(origin)
+    }
+}
+
+#[async_trait::async_trait]
+impl KeyBirths for ControlKeyBirths {
+    async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
+        answered(self.bind_at_control(principal, key, database, anchor).await)
+    }
+
+    async fn resolve(
+        &self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>,
+    ) -> Result<KeyOrigin> {
+        answered(self.resolve_at_control(principal, key, database, anchor).await)
     }
 
     async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: DatabaseId) -> Result<OriginalReceipt> {
@@ -251,6 +277,15 @@ mod tests {
         assert_eq!(require_history(Original::Ended, 7, &birth)?, History::Whole);
         assert_eq!(require_history(Original::Lost, 6, &birth)?, History::Survived);
         Ok(())
+    }
+
+    #[test]
+    fn only_silence_of_control_lets_the_named_database_answer() {
+        let refused = || Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "revoked");
+        assert_eq!(answered(Err(Unserved::Unanswered(unknown()))).unwrap(), KeyOrigin::Unanswered);
+        assert_eq!(answered(Err(Unserved::Refused(refused()))).unwrap_err().code, refused().code);
+        assert!(answered(Err(unknown().into())).is_err(), "a failure of this node itself is no silence of Control");
+        assert_eq!(answered(Ok(KeyOrigin::Unbound)).unwrap(), KeyOrigin::Unbound);
     }
 
     #[test]

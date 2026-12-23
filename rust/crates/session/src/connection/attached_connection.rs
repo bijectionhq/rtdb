@@ -242,7 +242,7 @@ impl Node {
         let sampled = monotonic.now();
         let now = self.now();
         let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
-        if let Some(original) = self.original_outcome(&key, database, needed, principal, placement, cancellation).await? {
+        if let Some(original) = self.original_outcome(&key, (operations.as_slice(), &options), database, needed, principal, placement, cancellation).await? {
             return Ok(original);
         }
         // The bind can wait, so the write's one Permit is minted after it.
@@ -265,16 +265,24 @@ impl Node {
     /// receipt, `RetryBirthRebound` on a complete miss, which is definite only where that birth has ended, or `RetryHistoryLost` on a miss after a declared loss) or left indeterminate, and never decided afresh at the new
     /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
     /// A node outside a cell has no bindings. Only a principal admitted to the whole write binds a key.
-    async fn original_outcome(&self, key: &SubmissionKey, database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<SubmittedTx>> {
+    /// While Control does not answer, `commit` is answered only from the named database's own receipt of it.
+    #[allow(clippy::too_many_arguments)]
+    async fn original_outcome(&self, key: &SubmissionKey, commit: (&[TxOp], &SubmitOptions), database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<SubmittedTx>> {
         let (SubmissionKey::Client(_), Some(births)) = (key, self.key_births()) else { return Ok(None) };
         self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let ledger_key = key.ledger_key();
         let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
-        let KeyOrigin::Rebound { original } = origin else { return Ok(None) };
-        let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key).await? else { return Ok(None) };
+        let decided_at = match origin {
+            KeyOrigin::Current | KeyOrigin::Unbound => return Ok(None),
+            KeyOrigin::Rebound { original } => original,
+            KeyOrigin::Unanswered => DatabaseId(database.database_id()),
+        };
+        let namespace = principal.receipt_namespace().into_bytes();
+        let recorded = crate::connection::recorded_commit(&database, commit.0, commit.1, &ledger_key, namespace, cancellation);
+        let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await? else { return Ok(None) };
         let result = crate::connection::receipt_result(receipt, self.memory())?;
-        Ok(Some(SubmittedTx { database: original, result }))
+        Ok(Some(SubmittedTx { database: decided_at, result }))
     }
 
     fn row_use(&self, operations: &[TxOp]) -> Result<RowUse> {
