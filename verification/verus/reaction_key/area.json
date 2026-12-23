@@ -1,0 +1,93 @@
+{
+  "summary": "The row key of a reaction deadline names one reaction, one lane and one place: what is written reads back, and what reads is what is written.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/reaction.rs",
+    "rust/crates/typed-memory/src/memory/deadlines.rs",
+    "rust/crates/row-deadlines/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key::number_of_word": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::word_of_number": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::a_key_reads_back": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::a_key_that_reads_is_the_key": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::start_of": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::start_of_layout": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::write": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::read": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs"
+  },
+  "controls": {
+    "a_lane_reads_as_ordinary": {
+      "defect": "The key of a lane has the tag of an ordinary key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "out.push(if keyed { 0xfd } else { 0xff });",
+          "replace": "out.push(0xff);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "start_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_layout_that_is_none_is_read": {
+      "defect": "A key of generation zero names a lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "if generation == 0 || rest.len() < 4 {",
+          "replace": "if rest.len() < 4 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_without_a_place_is_read": {
+      "defect": "A bare prefix reads as a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "if place.is_empty() || place.len() > most {",
+          "replace": "if place.len() > most {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_of_no_reaction_is_read": {
+      "defect": "A key whose reaction is nil reads as a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "    if nil { None } else { Some(",
+          "replace": "    if false { None } else { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

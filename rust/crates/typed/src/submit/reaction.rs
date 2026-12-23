@@ -22,6 +22,7 @@ use crate::{
 
 mod debt;
 mod decision;
+mod key;
 mod layout;
 use debt::ReactionDebtSlot;
 pub use debt::{ReactionDebt, ReactionDebtCounts};
@@ -248,51 +249,29 @@ pub fn reaction_id(bytes: &[u8]) -> Option<Uuid> {
 pub struct ReactionAddress(RowAddress);
 
 impl ReactionAddress {
-    const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
-    const LANE_PREFIX: [u8; 2] = 0xfffdu16.to_be_bytes();
-
     pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
         if place.is_empty() || place.len() > MAX_KEY_BYTES || interest.is_nil() { return None; }
-        let mut row_key = Self::prefix(interest);
-        row_key.extend_from_slice(place);
-        Some(Self(RowAddress { table, row_key }))
+        Some(Self(RowAddress { table, row_key: key::write(interest.as_bytes(), None, place) }))
     }
 
-    pub fn prefix(interest: Uuid) -> Vec<u8> {
-        let mut key = Self::PREFIX.to_vec();
-        key.extend_from_slice(interest.as_bytes());
-        key
-    }
+    pub fn prefix(interest: Uuid) -> Vec<u8> { key::start_of(interest.as_bytes(), false) }
 
-    pub fn lane_prefix(interest: Uuid) -> Vec<u8> {
-        let mut key = Self::LANE_PREFIX.to_vec();
-        key.extend_from_slice(interest.as_bytes());
-        key
-    }
+    pub fn lane_prefix(interest: Uuid) -> Vec<u8> { key::start_of(interest.as_bytes(), true) }
 
     pub fn layout_prefix(interest: Uuid, generation: Version) -> Vec<u8> {
-        let mut key = Self::lane_prefix(interest);
-        key.extend_from_slice(&generation.0.to_be_bytes());
-        key
+        key::start_of_layout(interest.as_bytes(), generation.0)
     }
 
     pub fn lane(&self, generation: Version, start: u32) -> Self {
         let (place, interest) = Self::parts(&self.0.row_key).expect("a reaction address has a place and interest");
-        let mut row_key = Self::layout_prefix(interest, generation);
-        row_key.extend_from_slice(&start.to_be_bytes());
-        row_key.extend_from_slice(place);
+        let row_key = key::write(interest.as_bytes(), Some((generation.0, start)), place);
         Self(RowAddress { table: self.0.table.clone(), row_key })
     }
 
     pub fn lane_parts(row_key: &[u8]) -> Option<(&[u8], Uuid, Version, u32)> {
-        let (id, tail) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
-        let (generation, tail) = tail.split_at_checked(8)?;
-        let (start, place) = tail.split_at_checked(4)?;
-        let generation = Version(u64::from_be_bytes(generation.try_into().ok()?));
-        let start = u32::from_be_bytes(start.try_into().ok()?);
-        let id = reaction_id(id)?;
-        (generation != Version(0) && !place.is_empty() && place.len() <= MAX_KEY_BYTES)
-            .then_some((place, id, generation, start))
+        let key = key::read(row_key, MAX_KEY_BYTES)?;
+        let (generation, start) = key.lane?;
+        Some((key.place, Uuid::from_bytes(key.id), Version(generation), start))
     }
 
     /// Only a canonical lane of the checkpoint layout reopens under the restore marker.
@@ -306,12 +285,8 @@ impl ReactionAddress {
     }
 
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
-        if let Some(key) = row_key.strip_prefix(Self::PREFIX.as_slice()) {
-            let (id, place) = key.split_at_checked(16)?;
-            let id = reaction_id(id)?;
-            return (!place.is_empty() && place.len() <= MAX_KEY_BYTES).then_some((place, id));
-        }
-        Self::lane_parts(row_key).map(|(place, id, _, _)| (place, id))
+        let key = key::read(row_key, MAX_KEY_BYTES)?;
+        Some((key.place, Uuid::from_bytes(key.id)))
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }
