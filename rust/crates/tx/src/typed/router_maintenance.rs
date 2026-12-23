@@ -375,7 +375,7 @@ fn activation_retired(
     head: &HeadState, router: &CommittedRouter, at: rtdb_value::coord::Version,
 ) -> bool {
     router.lifecycle_time < head.catalog().fold().read_floor()
-        || head.meta.raised_floor().is_some_and(|floor| at.0 < floor.position)
+        || at < head.meta.floor_version()
 }
 
 async fn activation(

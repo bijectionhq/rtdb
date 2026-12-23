@@ -100,7 +100,7 @@ pub(crate) fn derive_write<'a>(
         let mut rows = None;
         let time = write.tx_key().system_time.0;
         let cut = meta.head();
-        let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+        let floor = meta.floor_version();
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
             let carried = recorded.and_then(|updates| updates.get(&target.key));
@@ -234,7 +234,7 @@ fn publish_sql_edit(
     match edit {
         SqlTextWriteEdit::Advance(changes) => {
             let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::errors::invalid_record)?;
-            let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+            let floor = meta.floor_version();
             let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
             let next = previous.apply_sources(cut, changes, floor)?;
             meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);

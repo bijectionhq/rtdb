@@ -392,7 +392,7 @@ fn witness_part_at(
         let judgment = if let Some(page) = census_page {
             let name = &page.hold.name;
             let pin = meta.pin(name).filter(|pin| pin.time >= view.head.catalog().fold().read_floor());
-            let floor = meta.raised_floor().map_or(Version(0), |floor| Version(floor.position));
+            let floor = meta.floor_version();
             let hold = place_census::named_hold(name.clone(), pin, floor).ok();
             predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {
                 view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::CensusPage { generation, since, range: range.clone() } })

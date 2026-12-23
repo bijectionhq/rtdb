@@ -514,9 +514,7 @@ fn publish_text_edit(
     meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey,
     place: &[u8], visibility: Option<&str>, edit: TextWriteEdit,
 ) -> Result<()> {
-    use rtdb_value::coord::Version;
-
-    let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+    let floor = meta.floor_version();
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         TextWriteEdit::Advance(changes) => {

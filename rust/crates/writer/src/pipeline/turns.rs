@@ -180,7 +180,7 @@ impl super::WriterCore {
                 _ => rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),
             });
         }
-        if deciding.predecessor < head.meta.raised_floor().map_or(0, |floor| floor.position) {
+        if deciding.predecessor < head.meta.floor_version().0 {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         let reservations = head.meta.reservation_register();

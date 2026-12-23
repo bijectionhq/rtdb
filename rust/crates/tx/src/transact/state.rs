@@ -1451,7 +1451,7 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
         CutSource::Unknown => Err(unknown("The basis is not an applied cut of this history")),
         CutSource::Head => Ok(head),
         CutSource::Trailing => {
-            let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
+            let version_floor = observed.meta.floor_version();
             let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
                 version_floor, Some(observed.catalog().fold().read_floor()));
             let latest = observed.meta.restore_links().find(|restore| restore.marker <= basis.version());
