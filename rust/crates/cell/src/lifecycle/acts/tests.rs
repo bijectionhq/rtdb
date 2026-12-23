@@ -65,6 +65,8 @@ struct Trace {
     derived_at: Mutex<Vec<u64>>,
     carried: Mutex<Standing>,
     place: Mutex<Option<Place>>,
+    /// Whether the database has no head.
+    headless: Mutex<bool>,
     verified_bound: Mutex<Option<u64>>,
     successor_outside_bound: Mutex<bool>,
     quarantine_after_roll: Mutex<Option<Quarantine>>,
@@ -166,6 +168,7 @@ impl HeadAuthority for Trace {
 
     async fn locate(&self, _db: Db) -> Result<Option<(u64, Place)>> {
         self.require_visible_head()?;
+        if *self.headless.lock() { return Ok(None); }
         let version = self.standing.lock().0;
         let place = self.place.lock().clone().unwrap_or(Place::Parked {
             version: logkeeper_contract::HeadVersion(version),
@@ -2283,6 +2286,21 @@ async fn a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_
     let taken = acts.wake(db, absence_of(4, other), crate::seat::SeatKind::Serving).await.unwrap();
     assert_eq!(taken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
+}
+
+#[tokio::test]
+async fn a_wake_without_a_head_is_gone_only_without_the_birth_record() {
+    let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+    let (cell, db) = (acts.cell().clone(), Db(Uuid::from_u128(101)));
+    *trace.headless.lock() = true;
+    let born = rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+    records.create_named(&cell, db, &born).await.unwrap();
+    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::DATABASE_UNDER_WAY);
+    records.forget_named(&cell, db).await.unwrap();
+    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
+    assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Gone);
+    assert!(trace.events.lock().is_empty(), "there is no head to seal");
 }
 
 #[tokio::test]

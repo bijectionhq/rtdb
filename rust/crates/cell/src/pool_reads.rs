@@ -107,10 +107,8 @@ impl PoolReads {
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<Anomaly> {
-        use logkeeper_contract::{Head, Refusal};
-
         let records = self.registers.control_records();
-        let route = records.read_route(&self.cell, db).await?.map(|route| route.value).filter(|route| route.pool != self.pool);
+        let route = self.route_elsewhere(db).await?;
         let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
         let birth_key = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
         if binding.access.is_hidden() || !binding.access.admits(user)
@@ -118,6 +116,25 @@ impl PoolReads {
         {
             return Ok(not_bound());
         }
+        self.left_here(db, route.filter(|route| capability.is_none_or(|capability| reaches_pool(capability, &route.pool)))).await
+    }
+
+    async fn route_elsewhere(&self, db: Db) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
+        let route = self.registers.control_records().read_route(&self.cell, db).await?;
+        Ok(route.map(|route| route.value).filter(|route| route.pool != self.pool))
+    }
+
+    /// [`Self::unserved`] for a caller of this node, which asks by id and needs no permission to hear the answer.
+    pub(crate) async fn unplaced(&self, db: Db) -> Result<Anomaly> {
+        let route = self.route_elsewhere(db).await?;
+        if self.registers.control_records().named(&self.cell, db).await?.is_none() { return Ok(not_bound()); }
+        self.left_here(db, route).await
+    }
+
+    /// What is told of `db`, whose birth record stands and which this pool does not serve.
+    async fn left_here(&self, db: Db, route: Option<rtdb_cell_records::records::RouteRecord>) -> Result<Anomaly> {
+        use logkeeper_contract::{Head, Refusal};
+
         let head = match self.log.database(db.0).head().await {
             Ok(head) if matches!(head.value, Head::End { .. }) => HeadSeen::Ended,
             Ok(_) => HeadSeen::Live,
@@ -127,8 +144,7 @@ impl PoolReads {
         };
         Ok(match (gone_answer(head, route.is_some(), true), route) {
             (GoneAnswer::Gone, _) => not_bound(),
-            (GoneAnswer::Moved, Some(route)) if capability.is_none_or(|capability| reaches_pool(capability, &route.pool)) =>
-                Anomaly::moved(route.pool.as_str(), route.generation.0),
+            (GoneAnswer::Moved, Some(route)) => Anomaly::moved(route.pool.as_str(), route.generation.0),
             (GoneAnswer::Moved | GoneAnswer::UnderWay, _) => under_way(db),
         })
     }
@@ -511,6 +527,7 @@ mod tests {
             }).await.unwrap();
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         }
+        let cell_name = cell.clone();
         let reads = PoolReads::new(PoolReadsParts {
             cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
@@ -523,6 +540,11 @@ mod tests {
         assert_eq!(reads.admit("named", None, None).await.unwrap().0, DatabaseId::from(named.0));
         assert_eq!(reads.attachment_access(away).await.unwrap(), AttachmentAccess::Closed, "another pool serves it");
         assert_eq!(reads.attachment_access(Db(Uuid::from_u128(35))).await.unwrap(), AttachmentAccess::Closed);
+        let (stopped, never) = (Db(Uuid::from_u128(36)), Db(Uuid::from_u128(35)));
+        records.create_named(&cell_name, stopped, &NamedRecord { name: None, ..NamedRecord::new("unused", statement()) }).await.unwrap();
+        assert_eq!(reads.unplaced(stopped).await.unwrap().code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "its birth can still finish");
+        assert_eq!(reads.unplaced(away).await.unwrap().moved_to().map(|(pool, _)| pool.to_owned()), Some("elsewhere".to_owned()));
+        assert!(reads.unplaced(never).await.unwrap().is_gone());
         assert_eq!(reads.addressed(&unnamed.0.simple().to_string(), true).await.unwrap(), None, "one spelling only");
     }
 

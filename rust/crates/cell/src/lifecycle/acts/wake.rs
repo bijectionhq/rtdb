@@ -16,9 +16,11 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
 use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::records::under_way;
 use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_cell_due::due::{Disposition, ReportPosition};
 use rtdb_cell_membership::dispatch::DispatchBudget;
+use crate::head_evidence::{self, NameGone};
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::tenure::Permit;
 use crate::lifecycle::seats::{Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
@@ -229,7 +231,12 @@ impl LifecycleActs {
         while moved < WAKE_ATTEMPTS {
             // An attempt whose writer opened, equivocated and then lost its seat left its report here.
             self.settle_incident(db, tenancy).await?;
-            let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
+            let Some((version, place)) = self.heads.locate(db).await? else {
+                return match head_evidence::headless(&self.records, &self.cell, db).await? {
+                    NameGone::UnderWay => Err(under_way(db)),
+                    _ => Ok(Outcome::Gone),
+                };
+            };
             let permit = handed.map_or_else(|| basis.permit(), |handed| {
                 Permit::Handed { version: handed.version, writer: handed.last_writer }
             });

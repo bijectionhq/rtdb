@@ -326,12 +326,12 @@ impl NodeServing {
         let records = registers.control_records();
         let (cell, source) = (self.seats.cell(), self.seats.pool());
         if !records.has_move_from(cell, source, db).await? {
-            return Ok(Verdict::Gone);
+            return self.unplaced(db).await;
         }
         let Ok(binding) = head_evidence::binding_for(registers.directory(), cell, db, |_| true, |_| Ok(true), |_, _| Ok(true)).await? else {
-            return Ok(Verdict::Gone);
+            return self.unplaced(db).await;
         };
-        let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Gone) };
+        let Some(observed) = self.seats.observe(db).await? else { return self.unplaced(db).await };
         self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
         Ok(match records.departure(cell, source, db, &observed.head).await? {
             Departure::Moved(route) if route.pool == binding.pool && route.generation == binding.route_generation =>
@@ -339,6 +339,12 @@ impl NodeServing {
             Departure::Moved(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
             Departure::Gone => Verdict::Gone,
         })
+    }
+
+    /// Only an end, or no birth record, answers `Gone`. A birth or a disposal that is under way is asked again.
+    async fn unplaced(&self, db: Db) -> Result<Verdict> {
+        let told = self.reads.unplaced(db).await?;
+        if told.is_gone() { Ok(Verdict::Gone) } else { Err(told) }
     }
 
     /// The wake of a database whose use the caller already admitted.
