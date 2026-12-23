@@ -1,7 +1,8 @@
 {
-  "summary": "Which catalog and cut a fork root may name together. The child's versions follow every version it reads. A projected catalog stands at the exact cut. A shared catalog is another owner's, stands alone and is capped at the time the child reads. A loss takes over an exact cut only of an unprojected fork of another database, and the root that the successor of a lost child stands on is sound whenever the child's own was. The facts are read off the root by ForkRoot::catalog_facts, which tests cover. The version that a birth records is that of its exact cut, and the child's versions follow it.",
+  "summary": "Which catalog and cut a fork root may name together. The child's versions follow every version it reads. A projected catalog stands at the exact cut. A shared catalog is another owner's, stands alone and is capped at the time the child reads. A loss takes over an exact cut only of an unprojected fork of another database, and the root that the successor of a lost child stands on is sound whenever the child's own was. The facts are read off the root by ForkRoot::catalog_facts, which tests cover. The version that a birth records is that of its exact cut. The successor of a lost child reads the version that the child read, and the first version that a child writes follows all that its root covers.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/durable_roots.rs"
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/history/src/frame_header.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,7 +10,9 @@
   "required_functions": {
     "proof::fork_catalog::judge": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
     "proof::laws::a_lost_child_leaves_a_sound_root": "verification/verus/fork_catalog/laws.rs",
-    "proof::fork_catalog::read_version": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs"
+    "proof::fork_catalog::read_version": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+    "proof::laws::a_child_writes_above_all_that_it_reads": "verification/verus/fork_catalog/laws.rs",
+    "proof::fork_catalog::hands_on_cut": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs"
   },
   "controls": {
     "a_shared_catalog_of_another_time": {
@@ -68,14 +71,65 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
-          "find": "CutFacts::Head => match facts.filtered { Some(image) => image.position, None => facts.frontier },",
-          "replace": "CutFacts::Head => facts.frontier,"
+          "find": "Some(image) => Some(image.position),",
+          "replace": "Some(_) => Some(facts.frontier),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
           "function": "read_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_childs_cut_is_forgotten": {
+      "defect": "The successor of a lost child reads parent commits that the child never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "CutFacts::Loss { inherited: Some(position), .. } => Some(position),",
+          "replace": "CutFacts::Loss { inherited: Some(_), .. } => Some(facts.frontier),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "read_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_loss_names_the_frontier": {
+      "defect": "The successor of a child on a capped catalog is said to read the whole root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "if facts.shared.is_some() { None } else { Some(facts.frontier) }",
+          "replace": "Some(facts.frontier)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "read_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_cut_is_handed_on": {
+      "defect": "A successor takes over an exact cut beside the shared catalog that already holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "facts.filtered.is_none() && facts.shared.is_none()\n",
+          "replace": "facts.filtered.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "hands_on_cut",
           "category": "postcondition not satisfied"
         }
       ]

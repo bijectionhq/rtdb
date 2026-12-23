@@ -272,6 +272,8 @@ class ReclamationShellTests(ShellCase):
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
              "..self.after_loss(lost)", "..self"),
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
+             "if fork_catalog::hands_on_cut(self.catalog_facts()) { self.cut.exact() } else { None }", "self.cut.exact()"),
+            ("an unflushed loss keeps the selected projection when it changes the birth cause",
              "ColdRoot::Fork(fork.after_loss(lost))", "ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, inherited: None }, ..fork })"),
             ("the birth root of a loss successor keeps no ciphertext under a record key of the lost database",
              "        if let Some(image) = &mut self.filtered { image.sealed_filter = Bytes::new(); }\n", ""),

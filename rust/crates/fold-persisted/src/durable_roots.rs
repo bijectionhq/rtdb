@@ -206,7 +206,7 @@ impl ForkRoot {
     }
 
     fn loss_cut(&self, lost: Uuid) -> ForkCut {
-        let inherited = if self.filtered.is_none() && self.shared.is_none() { self.cut.exact() } else { None };
+        let inherited = if fork_catalog::hands_on_cut(self.catalog_facts()) { self.cut.exact() } else { None };
         ForkCut::DeclaredLoss { lost, inherited }
     }
 
@@ -1973,16 +1973,12 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
 
 /// Opens the selected prefix before a new edge or birth reference can keep it alive.
 async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut {
-        if fork.parent != lost {
-            registered_inherited_loss(store, lost, fork, &cold.basis).await?;
-            return inherited_loss_version(store, lost).await;
-        }
-        if fork.shared.is_some() {
-            return Err(malformed("a loss birth needs the selected version of its exact source root"));
-        }
+    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut && fork.parent != lost {
+        registered_inherited_loss(store, lost, fork, &cold.basis).await?;
+        return inherited_loss_version(store, lost).await;
     }
-
+    let version = fork_catalog::read_version(fork.catalog_facts())
+        .ok_or_else(|| malformed("a loss birth needs the selected version of its exact source root"))?;
     let RootBasis::Fork { parent, .. } = &cold.basis else { return Err(retained::unregistered()); };
     let registered = retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await?;
     let basis = registered.open_checkpoint_basis(store, parent).await?;
@@ -1993,7 +1989,7 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     if fork.frontier != frontier {
         return Err(malformed("a fork names another version than the one its parent root covers"));
     }
-    Ok(Version(fork_catalog::read_version(fork.catalog_facts())))
+    Ok(Version(version))
 }
 
 /// Requires `fork` to be the birth of a successor of `lost`, which still reads the catalog it was itself born on.
