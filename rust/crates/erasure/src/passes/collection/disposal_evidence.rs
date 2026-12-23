@@ -47,6 +47,8 @@ pub enum UnreadWait {
     MaskingMark,
     /// The stored roots and packs reach past the checked end.
     StoredPastEnd,
+    /// The database was born and has no birth record, so nobody knows its fork family.
+    Birth,
     /// The fork family is unreadable, or its register does not list the database.
     Family,
     /// A fork of the database, or of a relative that ended, is still under way.
@@ -83,6 +85,7 @@ impl std::fmt::Display for UnreadWait {
                         A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
+            Self::Birth => write!(f, "The database has no birth record, so its fork family and lineage key are unknown. {never}"),
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
                         lists the database. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),

@@ -2077,6 +2077,58 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }
 
+/// A dropped database was born. Without its birth record nobody can name its family, so its fence instances and lineage key
+/// would outlive a disposal that says it finished. It is kept and an operator is told, until the record is back. A disposal
+/// that was admitted goes on, because its own sweep takes the record.
+#[tokio::test]
+async fn a_dropped_database_without_its_birth_record_is_kept_unless_its_disposal_was_admitted() {
+    use logkeeper_contract::{Lsn, RootBasis};
+    use rtdb_log::ended::{EndWitness, LogEnded};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let dropped = Head::End {
+        end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
+        cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
+    };
+    let dropped = LogEnded::checked(CHILD, EndWitness::Drop(&dropped)).unwrap();
+    let names_birth = async || match collector(&cell).dispose(&cell.key_retirement, &cell.observer(CHILD), dropped).await {
+        Err(error) => error.message.as_deref().is_some_and(|message| message.contains("no birth record")),
+        Ok(()) => false,
+    };
+    let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
+
+    lineage_secrets::forget_birth(store.as_ref(), CHILD).await.unwrap();
+    assert!(names_birth().await);
+    assert_eq!(alerts(), 1);
+    assert!(!records.disposal_admitted(CHILD).await.unwrap());
+    lineage_secrets::write_birth(store.as_ref(), CHILD, CHILD).await.unwrap();
+    assert!(!names_birth().await);
+
+    lineage_secrets::forget_birth(store.as_ref(), CHILD).await.unwrap();
+    records.write_tombstone(CHILD, None, DisposalEnd::Dropped { end: 7 }).await.unwrap();
+    assert!(!names_birth().await);
+}
+
+/// The rewrite of a condemned file stays owed while its reader has no root and no recorded end.
+#[tokio::test]
+async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {
+    for tombstone_stands in [true, false] {
+        let (cell, store) = fixture();
+        let owed = async || collector(&cell).rewrite_condemned_owed(DATABASE, 1, CHILD).await.unwrap();
+        lineage::record_child(store.as_ref(), DATABASE, CHILD, lineage::Birth::Fork { at: 0, as_of: None }, None).await.unwrap();
+        assert!(owed().await);
+        let records = CollectionRecords::new(store.as_ref());
+        if tombstone_stands {
+            records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Dropped { end: 7 }).await.unwrap();
+        } else {
+            records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        }
+        assert!(!owed().await);
+    }
+}
+
 /// The final retirement of a lost database names every object that its log records claim. While nobody decided about the
 /// legal holds, an object that a record above the end names stays, and so does a replacement that only the keyring of
 /// another object names. One that a record at the end names goes, because the successor starts from there.

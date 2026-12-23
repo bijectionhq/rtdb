@@ -285,6 +285,10 @@ class ReclamationShellTests(ShellCase):
 
     def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
         self.check_rejected_replacements(
+            "reverse-birth", "a member without a root owes nothing only once its end is recorded",
+            "return Ok(!self.end_recorded(reader, &recorded).await?);", ("return Ok(false);",),
+        )
+        self.check_rejected_replacements(
             "reverse-birth",
             "two-phase leaf birth release needs the owner's answer for every kept object",
             "kept.iter().all(|key| answered.contains(key))",
@@ -1611,6 +1615,10 @@ class ReclamationShellTests(ShellCase):
              "Recorded::Closed => closed.push((kept, false)),", "Recorded::Closed => {}"),
             ("the masking mark of an ended database closes only once the erase its log owes is judged",
              "let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;", ""),
+            ("a dropped database without its birth record is kept unless its disposal was admitted",
+             "return Err(self.keeps_open(ended.db(), UnreadWait::Birth));", ""),
+            ("a dropped database without its birth record is kept unless its disposal was admitted",
+             "if ended.kind() == EndKind::Dropped && !records.disposal_admitted(ended.db()).await? {", "if ended.kind() == EndKind::Dropped {"),
             ("an erase that an ended log owes is published, or flagged on every living relative, before its mark closes",
              "facts.opened_clear = lost.is_empty() && !history.owes_erase();", "facts.opened_clear = lost.is_empty();"),
             ("an erase that an ended log owes is published, or flagged on every living relative, before its mark closes",

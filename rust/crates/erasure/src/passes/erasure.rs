@@ -1050,11 +1050,10 @@ pub(super) async fn raise_if_suspended_segment_late(
 
 
 impl Collector {
-    /// Rechecks the reader's registered root when its rewrite invitation fires.
+    /// Rechecks the reader's registered root when its rewrite invitation fires. A reader without a root still owes it until
+    /// its end is recorded.
     pub async fn rewrite_condemned_owed(&self, issuer: Uuid, position: u64, reader: Uuid) -> Result<bool> {
-        let plan = ErasePlan::over(&self.storage);
-        let Some(member) = plan.member(reader).await? else { return Ok(false); };
-        plan.reads_condemned(&member, issuer, position).await
+        ErasePlan::over(&self.storage).rewrite_owed(issuer, position, reader).await
     }
 
     /// Runs `issuer`'s erase job for every erase in its ledger: what an Erasure timer of `issuer` fires, on a node of

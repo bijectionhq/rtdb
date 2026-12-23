@@ -1148,6 +1148,7 @@ rule DestroyDisposedGenerationSeries {
     -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The alert is raised before the flags, and the incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
     -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.
     -- A disposal that waits raises rtdb_erasure_disposal_waits_total and says what it waits for: the segment, each silent keeper with its store, and the record that would end the wait. It says so when nothing can: a lost mark, also where only a standing fence instance keeps the database.
+    -- A dropped database that lost its birth record waits the same way after its mark closed, because its family, its fence instances and its lineage key are unknown. A disposal that was admitted goes on.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.
     -- After reading the storage fence, check every staging attempt of this domain and child before sampling lineage, coverage, roots or inventory for destruction.
     -- A settlement belongs to the domain, child and attempt of the conditional update and to the exact upload in that row.

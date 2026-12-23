@@ -36,7 +36,7 @@ impl OwedErases for NoPublisher {
 }
 
 fn kept(reason: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, format!("The database's masking mark stays open. {reason}"))
+    Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, format!("The database is kept. {reason}"))
 }
 
 /// The erases of `database` past `published` that the ledger describes. An entry is written before its mark rises, so an
@@ -149,7 +149,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
 
 impl Collector {
     pub(super) fn keeps_open(&self, database: Uuid, wait: UnreadWait) -> Anomaly {
-        tracing::warn!(%database, %wait, "A dropped database's masking mark stays open");
+        tracing::warn!(%database, %wait, "A dropped database is kept");
         let refused = kept(&wait);
         ErasureIncident::DisposalWaits { database, wait }.raise(self.storage.incidents());
         refused
@@ -199,7 +199,7 @@ impl Collector {
         // Another pass can have closed the mark and retired the keys. Then neither the refusal nor a lost range says anything
         // about the erase. The accounting is over here, so under a mark that is still open no disposal retired what it read.
         if matches!(marks.standing(store, ended).await?, MarkStanding::Closed(_)) {
-            return Err(kept("Another disposal pass closed it meanwhile, and the next pass goes on from there"));
+            return Err(kept("Another disposal pass closed its masking mark meanwhile, and the next pass goes on from there"));
         }
         let lost = unreadable(&history);
         facts.opened_clear = lost.is_empty() && !history.owes_erase();

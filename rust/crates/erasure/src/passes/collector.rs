@@ -268,7 +268,10 @@ impl Collector {
 
     /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will. The
     /// erase that the log may still owe is published before that, or its relatives are flagged ([`Self::admit_close`]).
-    /// Refused in a process that opened the storage without masking marks, because it could judge nothing. `None` where the
+    /// Refused in a process that opened the storage without masking marks, because it could judge nothing. A dropped database
+    /// was born, so without its birth record it stays: nobody could name the family whose instances, leases and key end with it.
+    /// Its own erase is settled before that. A disposal that was admitted goes on, because its sweep may have taken the record.
+    /// `None` where the
     /// ledger shows that the mark was lost, or for an ending that never wrote: then an instance, if any, keeps the database, and so does an uncertified range.
     pub(super) async fn settle_issuer(
         &self, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
@@ -276,24 +279,29 @@ impl Collector {
         if ended.kind() == EndKind::Unborn { return Ok(None); }
         let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.db(), UnreadWait::MaskingMark)) };
         let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
         let mark = match marks.standing(store, ended).await? {
-            MarkStanding::Closed(mark) => mark,
+            MarkStanding::Closed(mark) => Some(mark),
             MarkStanding::Open(mark) => {
                 let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;
-                self.close_mark(marks, ended, admission).await?
+                Some(self.close_mark(marks, ended, admission).await?)
             }
             MarkStanding::Lost => {
                 // An admitted disposal was judged before its admission, and its sweep may have taken the evidence.
-                if !CollectionRecords::new(store).disposal_admitted(ended.db()).await? {
+                if !records.disposal_admitted(ended.db()).await? {
                     self.admit_close(marks, log, ended, order, None, true).await?;
                 }
-                return Ok(None);
+                None
             }
         };
-        if lineage_secrets::has_birth(store, ended.db()).await? {
+        if !lineage_secrets::has_birth(store, ended.db()).await? {
+            if ended.kind() == EndKind::Dropped && !records.disposal_admitted(ended.db()).await? {
+                return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
+            }
+        } else if let Some(mark) = &mark {
             mark.settle_instances(store, lineage_secrets::lineage_of(store, ended.db()).await?).await?;
         }
-        Ok(Some(mark))
+        Ok(mark)
     }
 
     async fn close_mark(&self, marks: &MaskingMarks, ended: LogEnded, admission: MarkCloseAdmission) -> Result<ClosedMark> {

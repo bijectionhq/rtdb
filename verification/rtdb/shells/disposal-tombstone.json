@@ -269,7 +269,8 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "the masking mark of an ended database closes only once the erase its log owes is judged": "MarkStanding::Open\\(mark\\) => \\{\\s*let admission = self\\.admit_close\\(marks, log, ended, order, mark\\.erase, false\\)\\.await\\?;\\s*self\\.close_mark\\(marks, ended, admission\\)\\.await\\?"
+        "the masking mark of an ended database closes only once the erase its log owes is judged": "MarkStanding::Open\\(mark\\) => \\{\\s*let admission = self\\.admit_close\\(marks, log, ended, order, mark\\.erase, false\\)\\.await\\?;\\s*Some\\(self\\.close_mark\\(marks, ended, admission\\)\\.await\\?\\)",
+        "a dropped database without its birth record is kept unless its disposal was admitted": "if !lineage_secrets::has_birth\\(store, ended\\.db\\(\\)\\)\\.await\\? \\{\\s*if ended\\.kind\\(\\) == EndKind::Dropped && !records\\.disposal_admitted\\(ended\\.db\\(\\)\\)\\.await\\? \\{\\s*return Err\\(self\\.keeps_open\\(ended\\.db\\(\\), UnreadWait::Birth\\)\\);"
       }
     },
     {

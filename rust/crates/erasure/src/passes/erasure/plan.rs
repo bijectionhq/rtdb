@@ -815,6 +815,24 @@ impl<'a> ErasePlan<'a> {
         Ok(members)
     }
 
+    /// Whether a file that an erase condemned may still be read by `reader`, so that its rewrite stays owed. A member without
+    /// an image has lost it, unless its end is recorded.
+    pub(super) async fn rewrite_owed(&self, issuer: Uuid, position: u64, reader: Uuid) -> Result<bool> {
+        let image = self.newest_image(reader).await?;
+        if image.is_none() {
+            let recorded = lineage(self.storage.store().as_ref(), reader).await?;
+            return Ok(!self.end_recorded(reader, &recorded).await?);
+        }
+        let Some(member) = self.open_member(reader, image).await? else { return Ok(false) };
+        self.reads_condemned(&member, issuer, position).await
+    }
+
+    /// Whether `database`, whose register is `recorded`, was refused its birth, admitted to disposal or finally retired. An
+    /// admission counts after its tombstone is gone too.
+    async fn end_recorded(&self, database: Uuid, recorded: &lineage::Lineage) -> Result<bool> {
+        Ok(recorded.birth_refused() || CollectionRecords::new(self.storage.store().as_ref()).fork_staging_closed(database).await?)
+    }
+
     pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {
         self.open_member(database, self.newest_image(database).await?).await
     }
@@ -1052,14 +1070,10 @@ impl OutsideReads for Outside<'_> {
     }
 
     async fn member(&self, database: Uuid) -> Result<OutsideMember> {
-        let storage = self.plan.storage;
-        let store = storage.store().as_ref();
         let image = self.plan.newest_image(database).await?;
         if image.is_none() {
-            let recorded = lineage(store, database).await?;
-            let ended = recorded.birth_refused() || storage.disposed(database).await?
-                || CollectionRecords::new(store).has_final_retirement(database).await?;
-            if ended { return Ok(OutsideMember::Ended); }
+            let recorded = lineage(self.plan.storage.store().as_ref(), database).await?;
+            if self.plan.end_recorded(database, &recorded).await? { return Ok(OutsideMember::Ended); }
             return Ok(if self.descends(database, &recorded).await? { OutsideMember::ReadsNothing } else { OutsideMember::Unborn });
         }
         let Some(member) = self.plan.open_member(database, image).await? else { return Ok(OutsideMember::ReadsNothing) };

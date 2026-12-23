@@ -1469,6 +1469,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- The rewrite removes all carrying versions under the mask and builds the output set from the remaining rows.
     -- The candidate verdict applies to the reached window and compaction under that mask also removes carrying versions.
     -- When an erase reaches a live fork still reading an inherited condemned file, the pass arms a RewriteCondemned follow-up before it records coverage.
+    -- A reader without a root still owes that rewrite until its birth is refused, its disposal is admitted or its final retirement is recorded.
     -- The follow-up belongs to the reader's current placement and names the issuer and exact erase position.
     -- It is due at the legal deadline less the rewrite margin.
     -- It remains owed until the reader's registered catalog has no inherited file condemned by that erase.
