@@ -244,21 +244,23 @@ impl PoolReads {
         Ok((log, head))
     }
 
-    /// Check the same tenant admission as a direct read by name.
+    /// Check the same tenant admission as a direct read by name. The audience and the coverage are judged before the disposal,
+    /// the route and the head are read, so a caller who may not read the member hears one refusal wherever it stands.
     pub async fn admit_family_member(
         &self,
         member: DatabaseId,
         account: Option<rtdb_domain::tenant::TenantMember<'_>>,
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
+        let binding = self.registers.control_records().binding(&self.cell, Db(member.uuid())).await?;
+        let audience = binding.is_some_and(|binding| binding.access.admits(account)) && self.family_member_covered(member, coverage).await?;
+        if !audience {
+            return Err(ProtectedRowUnreadable.into());
+        }
         if CollectionRecords::new(self.opener.store().as_ref()).disposal_admitted(member.uuid()).await? {
             return Err(ProtectedRowUnreadable.into());
         }
         self.family_head(member).await?;
-        let audience = self.family_member_covered(member, coverage).await?;
-        if !audience {
-            return Err(ProtectedRowUnreadable.into());
-        }
         if !self.attachment_access(Db(member.uuid())).await?.admits(account) {
             return Err(ProtectedRowUnreadable.into());
         }

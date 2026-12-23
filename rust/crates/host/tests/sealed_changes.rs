@@ -1515,7 +1515,10 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         id: DatabaseId::from(parent_id).0, birth_key: Vec::new(), labels: rtdb_trust::capability::LabelCoverage::All,
     };
     assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
-    assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
+    for hidden in [child, DatabaseId::from(Uuid::from_u128(0x5eed))] {
+        let refused = reads.admit_family_member(hidden, None, &root_only).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::labels::ProtectedRowUnreadable).code, "{hidden:?}");
+    }
     let read_parked = async || {
         let FamilyMember::Dormant(view) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
         let (attachment, _view) = view.into_hosted(Arc::clone(&cell.memory));
