@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
-        "the single-log witness cannot stand for a placed history": "(?s)witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, None, answer\\)\\?.*?None => WitnessCheck::Invalid,.*?\\(!part && rtdb_fold_persisted::index::require_read_owner\\(view\\.head, head\\.basis\\)\\.is_err\\(\\)\\)\\s*\\{\\s*return Ok\\(None\\);"
+        "the single-log witness cannot stand for a placed history": "(?s)witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, answer\\)\\?.*?None => WitnessCheck::Invalid,.*?\\|\\| rtdb_fold_persisted::index::require_read_owner\\(view\\.head, head\\.basis\\)\\.is_err\\(\\)\\s*\\{\\s*return Ok\\(None\\);"
       }
     }
   ]

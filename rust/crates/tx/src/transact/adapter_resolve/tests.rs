@@ -290,14 +290,14 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         event(11, staged(b"away", key.identity).activate(Version(11), coverage).unwrap()),
         event(12, staged(b"here", [3; 32]).activate(Version(12), coverage).unwrap()),
     ];
-    assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
-    assert_eq!(first_router_change([event(15, retired)].iter(), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(15)));
+    assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at).unwrap(), None);
+    assert_eq!(first_router_change([event(15, retired)].iter(), &projected, &predicate, at).unwrap(), Some(Version(15)));
     let changes = [
         event(14, tainted),
         event(13, staged(b"here", key.identity).activate(Version(13), coverage).unwrap()),
     ];
-    assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(14)));
-    assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(13)));
+    assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at).unwrap(), Some(Version(14)));
+    assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at).unwrap(), Some(Version(13)));
 
     // A calibration is a later version of the model row, under the same generation id and no lifecycle row.
     let model = |version: i64, place: &[u8], projection, calibrated: bool| {
@@ -314,10 +314,9 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         model(10, b"here", key.identity, true), model(11, b"here", key.identity, false),
         model(12, b"away", key.identity, true), model(13, b"here", [3; 32], true),
     ];
-    assert_eq!(first_calibration(quiet.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
+    assert_eq!(first_calibration(quiet.iter(), &projected, &predicate, at).unwrap(), None);
     let calibrated = model(14, b"here", key.identity, true);
-    assert_eq!(first_calibration(quiet.iter().chain([&calibrated]), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(14)));
-    assert_eq!(first_calibration([&calibrated].into_iter(), &projected, &predicate, at, &|_| false).unwrap(), None);
+    assert_eq!(first_calibration(quiet.iter().chain([&calibrated]), &projected, &predicate, at).unwrap(), Some(Version(14)));
 }
 
 #[test]

@@ -844,7 +844,7 @@ class TransactionShellTests(ShellCase):
     def test_an_indexed_family_depends_on_its_admitted_membership_group(self):
         read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
         commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
-        routing = "only the membership table owner contributes its group after the data route is filtered"
+        routing = "a witness groups the registry rows of its memberships by table and reads them under the reader's scope"
         interval = "membership observes only its ordered interval and nets signed coverage inside its fixed valid window"
         for law, original, mutants in (
             (read, "footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));",
@@ -866,10 +866,6 @@ class TransactionShellTests(ShellCase):
             (commits, "touches(&witness.footprint().parts_at(&place), asked)", ("false",)),
             (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
             (commits, "causes.extend(ended);", ("let _ = ended;",)),
-            (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
-            (routing, "owns(&table, place, None)", ("true",)),
-            (routing, "keys.retain(|key| owned_row(key));", ("",)),
-            (routing, "owns(table, place, Some(key))", ("owns(table, place, None)", "true")),
             (routing, "registries.entry(&membership.section.table).or_default().push(membership);",
              ("registries.insert(&membership.section.table, vec![membership]);",)),
             (routing, "let access = scope.for_table(visibility.is_some());\n    let label = visibility.map(|visibility| visibility.column.as_str());\n    let histories",
@@ -940,8 +936,7 @@ class TransactionShellTests(ShellCase):
             (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
             (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
-            (ordered, "owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place))",
-             ("owned(place)", "total.as_ref().is_some_and(|total| total.carries_at(place))")),
+            (ordered, "total.as_ref().is_some_and(|total| total.carries_at(place))", ("true",)),
             (ordered, "if !carries_at(place) { return None; }", ("",)),
             (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
             (ordered, "kept_commits.insert(position, kept);", ("drop(kept);",)),
@@ -1021,27 +1016,11 @@ class TransactionShellTests(ShellCase):
             ("let WitnessPart { commits, first_change, conflict, .. } = merge_witness_parts(parts, Version(u64::MAX));",),
         )
 
-    def test_an_owners_part_reads_only_its_places_and_a_sharded_part_is_judged_by_the_cut(self):
+    def test_a_witness_is_refused_where_the_database_is_placed(self):
         shell = "derived-read-footprint"
         self.check_rejected_replacements(
-            shell, "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)",
-            "let part = owns.is_some();",
-            ("let part = false;",),
-        )
-        self.check_rejected_replacements(
-            shell, "an owner's part reports only the places it owns at the cut (SHARD-v2 ix-guard)",
-            "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| owned(&place)));",
-            ("entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(_place, _)| true));",
-             "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| !owned(&place)));"),
-        )
-        self.check_rejected_replacements(
-            shell, "an owner's expiring rows and router changes are its own places' only",
-            "rows.retain(|(_, row)| owned(&row.place) &&",
-            ("rows.retain(|(_, row)|",),
-        )
-        self.check_rejected_replacements(
             shell, "an unsharded witness is still refused where the database is placed",
-            "|| (!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())",
+            "|| rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()",
             ("|| false",),
         )
 
@@ -1074,8 +1053,8 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, None)",
-            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None, None)", "Ok(None)"),
+            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)",
+            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None)", "Ok(None)"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
@@ -1088,13 +1067,12 @@ class TransactionShellTests(ShellCase):
         fixed = "a fixed-window clock nets expirations at a commit with the signed writes before comparing"
         merged = "all owners' summary expirations and commits reach the same live clock fold"
         moving = "a moving valid instant schedules both signed ends on the frame clock"
-        seed = "moving totals seed only owned visible slices and retained kept counts at their captured cut"
+        seed = "moving totals seed only visible slices and retained kept counts at their captured cut"
         for law, original, mutants in (
             (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.from)", ("None",)),
             (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.to)", ("None",)),
-            (seed, ".summary_places().filter(|place| owned(place))", (".summary_places()",)),
             (seed, "!event_after(event, at)", ("true", "event.system_from <= at.system_time")),
-            (seed, "&& owned_row(&rtdb_value::place::row_key(&row.place, &row.id))", ("",)),
+            (seed, "if access.admits(label.and_then(|column| row.visibility_label(column))) {", ("{",)),
             (seed, "places.iter().filter(|place| carries_at(place))",
              ("places.iter()",)),
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
@@ -2140,7 +2118,7 @@ class TransactionShellTests(ShellCase):
             ("WitnessCheck::Checked { first: None, expiry: None }",))
         self.check_rejected_replacements(
             "witness-owners", "the single-log witness cannot stand for a placed history",
-            "(!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())", ("false",))
+            "rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()", ("false",))
 
     def test_an_answer_guard_requires_the_complete_predecessor(self):
         for law, original, mutants in (
@@ -4607,8 +4585,6 @@ class TransactionShellTests(ShellCase):
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "        return Ok(Err(History(ChangeError::Unavailable)));\n    }",
              "        return Ok(Ok(IndexedGuardSelection { data: None, registry_changed: None }));\n    }"),
-            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
-             "if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

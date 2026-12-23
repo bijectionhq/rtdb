@@ -57,7 +57,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "indexed guards replay scoped registry histories at their retained basis and require the owning topology": "pub\\(super\\)\\s*fn\\s*indexed_guard_selection\\(\\s*view:\\s*&View<'_>,\\s*definitions:\\s*&BTreeMap<TableName,\\s*Defined>,\\s*predicate:\\s*&Predicate,\\s*since:\\s*Option<Version>,\\s*scope:\\s*&rtdb_value::labels::ReaderScope,\\s*\\)\\s*->\\s*Result<std::result::Result<IndexedGuardSelection,\\s*IndexedGuardError>>\\s*\\{\\s*use\\s*IndexedGuardError::History;\\s*if\\s*rtdb_fold_persisted::index::require_read_owner\\(view\\.head,\\s*view\\.cut\\.basis\\)\\.is_err\\(\\)\\s*\\{\\s*return\\s*Ok\\(Err\\(History\\(ChangeError::Unavailable\\)\\)\\);\\s*\\}[\\s\\S]*?change_basis_time\\(view,\\s*since\\)\\?[\\s\\S]*?indexed_guard_basis\\(view,\\s*basis_definitions,\\s*predicate,\\s*cut,\\s*scope,\\s*None\\)\\?[\\s\\S]*?witnessed_changes\\(view,\\s*definitions,\\s*&basis\\.registry,\\s*scope,\\s*None\\)\\?[\\s\\S]*?fn\\s*indexed_guard_basis\\([\\s\\S]*?else\\s*\\{\\s*rows_since\\(view,\\s*&table,\\s*&range,\\s*cut\\.basis\\.version\\(\\)\\)\\?\\s*\\};[\\s\\S]*?let\\s*access\\s*=\\s*scope\\.for_table\\(label\\.is_some\\(\\)\\);[\\s\\S]*?if\\s*owns\\.is_some_and\\(\\|owns\\|\\s*!owns\\(&table,\\s*registry\\.place\\.as_slice\\(\\),\\s*Some\\(id\\.as_slice\\(\\)\\)\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*history\\s*=\\s*unmasked_generation\\(view,\\s*&table,\\s*generation,\\s*events\\);[\\s\\S]*?cut\\s*==\\s*view\\.cut\\s*\\|\\|\\s*!event_after\\(event,\\s*cut\\)[\\s\\S]*?replay\\.take_members\\(&defined\\.def,\\s*generation,\\s*&dependency,\\s*rows\\.iter\\(\\),\\s*access,\\s*label\\)\\?;"
+        "indexed guards replay scoped registry histories at their retained basis and require the owning topology": "pub\\(super\\)\\s*fn\\s*indexed_guard_selection\\(\\s*view:\\s*&View<'_>,\\s*definitions:\\s*&BTreeMap<TableName,\\s*Defined>,\\s*predicate:\\s*&Predicate,\\s*since:\\s*Option<Version>,\\s*scope:\\s*&rtdb_value::labels::ReaderScope,\\s*\\)\\s*->\\s*Result<std::result::Result<IndexedGuardSelection,\\s*IndexedGuardError>>\\s*\\{\\s*use\\s*IndexedGuardError::History;\\s*if\\s*rtdb_fold_persisted::index::require_read_owner\\(view\\.head,\\s*view\\.cut\\.basis\\)\\.is_err\\(\\)\\s*\\{\\s*return\\s*Ok\\(Err\\(History\\(ChangeError::Unavailable\\)\\)\\);\\s*\\}[\\s\\S]*?change_basis_time\\(view,\\s*since\\)\\?[\\s\\S]*?indexed_guard_basis\\(view,\\s*basis_definitions,\\s*predicate,\\s*cut,\\s*scope\\)\\?[\\s\\S]*?witnessed_changes\\(view,\\s*definitions,\\s*&basis\\.registry,\\s*scope,\\s*None\\)\\?[\\s\\S]*?fn\\s*indexed_guard_basis\\([\\s\\S]*?else\\s*\\{\\s*rows_since\\(view,\\s*&table,\\s*&range,\\s*cut\\.basis\\.version\\(\\)\\)\\?\\s*\\};[\\s\\S]*?let\\s*access\\s*=\\s*scope\\.for_table\\(label\\.is_some\\(\\)\\);[\\s\\S]*?let\\s*history\\s*=\\s*unmasked_generation\\(view,\\s*&table,\\s*generation,\\s*events\\);[\\s\\S]*?cut\\s*==\\s*view\\.cut\\s*\\|\\|\\s*!event_after\\(event,\\s*cut\\)[\\s\\S]*?replay\\.take_members\\(&defined\\.def,\\s*generation,\\s*&dependency,\\s*rows\\.iter\\(\\),\\s*access,\\s*label\\)\\?;"
       }
     },
     {
@@ -120,14 +120,6 @@
       ],
       "require": {
         "submit work is attached only to a refusal": "(?s)if let \\(Outcome::Refusal\\(refusal\\), Some\\(work\\)\\) = \\(&mut outcome, work\\) \\{\\s*refusal\\.work\\.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{.*?mutation_checks: work\\.mutation_checks,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
-      ],
-      "require": {
-        "an owner's part of a placed indexed guard refuses a basis it no longer retains and replays only the registry cells it owns": "(?s)pub async fn indexed_guard_part\\(.*?view\\.meta\\(\\)\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| since\\.0 < floor\\.position\\).*?ChangeError::Retired.*?retired_basis\\(since\\.0, cut\\.system_time\\.0, view\\.cut\\.system_time\\.0, window\\).*?ChangeError::Retired.*?let definitions = definitions_at\\(view, cut\\)\\?;\\s*indexed_guard_basis\\(view, &definitions, predicate, cut, scope, Some\\(owns\\)\\)"
       }
     },
     {

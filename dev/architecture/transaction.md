@@ -611,7 +611,7 @@ Batch times leave at the same decision only through the batch-time table's own f
 An interrupted flush therefore leaves the live evidence or an installed covering flush.
 A later flush can include unrelated work, so a candidate still needs scoped decoding.
 A calibration changes the probe budget without a lifecycle write, while activation can change routing without a new model.
-`changed_router_places` needs the affected table and place, whereas `witness_part_at` also tests projection, generation, owner and position.
+`changed_router_places` needs the affected table and place, whereas `witness_part_at` also tests projection, generation and position.
 The feed admission check stays outside serving, so a quiet window needs no storage admission.
 The exclusion concerns witness reads only, since write-side index derivation can need the complete current routers.
 `Core.ChangePosting.Summary.router_window` relates each judged prefix under physical write coverage.

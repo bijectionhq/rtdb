@@ -956,8 +956,7 @@ entity TypedRead {
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
     -- Each registration has its own answer, so a refused handle ends neither the feed nor another interest.
     -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
-    -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
-    -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
+    -- The data places and each registry place are read under the definition of their own table at the judging cut.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- The box keeps the page only while the scores that the scorer computes, with its rounding, keep the order at each corpus in the box.

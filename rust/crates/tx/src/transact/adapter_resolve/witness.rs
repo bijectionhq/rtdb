@@ -6,20 +6,10 @@ use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSum
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
 use crate::transact::ended_labels::slice;
 
-/// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
-/// `None` reads every place, the unsharded evaluation.
-pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
-
-/// An owner's logical places at the judging cut, routed under each place's own table.
-/// A part's ownership has a cell dimension (SHARD-v2 R57 §3): asked of a place name alone it answers whether the part holds a partial
-/// of the place (it owns a cell of it); asked of a row's key as well it answers whether the part owns that row's cell, so a place
-/// several shards own is read at each of them, each over its own rows.
-pub type OwnsTablePlace<'a> = &'a (dyn Fn(&TableRef, &[u8], Option<&[u8]>) -> bool + Send + Sync);
-
-/// One owner's observation of a witness since its cut: the complete signed commits that touched the places it owns, with
-/// whether each wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
-/// [`judge_witness_parts`] folds the complete version line and the captured expirations from every owner together.
-pub struct WitnessPart {
+/// What the head observed of a witness since its cut: the complete signed commits that touched its places, with whether each
+/// wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
+/// [`judge_witness_parts`] folds the parts of one version line together.
+pub(super) struct WitnessPart {
     pub(super) commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)>,
     /// Earliest router or text epoch change, independent of signed matching.
     pub(super) first_change: Option<Version>,
@@ -34,7 +24,7 @@ pub struct WitnessPart {
 impl WitnessPart {
     /// The earliest row expiry the part observed at its captured cut, `None` where it saw a conflict: a part that conflicted
     /// invalidates the witness, so no expiry of it is judged.
-    pub fn expiry(&self) -> Option<Timestamp> { if self.conflict.is_some() { None } else { self.expiry } }
+    pub(super) fn expiry(&self) -> Option<Timestamp> { if self.conflict.is_some() { None } else { self.expiry } }
 }
 
 pub(super) enum WitnessCheck {
@@ -126,7 +116,7 @@ pub(super) fn witnessed_changes(
     scope: &rtdb_value::labels::ReaderScope,
     answer: Option<&RecordedAnswer>,
 ) -> Result<WitnessCheck> {
-    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None, answer)? {
+    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, answer)? {
         None => WitnessCheck::Invalid,
         Some(part) => {
             let expiry = part.expiry();
@@ -155,7 +145,7 @@ pub(super) fn indexed_guard_selection(
     } else { view.cut };
     let at_basis = if cut != view.cut { Some(definitions_at(view, cut)?) } else { None };
     let basis_definitions = at_basis.as_ref().unwrap_or(definitions);
-    let basis = match indexed_guard_basis(view, basis_definitions, predicate, cut, scope, None)? {
+    let basis = match indexed_guard_basis(view, basis_definitions, predicate, cut, scope)? {
         Ok(basis) => basis,
         Err(error) => return Ok(Err(error)),
     };
@@ -169,11 +159,10 @@ pub(super) fn indexed_guard_selection(
 }
 
 /// The members of an indexed guard's registry at its basis `cut`, replayed under the registry's own visibility, generation and
-/// the head's family mask. With `owns`, only the registry rows whose cell the owner holds are replayed (SHARD-v2 R43, R57 §3):
-/// each owner of the database answers for its own cells, and the writer unions the parts.
+/// the head's family mask.
 fn indexed_guard_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
-    scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
+    scope: &rtdb_value::labels::ReaderScope,
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
     use rtdb_typed::read::{membership_dependency, unknown_table};
 
@@ -208,8 +197,6 @@ fn indexed_guard_basis(
             std::collections::btree_map::Entry::Vacant(slot) => {
                 let mut visible = Vec::new();
                 for (id, events) in histories.get(&key).ok_or_else(invalid_record)? {
-                    // A registry row on a cell another owner holds is that owner's to replay: never dropped, never counted twice.
-                    if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }
                     let history = unmasked_generation(view, &table, generation, events);
                     visible.extend(cells::visible_rows(defined, id, history.iter().map(Cow::as_ref).filter(|event| cut == view.cut || !event_after(event, cut)))?);
                 }
@@ -227,43 +214,6 @@ fn indexed_guard_basis(
     }
 }
 
-/// One owner's part of an indexed Absent or Unchanged guard of a placed database (SHARD-v2 R43, R57 §3): the registry members
-/// of the cells `owns` admits at the decision's ordered predecessor, replayed at the guard's basis `cut` on `head`, the owner's
-/// state at that predecessor. Home's version line fixes `cut` once for every owner, so every part reads the one basis. A cell
-/// that moved since the basis is answered by its owner at the predecessor, which holds the history it adopted. A basis below the
-/// owner's retention floor or outside its readable window refuses as retired: missing history never reads as no member.
-pub async fn indexed_guard_part(
-    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, predicate: &Predicate, since: Option<Version>, cut: Cut,
-    scope: &rtdb_value::labels::ReaderScope, owns: OwnsTablePlace<'_>,
-) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
-    use IndexedGuardError::History;
-
-    let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
-    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
-        super::receipts::lookup_view(set, head, |view| {
-            if let Some(since) = since {
-                if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
-                    return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
-                }
-                let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
-                if rtdb_typed::judge::judge_step::retired_basis(since.0, cut.system_time.0, view.cut.system_time.0, window) {
-                    return Ok(Err(History(ChangeError::Retired { floor: Version(view.cut.basis.position()) })));
-                }
-            }
-            // An owner's own stream need hold no batch at the basis: the version line's cut is Home's, and the owner's state at the
-            // ordered predecessor is complete through it (V5), so its head may stand below the basis without missing a write.
-            if cut.basis.database_id() != view.cut.basis.database_id() {
-                return Ok(Err(History(ChangeError::Unavailable)));
-            }
-            let definitions = definitions_at(view, cut)?;
-            indexed_guard_basis(view, &definitions, predicate, cut, scope, Some(owns))
-        })
-    }).await?;
-    Ok(part)
-}
-
-/// Whether the query of `answer` answers otherwise at `time`. It is told unchanged without an evaluation only before the first
-/// instant at which time alone can change it (spec/read.allium `UnchangedMeansTheSameAnswer`).
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
@@ -409,15 +359,12 @@ pub(super) fn answer_changed(
     Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
 }
 
-/// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
-/// where the witness is invalid there. With `owns` the head is one owner's part of a sharded database: the head's own
-/// position may lie below the witness's cut (the owner wrote nothing since), and the cut's exact batch need not be one of
-/// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
+/// The commits, router change and expiry that the places of the witness saw since its cut, at `view`'s head; `None` where the
+/// witness is invalid there.
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>, answer: Option<&RecordedAnswer>,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, answer: Option<&RecordedAnswer>,
 ) -> Result<Option<WitnessPart>> {
-    let part = owns.is_some();
     let head = view.cut;
     let at = witness.cut();
     let since = at.basis.position();
@@ -426,30 +373,25 @@ fn witness_part_at(
     let incarnation = meta.incarnation_at(latest);
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
     if context.is_err()
-        || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
+        || since > latest || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err()
         || before_a_retired_erase(view, Version(since))
-        || (!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())
+        || rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()
     {
         return Ok(None);
     }
-    let confirmed = if part {
-        at
-    } else {
-        match view.exact(at.basis) {
-            Ok(confirmed) => confirmed,
-            Err(error) if db_writer::needs_reads(&error) => return Err(error),
-            Err(_) => return Ok(None),
-        }
+    let confirmed = match view.exact(at.basis) {
+        Ok(confirmed) => confirmed,
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
+        Err(_) => return Ok(None),
     };
     if confirmed != at {
         return Ok(None);
     }
     let census_page = witness.footprint().place_census_range_premise();
     if let Some(premise) = witness.footprint().place_census_premise().or(census_page.map(|page| &page.census)) {
-        // A placed census requires cell-filtered parts merged before first occupation is judged.
-        if part || use_as != Use::Unchanged {
+        if use_as != Use::Unchanged {
             return Ok(None);
         }
         let table = witness.selection().table.table_ref();
@@ -483,14 +425,12 @@ fn witness_part_at(
     }
     let predicate = witness.selection().predicate();
     // Only the authenticated, writer-bound series answer is reselected
-    // over the whole manifest. A raw witness, live match or shard part
+    // over the whole manifest. A raw witness or live match
     // cannot use that admission.
     if predicate.every_place() && !answer.is_some_and(|answer| answer.query().is_all_place_series()) {
         return Ok(None);
     }
     let table = predicate.table.table_ref();
-    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(&table, place, None));
-    let owned_row = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owns.is_none_or(|owns| owns(&table, place, Some(key))));
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
@@ -540,22 +480,21 @@ fn witness_part_at(
             return stale(named(&causes));
         }
     }
-    let mut keys = match &admitted_places {
+    let keys = match &admitted_places {
         Some(admitted_places) => changed_rows(view, &predicate.table, admitted_places, Version(since))?,
         None => BTreeSet::new(),
     };
-    keys.retain(|key| owned_row(key));
     let histories = changed_points(view, &table, keys, at.basis.version())?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
     let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
-    let carries_at = |place: &[u8]| owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place));
+    let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
     let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
         if access.admits_cell(label.and_then(|column| stored.get(column))));
     let reached = if place_selection {
         let images: Vec<_> = histories.iter()
-            .filter(|(key, _)| rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place)))
+            .filter(|(key, _)| rtdb_value::place::split_key(key).is_some())
             .flat_map(|(_, events)| row_images(&unmasked_generation(view, &table, generation, events), at, latest.max(since + 1), predicate.valid, reads))
             .collect();
         first_woken(&images, since)
@@ -622,25 +561,12 @@ fn witness_part_at(
             if !kept.is_empty() { kept_commits.insert(position, kept); }
         }
     }
-    if part {
-        // An entry whose place another shard owns at the cut is that owner's to report; one whose place cannot be read
-        // from its key stays, so a part never hides a change.
-        for writes in commits.values_mut() {
-            for entries in writes.values_mut() {
-                entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| owned(&place)));
-            }
-            writes.retain(|_, entries| !entries.is_empty());
-        }
-        commits.retain(|_, writes| !writes.is_empty());
-    }
     let mut registries = BTreeMap::<_, Vec<_>>::new();
-    for membership in witness.footprint().memberships().filter(|membership| {
-        owns.is_none_or(|owns| owns(&membership.section.table, &membership.place, None))
-    }) {
+    for membership in witness.footprint().memberships() {
         registries.entry(&membership.section.table).or_default().push(membership);
     }
     for (table, memberships) in registries {
-        let (changes, ended) = membership_commits(view, definitions, witness, table, &memberships, scope, owns)?;
+        let (changes, ended) = membership_commits(view, definitions, witness, table, &memberships, scope)?;
         if use_as == Use::Unchanged && !ended.is_empty() { return stale(conflict); }
         causes.extend(ended);
         for (position, writes) in changes {
@@ -666,7 +592,7 @@ fn witness_part_at(
             let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
             let transition = if view.head.may_have_written_since(&lifecycle, Version(since)) {
                 let rows = view.reads.range(&lifecycle, &lo, &hi)?;
-                first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+                first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
             } else {
                 None
             };
@@ -674,7 +600,7 @@ fn witness_part_at(
             let models = crate::typed::routers::router_models_table();
             let calibration = if view.head.may_have_written_since(&models, Version(since)) {
                 let rows = view.reads.range(&models, &lo, &hi)?;
-                first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+                first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
             } else {
                 None
             };
@@ -685,7 +611,6 @@ fn witness_part_at(
     };
     let mut corpus_expiry = None;
     let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, selected| {
-        if !owned(place) { return None; }
         if !meta.admits_text_statistics(&section.table, erasures)
             || (erasures.has_inherited_unit_masks()
                 && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &section.table).is_empty())
@@ -710,7 +635,7 @@ fn witness_part_at(
             }
             let rows = if moving {
                 let mut rows = Vec::new();
-                let places: BTreeSet<_> = witness.footprint().summary_places().filter(|place| owned(place)).collect();
+                let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                 // The rows as the witness saw them, and not as they stand now.
                 let stood = places.iter().map(|place| rows_since(view, &table, &index::place_rows(place), at.basis.version()));
                 for (id, events) in all_read(stood)?.into_iter().flatten() {
@@ -725,9 +650,7 @@ fn witness_part_at(
                 Vec::new()
             };
             for (version, row) in rows {
-                if owned(&row.place) && owned_row(&rtdb_value::place::row_key(&row.place, &row.id))
-                    && access.admits(label.and_then(|column| row.visibility_label(column)))
-                {
+                if access.admits(label.and_then(|column| row.visibility_label(column))) {
                     rtdb_typed::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
                 }
             }
@@ -746,15 +669,13 @@ fn witness_part_at(
     } else if let Some(admitted_places) = &admitted_places && defined.def.expires && causes.is_empty() {
         // The rows of the head: one put since the read can end before every row that the read saw.
         let mut rows = expiring_rows(view, defined, admitted_places, None, at.system_time)?;
-        rows.retain(|(_, row)| owned(&row.place) && predicate.valid.admits(&row.valid)
+        rows.retain(|(_, row)| predicate.valid.admits(&row.valid)
             && access.admits(label.and_then(|column| row.visibility_label(column))));
         rows.sort_by_key(|(_, row)| row.expires);
         // One matcher asks for the rows in the order of their ends, so it also finds when several of them together leave
-        // the bounds. A part does not hold every commit, so it does not count its own against the ends.
+        // the bounds.
         let mut matcher = witness.footprint().matcher(use_as);
-        if !part {
-            for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true, |_| true); }
-        }
+        for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true, |_| true); }
         rows.into_iter().find_map(|(_, row)| {
             rtdb_typed::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
         })
@@ -862,7 +783,7 @@ fn history_erases<'a>(
 fn membership_commits(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     table: &TableRef, memberships: &[&rtdb_index_witness::witness::MembershipRange],
-    scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
+    scope: &rtdb_value::labels::ReaderScope,
 ) -> Result<(BTreeMap<u64, rtdb_index::section::IndexDelta>, Vec<Option<u64>>)> {
     let at = witness.cut();
     let ended = |causes: Vec<Option<u64>>| Ok((BTreeMap::new(), causes));
@@ -880,9 +801,7 @@ fn membership_commits(
     };
     let mut erases = inherited_erases(view, table, &predicate, at.basis.version());
     let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;
-    keys.retain(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| {
-        owns.is_none_or(|owns| owns(table, place, Some(key)))
-    }));
+    keys.retain(|key| rtdb_value::place::split_key(key).is_some());
     let histories = changed_points(view, table, keys, at.basis.version())?;
     let visibility = view.meta().visibility(table);
     erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
@@ -892,38 +811,6 @@ fn membership_commits(
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect::<Vec<_>>();
     crate::typed::derive::witness_commits(defined, generation, histories, at, Some(predicate.valid), access, label, witness.footprint())
         .map(|commits| (commits, Vec::new()))
-}
-
-/// One owner's part of a live witness, read at that owner's published head (SHARD-v2 ix-guard): the commits, router change
-/// and expiry among the places `owns` admits. A witness whose footprint spans several owners is judged by reading each
-/// owner's part under one pinned cut and handing them all to [`judge_witness_parts`].
-pub async fn witness_part(
-    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, _now: Timestamp, owns: Owns<'_>,
-) -> Result<WitnessPart> {
-    if witness.footprint().memberships().next().is_some() {
-        use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-        return Err(DerivedReadToken::invalid());
-    }
-    witness_part_for_tables(head, buffers, witness, scope, Use::Live, &|_, place, _| owns(place)).await
-}
-
-/// Collects one owner's evidence for a live or ordered judgment.
-/// The caller checks the common cut and supplies ownership for both data and membership at that cut.
-pub async fn witness_part_for_tables(
-    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: OwnsTablePlace<'_>,
-) -> Result<WitnessPart> {
-    let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
-    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
-        super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns), None)
-        })
-    }).await?;
-    part.ok_or_else(|| {
-        use rtdb_index::read_token::TokenPayload;
-        rtdb_index::read_token::DerivedReadToken::invalid()
-    })
 }
 
 fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
@@ -937,7 +824,7 @@ fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<Witn
 fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart {
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
     // Either judge stops at the first unconditional change. Keep whole commits strictly before it,
-    // including the corresponding kept counts. Apply the same boundary to every owner.
+    // including the corresponding kept counts. Apply the same boundary to every part.
     let first_change = parts.iter().filter_map(|part| part.first_change).min().filter(|at| *at <= through);
     let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);
     let (mut expiry, mut conflict) = (None, None);
@@ -963,9 +850,9 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
     WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }
 }
 
-/// The first conflict of a witnessed guard over the owners at its ordered predecessor.
-/// The caller checks the common cut and collects each part in unchanged mode under the effective read scope.
-pub fn judge_unchanged_witness_parts(
+/// The first conflict of a witnessed guard at its ordered predecessor.
+/// The caller checks the cut and collects each part in unchanged mode under the effective read scope.
+pub(super) fn judge_unchanged_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version,
 ) -> Result<Option<Version>> {
     require_witness_through(&parts, witness, through)?;
@@ -973,9 +860,9 @@ pub fn judge_unchanged_witness_parts(
     Ok(conflict.or_else(|| first_recheck(witness, Use::Unchanged, commits).or(first_change)))
 }
 
-/// Folds the owner's observations at one retained cut into the live witness's next verdict.
-/// All signs of one version are compared together, including changes in different owner parts.
-pub fn judge_witness_parts(
+/// Folds the observations at one retained cut into the live witness's next verdict.
+/// All signs of one version are compared together, including changes in different parts.
+pub(super) fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     require_witness_through(&parts, witness, through)?;
@@ -1013,7 +900,7 @@ pub async fn live_witness(
     let mut admission = rtdb_catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None, None)
+            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)
         })
     }).await?;
     let Some(part) = part else {
@@ -1026,7 +913,6 @@ pub async fn live_witness(
 /// An activation, taint or retirement can change the ranking without writing a signed row in the selected table.
 pub(super) fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
-    owned: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Option<Version>> {
     use crate::typed::routers::{decode_generation, generation_transition};
 
@@ -1034,7 +920,7 @@ pub(super) fn first_router_change<'a>(
     for event in events.filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let generation = decode_generation(cells)?;
-        if !routes(&generation.id().scope, learned, predicate, owned) { continue; }
+        if !routes(&generation.id().scope, learned, predicate) { continue; }
         let Some(version) = generation_transition(&generation) else { continue; };
         if version > at.basis.version() {
             first = Some(first.map_or(version, |before: Version| before.min(version)));
@@ -1047,13 +933,12 @@ pub(super) fn first_router_change<'a>(
 /// lifecycle row is written.
 pub(super) fn first_calibration<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
-    owned: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Option<Version>> {
     let mut first = None;
     for event in events.filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let Some(scope) = crate::typed::routers::calibrated_scope(cells)? else { continue };
-        if !routes(&scope, learned, predicate, owned) { continue; }
+        if !routes(&scope, learned, predicate) { continue; }
         let version = event_version(event).map_or(at.basis.version(), Version);
         first = Some(first.map_or(version, |before: Version| before.min(version)));
     }
@@ -1062,9 +947,9 @@ pub(super) fn first_calibration<'a>(
 
 /// Whether a router of `scope` serves one of the `learned` sections at a place this evaluation reads.
 fn routes(
-    scope: &rtdb_index::generation::RouterScope, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, owned: &dyn Fn(&[u8]) -> bool,
+    scope: &rtdb_index::generation::RouterScope, learned: &BTreeSet<&SectionKey>, predicate: &Predicate,
 ) -> bool {
-    predicate.admits_place(&scope.place) && owned(&scope.place) && learned.iter().any(|section| {
+    predicate.admits_place(&scope.place) && learned.iter().any(|section| {
         section.table == scope.table && section.identity == scope.projection && section.generation == scope.table_generation
     })
 }

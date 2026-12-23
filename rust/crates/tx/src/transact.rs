@@ -44,8 +44,7 @@ mod erasure_ids;
 pub use adapter_resolve::erasure::retained_hold_versions;
 pub mod answer_replay;
 pub use adapter_resolve::{
-    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part,
-    live_witness, witness_part, witness_part_for_tables,
+    ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention, live_witness,
 };
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
