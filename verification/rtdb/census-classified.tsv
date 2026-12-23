@@ -576,6 +576,9 @@ rust/crates/deploy/src/providers/registers.rs	register_spaces	shell	builds the c
 rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
 rust/crates/deploy/src/secret.rs	get	shell	one lookup
+rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
+rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
+rust/crates/effects/src/lib.rs	yield_now	shell	yields once
 rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes the limit to admit_entries, which decides; open callees: admit_entries (this file)
 rust/crates/erasure/src/passes/collection.rs	collect	shell	passes the head to collect_confirmed; open callees: collect_confirmed (this file)
 rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
