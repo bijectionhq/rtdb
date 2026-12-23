@@ -18,6 +18,7 @@ use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
+use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
@@ -53,6 +54,7 @@ mod cut_root;
 mod derived_step;
 mod drop_scope;
 mod idle_root;
+mod root_step;
 pub use cut_root::CutRoot;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -1591,7 +1593,7 @@ impl FlushWriter<'_> {
             self.database.flush_read().arm_collect().await;
         }
         // Without this record the root is withheld, for this writer's next root and for a successor alike.
-        if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.sketches_dropped {
+        if !owes_jobs(self.database.flush_cut.unrooted.is_some(), self.database.flush_cut.sketches_dropped) {
             let covered = rtdb_fold_persisted::sections::RootCovered {
                 publication: root_published.0, through: root.0, root: root.1,
             };
@@ -1887,7 +1889,7 @@ impl FlushWriter<'_> {
     /// the files they owe and their mark would go with this writer.
     pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let cut = &self.database.flush_cut;
-        if cut.unrooted.is_none() && !cut.sketches_dropped && self.database.withheld_root().is_none() { return Ok(()); }
+        if !owes_jobs(cut.unrooted.is_some(), cut.sketches_dropped) && self.database.withheld_root().is_none() { return Ok(()); }
         self.publish_current_root(writer_epoch).await?;
         self.require_covered_root()
     }
@@ -2353,8 +2355,8 @@ async fn certify_root(
 ) -> Result<logkeeper_contract::Checkpoint> {
     let (through, last_masking) = (root.through, root.last_masking);
     let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
-    let checkpoint = match tip.and_then(boundary_end) {
-        Some(end) if end == through => match boundary_checkpoint(seat, end, digest, last_masking)? {
+    let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
+        Certificate::Sealed => match boundary_checkpoint(seat, through, digest, last_masking)? {
             Some(checkpoint) => checkpoint,
             // The sealed segment lies below the seat's tail when the claim opened from a root at the boundary: its
             // writer's capability reaches it through its genesis links, and certifies its end by the same fence.
@@ -2364,8 +2366,8 @@ async fn certify_root(
                 _ => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root's checkpoint is not its sealed segment's fence")),
             },
         },
-        Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
-        None => seat.writer.checkpoint(through, digest, last_masking).await
+        Certificate::Elsewhere => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
+        Certificate::Open => seat.writer.checkpoint(through, digest, last_masking).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
     };
     let cut_names = match tip {
@@ -2711,7 +2713,7 @@ impl FlushRead<'_> {
         let epoch = writer.writer_epoch;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let state = self.database.require_prefix()?;
-        if seat.epoch != epoch.epoch || state.epoch > epoch.epoch { return Err(no_writer()); }
+        if !holds_prefix(epoch.epoch.0, seat.epoch.0, state.epoch.0) { return Err(no_writer()); }
         seat.require_current().map_err(rtdb_log::segment_log::segment_log_error)?;
         Ok(crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()).then_some(epoch))
     }
@@ -2724,10 +2726,7 @@ impl FlushRead<'_> {
     }
 
     pub(super) fn settled_for_flush(&self, writer_epoch: AppendAuthority) -> Result<bool> {
-        match self.settled_authority()? {
-            Some(current) if current.epoch != writer_epoch.epoch => Err(no_writer()),
-            current => Ok(current.is_some()),
-        }
+        may_cut(self.settled_authority()?.map(|serving| serving.epoch.0), writer_epoch.epoch.0).ok_or_else(no_writer)
     }
 
     pub(super) fn root_checkpoint(&self, through: Lsn) -> Result<rtdb_reclaim_ledger::root_history::RootCheckpoint> {

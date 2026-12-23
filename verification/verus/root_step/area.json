@@ -1,0 +1,102 @@
+{
+  "summary": "When a writer may cut a root, whether erase jobs are still owed to the files the next root names, and what certifies a root. A root is cut only by the writer that serves and only once all it decided is applied, and a boundary root rests on the fence of the segment that ends there.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::root_step::holds_prefix": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+    "proof::root_step::may_cut": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+    "proof::root_step::owes_jobs": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+    "proof::root_step::certificate": "rust/crates/writer/src/pipeline/flush/root_step.rs"
+  },
+  "controls": {
+    "a_later_writers_prefix_is_cut": {
+      "defect": "A replaced writer cuts a root over records of a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "{ seat == writer && prefix <= writer }",
+          "replace": "{ seat == writer }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "holds_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_writer_cuts": {
+      "defect": "A root is cut under the epoch of a writer that no longer serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "if serving == asked { Some(true) } else { None }",
+          "replace": "Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "may_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsettled_writer_cuts": {
+      "defect": "A root is cut below an appended record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "None => Some(false),",
+          "replace": "None => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "may_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dropped_sketches_owe_nothing": {
+      "defect": "A root is covered while the jobs over its new sketch pages did not run.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "{ unrooted || sketches }",
+          "replace": "{ unrooted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "owes_jobs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_root_is_certified_elsewhere": {
+      "defect": "A boundary root is certified by a fence at another position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "find": "if end == through { Certificate::Sealed }",
+          "replace": "if end >= through { Certificate::Sealed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_step.rs",
+          "function": "certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

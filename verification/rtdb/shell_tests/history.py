@@ -1279,7 +1279,7 @@ class HistoryShellTests(ShellCase):
             ("the publication fold resumes and trims at the requested cuts",
              "coverage::trim(&mut self.covered, floor);", ""),
             ("the writer withholds before append and clears only for its covered winner",
-             "if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.sketches_dropped {", "if true {"),
+             "if !owes_jobs(self.database.flush_cut.unrooted.is_some(), self.database.flush_cut.sketches_dropped) {", "if true {"),
             ("the writer withholds before append and clears only for its covered winner",
              "        self.database.flush_cut.sketches_dropped = true;\n        self.database.writes()", "        self.database.writes()"),
             ("one opening derives its required positions from both floors and every live segment",
