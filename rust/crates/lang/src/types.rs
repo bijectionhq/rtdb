@@ -812,27 +812,8 @@ fn promote_numeric_scalar(left: &ScalarType, right: &ScalarType) -> Option<Scala
     if matches!(left, S::F16) || matches!(right, S::F16) {
         return Some(S::F32);
     }
-    if let (
-        S::Decimal { precision: lp, scale: ls, bit_width: lw },
-        S::Decimal { precision: rp, scale: rs, bit_width: rw },
-    ) = (left, right)
-    {
-        let scale = (*ls).max(*rs);
-        let int_digits = (*lp - *ls).max(*rp - *rs);
-        let bit_width = (*lw).max(*rw);
-        let max_p = if bit_width <= 128 { 38 } else { 76 };
-        let precision = (int_digits + scale).clamp(1, max_p);
-        return Some(S::Decimal { precision, scale, bit_width });
-    }
-    if let S::Decimal { precision, scale, bit_width } = left {
-        let p = (*precision).max(integer_decimal_digits(right) + (*scale).max(0));
-        let max_p = if *bit_width <= 128 { 38 } else { 76 };
-        return Some(S::Decimal { precision: p.min(max_p), scale: *scale, bit_width: *bit_width });
-    }
-    if let S::Decimal { precision, scale, bit_width } = right {
-        let p = (*precision).max(integer_decimal_digits(left) + (*scale).max(0));
-        let max_p = if *bit_width <= 128 { 38 } else { 76 };
-        return Some(S::Decimal { precision: p.min(max_p), scale: *scale, bit_width: *bit_width });
+    if matches!(left, S::Decimal { .. }) || matches!(right, S::Decimal { .. }) {
+        return exact_decimal(left)?.promote(&exact_decimal(right)?);
     }
     // Integer + integer
     let rank = |ty: &S| match ty {
@@ -862,14 +843,17 @@ fn promote_numeric_scalar(left: &ScalarType, right: &ScalarType) -> Option<Scala
     }
 }
 
-fn integer_decimal_digits(ty: &ScalarType) -> i32 {
-    match ty {
+/// The decimal type that holds every value of a decimal or integer type.
+fn exact_decimal(ty: &ScalarType) -> Option<ScalarType> {
+    let precision = match ty {
+        ScalarType::Decimal { .. } => return Some(ty.clone()),
         ScalarType::I8 | ScalarType::U8 => 3,
         ScalarType::I16 | ScalarType::U16 => 5,
         ScalarType::I32 | ScalarType::U32 => 10,
         ScalarType::I64 | ScalarType::U64 => 20,
-        _ => 0,
-    }
+        _ => return None,
+    };
+    Some(ScalarType::Decimal { precision, scale: 0, bit_width: 128 })
 }
 
 fn finer_unit(a: TimeUnit, b: TimeUnit) -> TimeUnit {
@@ -1129,6 +1113,24 @@ mod tests {
             ]),
             Some(LogicalType::Scalar(ScalarType::I64).maybe())
         );
+    }
+
+    #[test]
+    fn a_common_decimal_type_keeps_every_digit_or_there_is_none() {
+        let decimal = |precision, scale, bit_width| ScalarType::Decimal { precision, scale, bit_width };
+        for (left, right, common) in [
+            (decimal(38, 0, 128), decimal(38, 30, 128), Some(decimal(68, 30, 256))),
+            (decimal(38, 30, 128), ScalarType::I64, Some(decimal(50, 30, 256))),
+            (ScalarType::I32, decimal(10, 2, 128), Some(decimal(12, 2, 64))),
+            (decimal(3, -2, 128), ScalarType::I8, Some(decimal(5, 0, 32))),
+            (decimal(32, 0, 128), decimal(32, i32::MAX, 128), None),
+            (decimal(32, i32::MAX, 128), ScalarType::I64, None),
+            (decimal(1, i32::MIN, 128), decimal(1, 0, 128), None),
+        ] {
+            assert_eq!(promote_scalar(&left, &right), common, "{left:?} {right:?}");
+            assert_eq!(promote_scalar(&right, &left), common, "{right:?} {left:?}");
+        }
+        assert_eq!(promote_scalar(&decimal(38, 30, 128), &ScalarType::F32), Some(ScalarType::F64));
     }
 
     #[test]
