@@ -278,13 +278,17 @@ fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
     }
 }
 
+fn damaged_file(key: &ObjectKey, message: impl std::fmt::Display) -> Anomaly {
+    crate::errors::CORRUPT_DATA_FILE.because(message).with_context("key", key.to_string().into())
+}
+
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
 }
 
-/// The refusal for a persisted data file whose leading bytes name no format ([`rtdb_format::detect_format`]).
-fn unrecognized_magic() -> Anomaly {
-    invalid(crate::errors::FILE_SIZE, "Persisted event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
+/// The refusal for a persisted data file `key` whose leading bytes name no format ([`rtdb_format::detect_format`]).
+fn unrecognized_magic(key: &ObjectKey) -> Anomaly {
+    damaged_file(key, "Persisted event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
 }
 
 /// One persisted object and its funded page layout for the life of a read.
@@ -474,10 +478,10 @@ impl PageReader {
         };
         if file_size < 4 {
             // `rtdb_format::detect_format` names no format for fewer than four bytes (Lean `formatOf_short`).
-            return Err(unrecognized_magic());
+            return Err(unrecognized_magic(&self.key));
         }
         let prefix = self.read_range(0..file_size.min(6), memory).await?;
-        rtdb_format::detect_format(prefix.as_slice()).ok_or_else(unrecognized_magic)
+        rtdb_format::detect_format(prefix.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))
     }
 
     /// Returns `true` iff this persisted data file is encoded as Apache Parquet (`PAR1`).
@@ -543,7 +547,7 @@ impl PageReader {
             (Some(length), None) => self.storage.scan_known_range(&self.key, length, 0..length, memory).await?,
             (None, _) => self.storage.get_or(&self.key, memory).await?,
         };
-        let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(unrecognized_magic)?;
+        let format = rtdb_format::detect_format(lease.as_slice()).ok_or_else(|| unrecognized_magic(&self.key))?;
         match format {
             rtdb_format::DataFormat::ArrowIpc => {
                 rtdb_catalog::io::open_event_input_with_format(
@@ -563,6 +567,8 @@ impl PageReader {
         }
     }
 
+    fn damaged(&self, message: impl std::fmt::Display) -> Anomaly { damaged_file(&self.key, message) }
+
     fn require_leaf_per_page(&self, leaves: usize, pages: usize) -> Result<()> {
         rtdb_format::metadata::require_leaf_per_page(leaves, pages)
             .map_err(|error| error.with_context("key", self.key.to_string().into()))
@@ -577,7 +583,7 @@ impl PageReader {
             query_charge = Some(Arc::clone(&opening));
             Ok(opening)
         })? else {
-            if required { return Err(invalid(crate::errors::PAGE_DIRECTORY, "Published trie lacks its page directory")); }
+            if required { return Err(self.damaged("Published trie lacks its page directory")); }
             self.leaves = Some(metadata.leaf_count());
             return Ok(self);
         };
@@ -614,7 +620,7 @@ impl PageReader {
 
     fn check_directory_length(&self, file_size: u64) -> Result<()> {
         if self.published_size.is_some_and(|published| published != file_size) {
-            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Page directory differs from the published data length"));
+            return Err(self.damaged("Page directory differs from the published data length"));
         }
         Ok(())
     }
@@ -907,10 +913,10 @@ impl PageReader {
             Some(size) => size,
             None => self.storage.scan_length(&self.key).await?,
         };
-        let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| invalid(crate::errors::FILE_SIZE, TailFault::Short))?;
+        let tail = file_size.checked_sub(TAIL_BYTES as u64).ok_or_else(|| self.damaged(TailFault::Short))?;
         let trailer = self.read_range(tail..file_size, memory).await?;
-        let trailer: [u8; TAIL_BYTES] = trailer.as_slice().try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
-        let footer = footer_place(file_size, trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
+        let trailer: [u8; TAIL_BYTES] = trailer.as_slice().try_into().map_err(|_| self.damaged("Arrow footer trailer is truncated"))?;
+        let footer = footer_place(file_size, trailer).map_err(|error| self.damaged(error))?;
         let bytes = self.read_range(footer.clone(), memory).await?;
         let length = bytes.as_slice().len();
         let bound = ByteSum::of(length).times(16).plus(65_536).get()
@@ -1876,7 +1882,7 @@ pub(super) async fn visit_routed_rows(
                 s.record_decoded();
             }
             if rows.is_some_and(|count| count != events.len()) {
-                return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
+                return Err(file.damaged("Data page differs from its published row count"));
             }
             let iids = events.iids()?;
             for row in 0..events.len() {
@@ -1902,7 +1908,7 @@ pub(super) async fn visit_routed_rows(
                 s.record_decoded();
             }
             if rows.is_some_and(|count| count != events.len()) {
-                return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
+                return Err(file.damaged("Data page differs from its published row count"));
             }
             let iids = events.iids()?;
             for row in 0..events.len() {
@@ -3464,6 +3470,18 @@ pub(in crate::persisted) mod zone_map_tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let visited = visit_full_trie_events(&pool, &memory, &cancel, &slug, &trie, |_| panic!("a page of it was read")).await;
         assert!(visited.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_data_file_of_another_length_than_its_directory_records_is_a_corrupt_object() {
+        let (pool, _, descriptor) = sealed_parquet_fixture().await;
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let reader = PageReader::for_trie(&pool, &trie).unwrap();
+        let length = reader.published_size.unwrap();
+        reader.check_directory_length(length).unwrap();
+        let refused = reader.check_directory_length(length + 1).unwrap_err();
+        assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+        assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
     }
 
     #[tokio::test]

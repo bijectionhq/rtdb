@@ -9,11 +9,11 @@ use rtdb_value::error::{Anomaly, BusyKind, Code, FaultKind, IncorrectKind, Kind,
 pub struct Damage(Code);
 
 impl Damage {
-    const fn of(name: &'static str) -> Self { Self(Code::new(name, Kind::Fault(FaultKind::CorruptObject))) }
+    pub const fn of(name: &'static str) -> Self { Self(Code::new(name, Kind::Fault(FaultKind::CorruptObject))) }
 
     pub fn code(self) -> Code { self.0 }
 
-    pub(crate) fn because(self, error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(self.0, error.to_string()) }
+    pub fn because(self, error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(self.0, error.to_string()) }
 
     /// What a failed read of stored bytes says. Bytes that end too early are damage. A failure of the store or of the disk
     /// keeps its own kind, because the next read may succeed.

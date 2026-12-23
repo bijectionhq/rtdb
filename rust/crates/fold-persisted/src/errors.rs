@@ -11,6 +11,8 @@ pub const BIRTH_ROOT: Code = Code::new("rtdb/birth-root", Kind::Incorrect(Incorr
 pub const CATALOG_NOT_RESIDENT: Code = Code::new("rtdb.catalog/not-resident", Kind::Fault(FaultKind::Internal));
 pub const COMPOUND_INDEX_RANGE: Code = Code::new("rtdb/compound-index-range", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrect(IncorrectKind::Invalid));
+/// A stored data file that is no Arrow or Parquet file, or that differs from what its metadata or its catalog entry records.
+pub const CORRUPT_DATA_FILE: rtdb_format::errors::Damage = rtdb_format::errors::Damage::of("rtdb.query/corrupt-data-file");
 pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
 pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
@@ -62,11 +64,12 @@ pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.census/missing-snapshot", Kin
 pub const MOMENT_REGRESSED: Code = Code::new("rtdb.census/moment-regressed", Kind::Fault(FaultKind::Internal));
 pub const NO_PART: Code = Code::new("rtdb.shard/no-part", Kind::Fault(FaultKind::Internal));
 pub const OVERLAY_ORDER: Code = Code::new("rtdb.index/overlay-order", Kind::Incorrect(IncorrectKind::Invalid));
-pub const PAGE_DIRECTORY: Code = Code::new("rtdb.query/page-directory", Kind::Incorrect(IncorrectKind::Invalid));
+/// A data file was read out of order: before it was opened, or with a layout that nothing pays for.
+pub const PAGE_DIRECTORY: Code = Code::new("rtdb.query/page-directory", Kind::Fault(FaultKind::Internal));
 pub const PIN_MISSING: Code = Code::new("rtdb.shard/pin-missing", Kind::Busy(BusyKind::Busy));
 pub const PAGE_ENCODE: Code = Code::new("rtdb.catalog/page-encode", Kind::Fault(FaultKind::Internal));
 pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
-pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Fault(FaultKind::Internal));
 pub const PAGE_NUMBERS: Code =
     Code::new("rtdb.catalog/page-numbers", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const PAGE_SIZE: Code = Code::new("rtdb.query/page-size", Kind::Incorrect(IncorrectKind::Invalid));
