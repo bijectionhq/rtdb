@@ -4004,6 +4004,13 @@ verification/verus/read_basis/laws.rs	-	verus	keep	r-w1-core	What a read asks of
 verification/verus/read_basis/laws.rs	read_basis	verus	keep	r-w1-core	What a read asks of its cut, who answers it and which of its pages may leave: nothing speculative reaches a reader that did not ask for it [rtdb-adapter-server]	design	active
 verification/verus/read_basis/proof.rs	-	verus	keep	r-w1-core	What a read asks of its cut, who answers it and which of its pages may leave: nothing speculative reaches a reader that did not ask for it [rtdb-adapter-server]	design	active
 verification/verus/read_basis/proof.rs	read_basis	verus	keep	r-w1-core	What a read asks of its cut, who answers it and which of its pages may leave: nothing speculative reaches a reader that did not ask for it [rtdb-adapter-server]	design	active
+rust/crates/value/src/counter.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/area.json	-	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/area.json	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/laws.rs	-	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/laws.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/proof.rs	-	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
+verification/verus/counter/proof.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
 rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs	deadline_append	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active
 verification/verus/deadline_append/area.json	-	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active
 verification/verus/deadline_append/area.json	deadline_append	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active

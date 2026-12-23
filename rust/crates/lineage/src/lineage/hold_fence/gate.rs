@@ -382,7 +382,7 @@ impl HoldGate {
             }
             let (next, expected) = match &previous {
                 Some((lease, _)) if lease.epoch > self.epoch => return Err(fenced()),
-                Some((lease, tag)) => (opening(lease.seq.checked_add(1).ok_or_else(malformed)?), Some(tag)),
+                Some((lease, tag)) => (opening(rtdb_value::counter::next_u64(lease.seq, malformed)?), Some(tag)),
                 None => (opening(1), None),
             };
             if let Some(tag) = next.write(&self.store, self.family, self.stream, expected).await? {

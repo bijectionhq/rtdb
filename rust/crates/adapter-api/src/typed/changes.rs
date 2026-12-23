@@ -352,7 +352,7 @@ pub fn from_wire<'p>(
         let images = rows.get_mut(&table).ok_or_else(invalid)?;
         for &index in event.before.iter().chain(put) {
             let slot = images.get_mut(index as usize).ok_or_else(invalid)?;
-            slot.remaining = slot.remaining.checked_add(1).ok_or_else(invalid)?;
+            slot.remaining = rtdb_value::counter::next_usize(slot.remaining, invalid)?;
         }
     }
     if rows.values().flatten().any(|slot| slot.remaining == 0) { return Err(invalid()); }

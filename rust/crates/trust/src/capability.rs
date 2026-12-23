@@ -648,7 +648,7 @@ impl RootSet {
         if digest == [0; 32] || self.configured_policy.is_some_and(|current| current.digest == digest) {
             return Err(invalid_transition());
         }
-        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let next = Self { version, configured_policy: Some(PolicyRevision { digest, version }), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());
@@ -675,7 +675,7 @@ impl RootSet {
         for row in accepted.rows() {
             carried.observe(row.clone())?;
         }
-        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let next = Self { version, revocations: carried.rows().cloned().collect(), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());
@@ -700,7 +700,7 @@ impl RootSet {
     }
 
     pub fn apply(&self, transition: RootTransition) -> Result<Self> {
-        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let mut next = self.clone();
         next.version = version;
         match transition {
@@ -760,7 +760,7 @@ impl RootSet {
         {
             return Err(invalid());
         }
-        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let mut next = self.clone();
         next.version = version;
         next.roots.insert(rotation.root_id.clone(), Root {

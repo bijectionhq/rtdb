@@ -27,7 +27,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
     let query = crate::ast::parse_query_in(&edn, memory)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
-        next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
+        next_parameter = next_parameter.max(parameter_after(*index)?);
     }
     let mut binder = Binder::default();
     let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone };
@@ -46,7 +46,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
             };
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
+            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(*index)?);
         }
         body.as_ref()
     } else { &query };
@@ -60,7 +60,7 @@ pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binde
     let body = if let Query::Function { parameters: names, body } = query {
         if names.len() != arguments.len() { return Err(error(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
         for (name, (index, data_type)) in names.iter().zip(arguments) {
-            *next_parameter = (*next_parameter).max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
+            *next_parameter = (*next_parameter).max(parameter_after(*index)?);
             parameters.lexical.insert(name.clone(), binder.parameter(*index, data_type.clone()));
         }
         body.as_ref()
@@ -105,10 +105,15 @@ impl Bound {
     }
 }
 
+/// The first parameter that `index` leaves free.
+fn parameter_after(index: usize) -> Result<usize> {
+    rtdb_value::counter::next_usize(index, || error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))
+}
+
 impl Compiler<'_, '_> {
     fn parameter_index(&mut self) -> Result<usize> {
         let index = *self.next_parameter;
-        *self.next_parameter = index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?;
+        *self.next_parameter = parameter_after(index)?;
         Ok(index)
     }
 

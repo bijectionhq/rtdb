@@ -197,10 +197,10 @@ impl SlotRecord {
                 SlotEdit::Keep(answer) => return Ok((answer, slot)),
                 SlotEdit::Write(answer) => answer,
             };
-            slot.version = slot.version.checked_add(1).ok_or_else(malformed)?;
+            slot.version = rtdb_value::counter::next_u64(slot.version, malformed)?;
             let after: BTreeSet<FenceIdentity> = slot.instances.iter().map(|instance| instance.identity).collect();
             if after != before {
-                slot.gating_gen = slot.gating_gen.checked_add(1).ok_or_else(malformed)?;
+                slot.gating_gen = rtdb_value::counter::next_u64(slot.gating_gen, malformed)?;
                 for instance in &mut slot.instances {
                     if !before.contains(&instance.identity) {
                         instance.added_at = slot.gating_gen;

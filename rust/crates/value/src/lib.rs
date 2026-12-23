@@ -23,6 +23,7 @@ pub mod canonical_size;
 pub mod compat;
 pub mod claim;
 pub mod coord;
+pub mod counter;
 pub mod cut_selection;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;

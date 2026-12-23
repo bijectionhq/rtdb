@@ -149,7 +149,7 @@ async fn update(store: &UnitStore, parent: Uuid, edit: Edit) -> Result<()> {
                     let bytes = tail.encode(parent);
                     block(parent, tail.ordinal)?.write(store, bytes.clone()).await?;
                     tail = Page {
-                        floor, ordinal: tail.ordinal.checked_add(1).ok_or_else(reach_limit)?,
+                        floor, ordinal: rtdb_value::counter::next_u64(tail.ordinal, reach_limit)?,
                         previous: sha256(&bytes), children: Vec::new(),
                     };
                 }

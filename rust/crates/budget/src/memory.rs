@@ -221,7 +221,7 @@ impl MemoryBudget {
         let mut count = 1usize;
         let mut budget = self;
         while let Some(parent) = &budget.parent {
-            count = count.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
+            count = rtdb_value::counter::next_usize(count, || Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
             budget = parent;
         }
         Ok(count)

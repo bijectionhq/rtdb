@@ -129,13 +129,13 @@ impl Ids {
             highest = ids.fold(highest, u32::max);
             pending.extend(relation.children().into_iter().map(Arc::as_ref));
         }
-        highest.checked_add(1).map(Self).ok_or_else(exhausted)
+        Ok(Self(rtdb_value::counter::next_u32(highest, exhausted)?))
     }
     pub fn next(&mut self) -> Result<ColumnId> {
         let id = ColumnId(self.0);
-        self.0 = self.0.checked_add(1).ok_or_else(exhausted)?;
+        self.0 = rtdb_value::counter::next_u32(self.0, exhausted)?;
         Ok(id)
     }
 }
 
-fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted") }
+pub(crate) fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted") }

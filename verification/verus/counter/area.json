@@ -1,0 +1,46 @@
+{
+  "summary": "The number after a counter in rtdb_value::counter. It is one higher, or the refusal of the caller at the end of the type, so versions and identifiers never wrap and none is given twice.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/changes.rs",
+    "rust/crates/budget/src/memory.rs",
+    "rust/crates/catalog/src/registry.rs",
+    "rust/crates/index/src/total/clearance.rs",
+    "rust/crates/lineage/src/lineage/custody.rs",
+    "rust/crates/lineage/src/lineage/hold_fence.rs",
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
+    "rust/crates/plan/src/catalog.rs",
+    "rust/crates/plan/src/rewrite.rs",
+    "rust/crates/sql/src/plan_ids.rs",
+    "rust/crates/trust/src/capability.rs",
+    "rust/crates/xtql/src/bind.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counter::next_u32": "rust/crates/value/src/counter.rs",
+    "proof::counter::next_u64": "rust/crates/value/src/counter.rs",
+    "proof::counter::next_usize": "rust/crates/value/src/counter.rs",
+    "proof::laws::no_number_is_given_twice": "verification/verus/counter/laws.rs",
+    "proof::laws::a_line_with_room_goes_on": "verification/verus/counter/laws.rs"
+  },
+  "controls": {
+    "a_version_stays_where_it_was": {
+      "defect": "A version is given again.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "pub fn next_u64<E, F: FnOnce() -> E>(n: u64, refuse: F) -> Result<u64, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
+          "replace": "pub fn next_u64<E, F: FnOnce() -> E>(n: u64, refuse: F) -> Result<u64, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(n),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

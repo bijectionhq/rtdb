@@ -597,12 +597,12 @@ pub struct Binder { next_column: u32, parameter_types: BTreeMap<usize, LogicalTy
 
 impl Binder {
     pub fn after(schema: &Schema) -> Result<Self> {
-        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| id.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted"))).transpose()?.unwrap_or(0);
+        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| rtdb_value::counter::next_u32(id, crate::rewrite::exhausted)).transpose()?.unwrap_or(0);
         Ok(Self { next_column, parameter_types: BTreeMap::new() })
     }
     pub fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
         let id = ColumnId(self.next_column);
-        self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted"))?;
+        self.next_column = rtdb_value::counter::next_u32(self.next_column, crate::rewrite::exhausted)?;
         Ok(Field { id, name: name.into(), qualifier: qualifier.map(|q| ColumnQualifier::Alias(Arc::from(q))), qualified_only: false, unnamed: false, data_type })
     }
     pub fn parameter(&mut self, index: usize, data_type: LogicalType) -> Expr {

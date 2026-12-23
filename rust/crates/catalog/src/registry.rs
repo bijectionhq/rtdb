@@ -322,7 +322,7 @@ impl TableCatalog {
             }
             if let Some(key) = put && !next.definitions.contains_key(key) {
                 let ordinal = next.next_oid()?;
-                next.next_oid = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+                next.next_oid = oid_after(ordinal)?;
                 next.hold_definition(key.clone(), HeldDefinition { ordinal, row: row.clone(), ended: None })?;
             }
         }
@@ -347,7 +347,7 @@ impl TableCatalog {
     /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
     pub fn next_oid(&self) -> Result<u32> {
         let above_held = match self.by_oid.get_max() {
-            Some((oid, _)) => oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?,
+            Some((oid, _)) => oid_after(*oid)?,
             None => FIRST_TABLE_OID,
         };
         Ok(self.next_oid.max(above_held).max(FIRST_TABLE_OID))
@@ -365,7 +365,7 @@ impl TableCatalog {
             let mut entry = next.require_entry(&table)?.clone();
             entry.oid = oid;
             next.hold_entry(entry)?;
-            next.next_oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+            next.next_oid = oid_after(oid)?;
         }
         Ok(next)
     }
@@ -486,7 +486,7 @@ impl TableCatalog {
         let mut oid = self.next_oid()?;
         for (_, table) in &fresh {
             next.hold_entry(TableEntry::new(oid, table.clone())?)?;
-            oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+            oid = oid_after(oid)?;
         }
         next.next_oid = oid;
         Ok(next)
@@ -589,6 +589,8 @@ impl TableCatalog {
         Ok(next)
     }
 }
+
+fn oid_after(oid: u32) -> Result<u32> { rtdb_value::counter::next_u32(oid, || invalid("Table OID space exhausted")) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG, message.to_string()) }
 

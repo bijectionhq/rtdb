@@ -265,7 +265,7 @@ impl DeadlineNode {
         }
         let Some((bit, left, right)) = &self.children else {
             let count = match sign {
-                Sign::Plus => self.count.checked_add(1).ok_or_else(corrupt)?,
+                Sign::Plus => rtdb_value::counter::next_u64(self.count, corrupt)?,
                 Sign::Minus => self.count - 1,
             };
             return Ok((count > 0).then(|| Self::leaf(key, count)));
