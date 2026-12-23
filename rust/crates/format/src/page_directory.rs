@@ -14,6 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_D
 use crate::{
     batch::EventBatch,
     event::{StoredEvent, StoredOperation, written_basis},
+    field,
     frame_step::frame_is,
     ipc::PageDecoder,
     zone_map::{
@@ -669,63 +670,58 @@ impl PageDirectory {
         let decoder = decoder(footer, footer_start)?;
         let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
             .ok_or_else(|| invalid("Frame digest length overflow"))?;
-        let tail = &bytes[footer_end..];
-        let (digest_slice, mut rest) = tail.split_at_checked(digest_bytes)
+        let mut rest = &bytes[footer_end..];
+        let digest_slice = field::take(&mut rest, digest_bytes)
             .ok_or_else(|| invalid("Frame digest count differs from page count"))?;
 
         let (has_audit, has_zone_maps) = match version {
             FormatVersion::V1 => (false, false),
             FormatVersion::V2 => (true, false),
             FormatVersion::V3 => {
-                let (&flags, after_flags) = rest.split_first()
+                let [flags] = field::array(&mut rest)
                     .ok_or_else(|| invalid("V3 page directory section flags truncated"))?;
                 if (flags & !V3_KNOWN_SECTIONS) != 0 {
                     return Err(invalid("Unknown V3 page directory section flags"));
                 }
-                rest = after_flags;
                 ((flags & V3_SECTION_AUDIT) != 0, (flags & V3_SECTION_ZONE_MAPS) != 0)
             }
         };
 
         let audit = if has_audit {
-            let (dir_salt, after_salt) = rest.split_first_chunk::<32>()
+            let dir_salt = field::array(&mut rest)
                 .ok_or_else(|| invalid("Audit page directory is truncated"))?;
             let expected = decoder.page_count().checked_mul(PAGE_AUDIT_ENTRY_LEN)
                 .ok_or_else(|| invalid("Audit page directory length overflow"))?;
-            let (mut entries_bytes, after_audit) = after_salt.split_at_checked(expected)
+            let mut entries = field::take(&mut rest, expected)
                 .ok_or_else(|| invalid("Audit page entry count differs from page count"))?;
-            rest = after_audit;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
-                let (page_salt, after_page_salt) = entries_bytes.split_first_chunk::<32>()
+                let page_salt = field::array(&mut entries)
                     .ok_or_else(|| invalid("Audit page entry is truncated"))?;
-                entries_bytes = after_page_salt;
-                let row_root = TreeRoot::take(&mut entries_bytes)
+                let row_root = TreeRoot::take(&mut entries)
                     .ok_or_else(|| invalid("Audit page row root is invalid"))?;
-                pages.push(PageAuditEntry { page_salt: *page_salt, row_root });
+                pages.push(PageAuditEntry { page_salt, row_root });
             }
-            Some(PageDirectoryAudit { dir_salt: *dir_salt, pages })
+            Some(PageDirectoryAudit { dir_salt, pages })
         } else {
             None
         };
 
         let zone_maps = if has_zone_maps {
-            let (zone_map_salt, after_salt) = rest.split_first_chunk::<32>()
+            let zone_map_salt = field::array(&mut rest)
                 .ok_or_else(|| invalid("Zone map page directory is truncated"))?;
             let expected = decoder.page_count().checked_mul(PAGE_ZONE_MAP_LEN)
                 .ok_or_else(|| invalid("Zone map page directory length overflow"))?;
-            let (mut zm_bytes, after_zm) = after_salt.split_at_checked(expected)
+            let mut entries = field::take(&mut rest, expected)
                 .ok_or_else(|| invalid("Zone map page count differs from page count"))?;
-            rest = after_zm;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
-                let (entry_bytes, after_entry) = zm_bytes.split_first_chunk::<PAGE_ZONE_MAP_LEN>()
+                let entry = field::array(&mut entries)
                     .ok_or_else(|| invalid("Zone map page entry is truncated"))?;
-                zm_bytes = after_entry;
-                pages.push(PageZoneMap::decode(entry_bytes)?);
+                pages.push(PageZoneMap::decode(&entry)?);
             }
             let lattice = CompiledLabelLattice::decode(&mut rest, &pages)?;
-            Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt: *zone_map_salt, pages }, lattice })
+            Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt, pages }, lattice })
         } else {
             None
         };

@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     batch::EventBatch,
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
+    field,
 };
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
@@ -902,9 +903,7 @@ impl CompiledLabelLattice {
         }
         let count = summaries.len();
         fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-            let (bytes, tail) = rest.split_at_checked(n).ok_or_else(|| invalid("Truncated label lattice"))?;
-            *rest = tail;
-            Ok(bytes)
+            field::take(rest, n).ok_or_else(|| invalid("Truncated label lattice"))
         }
         fn tags(rest: &mut &[u8], n: usize) -> Result<Vec<Stem>> {
             let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;

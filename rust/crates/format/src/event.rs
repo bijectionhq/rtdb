@@ -2,6 +2,7 @@
 
 use std::{cmp::Reverse, sync::Arc};
 
+use crate::field;
 use arrow_array::{Array, BinaryArray, StructArray};
 use arrow_schema::{DataType, Field};
 use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
@@ -184,11 +185,9 @@ impl DeleteUnits {
         let mut rest = bytes;
         let mut last = None;
         while !rest.is_empty() {
-            let (length, tail) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-            let length = usize::try_from(u32::from_be_bytes(*length)).map_err(invalid)?;
-            let (unit, tail) = tail.split_at_checked(length).ok_or_else(malformed)?;
+            let unit = field::prefixed(&mut rest).ok_or_else(malformed)?;
             if unit.is_empty() || last.is_some_and(|last| last >= unit) { return Err(malformed()); }
-            (last, rest) = (Some(unit), tail);
+            last = Some(unit);
         }
         if last.is_none() { return Err(malformed()); }
         Ok(Self(Some(Arc::from(bytes))))
@@ -209,12 +208,7 @@ impl std::fmt::Debug for DeleteUnits {
 
 /// The units of a validated [`DeleteUnits`] encoding.
 pub fn encoded_units(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
-    std::iter::from_fn(move || {
-        let (length, tail) = bytes.split_first_chunk::<4>()?;
-        let (unit, rest) = tail.split_at_checked(u32::from_be_bytes(*length) as usize)?;
-        bytes = rest;
-        Some(unit)
-    })
+    std::iter::from_fn(move || field::prefixed(&mut bytes))
 }
 
 /// Encoded admission evidence in a protected event. Its authority comes from the authenticated event.

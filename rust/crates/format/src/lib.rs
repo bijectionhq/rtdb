@@ -32,6 +32,7 @@ pub mod metadata;
 pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
+mod field;
 mod frame_step;
 pub mod page_directory;
 pub mod probe;

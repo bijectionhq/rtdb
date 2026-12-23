@@ -29,6 +29,8 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::field;
+
 use crate::zone_map::{
     FLAG_ALL_ROWS_UNIT_BOUND, FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_SINGLE_UNIT_TAG, PageZoneMap,
     label_mask, salted_unit_tag, unit_mask,
@@ -675,19 +677,10 @@ impl CutRetractionDelta {
     }
 
     pub fn decode(input: &mut &[u8]) -> Result<Self> {
-        let (block_id, rest) = input
-            .split_first_chunk::<32>()
-            .ok_or_else(|| invalid("CutRetractionDelta block_id truncated"))?;
-        let (ver_bytes, rest) = rest
-            .split_first_chunk::<8>()
-            .ok_or_else(|| invalid("CutRetractionDelta committed_at truncated"))?;
-        *input = rest;
+        let block_id = field::array(input).ok_or_else(|| invalid("CutRetractionDelta block_id truncated"))?;
+        let committed_at = field::u64_le(input).ok_or_else(|| invalid("CutRetractionDelta committed_at truncated"))?;
         let retracted = decode_roaring(input)?;
-        Ok(Self {
-            block_id: *block_id,
-            committed_at: Version(u64::from_le_bytes(*ver_bytes)),
-            retracted,
-        })
+        Ok(Self { block_id, committed_at: Version(committed_at), retracted })
     }
 
     pub fn decode_exact(mut bytes: &[u8]) -> Result<Self> {
@@ -869,10 +862,8 @@ impl VersionedRetractions {
             if base_len > MAX_ROARING_BYTES {
                 return Err(invalid("VersionedRetractions base roaring exceeds limit"));
             }
-            let (slice, rest) = input
-                .split_at_checked(base_len)
+            let slice = field::take(input, base_len)
                 .ok_or_else(|| invalid("VersionedRetractions base payload truncated"))?;
-            *input = rest;
             let mut cursor = Cursor::new(slice);
             let bm = RoaringBitmap::deserialize_from(&mut cursor).map_err(invalid)?;
             if cursor.position() != slice.len() as u64 {
@@ -889,11 +880,9 @@ impl VersionedRetractions {
         let mut deltas = Vec::with_capacity(delta_count);
         let mut prev_ver: Option<Version> = None;
         for _ in 0..delta_count {
-            let (ver_bytes, rest) = input
-                .split_first_chunk::<8>()
+            let ver = field::u64_le(input)
+                .map(Version)
                 .ok_or_else(|| invalid("VersionedRetractions delta version truncated"))?;
-            *input = rest;
-            let ver = Version(u64::from_le_bytes(*ver_bytes));
             if !retraction_cut::follows(prev_ver, ver) {
                 return Err(invalid("VersionedRetractions deltas must be strictly ascending by Version"));
             }
@@ -1811,21 +1800,16 @@ pub struct TimeSeriesHeader {
 impl TimeSeriesHeader {
     /// Reads the header of an `RTDBTS03` block from its first 36 bytes.
     pub fn peek(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < HEADER_LEN || !bytes.starts_with(MAGIC) {
-            return Err(invalid("Invalid or truncated RTDBTS03 TimeSeriesBlock header"));
-        }
-        let u16_at = |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().expect("2 bytes"));
-        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
-        let i64_at = |at: usize| i64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"));
-        let header = Self {
-            row_count: u32_at(8),
-            column_count: u16_at(12),
-            value_type: TimeSeriesValueType::from_byte(bytes[14])?,
-            flags: bytes[15],
-            first: i64_at(16),
-            last: i64_at(24),
-            ts_len: u32_at(32),
-        };
+        let malformed = || invalid("Invalid or truncated RTDBTS03 TimeSeriesBlock header");
+        let mut rest = bytes.strip_prefix(MAGIC).ok_or_else(malformed)?;
+        let row_count = field::u32_le(&mut rest).ok_or_else(malformed)?;
+        let column_count = field::u16_le(&mut rest).ok_or_else(malformed)?;
+        let [value_type, flags] = field::array(&mut rest).ok_or_else(malformed)?;
+        let first = field::array(&mut rest).map(i64::from_le_bytes).ok_or_else(malformed)?;
+        let last = field::array(&mut rest).map(i64::from_le_bytes).ok_or_else(malformed)?;
+        let ts_len = field::u32_le(&mut rest).ok_or_else(malformed)?;
+        let value_type = TimeSeriesValueType::from_byte(value_type)?;
+        let header = Self { row_count, column_count, value_type, flags, first, last, ts_len };
         if header.column_count == 0 {
             return Err(invalid("TimeSeriesBlock header declares zero columns"));
         }
@@ -1869,32 +1853,25 @@ impl<'a> Parsed<'a> {
         let column_count = header.column_count as usize;
         let mut rest = &bytes[HEADER_LEN..];
 
-        let (ts_slice, after_ts) = rest
-            .split_at_checked(header.ts_len as usize)
+        let ts_slice = field::take(&mut rest, header.ts_len as usize)
             .ok_or_else(|| invalid("TimeSeriesBlock timestamps truncated"))?;
-        rest = after_ts;
         let (rows, timestamps) = crate::dod::scan(ts_slice, range, Some((row_count, header.first, header.last)))?;
 
         let mut payload_bytes = 0u64;
         let mut columns = Vec::with_capacity(if primary_only { 1 } else { column_count });
         for col_idx in 0..column_count {
-            let (nlen_bytes, after_nlen) = rest
-                .split_first_chunk::<2>()
+            let name_len = field::u16_le(&mut rest)
                 .ok_or_else(|| invalid("TimeSeriesBlock column name length truncated"))?;
-            let name_len = u16::from_le_bytes(*nlen_bytes) as usize;
             if name_len == 0 {
                 return Err(invalid("TimeSeriesBlock column name must not be empty"));
             }
-            let (name_slice, after_name) = after_nlen
-                .split_at_checked(name_len)
+            let name_slice = field::take(&mut rest, usize::from(name_len))
                 .ok_or_else(|| invalid("TimeSeriesBlock column name truncated"))?;
             let name = std::str::from_utf8(name_slice)
                 .map_err(|_| invalid("TimeSeriesBlock column name is not valid UTF-8"))?;
 
-            let (&[vt_byte, col_flags], after_meta) = after_name
-                .split_first_chunk::<2>()
+            let [vt_byte, col_flags] = field::array(&mut rest)
                 .ok_or_else(|| invalid("TimeSeriesBlock column header truncated"))?;
-            rest = after_meta;
             let value_type = TimeSeriesValueType::from_byte(vt_byte)?;
             if col_idx == 0 && value_type != header.value_type {
                 return Err(invalid("TimeSeriesBlock header primary value type disagrees with column 0"));
@@ -1909,10 +1886,8 @@ impl<'a> Parsed<'a> {
                 let byte_len = word_count
                     .checked_mul(8)
                     .ok_or_else(|| invalid("TimeSeriesBlock validity size overflow"))?;
-                let (val_slice, after_val) = rest
-                    .split_at_checked(byte_len)
+                let val_slice = field::take(&mut rest, byte_len)
                     .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap truncated"))?;
-                rest = after_val;
                 if skip_decode {
                     None
                 } else {
@@ -1928,11 +1903,8 @@ impl<'a> Parsed<'a> {
             };
 
             let uncompressed_len = if (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0 {
-                let (len_bytes, after_len) = rest
-                    .split_first_chunk::<4>()
-                    .ok_or_else(|| invalid("TimeSeriesBlock uncompressed length truncated"))?;
-                rest = after_len;
-                let len = u32::from_le_bytes(*len_bytes) as usize;
+                let len = field::u32_le(&mut rest)
+                    .ok_or_else(|| invalid("TimeSeriesBlock uncompressed length truncated"))? as usize;
                 if len > MAX_DECOMPRESSED_PAYLOAD_BYTES {
                     return Err(invalid("TimeSeriesBlock decompressed payload exceeds limit"));
                 }
@@ -1941,14 +1913,10 @@ impl<'a> Parsed<'a> {
                 None
             };
 
-            let (plen_bytes, after_plen) = rest
-                .split_first_chunk::<4>()
-                .ok_or_else(|| invalid("TimeSeriesBlock payload length truncated"))?;
-            let payload_len = u32::from_le_bytes(*plen_bytes) as usize;
-            let (payload_slice, after_payload) = after_plen
-                .split_at_checked(payload_len)
+            let payload_len = field::u32_le(&mut rest)
+                .ok_or_else(|| invalid("TimeSeriesBlock payload length truncated"))? as usize;
+            let payload_slice = field::take(&mut rest, payload_len)
                 .ok_or_else(|| invalid("TimeSeriesBlock payload truncated"))?;
-            rest = after_payload;
 
             if skip_decode {
                 continue;
@@ -2113,10 +2081,7 @@ fn decode_roaring(input: &mut &[u8]) -> Result<RoaringBitmap> {
     if byte_len > MAX_ROARING_BYTES {
         return Err(invalid("RoaringBitmap serialized payload exceeds limit"));
     }
-    let (slice, rest) = input
-        .split_at_checked(byte_len)
-        .ok_or_else(|| invalid("RoaringBitmap payload truncated"))?;
-    *input = rest;
+    let slice = field::take(input, byte_len).ok_or_else(|| invalid("RoaringBitmap payload truncated"))?;
     let mut cursor = Cursor::new(slice);
     let bitmap = RoaringBitmap::deserialize_from(&mut cursor).map_err(invalid)?;
     if cursor.position() != slice.len() as u64 {

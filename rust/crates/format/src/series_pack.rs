@@ -1,6 +1,6 @@
 //! Shared little-endian framing and fixed-width packing for 128-row series pages.
-use crate::timeseries::invalid;
-use rtdb_value::error::Result;
+use crate::{field, timeseries::invalid};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 pub(crate) const ROWS: usize = 128;
@@ -26,18 +26,14 @@ pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [
 }
 
 pub(crate) fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-    let (head, tail) = input
-        .split_at_checked(n)
-        .ok_or_else(|| invalid("Truncated series page"))?;
-    *input = tail;
-    Ok(head)
+    field::take(input, n).ok_or_else(truncated)
 }
 
 pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
-    take(input, N)?
-        .try_into()
-        .map_err(|_| invalid("Invalid series field"))
+    field::array(input).ok_or_else(truncated)
 }
+
+fn truncated() -> Anomaly { invalid("Truncated series page") }
 
 pub(crate) fn pack(out: &mut Vec<u8>, values: &[u64], width: u8) {
     let mut bits = 0u128;

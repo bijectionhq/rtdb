@@ -6,6 +6,8 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
+use crate::field::{self, take};
+
 mod probe_step;
 
 use probe_step::{Marks, all_marked, mark_all};
@@ -155,11 +157,11 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
     const RUN_COOKIE: u16 = 12347;
     const NO_OFFSET_THRESHOLD: usize = 4;
 
-    let (cookie, mut body) = bytes.split_first_chunk::<4>()?;
-    let cookie = u32::from_le_bytes(*cookie);
+    let mut body = bytes;
+    let cookie = field::u32_le(&mut body)?;
     let (count, run_flags) = match cookie {
         NO_RUN_COOKIE => (
-            u32::from_le_bytes(take(&mut body, 4)?.try_into().ok()?) as usize,
+            field::u32_le(&mut body)? as usize,
             &[][..],
         ),
         cookie if cookie as u16 == RUN_COOKIE => {
@@ -200,12 +202,6 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
     body.is_empty().then_some(matched == positions.len())
 }
 
-fn take<'a>(bytes: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
-    let (prefix, suffix) = bytes.split_at_checked(len)?;
-    *bytes = suffix;
-    Some(prefix)
-}
-
 enum SerializedContainer<'a> {
     Array(&'a [[u8; 2]]),
     Bitmap(&'a [u8]),
@@ -215,7 +211,7 @@ enum SerializedContainer<'a> {
 impl<'a> SerializedContainer<'a> {
     fn read(body: &mut &'a [u8], cardinality: usize, is_run: bool) -> Option<Self> {
         if is_run {
-            let count = usize::from(u16::from_le_bytes(take(body, 2)?.try_into().ok()?));
+            let count = usize::from(field::u16_le(body)?);
             if count == 0 {
                 return None;
             }

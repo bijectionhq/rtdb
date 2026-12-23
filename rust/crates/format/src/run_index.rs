@@ -5,7 +5,7 @@ use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
 
 use crate::{
-    iid_block,
+    field, iid_block,
     ipc::PageDecoder,
     trie::proto,
     metadata::MetadataNode,
@@ -338,7 +338,8 @@ impl PointDirectory {
 }
 
 pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> {
-    let length = u32::from_le_bytes(header.get(8..12).ok_or_else(|| invalid("Run index header is truncated"))?.try_into().map_err(invalid)?) as usize;
+    let mut after_magic = header.get(MAGIC.len()..).unwrap_or_default();
+    let length = field::u32_le(&mut after_magic).ok_or_else(|| invalid("Run index header is truncated"))? as usize;
     if length < HEADER_LENGTH || !length.is_multiple_of(ALIGNMENT) { return Err(invalid("Run index prefix has an invalid length")); }
     Ok(length)
 }
@@ -377,9 +378,7 @@ fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
 }
 
 fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    let (head, tail) = bytes.split_at_checked(N).ok_or_else(|| invalid("Run index topology is truncated"))?;
-    *bytes = tail;
-    head.try_into().map_err(invalid)
+    field::array(bytes).ok_or_else(|| invalid("Run index topology is truncated"))
 }
 
 fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }

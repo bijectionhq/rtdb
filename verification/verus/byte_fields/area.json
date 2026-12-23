@@ -1,0 +1,83 @@
+{
+  "summary": "A fixed-width field is read from untrusted bytes whole or not at all: the reader returns exactly the next bytes, leaves exactly the bytes after them, and leaves the cursor alone where too few are left.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/bloom.rs",
+    "rust/crates/format/src/event.rs",
+    "rust/crates/format/src/page_directory.rs",
+    "rust/crates/format/src/run_index.rs",
+    "rust/crates/format/src/segment_bitmap.rs",
+    "rust/crates/format/src/series_pack.rs",
+    "rust/crates/format/src/timeseries.rs",
+    "rust/crates/format/src/trie/bloom.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::field::take": "rust/crates/format/src/field.rs",
+    "proof::field::array": "rust/crates/format/src/field.rs",
+    "proof::field::u16_le": "rust/crates/format/src/field.rs",
+    "proof::field::u32_le": "rust/crates/format/src/field.rs",
+    "proof::field::u64_le": "rust/crates/format/src/field.rs",
+    "proof::field::prefixed": "rust/crates/format/src/field.rs",
+    "proof::laws::a_written_field_is_taken": "verification/verus/byte_fields/laws.rs",
+    "proof::laws::a_take_splits_its_input": "verification/verus/byte_fields/laws.rs",
+    "proof::laws::numbers_read_back": "verification/verus/byte_fields/laws.rs",
+    "proof::laws::a_prefixed_field_reads_back": "verification/verus/byte_fields/laws.rs"
+  },
+  "controls": {
+    "cursor_not_advanced": {
+      "defect": "A take returns its bytes and leaves them in the input, so the next field reads them again.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "            *input = rest;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_length_taken": {
+      "defect": "A field whose length the input does not hold still takes its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "        None => return None,\n    };\n    match take(&mut ahead, length as usize) {",
+          "replace": "        None => return None,\n    };\n    *input = ahead;\n    match take(&mut ahead, length as usize) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "prefixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "length_bytes_swapped": {
+      "defect": "The length in front of a field is read with its two low bytes swapped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "| ((b[2] as u32) << 8u32) | b[3] as u32",
+          "replace": "| ((b[3] as u32) << 8u32) | b[2] as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "prefixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

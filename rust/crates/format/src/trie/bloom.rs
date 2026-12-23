@@ -1,5 +1,7 @@
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
+use crate::field;
+
 /// Bit positions each IID sets in a page's filter.
 pub const K: usize = 5;
 const BITS_PER_ENTRY: u32 = 10;
@@ -59,8 +61,8 @@ impl Bloom {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (bits, words) = bytes.split_first_chunk::<4>().ok_or_else(|| invalid("IID filter is missing its bit count"))?;
-        let bits = u32::from_le_bytes(*bits);
+        let mut words = bytes;
+        let bits = field::u32_le(&mut words).ok_or_else(|| invalid("IID filter is missing its bit count"))?;
         if !(1..=MAX_BITS).contains(&bits) { return Err(invalid("IID filter bit count is out of range")); }
         let (words, rest) = words.as_chunks::<8>();
         if !rest.is_empty() || words.len() != bits.div_ceil(64) as usize {

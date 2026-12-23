@@ -18,6 +18,8 @@
 
 use rtdb_value::{error::{Anomaly, Result}, varint};
 
+use crate::field;
+
 const MAGIC: &[u8; 4] = b"RSB1";
 /// The number of 64-bit words the identifier space spans.
 const WORDS: u64 = 1 << 58;
@@ -212,9 +214,7 @@ impl UnitSegmentBitmap {
                 SINGLE if payload < 64 => Chunk::Word { word, bits: 1 << payload },
                 SINGLE => return Err(corrupt("a single identifier's bit is past its word")),
                 LITERAL if payload == 0 => {
-                    let (bytes, rest) = input.split_first_chunk::<8>().ok_or_else(|| corrupt("a literal word is truncated"))?;
-                    input = rest;
-                    let bits = u64::from_le_bytes(*bytes);
+                    let bits = field::u64_le(&mut input).ok_or_else(|| corrupt("a literal word is truncated"))?;
                     if !(2..64).contains(&bits.count_ones()) { return Err(corrupt("a literal word is empty, single or full")); }
                     Chunk::Word { word, bits }
                 }
