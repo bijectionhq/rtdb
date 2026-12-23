@@ -2555,10 +2555,11 @@ impl<'a> CollectionRecords<'a> {
         {
             return Ok(false);
         }
-        delete_missing_ok(self.store, Passthrough::birth_root(database)?.key()).await?;
+        let birth = Passthrough::birth_root(database)?;
         // A holder of the last head can have stopped before it stored a copy of a damaged birth root.
         for object in self.store.list(Some(&Passthrough::roots(database)?)).await? {
-            if Passthrough::is_birth_copy(&object.key) { delete_missing_ok(self.store, &object.key).await?; }
+            // The store refuses to delete a root object, so only one that is there may stop the receipt.
+            if object.key == *birth.key() || Passthrough::is_birth_copy(&object.key) { delete_missing_ok(self.store, &object.key).await?; }
         }
         lineage_secrets::forget_birth(self.store, database).await?;
         Ok(true)

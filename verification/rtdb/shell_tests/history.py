@@ -83,7 +83,7 @@ class HistoryShellTests(ShellCase):
             ("a review trims the checkpoints at the oldest kept root",
              "index.trim_reaction_cuts_below(roots, kept.oldest)", "index.trim_reaction_cuts_below(roots, kept.erased)"),
             ("a late copy of a birth root leaves with the birth root",
-             "if Passthrough::is_birth_copy(&object.key) {", "if false {"),
+             "if object.key == *birth.key() || Passthrough::is_birth_copy(&object.key) {", "if object.key == *birth.key() {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         head = "    pub(super) async fn birth_deadline_roots(\n"
