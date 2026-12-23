@@ -67,7 +67,9 @@
 -- Division and remainder by zero are refused; the one quotient outside its result range, MIN / -1, reports overflow, while MIN % -1 is 0. Floating % keeps the dividend's sign too.
 
 -- Floating addition, subtraction, multiplication, division and modulo return the promoted operand type in both row and column evaluation.
--- REAL with INTEGER yields REAL, while REAL with BIGINT or DOUBLE yields DOUBLE.
+-- In SQL + - * / % and MOD, a REAL with an integer of any width, a decimal or a DOUBLE is computed as a DOUBLE and yields a DOUBLE. Two REALs yield a REAL.
+-- The types of the two operands decide it: where one can hold an integer and the other a REAL, every REAL of the two is computed as a DOUBLE.
+-- XTQL arithmetic yields a REAL for a REAL with an integer of at most 32 bits.
 -- EXP, LN, LOG, LOG10, POWER and the trigonometric and hyperbolic functions give the same bits on every platform, so a stored result equals the one that another node computes.
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.

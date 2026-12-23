@@ -287,6 +287,10 @@ Look for infinities and zeros in the `REAL` columns that a statement filled from
 The digits are cut off and not rounded, as for a text before, where PostgreSQL rounds.
 An `n` above nine is refused for every source, also for a null.
 Compute again: a column or a key that a statement filled from such a cast. Two instants of one millisecond are now equal under `TIMESTAMP(3)`.
+* An `INTEGER` or a `SMALLINT` with a `REAL` in `+`, `-`, `*`, `/`, `%` and `MOD` gives a `DOUBLE`, as a `BIGINT` with a `REAL` did before.
+`CAST(16777217 AS INTEGER) + CAST(0 AS REAL)` was the `REAL` 16777216, and is 16777217.
+The described type of the result changes from `float4` to `float8`, so a client that binds a column of four bytes must change.
+Compute again: a column that a statement filled from such an expression. It holds a `REAL`, and new rows hold a `DOUBLE`.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

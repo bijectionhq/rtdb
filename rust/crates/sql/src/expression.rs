@@ -404,6 +404,9 @@ impl ExpressionBinder<'_, '_> {
                         }
                         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
                             comparison(op, left, right)
+                        } else if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo) {
+                            let (left, right) = arithmetic_operands(left, right)?;
+                            Expr::binary(op, left, right)
                         } else {
                             Expr::binary(op, left, right)
                         }
@@ -648,6 +651,10 @@ impl ExpressionBinder<'_, '_> {
                             }
                         }
                         B::Coalesce => Expr::Coalesce(bound_args),
+                        B::Mod => match <[Expr; 2]>::try_from(bound_args) {
+                            Ok([left, right]) => { let (left, right) = arithmetic_operands(left, right)?; call(id, vec![left, right])? }
+                            Err(args) => call(id, args)?,
+                        },
                         B::Nullif => nullif(bound_args)?,
                         B::PeriodOverlaps => crate::period::overlaps(bound_args)?,
                         B::RangeBins => {
@@ -1332,6 +1339,21 @@ fn setting_call(id: B, args: Vec<Expr>) -> Result<Expr> {
 pub(crate) fn call(id: B, args: Vec<Expr>) -> Result<Expr> {
     rtdb_plan::call_analyzer(id, &args)?;
     Expr::call(id, args)
+}
+
+/// The operands of SQL `+ - * / %`. A REAL that can meet an integer is computed as a DOUBLE, because a REAL cannot hold
+/// every INTEGER. The types of the two operands decide it, not the values of a row.
+fn arithmetic_operands(left: Expr, right: Expr) -> Result<(Expr, Expr)> {
+    use rtdb_value::logical::ScalarType as S;
+    let holds = |expr: &Expr, wanted: fn(&S) -> bool| expr.data_type().legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(scalar) if wanted(scalar)));
+    let real: fn(&S) -> bool = |scalar| matches!(scalar, S::F32);
+    let integer: fn(&S) -> bool = |scalar| matches!(scalar, S::I8 | S::I16 | S::I32 | S::I64);
+    let ((left_real, left_integer), (right_real, right_integer)) = ((holds(&left, real), holds(&left, integer)), (holds(&right, real), holds(&right, integer)));
+    if !((left_real && right_integer) || (left_integer && right_real)) {
+        return Ok((left, right));
+    }
+    let widened = |expr: Expr, is_real: bool| if is_real { call(B::RealAsDouble, vec![expr]) } else { Ok(expr) };
+    Ok((widened(left, left_real)?, widened(right, right_real)?))
 }
 
 fn negated(expr: Expr) -> Expr {

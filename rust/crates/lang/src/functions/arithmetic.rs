@@ -673,6 +673,24 @@ fn eval_least(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     eval_extremum(args, ctx, false)
 }
 
+/// A REAL as the DOUBLE of the same number. Every other value stays as it is.
+fn eval_real_as_double(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [value] = args else { return Err(type_mismatch("A REAL operand expects 1 argument")); };
+    Ok(match value {
+        Value::F32(number) => Value::F64(f64::from(*number)),
+        other => other.clone(),
+    })
+}
+
+fn real_as_double_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let [operand] = args else { return Err(type_mismatch("A REAL operand expects 1 argument")); };
+    let legs: Vec<_> = operand.legs().into_iter().map(|leg| match leg {
+        LogicalType::Scalar(ScalarType::F32) => LogicalType::Scalar(ScalarType::F64),
+        leg => leg,
+    }).collect();
+    Ok(LogicalType::join_all(&legs))
+}
+
 fn f64_rule() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
 }
@@ -791,6 +809,16 @@ pub fn defs() -> Vec<FunctionDef> {
                     volatility: Volatility::Immutable,
                 }
             }).collect()),
+        },
+        FunctionDef {
+            id: ScalarId::RealAsDouble,
+            names: Nameable::SyntaxOnly,
+            body: Body::Compute(vec![ComputeOverload {
+                params: Params::fixed([TypePattern::Any]),
+                result: ResultRule::Derived(real_as_double_type),
+                kernel: Kernel::Elementwise(eval_real_as_double),
+                volatility: Volatility::Immutable,
+            }]),
         },
         FunctionDef {
             id: ScalarId::Abs,

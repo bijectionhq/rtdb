@@ -47,7 +47,7 @@ pub enum ScalarId {
     Add, Sub, Mul, Div, Mod, Negate,
     Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
     Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Greatest, Least, Double, MetaDouble,
+    Greatest, Least, Double, MetaDouble, RealAsDouble,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
     Compare, CompareNullsFirst, CompareNullsLast, FloatSortKey, IdEqAny,
@@ -121,6 +121,7 @@ impl ScalarId {
             S::Sin => "sin", S::Cos => "cos", S::Tan => "tan", S::Asin => "asin", S::Acos => "acos", S::Atan => "atan",
             S::Sinh => "sinh", S::Cosh => "cosh", S::Tanh => "tanh",
             S::Greatest => "greatest", S::Least => "least", S::Double => "double", S::MetaDouble => "_meta_double",
+            S::RealAsDouble => "_real_as_double",
             S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
             S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",

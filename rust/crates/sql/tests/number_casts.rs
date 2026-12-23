@@ -101,3 +101,24 @@ async fn the_digits_of_a_temporal_type_cut_every_source_off() {
         assert_eq!(answer(expression, vec![]).await.unwrap(), expected, "{expression}");
     }
 }
+
+#[tokio::test]
+async fn an_integer_with_a_real_is_computed_as_a_double() {
+    let real = |text: &str| format!("CAST('{text}' AS REAL)");
+    for (sign, factor) in [("", 1.0), ("-", -1.0)] {
+        let integer = format!("CAST({sign}16777217 AS INTEGER)");
+        assert_eq!(answer(&format!("{integer} + {}", real("0")), vec![]).await.unwrap(), Value::F64(factor * 16_777_217.0));
+        assert_eq!(answer(&format!("{} - {integer}", real("0")), vec![]).await.unwrap(), Value::F64(-factor * 16_777_217.0));
+        assert_eq!(answer(&format!("{integer} * {}", real("1")), vec![]).await.unwrap(), Value::F64(factor * 16_777_217.0));
+        assert_eq!(answer(&format!("{integer} / {}", real("2")), vec![]).await.unwrap(), Value::F64(factor * 8_388_608.5));
+        for remainder in [format!("{integer} % {}", real("16777216")), format!("MOD({integer}, {})", real("16777216"))] {
+            assert_eq!(answer(&remainder, vec![]).await.unwrap(), Value::F64(factor), "{remainder}");
+        }
+    }
+    let widest = format!("CAST(2147483647 AS INTEGER) + {}", real("0.5"));
+    assert_eq!(answer(&widest, vec![]).await.unwrap(), Value::F64(2_147_483_647.5));
+    assert_eq!(answer("? + CAST(0 AS REAL)", vec![Value::I32(16_777_217)]).await.unwrap(), Value::F64(16_777_217.0));
+    assert_eq!(answer("CAST(1 AS SMALLINT) + CAST('0.5' AS REAL)", vec![]).await.unwrap(), Value::F64(1.5));
+    assert_eq!(answer("CAST(1 AS INTEGER) + CAST(NULL AS REAL)", vec![]).await.unwrap(), Value::Null);
+    assert_eq!(answer("CAST('0.1' AS REAL) + CAST('0.2' AS REAL)", vec![]).await.unwrap(), Value::F32(0.1 + 0.2));
+}
