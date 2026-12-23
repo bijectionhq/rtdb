@@ -16,13 +16,16 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter, UntakenJobs};
+use super::{RetirementOwner, DomainJobs, JobKind, JobReply, JobRequest, JobRoot, JobWriter, Renewals, UntakenJobs, renewal::build_held};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
 pub trait JobWorkers: Send + Sync {
     async fn workers(&self, domain: &StorageDomain) -> Result<Vec<NodeId>>;
-    async fn request(&self, worker: NodeId, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply>;
+    /// Has `worker` build `request`, and sends it the `renewals` of the job's upload claims meanwhile.
+    async fn request(
+        &self, worker: NodeId, request: &JobRequest, renewals: &mut Renewals<'_>, cancellation: &CancellationToken,
+    ) -> Result<JobReply>;
 }
 
 /// Maximum concurrent tables in one writer pass.
@@ -46,16 +49,18 @@ impl JobDispatcher {
     /// Builds `request` on the first worker in its rendezvous order that answers, or in this process when the domain
     /// has no workers. `None` when no worker could be reached: the job is planned again on the next pass.
     pub async fn dispatch(&self, request: JobRequest) -> Result<Option<JobReply>> {
-        self.dispatch_with_cancellation(&request, &CancellationToken::new()).await
+        self.dispatch_held(&request, &mut Renewals::none(self.jobs.monotonic()), &CancellationToken::new()).await
     }
 
-    async fn dispatch_with_cancellation(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<JobReply>> {
+    async fn dispatch_held(
+        &self, request: &JobRequest, renewals: &mut Renewals<'_>, cancellation: &CancellationToken,
+    ) -> Result<Option<JobReply>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let workers = self.workers.workers(self.jobs.domain()).await?;
         if workers.is_empty() {
-            return self.jobs.build_reply(request, cancellation).await.map(Some);
+            return build_held(self.jobs.as_ref(), request, renewals, cancellation).await.map(Some);
         }
-        dispatch_remote(self.workers.as_ref(), workers, request, &self.untaken, cancellation).await
+        dispatch_remote(self.workers.as_ref(), workers, request, renewals, &self.untaken, cancellation).await
     }
 
     /// One pass over the newest Home catalog and its router maintenance.
@@ -163,7 +168,6 @@ impl JobDispatcher {
         &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
     ) -> Result<Vec<Decision>> {
         run_requests(self.jobs.askable(requests), cancellation, move |request, token| async move {
-            let request = starting(db_writer, request).await?;
             self.publish_request(db_writer, &request, &token).await
         }).await
     }
@@ -171,9 +175,11 @@ impl JobDispatcher {
     async fn publish_request(
         &self, db_writer: &dyn JobWriter, request: &JobRequest, cancellation: &CancellationToken,
     ) -> Result<Option<Decision>> {
-        let reply = self.dispatch_with_cancellation(request, cancellation).await
+        let mut renewals = Renewals::of(db_writer, self.jobs.monotonic());
+        let reply = self.dispatch_held(request, &mut renewals, cancellation).await
             .and_then(|reply| reply.map(|reply| reply.answering(request)).transpose());
         if cancellation.is_cancelled() { return Ok(None); }
+        let request = &renewals.held(request);
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
@@ -196,6 +202,7 @@ impl JobDispatcher {
                 decided => decided.map(Some),
             },
             Ok(Some(JobReply::NotOffered) | None) => Ok(None),
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
             Err(error) => {
                 self.jobs.note_refusal(request, &error);
                 if let JobKind::Compaction { table, output } = &request.job
@@ -218,8 +225,11 @@ impl DomainJobs {
     ) -> Result<Vec<Decision>> {
         let writer = &writer;
         run_requests(self.askable(requests), cancellation, move |request, token| async move {
-            let request = starting(writer, request).await?;
-            let reply = self.build_reply(&request, &token).await.inspect_err(|error| self.note_refusal(&request, error))?;
+            let (request, reply) = self.build_for(writer, &request, &token).await;
+            let reply = match reply {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(None),
+                reply => reply.inspect_err(|error| self.note_refusal(&request, error))?,
+            };
             if token.is_cancelled() { return Ok(None); }
             let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;
             let published = match reply {
@@ -233,12 +243,16 @@ impl DomainJobs {
             }
         }).await
     }
-}
 
-/// `request` as it starts now. It can have waited in its pass behind long jobs, so its uploads get an end time of their own.
-async fn starting(writer: &dyn JobWriter, mut request: JobRequest) -> Result<JobRequest> {
-    request.root = request.root.with_upload_expires(writer.upload_deadline().await?);
-    Ok(request)
+    /// Builds `request` in this process for `writer`, which renews the claims of its uploads. Gives the request under the end
+    /// that they are held to, which the reply is published under.
+    pub async fn build_for(
+        &self, writer: &dyn JobWriter, request: &JobRequest, cancellation: &CancellationToken,
+    ) -> (JobRequest, Result<JobReply>) {
+        let mut renewals = Renewals::of(writer, self.monotonic());
+        let reply = build_held(self, request, &mut renewals, cancellation).await;
+        (renewals.held(request), reply)
+    }
 }
 
 async fn run_requests<F>(
@@ -275,12 +289,14 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
 }
 
 async fn dispatch_remote(
-    workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, untaken: &UntakenJobs, cancellation: &CancellationToken,
+    workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, renewals: &mut Renewals<'_>, untaken: &UntakenJobs,
+    cancellation: &CancellationToken,
 ) -> Result<Option<JobReply>> {
     let mut unusable = None;
     for node in ranked(&request.affinity(), candidates) {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        match workers.request(node.clone(), request, cancellation).await {
+        let started = renewals.begin(request).await?;
+        match workers.request(node.clone(), &started, renewals, cancellation).await {
             Ok(reply) => return Ok(Some(reply)),
             Err(error) if error.category() == AnomalyCategory::Unavailable => {
                 tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
@@ -318,6 +334,8 @@ mod tests {
         let without_first = ranked(b"db_id/docs", workers.into_iter().filter(|worker| worker != &order[0]).collect());
         assert_eq!(without_first, order[1..]);
     }
+    fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }
+
     struct Script {
         seen: std::sync::Mutex<Vec<NodeId>>,
         first_error: rtdb_value::error::Code,
@@ -329,7 +347,7 @@ mod tests {
             panic!("The caller supplies the candidates")
         }
 
-        async fn request(&self, worker: NodeId, _: &JobRequest, _: &CancellationToken) -> Result<JobReply> {
+        async fn request(&self, worker: NodeId, _: &JobRequest, _: &mut Renewals<'_>, _: &CancellationToken) -> Result<JobReply> {
             let mut seen = self.seen.lock().unwrap();
             seen.push(worker);
             if seen.len() == 1 {
@@ -438,16 +456,16 @@ mod tests {
         let order = ranked(&request.affinity(), candidates.clone());
         let untaken = UntakenJobs::default();
         let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable).code() };
-        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
+        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &mut unrenewed(), &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unavailable.seen.lock().unwrap(), &order[..2]);
         let unusable = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
-        assert!(matches!(dispatch_remote(&unusable, candidates.clone(), &request, &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
+        assert!(matches!(dispatch_remote(&unusable, candidates.clone(), &request, &mut unrenewed(), &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unusable.seen.lock().unwrap(), &order[..2], "another build may give a record that can be used");
         let alone = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
-        let refused = dispatch_remote(&alone, candidates[..1].to_vec(), &request, &untaken, &CancellationToken::new()).await.unwrap_err();
+        let refused = dispatch_remote(&alone, candidates[..1].to_vec(), &request, &mut unrenewed(), &untaken, &CancellationToken::new()).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::UNUSABLE_REPLY, "the planner is told, so that it does not ask for the same at once");
         let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid).code() };
-        assert!(dispatch_remote(&invalid, candidates, &request, &untaken, &CancellationToken::new()).await.is_err());
+        assert!(dispatch_remote(&invalid, candidates, &request, &mut unrenewed(), &untaken, &CancellationToken::new()).await.is_err());
         assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
         assert!(untaken.totals().iter().all(|(_, count)| *count == 0), "each job had a worker that answered");
     }
@@ -464,7 +482,7 @@ mod tests {
         let untaken = UntakenJobs::default();
         for request in [&erasure, &offload, &erasure] {
             let away = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable).code() };
-            assert!(dispatch_remote(&away, vec![worker.clone()], request, &untaken, &CancellationToken::new()).await.unwrap().is_none());
+            assert!(dispatch_remote(&away, vec![worker.clone()], request, &mut unrenewed(), &untaken, &CancellationToken::new()).await.unwrap().is_none());
         }
         assert_eq!(untaken.totals(), [
             ("compaction", 0), ("artefact", 0), ("sections", 0), ("cold_offload", 1), ("cold_sections", 0), ("cold_erasure", 2),

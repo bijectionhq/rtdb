@@ -2123,6 +2123,34 @@ mod tests {
         assert_eq!(claims[0].ring, Some(stored.sealed.unwrap().seal.ring()));
     }
 
+    /// Unrun.
+    #[tokio::test]
+    async fn a_renewed_job_claims_its_earlier_uploads_again_and_its_later_ones_once() {
+        use crate::{collection_kind::CollectionKind, publication::{claims::{ClaimName, Claimant}, lease::UploadLease}};
+        use rtdb_value::coord::{Version, WriterEpoch};
+
+        let (_, store, _, _) = provider_store().await;
+        let database = uuid::Uuid::from_u128(17);
+        let lease = UploadLease::until(10);
+        let tag = UploadTag::writer_leased(Arc::new(store.clone()), database, WriterEpoch(1), 10).projected_at(Version(3)).under(&lease);
+        let (_, writer) = store.clone().confined_to(LINEAGE).publication(tag);
+        let page = |at: &str| ObjectKey::new(format!("catalog/{}/{at}", database.simple())).unwrap();
+        writer.put_unit(&name(&page("first")), &rtdb_layout::FIXED, Bytes::from_static(b"first")).await.unwrap();
+        assert!(lease.renew(10).await.is_err(), "an end is never repeated or moved back");
+        lease.renew(20).await.unwrap();
+        writer.put_unit(&name(&page("second")), &rtdb_layout::FIXED, Bytes::from_static(b"second")).await.unwrap();
+
+        let prefix = CollectionKind::Claim.of(database).unwrap().into_key();
+        let claims: Vec<_> = store.listing(&prefix).await.unwrap().iter().map(|listed| ClaimName::parse(&listed.key).unwrap()).collect();
+        let ends = |object: ObjectKey| claims.iter().filter(|claim| claim.object == object).map(|claim| match claim.claimant {
+            Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(3), expires } => expires,
+            other => panic!("{other:?}"),
+        }).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ends(page("first")), [10, 20].into());
+        assert_eq!(ends(page("second")), [20].into());
+        assert!(claims.iter().all(|claim| claim.ring == claims[0].ring && claim.ring.is_some()));
+    }
+
     #[tokio::test]
     async fn the_first_admission_installs_a_positive_revision_in_its_own_mount() {
         use crate::retirement::RetirementProbe;

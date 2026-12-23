@@ -119,6 +119,7 @@ impl<O> Claimed<O> {
 }
 
 /// The claimant, keyring and protected object encoded in one immutable record name.
+#[derive(Clone, Debug)]
 pub struct ClaimName {
     pub database: Uuid,
     pub claimant: Claimant,

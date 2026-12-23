@@ -229,10 +229,10 @@ impl std::fmt::Display for StarvedJob {
 impl std::fmt::Display for LateJob {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (what, grows) = stopped(&self.job);
-        write!(formatter, "{what} of table {} was built but not published, because it took longer than the claim on its uploads \
-            allows: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again, which takes as long unless \
-            the node, the worker or the object store is faster by then. Give the node or worker less other work or a faster way to \
-            the object store", self.job.table().schema_and_table(), self.job)
+        write!(formatter, "{what} of table {} was not published, because the claims on its uploads could not be renewed in \
+            time while it ran: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again. Look for an earlier \
+            warning that the claims were not renewed: the builder did not reach the object store, or the writer did not reach the \
+            keepers. A worker of an older version renews none, so there a job of more than 10 minutes always ends like this", self.job.table().schema_and_table(), self.job)
     }
 }
 

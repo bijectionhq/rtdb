@@ -2597,6 +2597,29 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
+    def test_a_renewed_upload_claim_revives_nothing_and_covers_every_object(self):
+        renewal = (
+            "a running job's claims get a later end only from its own epoch, while th"
+            "e former end has its margin and no erase overtook its plan"
+        )
+        held = (
+            "a job's object is held only by a claim of its writer epoch that ends no "
+            "earlier than the end it is published under"
+        )
+        for law, original, replacement in (
+            (renewal, "if self.database.authority()?.epoch.0 != root.epoch { return Err(no_writer()); }", ""),
+            (renewal, "if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(late_job()); }\n        let descent",
+             "let descent"),
+            (renewal, "        self.upload_lease_expires().await\n    }\n\n    /// Reports this database's `Collect`",
+             "        Ok(root.upload_expires + 1)\n    }\n\n    /// Reports this database's `Collect`"),
+            (held, "root.upload_expires <= expires)));", "0 < expires)));"),
+            (held, "if !held { return Ok(false); }", ""),
+            ("an upload retains its original job epoch through re-preparation", "self.files = Err(late_job());", ""),
+            ("a renewed end counts only while the former one has its margin after the claims were confirmed",
+             "if !writer.uploads_held(held.root.upload_expires).await? { return Err(late()); }", ""),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (replacement,))
+
     def test_publish_classifies_the_receipt_before_fresh_admission(self):
         refresh = "self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;"
         for gate in (

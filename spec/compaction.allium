@@ -154,6 +154,9 @@ rule PlanAvailableJob {
     -- A job that is refused for memory leaves its inputs live, and the jobs of its kind and table wait a minute before the next is built.
     -- The node raises rtdb_job_memory_total with the job at each such refusal, so an operator sees why files pile up before writes are refused.
     -- Each job takes the end time of its uploads when it starts, not when its pass was planned, so a job that waited behind long ones has the whole time.
+    -- While a job runs its writer gives a later end every 5 minutes for the claims of all its uploads, and the job counts on that end only once every upload has a claim to it and keeper time still left the former end the commit margin.
+    -- No claim is renewed after its margin is gone, under another writer epoch, or once an erase was committed after the job was planned; the build then stops, and its claims end within one writer upload lease of the last renewal.
+    -- A job is published only where each object that its record adds has a claim of the writer's epoch that ends no earlier than the end the job is held to.
     -- A job whose uploads have less than the commit margin left when the writer would publish it is refused with rtdb.maintenance/job-late, and the jobs of its kind and table wait 15 minutes before the next is built.
     -- The node raises rtdb_job_late_total with the job at each such refusal.
     -- When every worker of the pool is away or unavailable, nothing is built, the next pass plans the job again, and the node counts it by its kind in rtdb_job_untaken_total.

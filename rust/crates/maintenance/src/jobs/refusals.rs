@@ -24,8 +24,8 @@
 //! jobs of its kind and table wait [`STARVED`]. A roll-up has another output once a file joined it, so the table is what
 //! names it. The wait is short, because the memory can be free again soon and an erasure can wait for the rewrite.
 //!
-//! A job that took longer than the claim on its uploads allows would mostly take as long again. The jobs of its kind and
-//! table wait [`LATE`], so that such builds do not fill the node and the store with work that is thrown away.
+//! A job whose upload claims could not be renewed in time lost its work, and would mostly lose it again. The jobs of its
+//! kind and table wait [`LATE`], so that such builds do not fill the node and the store with work that is thrown away.
 //!
 //! A run that the cold form cannot hold accounts for its rows. Only its graduation waits [`RETRY`], and every other job
 //! takes it. It is reported as a refused file is.

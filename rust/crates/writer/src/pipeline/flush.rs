@@ -77,6 +77,22 @@ fn late_job() -> Anomaly {
     Anomaly::from_code(rtdb_maintenance::errors::JOB_LATE, "The claim on the uploads of a derived job ends too soon to publish it")
 }
 
+/// Whether every object of `added` has an upload claim of `root`'s writer epoch that ends no earlier than the end that the job
+/// is held to. A job whose uploads have no end is held by its writer's epoch.
+async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, added: &[rtdb_value::object::ObjectName]) -> Result<bool> {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    if root.upload_expires == 0 || added.is_empty() { return Ok(true); }
+    let claims = CollectionRecords::new(store).claims(database).await?;
+    for name in added {
+        let key = ObjectKey::new(rtdb_value::object::published_object_key(*name)?)?;
+        let held = claims.get(&key).is_some_and(|claims| claims.iter().any(|claim| matches!(
+            claim.claimant, Claimant::WriterEpoch { epoch, expires, .. } if epoch.0 == root.epoch && root.upload_expires <= expires)));
+        if !held { return Ok(false); }
+    }
+    Ok(true)
+}
+
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
@@ -1019,8 +1035,14 @@ impl PublicationBasis {
 
 impl PreparedPublication {
     /// Preparing again may change the catalog basis, never the epoch protecting the uploaded objects.
-    pub(super) fn bind_job(&mut self, root: &JobRoot, checkpoint: CheckpointOwner) -> Result<()> {
+    /// The job's end holds only for objects that have a claim to it, so each object that the record adds is asked for one.
+    pub(super) async fn bind_job(
+        &mut self, root: &JobRoot, checkpoint: CheckpointOwner, store: &UnitStore, database: uuid::Uuid,
+    ) -> Result<()> {
         if self.epoch.epoch.0 != root.epoch { return Err(no_writer()); }
+        if self.files.is_ok() && !claimed_to(store, database, root, &self.record().added_objects()?).await? {
+            self.files = Err(late_job());
+        }
         self.upload_expires = root.upload_expires;
         self.checkpoint = checkpoint;
         Ok(())
@@ -1152,7 +1174,7 @@ impl FlushWriter<'_> {
         self.database.refresh().await?;
         let mut prepared = self.database.flush_read().publication_basis()?
             .prepare(publication, &self.database.buffers).await?;
-        prepared.bind_job(&request.root, CheckpointOwner::Writer)?;
+        prepared.bind_job(&request.root, CheckpointOwner::Writer, &self.database.store, self.database.options.database).await?;
         let decision = match self.publish_derived(prepared).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
             decided => decided?,
@@ -2611,6 +2633,18 @@ impl FlushRead<'_> {
         Ok(self.database.require_live_seat().ok().map(|_| root.with_upload_expires(expires)))
     }
 
+    /// A later end for the claims of a running job's uploads. An end whose margin is gone is not revived. Once an erase was
+    /// committed after the job was `planned` the job is not published, so its claims would only hold up the purge.
+    pub(super) async fn renew_job_uploads(&self, root: &JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
+        if self.database.authority()?.epoch.0 != root.epoch { return Err(no_writer()); }
+        if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(late_job()); }
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        if self.database.ledger_overtaken(descent, planned).await? {
+            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
+        }
+        self.upload_lease_expires().await
+    }
+
     /// Reports this database's `Collect` due item through Pass C's [`crate::due::DueReporter`] via
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
@@ -2944,7 +2978,7 @@ pub(super) mod publication_tests {
         }
 
         async fn request(
-            &self, _: rtdb_domain::names::NodeId, _: &JobRequest, _: &tokio_util::sync::CancellationToken,
+            &self, _: rtdb_domain::names::NodeId, _: &JobRequest, _: &mut rtdb_maintenance::jobs::Renewals<'_>, _: &tokio_util::sync::CancellationToken,
         ) -> Result<JobReply> {
             unreachable!("no remote workers")
         }
@@ -2994,6 +3028,46 @@ pub(super) mod publication_tests {
         let actor = crate::WriterHandle::new(next);
         let error = actor.accept_job(request, JobReply::Built(record)).await.unwrap_err();
         assert_eq!(error.code, no_writer().code);
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_job_is_published_only_under_an_end_that_each_of_its_objects_is_claimed_to() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "base")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let root = writer.flush_read().job_root_leased().await.unwrap().unwrap();
+        let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table())).unwrap();
+        let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+
+        // An end that a builder never confirmed: no claim reaches it.
+        let mut unclaimed = request.clone();
+        unclaimed.root = root.with_upload_expires(root.upload_expires + 1);
+        let refused = writer.flush_writer().accept_job(&unclaimed, JobReply::Built(built.clone())).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_maintenance::errors::JOB_LATE);
+        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(Decision::Applied));
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn the_writer_renews_a_job_until_an_erase_and_never_after_its_end() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "base")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let root = writer.flush_read().job_root_leased().await.unwrap().unwrap();
+        let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().remove(0);
+        assert!(writer.flush_read().renew_job_uploads(&root, &request.ledger).await.unwrap() >= root.upload_expires);
+        let past = writer.flush_read().renew_job_uploads(&root.with_upload_expires(1), &request.ledger).await.unwrap_err();
+        assert_eq!(past.code, rtdb_maintenance::errors::JOB_LATE);
+        writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
+        writer.erasure_work().finish_owed_erasure().await.unwrap();
+        let erased = writer.flush_read().renew_job_uploads(&root, &request.ledger).await.unwrap_err();
+        assert!(erased.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)));
     }
 
     /// Unrun.

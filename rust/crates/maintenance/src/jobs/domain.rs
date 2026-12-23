@@ -34,6 +34,7 @@ use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
+use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
 use tokio_util::sync::CancellationToken;
@@ -73,6 +74,13 @@ pub trait JobWriter: Send + Sync {
 
     /// When the claims end of the uploads of a job that starts now.
     async fn upload_deadline(&self) -> Result<u64>;
+
+    /// A later end for the claims of a running job's uploads, which `root` holds to its present end. Refused where that
+    /// end is too near, where an erase was committed after the job was `planned`, and under another writer epoch.
+    async fn renew_uploads(&self, root: &JobRoot, planned: &LedgerMark) -> Result<u64>;
+
+    /// Whether claims that end at `expires` still leave the margin that a publication needs.
+    async fn uploads_held(&self, expires: u64) -> Result<bool>;
 
     /// The available Home catalog for retirement.
     async fn retirement_owners(&self) -> Result<Vec<super::RetirementOwner>>;
@@ -289,6 +297,8 @@ impl DomainJobs {
         self.observer = observer;
         self
     }
+
+    pub(super) fn monotonic(&self) -> Arc<dyn Monotonic> { Arc::clone(&self.monotonic) }
 
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
@@ -767,14 +777,14 @@ impl DomainJobs {
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
-    fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
+    fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId, uploads: &UploadLease) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
         let tag = rtdb_unit_store::publication::UploadTag::writer_leased(
             Arc::clone(&self.store),
             db_id,
             rtdb_value::coord::WriterEpoch(root.epoch),
             root.upload_expires,
-        ).projected_at(rtdb_value::coord::Version(root.frontier()));
+        ).projected_at(rtdb_value::coord::Version(root.frontier())).under(uploads);
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
@@ -940,7 +950,9 @@ impl DomainJobs {
 
     /// Executes `request` as one publication of its own, recording its objects' names in the publication's
     /// keyring before returning the reply the writer commits.
-    async fn execute_job(&self, db_id: Uuid, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
+    async fn execute_job(
+        &self, db_id: Uuid, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken,
+    ) -> Result<JobReply> {
         let root = request.root;
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobReply::NotOffered); };
         let job = &request.job;
@@ -950,7 +962,7 @@ impl DomainJobs {
         let chain = lineage_chain(self.store.as_ref(), db_id, meta.descent()).await?;
         let erasures = self.chain_erasures(&chain, &request.ledger).await?;
         let erased = Arc::clone(&erasures.value);
-        let publication = self.publication(db_id, root, meta.lineage_id());
+        let publication = self.publication(db_id, root, meta.lineage_id(), uploads);
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
             .make_resident(std::slice::from_ref(job.table())).await?
             .with_lineage_erasures(Arc::clone(&erased));
@@ -1044,10 +1056,14 @@ impl JobBuilder for DomainJobs {
     }
 
     async fn build_reply(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<JobReply> {
+        self.build_under(request, &UploadLease::until(request.root.upload_expires), cancellation).await
+    }
+
+    async fn build_under(&self, request: &JobRequest, uploads: &UploadLease, cancellation: &CancellationToken) -> Result<JobReply> {
         let db_id = Uuid::from_bytes(request.database_id);
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
-        self.execute_job(db_id, request, cancellation).await
+        self.execute_job(db_id, request, uploads, cancellation).await
     }
 }
 

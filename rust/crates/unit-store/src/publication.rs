@@ -7,9 +7,12 @@
 //! superfluous handles.
 
 pub mod claims;
+pub mod lease;
+mod lease_step;
 
 use crate::{keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
 use claims::{ClaimName, Claimant};
+use lease::UploadLease;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -61,6 +64,8 @@ pub struct UploadTag {
     origin: TagOrigin,
     projected: Version,
     expires: u64,
+    /// Gives the end in place of `expires` while a job renews its claims.
+    lease: Option<UploadLease>,
     track: bool,
     claimed: Arc<parking_lot::Mutex<BTreeMap<ObjectKey, ObjectKey>>>,
 }
@@ -73,6 +78,7 @@ impl UploadTag {
             origin,
             projected: Version(0),
             expires: 0,
+            lease: None,
             track: matches!(origin, TagOrigin::Job { .. }),
             claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
         }
@@ -95,6 +101,12 @@ impl UploadTag {
         self
     }
 
+    /// This tag for the uploads of a job whose claims are renewed under `lease` while it runs.
+    pub fn under(mut self, lease: &UploadLease) -> Self {
+        self.lease = Some(lease.clone());
+        self
+    }
+
     /// Returns a child tag sharing the same origin, projection, and lease with a fresh tracked claim set.
     /// Used for bounded upload scopes (census snapshots, flush cuts, checkpoints) that hand off or abandon claims.
     pub fn fresh_tracked(&self) -> Self {
@@ -104,6 +116,7 @@ impl UploadTag {
             origin: self.origin,
             projected: self.projected,
             expires: self.expires,
+            lease: self.lease.clone(),
             track: true,
             claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
         }
@@ -135,7 +148,7 @@ impl UploadTag {
     }
 
     pub fn lease_expires(&self) -> u64 {
-        self.expires
+        self.lease.as_ref().map_or(self.expires, UploadLease::expires)
     }
 
     pub fn database(&self) -> Uuid {
@@ -161,7 +174,11 @@ impl UploadTag {
                 Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires },
             ),
         };
-        let claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
+        let mut claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
+        if let Some(lease) = &self.lease {
+            let until = lease.begin(&self.store, claim.clone());
+            claim = claim.ending(until);
+        }
         let claimed = claim.publish(self.store.as_ref()).await?;
         if self.track {
             self.claimed.lock().insert(claimed.claim_key().clone(), key.clone());

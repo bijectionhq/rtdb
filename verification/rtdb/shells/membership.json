@@ -179,7 +179,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request\\)\\.await"
+        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request, renewals\\)\\.await"
       }
     },
     {

@@ -1528,7 +1528,7 @@ impl WriterHandle {
         let offered = self.monotonic.now();
         loop {
             let mut prepared = self.prefetch_publication(request.clone()).await?;
-            if let Some((root, owner)) = job { prepared.bind_job(root, owner)?; }
+            if let Some((root, owner)) = job { prepared.bind_job(root, owner, self.buffers.object_store(), Uuid::from_bytes(self.database_id)).await?; }
             match self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await {
                 Err(error) => prepare_again(error, self.monotonic.now().saturating_duration_since(offered))?,
                 decided => return decided,
@@ -1549,7 +1549,7 @@ impl WriterHandle {
 
     /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
     pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
-        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+        use rtdb_maintenance::jobs::JobReply;
 
         self.retained_root(None).await?;
         let Some(root) = self.job_root().await? else { return Err(no_writer()); };
@@ -1558,8 +1558,13 @@ impl WriterHandle {
         let mut failure = None;
         for request in jobs.compaction_requests(database, root).await? {
             let done: Result<()> = async {
-                let Some(record) = jobs.build(&request, &cancellation).await? else { return Ok(()) };
-                self.accept_job(request.clone(), JobReply::Built(record)).await.map(drop)
+                let (request, reply) = jobs.build_for(self, &request, &cancellation).await;
+                let reply = match reply {
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(()),
+                    reply => reply?,
+                };
+                if !matches!(reply, JobReply::Built(_)) { return Ok(()); }
+                self.accept_job(request, reply).await.map(drop)
             }.await;
             // The other files are rewritten all the same. The one an erase waits for can be among them.
             if let Err(error) = done {
@@ -1587,6 +1592,15 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
 
     async fn upload_deadline(&self) -> Result<u64> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::UploadDeadline(reply)))).await
+    }
+
+    async fn renew_uploads(&self, root: &rtdb_maintenance::jobs::JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
+        let (root, planned) = (*root, planned.clone());
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RenewUploads { root, planned, reply }))).await
+    }
+
+    async fn uploads_held(&self, expires: u64) -> Result<bool> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::UploadsHeld { expires, reply }))).await
     }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {

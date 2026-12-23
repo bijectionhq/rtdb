@@ -25,7 +25,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "a job matches the selected worker before it writes and gates the decoded reply": "self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?request_job\\(&mut channel, request\\)\\.await;\\s*channel\\.check_live\\(\\)"
+        "a job matches the selected worker before it writes and gates the decoded reply": "self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?request_job\\(&mut channel, request, renewals\\)\\.await;\\s*channel\\.check_live\\(\\)"
       }
     },
     {

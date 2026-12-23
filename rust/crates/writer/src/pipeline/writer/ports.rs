@@ -36,6 +36,8 @@ use crate::publication::StagedPart;
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     UploadDeadline(Reply<u64>),
+    RenewUploads { root: JobRoot, planned: rtdb_fold_core::erasure::LedgerMark, reply: Reply<u64> },
+    UploadsHeld { expires: u64, reply: Reply<bool> },
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
@@ -254,6 +256,14 @@ impl WriterControl {
             }
             Self::UploadDeadline(reply) => {
                 let result = db.flush_read().upload_lease_expires().await;
+                finish(db, status, reply, result);
+            }
+            Self::RenewUploads { root, planned, reply } => {
+                let result = db.flush_read().renew_job_uploads(&root, &planned).await;
+                finish(db, status, reply, result);
+            }
+            Self::UploadsHeld { expires, reply } => {
+                let result = db.flush_read().has_upload_lease_margin(expires).await;
                 finish(db, status, reply, result);
             }
             Self::RetirementOwners(reply) => {
@@ -1452,6 +1462,14 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
 
     async fn upload_deadline(&self) -> Result<u64> {
         rtdb_maintenance::jobs::JobWriter::upload_deadline(*self).await
+    }
+
+    async fn renew_uploads(&self, root: &JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
+        rtdb_maintenance::jobs::JobWriter::renew_uploads(*self, root, planned).await
+    }
+
+    async fn uploads_held(&self, expires: u64) -> Result<bool> {
+        rtdb_maintenance::jobs::JobWriter::uploads_held(*self, expires).await
     }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
