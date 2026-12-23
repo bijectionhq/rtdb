@@ -778,7 +778,6 @@ rust/crates/database/src/serving.rs	feed_router_places	shell	passes the position
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	follower	shell	require_follows decides
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
-rust/crates/database/src/serving.rs	live_feed_hold	shell	passes the witnessed time to named_feed_hold of the linearizable head; open callees: named_feed_hold (database/src/read_capture.rs)
 rust/crates/database/src/serving.rs	lookup_reaction_layout	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	open_reaction_lane	shell	passes the call to the writer
 rust/crates/database/src/serving.rs	pin_feed	shell	passes the pin to the handle
@@ -1514,8 +1513,8 @@ rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wr
 rust/crates/keys/src/bucket/file.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
 rust/crates/keys/src/bucket/file.rs	decrypt	shell	one Record::open call, which decides whether the record is authentic; open callees: open (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/file.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one Record::open call, which decides whether the record is authentic; open callees: bind (keys/src/bucket.rs)
-rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one require_enabled call, which decides whether the key may be used, then one Record::open call, which decides whether the record is authentic; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
 rust/crates/keys/src/bucket/memory.rs	names	shell	copies the names of the map
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in; open callees: destroy_series_in (this file)

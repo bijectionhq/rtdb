@@ -450,6 +450,37 @@ When the check refuses a shell, move its decisions to a proved rule.
 No command adds a budget row.
 Add one by hand only when the function cannot leave its decisions to a proved rule, and say why in its reason.
 
+## How often a reviewed shell row is wrong
+
+A row says that its function decides nothing, and the census then counts the function as covered.
+A wrong row therefore hides an open decision, and the coverage number is only as true as this register.
+The score above does not find such rows: all 17 wrong rows of the reading of 1,983 rows had a score of 8 or less.
+
+One sample measures the rest, drawn on 2026-12-23:
+
+- Population: the 2,249 functions of reviewed rows with score 0 that the reviewer had not read one by one.
+- Draw: 150 functions with the fixed seed 20261223, spread over the crates by their share (largest remainder).
+- Method: each body is read against its reason. A row is wrong if the function chooses something that neither its reason nor a proved callee states.
+- Result: 1 of 150 is wrong. `HostedDatabase::live_feed_hold` picks the lower end of the keeper's time interval as the time at which a hold lapses, and its row said that it passes the time on.
+- Range: 0.7 %, with a 95 % interval from 0.02 % to 3.7 % (Clopper and Pearson). For the population that is about 15 wrong rows, and at most about 82.
+- Borderline: `MemoryDomainKey::encrypt` chooses nothing itself, but its reason left out the open callee that checks whether the key is enabled. Counted as wrong too, the result is 2 of 150: 1.3 %, with an interval from 0.16 % to 4.7 %.
+
+The reviewer who wrote many of the rows also read the sample, so the true rate can be higher than the interval says.
+The interval speaks for the rows with score 0 on that day, and not for rows that came later.
+
+The wrong rows found so far look alike.
+Each has at least one of these marks:
+
+- a fixed answer or argument where the caller expects a judgement (`|_| true`, a constant, `NotApplied`);
+- a default for an absent value (`unwrap_or`, `is_ok_and`);
+- one end of an interval, or an arithmetic step (`lower()`, `checked_sub`);
+- a pick by order, first match or filter;
+- a second effect beside the call, such as a report;
+- a right or a scope that the function names itself.
+
+Read a function with such a mark before you give it a row.
+The marks only say where to look first: they come from the known wrong rows, so they say nothing about a function that has none.
+
 ## Laws that a sealed type replaces
 
 | Prior law of `restorable-floor` | What enforces it now |
