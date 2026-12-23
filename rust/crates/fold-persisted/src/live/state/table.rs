@@ -649,12 +649,11 @@ impl BlockPages<'_> {
                 Err(error) => return Err(error),
             }
         }
-        let base = ByteSum::of(rows.len()).times(std::mem::size_of::<EventRef<'_>>()).plus(4096).get()
-            .ok_or_else(|| invalid("Page row allocation overflow"))?;
-        let bound = self.table.column_types.iter().try_fold(base, |bytes, (name, ty)| {
-            bytes.checked_add(document_type_bytes(name, ty, None)?).ok_or_else(|| invalid("Page schema allocation overflow"))
-        })?;
-        let _scratch = self.memory.reserve(bound)?;
+        let mut bound = ByteSum::of(rows.len()).times(std::mem::size_of::<EventRef<'_>>()).plus(4096);
+        for (name, ty) in self.table.column_types.iter() {
+            bound = bound.plus(document_type_bytes(name, ty, None)?);
+        }
+        let _scratch = self.memory.reserve(bound.get().ok_or_else(|| invalid("Page row allocation overflow"))?)?;
         let events = rows.iter().map(|&row| {
             let (chunk, offset) = self.table.locate_row(row)?;
             let batch = self.table.chunk(chunk)?;
@@ -814,7 +813,7 @@ impl BlockPages<'_> {
             children.push(aligned);
         }
         let tags = if remap {
-            let bytes = ops.len().checked_add(1024).ok_or_else(|| invalid("Page operation allocation overflow"))?;
+            let bytes = ByteSum::of(ops.len()).plus(1024).get().ok_or_else(|| invalid("Page operation allocation overflow"))?;
             scratch.push(self.memory.reserve(bytes)?);
             ops.type_ids().iter().map(|&tag| target_tags[tag as usize]).collect::<Vec<_>>().into()
         } else {
@@ -828,11 +827,11 @@ impl BlockPages<'_> {
 pub(super) fn copy_block_column(
     field: &Field, arrays: &[&dyn Array], positions: &[Option<(usize, usize)>], memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
-    let bound = positions.iter().flatten().try_fold(4096usize, |bytes, &(source, row)| {
-        estimate_event_copy_cell_bytes(field, arrays[source], row)?.checked_mul(4)
-            .and_then(|size| bytes.checked_add(size)).ok_or_else(|| invalid("Page row allocation overflow"))
-    })?;
-    let mut charge = memory.reserve(bound)?;
+    let mut bound = ByteSum::of(4096);
+    for &(source, row) in positions.iter().flatten() {
+        bound = bound.with(ByteSum::of(estimate_event_copy_cell_bytes(field, arrays[source], row)?).times(4));
+    }
+    let mut charge = memory.reserve(bound.get().ok_or_else(|| invalid("Page row allocation overflow"))?)?;
     let built = copy_event_cells(arrays, positions)?;
     let retained = built.get_array_memory_size();
     let grant = Arc::get_mut(&mut charge).expect("block column owns its reservation");

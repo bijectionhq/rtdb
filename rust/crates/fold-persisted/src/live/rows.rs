@@ -65,7 +65,8 @@ impl IndexBatch {
     }
     /// The bytes `from_funded` charges for the decoded headers of a batch of `rows` events.
     pub fn header_bytes(rows: usize) -> Result<usize> {
-        rows.checked_mul(std::mem::size_of::<EventHeader>()).ok_or_else(|| invalid("Event headers exceed addressable memory"))
+        ByteSum::of(std::mem::size_of::<EventHeader>()).times(rows).get()
+            .ok_or_else(|| invalid("Event headers exceed addressable memory"))
     }
     /// As `from_funded`, with the headers charged to a reservation the caller already holds for `header_bytes`.
     pub fn from_funded_with_headers(funded: FundedBatch, header_reservation: Arc<MemoryReservation>) -> Result<Arc<Self>> {
@@ -221,16 +222,17 @@ impl IndexBatch {
         row_column_types(documents)
     }
     fn build_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, mode: EventBuild, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let mut schema_bytes = 4096usize;
+        let overflow = || invalid("Put schema allocation size overflow");
+        let mut schema_bytes = ByteSum::of(4096);
         for (name, ty) in declared {
-            schema_bytes = schema_bytes.checked_add(name.len()).and_then(|bytes| bytes.checked_add(ty.retained_bytes().ok()?)).ok_or_else(|| invalid("Put schema allocation size overflow"))?;
+            schema_bytes = schema_bytes.plus(name.len()).plus(ty.retained_bytes().map_err(|_| overflow())?);
         }
         for event in events {
             if let StoredOperation::Put(document) = &event.operation {
-                schema_bytes = schema_bytes.checked_add(Value::document_retained_bytes(document)?).ok_or_else(|| invalid("Put schema allocation size overflow"))?;
+                schema_bytes = schema_bytes.plus(Value::document_retained_bytes(document)?);
             }
         }
-        let _schema_scratch = budget.reserve(schema_bytes.checked_mul(4).ok_or_else(|| invalid("Put schema allocation size overflow"))?)?;
+        let _schema_scratch = budget.reserve(schema_bytes.times(4).get().ok_or_else(overflow)?)?;
         let captured = matches!(mode, EventBuild::CopyCaptured);
         let rows = if captured { None } else { Self::inferred_event_put_types(events) };
         let has_put = captured || rows.is_some() || !declared.is_empty();
@@ -263,8 +265,7 @@ impl IndexBatch {
             let mut typed = None;
             for (row, header) in std::iter::once(first).chain(puts) {
                 let offset = operations.value_offset(row);
-                let bound = estimate_read_value_bytes(field, array, offset).ok()?
-                    .checked_mul(3)?.checked_add(1024)?;
+                let bound = ByteSum::of(estimate_read_value_bytes(field, array, offset).ok()?).times(3).plus(1024).get()?;
                 if bound > charge.bytes() { charge.grow_to(bound).ok()?; }
                 let typed = *typed.get_or_insert_with(|| self.put_field_types.get(index)
                     .and_then(|logical| to_field(field.name(), logical).ok())
@@ -343,7 +344,8 @@ impl IndexBatch {
                 return None;
             }
         }
-        let reserved_input = run.iter().try_fold(0usize, |bytes, batch| bytes.checked_add(batch.arrow().get_array_memory_size()))?;
+        let reserved_input = run.iter()
+            .fold(ByteSum::of(0), |bytes, batch| bytes.plus(batch.arrow().get_array_memory_size())).get()?;
         if reserved_input > MAX_PACKED_BYTES { return None; }
         let mut packed = Self::concat_rows_of(run.iter().copied(), budget).ok()?;
         Arc::get_mut(&mut packed)?.packing_level = first.packing_level.checked_add(1)?;

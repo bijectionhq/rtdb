@@ -351,7 +351,7 @@ impl StagedWrite {
                             updated_ids.push(updated);
                         }
                         let iid_slice = (iid_start, slab.bytes.len() - iid_start);
-                        let id_slices = slab.push_binaries(&updated_ids)?;
+                        let id_slices = slab.push_binaries(updated_ids.iter().map(Vec::as_slice))?;
                         let basis_plan = if *basis_ty == LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) {
                             BasisPlan::Slab(slab.push_binary_uniform(row_count, basis_bytes)?)
                         } else {
@@ -651,31 +651,15 @@ impl RebindSlab {
     }
 
     fn push_binary_uniform(&mut self, count: usize, value: &[u8]) -> Result<BinarySlices> {
-        let step = i32::try_from(value.len()).map_err(|_| invalid("Patched binary cell exceeds i32 length"))?;
-        self.align8();
-        let off_start = self.bytes.len();
-        let mut cursor = 0i32;
-        self.bytes.extend_from_slice(&cursor.to_ne_bytes());
-        for _ in 0..count {
-            cursor = cursor.checked_add(step).ok_or_else(|| invalid("Patched binary column exceeds i32 offsets"))?;
-            self.bytes.extend_from_slice(&cursor.to_ne_bytes());
-        }
-        let off_len = self.bytes.len() - off_start;
-        self.align8();
-        let val_start = self.bytes.len();
-        for _ in 0..count {
-            self.bytes.extend_from_slice(value);
-        }
-        let val_len = self.bytes.len() - val_start;
-        Ok(((off_start, off_len), (val_start, val_len)))
+        self.push_binaries(std::iter::repeat_n(value, count))
     }
 
-    fn push_binaries(&mut self, values: &[Vec<u8>]) -> Result<BinarySlices> {
+    fn push_binaries<'v>(&mut self, values: impl Iterator<Item = &'v [u8]> + Clone) -> Result<BinarySlices> {
         self.align8();
         let off_start = self.bytes.len();
         let mut cursor = 0i32;
         self.bytes.extend_from_slice(&cursor.to_ne_bytes());
-        for value in values {
+        for value in values.clone() {
             let step = i32::try_from(value.len()).map_err(|_| invalid("Patched binary cell exceeds i32 length"))?;
             cursor = cursor.checked_add(step).ok_or_else(|| invalid("Patched binary column exceeds i32 offsets"))?;
             self.bytes.extend_from_slice(&cursor.to_ne_bytes());
