@@ -1529,7 +1529,7 @@ class ProtocolsShellTests(ShellCase):
     def test_hosted_cursor_pin_requires_write_and_warns_during_idle_delivery(self):
         for law, original, replacement in (
             ("a cursor pin open requires the same write right as a named hold",
-             "self.admit_whole(&admitted, &open.database, Right::Write)?;", "self.admit_whole(&admitted, &open.database, Right::Read)?;"),
+             "self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;", "self.admit_needs(&admitted, &open.database, read_needs(false))?;"),
             ("a cursor pin open requires the same write right as a named hold",
              "let open = DecodedChangesOpen::try_from(open)?;",
              "let open = DecodedChangesOpen::try_from(&proto::ChangesOpen::default())?;"),

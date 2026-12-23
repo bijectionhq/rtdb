@@ -41,14 +41,24 @@ pub(super) enum Grant {
     Erase,
 }
 
+/// What a writer is asked for. The node that holds the database decides what that wakes.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum WriterPurpose {
+    Serving,
+    /// Wakes a suspended database, for its erasure alone.
+    Erasure,
+    /// Asks the seated writer for what it has not yet made durable, and wakes nothing.
+    Speculative,
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct Needs {
     pub(super) grant: Grant,
     /// The answer tells of the whole database, so a caller that sees only some labels gets none.
     pub(super) whole: bool,
-    /// The call wakes a suspended database at once.
-    pub(super) wakes: bool,
+    pub(super) opens: WriterPurpose,
 }
 
 /// What the first check of a data call answers. It knows only the request and the caller.
@@ -85,16 +95,16 @@ pub(super) open spec fn wire(call: WriterVerb) -> Verb {
 pub(super) open spec fn asked(call: WriterVerb) -> Needs {
     match call {
         WriterVerb::Place { binds_unit } =>
-            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, wakes: false },
+            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
         WriterVerb::AdmitPublicationPart | WriterVerb::Publish | WriterVerb::PublishPages | WriterVerb::Abandon
         | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
-            Needs { grant: Grant::Write, whole: false, wakes: false },
+            Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
         WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
-            Needs { grant: Grant::Write, whole: true, wakes: false },
-        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, wakes: false },
-        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, wakes: !at_epoch },
+            Needs { grant: Grant::Write, whole: true, opens: WriterPurpose::Serving },
+        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, opens: WriterPurpose::Serving },
+        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },
         WriterVerb::Submit { writes } =>
-            Needs { grant: if writes { Grant::Write } else { Grant::Erase }, whole: false, wakes: false },
+            Needs { grant: if writes { Grant::Write } else { Grant::Erase }, whole: false, opens: WriterPurpose::Serving },
     }
 }
 
@@ -124,20 +134,48 @@ pub(super) fn verb_of(call: WriterVerb) -> Verb {
 pub(super) fn needs(call: WriterVerb) -> Needs {
     match call {
         WriterVerb::Place { binds_unit } =>
-            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, wakes: false },
+            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
         WriterVerb::AdmitPublicationPart | WriterVerb::Publish | WriterVerb::PublishPages | WriterVerb::Abandon
         | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
-            Needs { grant: Grant::Write, whole: false, wakes: false },
+            Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
         // The pin register lists what every reader of the database holds.
         WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
-            Needs { grant: Grant::Write, whole: true, wakes: false },
-        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, wakes: false },
+            Needs { grant: Grant::Write, whole: true, opens: WriterPurpose::Serving },
+        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, opens: WriterPurpose::Serving },
         // Under the authority of the database, the status wakes a suspended one for its erasure. A writer epoch asks the
         // writer that serves.
-        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, wakes: !at_epoch },
+        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },
         // A session opens under one right. Each submit is then checked for all the rights that it asks.
         WriterVerb::Submit { writes } =>
-            Needs { grant: if writes { Grant::Write } else { Grant::Erase }, whole: false, wakes: false },
+            Needs { grant: if writes { Grant::Write } else { Grant::Erase }, whole: false, opens: WriterPurpose::Serving },
+    }
+}
+
+/// What a read asks for when only the writer of its database can answer it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.grant is Read,
+        !out.whole,
+        out.opens is Speculative == speculative,
+        !(out.opens is Erasure),
+))]
+pub(super) fn read_needs(speculative: bool) -> Needs {
+    Needs { grant: Grant::Read, whole: false, opens: if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving } }
+}
+
+/// What a call asks for again after its writer refused it. `suspended` says that the refusal is a suspension.
+///
+/// A suspension never blocks the right to erasure. A submit session whose first submit only erases therefore wakes the
+/// database for erasure. Its writer admits each later submit by its own kind, so a later write is still refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == (suspended && !at_epoch && needs.grant is Erase && needs.opens is Serving),
+        out matches Some(purpose) ==> purpose is Erasure,
+))]
+pub(super) fn reopens(needs: Needs, suspended: bool, at_epoch: bool) -> Option<WriterPurpose> {
+    match (needs.grant, needs.opens) {
+        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),
+        _ => None,
     }
 }
 

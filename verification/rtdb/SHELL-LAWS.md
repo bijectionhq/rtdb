@@ -81,7 +81,7 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 
 | Prior law of `authz-erasure`, `staged-publication` and `suspension` | What enforces it now |
 | --- | --- |
-| The right and the seat that a call opens its writer with | `Call::bind` is private, and `Call::bind_writer` takes a `WriterVerb`, so no caller can name a right. Verus `writer_access` proves which right and seat each verb needs. `suspension` still binds that the epoch of an EraseStatus request reaches `WriterVerb::EraseStatus`. |
+| The right and the seat that a call opens its writer with | `Call::bind` is private, and `Call::bind_writer` takes a `WriterVerb`, so no caller can name a right. Verus `writer_access` proves which right and seat each verb needs. A submit session and a read at the writer open through the same function, and only `reopens` answers a second ask. `suspension` still binds that the epoch of an EraseStatus request reaches `WriterVerb::EraseStatus`, and that `reopens` is given the real refusal and epoch. |
 | The lock call in `the read handoff still checks its custody delivery grant` (`scoped-delivery`) and in `a read publishes its delivery view only for a page that passed its checked read` (`suspension`) | Both laws are unchanged. Their text names the call that recovers a poisoned lock, because production no longer unwraps it. |
 
 | Prior law of `resumable-tokens`, `pending-dues-scope`, `owner-page-routing` and `authz-copy-publication` | What enforces it now |

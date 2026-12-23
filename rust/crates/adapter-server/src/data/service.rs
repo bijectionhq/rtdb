@@ -24,7 +24,7 @@ mod unary;
 mod index_step;
 mod directory;
 use index_step::{Asked, Named, Served, serve};
-use super::writer_step::{Entry, Grant, WriterVerb, enter, needs};
+use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryBudget, UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 mod family_subjects;
 use family::FamilyRelay;
@@ -85,7 +85,7 @@ use tonic_prost::ProstCodec;
 #[cfg(test)]
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target, writer_right};
+use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
@@ -1094,9 +1094,10 @@ impl DataService {
         authorize(admitted, name, needed, self.ingress().map(|ingress| ingress.pool()))
     }
 
-    fn admit_whole(&self, admitted: &Admitted, name: &str, needed: Right) -> Result<(), Status> {
-        self.admit(admitted, name, needed)?;
-        if !admitted.principal().is_capability() {
+    /// Admits a call that opens the writer of the database named `name`, for what the call needs.
+    fn admit_needs(&self, admitted: &Admitted, name: &str, needs: Needs) -> Result<(), Status> {
+        self.admit(admitted, name, right_of(needs.grant))?;
+        if needs.whole && !admitted.principal().is_capability() {
             rtdb_auth::require_unrestricted_read(&admitted.principal().reader_scope(name)).map_err(pre)?;
         }
         Ok(())
@@ -1190,27 +1191,39 @@ impl DataService {
         Ok(Placed::Here(call, held))
     }
 
-    /// Where a writer call runs: through pool ingress, on the writer's node (this one, or relayed), woken as `call` needs;
-    /// otherwise on this node's catalog attachment.
+    /// The catalog attachment on which the writer of `name` applies: on the writer's node through pool ingress (this one,
+    /// or relayed), woken as `needs` says; otherwise on this node.
+    async fn open_writer(
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, needs: Needs,
+    ) -> Result<Placed<Arc<dyn ServingAttachment>>, Status> {
+        self.admit_needs(admitted, name, needs)?;
+        let (database, held) = match self.ingress() {
+            Some(ingress) => {
+                let mut target = ingress.writer(name, admitted.principal(), admitted.origin(), needs.opens).await;
+                let again = target.as_ref().err().and_then(|error| reopens(
+                    needs, error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),
+                ));
+                if let Some(purpose) = again {
+                    target = ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await;
+                }
+                match target.map_err(pre)? {
+                    WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
+                    WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
+                }
+            }
+            None => self.attachment(admitted, name, None)?,
+        };
+        Ok(Placed::Here(database, held))
+    }
+
+    /// Where a writer call runs, opened as `call` needs.
     async fn writer(
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, call: WriterVerb,
     ) -> Result<Placed<WriteCall>, Status> {
-        let needs = needs(call);
-        if needs.whole {
-            self.admit_whole(admitted, name, writer_right(call))?;
-        } else {
-            self.admit(admitted, name, writer_right(call))?;
-        }
-        let purpose = if needs.wakes { WriterPurpose::Erasure } else { WriterPurpose::Serving };
-        let (database, held) = match self.ingress() {
-            Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await.map_err(pre)? {
-                WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
-                WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
-            },
-            None => self.attachment(admitted, name, None)?,
-        };
-        let call = self.unbound(admitted, writer_epoch).bind_writer(database, call).map_err(pre)?;
-        Ok(Placed::Here(call, held))
+        Ok(match self.open_writer(admitted, name, writer_epoch, needs(call)).await? {
+            Placed::Here(database, held) => Placed::Here(self.unbound(admitted, writer_epoch).bind_writer(database, call).map_err(pre)?, held),
+            Placed::Peer(peer) => Placed::Peer(peer),
+        })
     }
 
     /// The directory backend bound to the call's principal and writer epoch.
@@ -1308,8 +1321,7 @@ impl DataService {
         let writer_only = speculative || request.describes || request.records_all_place_series();
         let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
         let (reading, held) = if writer_only {
-            let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
-            match self.at_writer_for(&admitted, &request.name, request.writer_epoch, purpose).await? {
+            match self.at_writer_for(&admitted, &request.name, request.writer_epoch, speculative).await? {
                 Placed::Here(reading, held) => (reading, held),
                 Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
             }
@@ -1728,22 +1740,17 @@ impl DataService {
     /// credentials must grant Read on the database: a feed's opener authorises only that, and is bound under no writer
     /// epoch; a read is bound under its own. The call holds its database while open. No replica serves it.
     async fn at_writer(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
-        self.at_writer_for(admitted, name, writer_epoch, WriterPurpose::Serving).await
+        self.at_writer_for(admitted, name, writer_epoch, false).await
     }
 
     async fn at_writer_for(
-        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, purpose: WriterPurpose,
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, speculative: bool,
     ) -> Result<Placed<ReadCall>, Status> {
-        self.admit(admitted, name, Right::Read)?;
-        let (database, held) = match self.ingress() {
-            Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await.map_err(pre)? {
-                WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
-                WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
-            },
-            None => self.attachment(admitted, name, None)?,
-        };
-        let call = self.unbound(admitted, writer_epoch).bind_read(Reading::Catalog(database)).map_err(pre)?;
-        Ok(Placed::Here(call, held))
+        Ok(match self.open_writer(admitted, name, writer_epoch, read_needs(speculative)).await? {
+            Placed::Here(database, held) =>
+                Placed::Here(self.unbound(admitted, writer_epoch).bind_read(Reading::Catalog(database)).map_err(pre)?, held),
+            Placed::Peer(peer) => Placed::Peer(peer),
+        })
     }
 
     /// The change feed's call is live and the catalog still attaches its database. The opener's own credentials are not
@@ -1786,7 +1793,7 @@ impl DataService {
         crate::protocol::change_feed::require_feed_visibility(&admitted.principal().reader_scope(&open.database))
             .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
         if open.owner_scope.is_none() && open.cursor_pin_id.is_some() {
-            self.admit_whole(&admitted, &open.database, Right::Write)?;
+            self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let open = DecodedChangesOpen::try_from(open)?;
@@ -2109,30 +2116,10 @@ impl DataService {
         for right in rights.iter() {
             self.admit(&admitted, &name, right)?;
         }
-        let (database, held) = match self.ingress() {
-            Some(ingress) => {
-                let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {
-                    // A parked suspended database refuses a Serving wake. A submit session under the database's own
-                    // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
-                    // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
-                    // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
-                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
-                        if needs(opens).grant == Grant::Erase {
-                            ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await
-                        } else {
-                            Err(error)
-                        }
-                    }
-                    target => target,
-                };
-                match target.map_err(pre)? {
-                    WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold))?,
-                    WriterTarget::Peer(peer) => return Ok(self.relay_submit(admitted, peer, metadata, first, requests, deadline).await),
-                }
-            }
-            None => self.attachment(&admitted, &name, None)?,
+        let (mut call, held) = match self.writer(&admitted, &name, writer_epoch, opens).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => return Ok(self.relay_submit(admitted, peer, metadata, first, requests, deadline).await),
         };
-        let mut call = self.unbound(&admitted, writer_epoch).bind_writer(database, opens).map_err(pre)?;
         let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?.map_err(pre)?);

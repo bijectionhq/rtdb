@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::table::is_mutating;
-use crate::writer_step::{enter, needs, verb_of, WriterVerb};
+use crate::writer_step::{enter, needs, read_needs, reopens, verb_of, WriterVerb};
 
 verus! {
 
@@ -18,10 +18,35 @@ pub fn a_reader_only_places(call: WriterVerb) {
     assert(out.grant is Read ==> call is Place);
 }
 
-/// Only the status of an erasure that names no writer epoch wakes a suspended database.
+/// Only the status of an erasure that names no writer epoch wakes a suspended database at once.
 pub fn only_an_erasure_wakes(call: WriterVerb) {
     let out = needs(call);
-    assert(out.wakes ==> call == (WriterVerb::EraseStatus { at_epoch: false }) && out.grant is Erase);
+    assert(out.opens is Erasure ==> call == (WriterVerb::EraseStatus { at_epoch: false }) && out.grant is Erase);
+}
+
+/// A refused call wakes a suspended database only for a submit session that begins with an erasure under the database's
+/// own authority. A session that begins with a write wakes nothing.
+pub fn a_refusal_wakes_only_for_an_erasing_session(call: WriterVerb, suspended: bool, at_epoch: bool)
+    requires call matches WriterVerb::EraseStatus { at_epoch: named } ==> named == at_epoch,
+{
+    let first = needs(call);
+    let out = reopens(first, suspended, at_epoch);
+    assert(out is Some == (suspended && !at_epoch && call == (WriterVerb::Submit { writes: false })));
+}
+
+/// A read asks its writer once, reads only, and wakes no suspended database.
+pub fn a_read_never_wakes_for_erasure(speculative: bool, suspended: bool, at_epoch: bool) {
+    let asked = read_needs(speculative);
+    let out = reopens(asked, suspended, at_epoch);
+    assert(asked.grant is Read && !(asked.opens is Erasure));
+    assert(out is None);
+}
+
+/// Only a speculative read asks a writer for what is not yet durable.
+pub fn no_writer_verb_opens_speculatively(call: WriterVerb) {
+    let out = needs(call);
+    let read = read_needs(false);
+    assert(!(out.opens is Speculative) && !(read.opens is Speculative));
 }
 
 /// A caller that sees only some labels neither moves the writer nor reads or changes the holds of others.

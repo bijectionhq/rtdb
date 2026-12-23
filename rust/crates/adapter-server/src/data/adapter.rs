@@ -26,6 +26,7 @@ use crate::protocol::pages::{
     typed_read_page,
 };
 use super::writer_step::{Grant, WriterVerb, needs};
+pub use super::writer_step::WriterPurpose;
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
@@ -68,13 +69,6 @@ use authority_step::{Guard, Held, describes, guard, part_guards, reads_every_pla
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
 pub(super) use publication::{PublicationTarget, target as publication_target};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WriterPurpose {
-    Serving,
-    Erasure,
-    Speculative,
-}
 
 /// A pool member's ingress: the replica of a database another node may write, for a bounded read, and the writer's
 /// node for a writer call, a change feed and a linearizable read.
@@ -264,8 +258,8 @@ impl Pause {
 }
 
 /// The right that `call` opens its database with.
-pub(super) fn writer_right(call: WriterVerb) -> Right {
-    match needs(call).grant {
+pub(super) fn right_of(grant: Grant) -> Right {
+    match grant {
         Grant::Read => Right::Read,
         Grant::Write => Right::Write,
         Grant::HandoffWriter => Right::HandoffWriter,
@@ -305,7 +299,7 @@ impl Call<()> {
 
     /// A writer call, under the right that `call` needs.
     pub(super) fn bind_writer(self, database: Arc<dyn ServingAttachment>, call: WriterVerb) -> rtdb_value::error::Result<WriteCall> {
-        self.bind(database, writer_right(call))
+        self.bind(database, right_of(needs(call).grant))
     }
 
     fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {

@@ -2413,9 +2413,9 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
     def test_a_suspended_submit_decides_on_the_suspended_kind(self):
-        decision = "Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
+        decision = "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),"
         self.check_rejected_replacements(
-            "suspension", "a suspended submit exchange wakes for erasure only on an erase-only first submit", decision,
+            "suspension", "a writer is asked again only as the verified step answers for its refusal", decision,
             (decision.replace("ConflictKind::Suspended", "ConflictKind::HeadMoved"),),
         )
 
@@ -2630,8 +2630,8 @@ class WriterShellTests(ShellCase):
             ("Data binds to the ordered writer without reading the speculative snapshot",
              "let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;",
              "let epoch = self.snapshot.borrow().as_ref().filter(|snapshot| snapshot.decision.is_live()).ok_or_else(no_writer)?.seat.epoch.0;"),
-            (route, "let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
-             "let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Speculative).await {"),
+            (route, "match self.writer(&admitted, &name, writer_epoch, opens).await? {",
+             "match self.at_writer_for(&admitted, &name, writer_epoch, true).await? {"),
             (route, "let replies = self.submit_session(request).await.map_err(unappended_write_status)?.map_err(unsettled_write_status)?;",
              "let replies = self.submit_session(request).await??;"),
             ("fresh epochs require the serving pipeline predecessor",
@@ -3548,24 +3548,15 @@ class WriterShellTests(ShellCase):
     def test_a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_first_submit(self):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
-            # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("if needs(opens).grant == Grant::Erase {",
-             "if true {"),
-            # or every submit session wakes for erasure from the start;
-            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
-             "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
+            # A write submit wakes a suspended database: every session opens as one that only erases;
+            ("match self.writer(&admitted, &name, writer_epoch, opens).await? {",
+             "match self.writer(&admitted, &name, writer_epoch, WriterVerb::Submit { writes: false }).await? {"),
             # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
             # does not.
             ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
              "verb: WriterVerb::EraseStatus { at_epoch: false },"),
             ("verb: WriterVerb::EraseStatus { at_epoch: body.writer_epoch.is_some() },",
              "verb: WriterVerb::EraseStatus { at_epoch: true },"),
-            # The defect: the refusal stands even for an erase-only submit.
-            ("ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await\n                        } else {",
-             "Err(error)\n                        } else {"),
-            # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
-            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() =>",
-             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) =>"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
@@ -3574,12 +3565,23 @@ class WriterShellTests(ShellCase):
              "let forwarded = async_stream::stream! {\n            let _ = first;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        law = "a writer is asked again only as the verified step answers for its refusal"
+        for original, replacement in (
+            # Any refusal, or a call at a writer epoch, wakes for erasure;
+            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),",
+             "true, writer_epoch.is_some(),"),
+            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), writer_epoch.is_some(),",
+             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)), false,"),
+            # or the refusal stands even for an erase-only submit.
+            ("target = ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await;", "let _ = purpose;"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
         law = "the wake and the writer classify erasure from the same decoded first frame"
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("if needs(opens).grant == Grant::Erase {",
-             "if needs(opens).grant == Grant::Erase && !first.mutations.is_empty() {"),
+            ("let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) };",
+             "let opens = WriterVerb::Submit { writes: rights.contains(Right::Write) || first.mutations.is_empty() };"),
             # or reads the frame some other way than the writer's lowering.
             ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;",
              "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?;"),

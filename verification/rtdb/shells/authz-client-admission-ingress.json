@@ -16,7 +16,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "Data decodes the first tag before routing": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes\\)\\?;.*?let \\(database, held\\).*?ingress\\.writer\\("
+        "Data decodes the first tag before routing": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let first_decoded = DecodedSubmit::decode\\(&first, first_wire_bytes\\)\\?;.*?match self\\.writer\\(&admitted, &name, writer_epoch, opens\\)\\.await\\?"
       }
     },
     {
