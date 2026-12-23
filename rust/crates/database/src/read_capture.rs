@@ -486,6 +486,7 @@ pub(crate) fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
     Anomaly::from_code(crate::errors::SNAPSHOT_BEFORE_FLOOR, "The snapshot is before a transaction that this session must see")
         .with_context("position", asked.position().into())
         .with_context("floor", floor.position().into())
+        .with_remedy(rtdb_value::error::Remedy::CutBeforeFloor { floor: floor.position() })
 }
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {

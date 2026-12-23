@@ -8,6 +8,8 @@ pub use code::Code;
 mod diagnostics;
 pub use diagnostics::Diagnostics;
 mod kind;
+mod remedy;
+pub use remedy::{Remedy, Repeat};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
     LimitKind, NotFoundKind, Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion,

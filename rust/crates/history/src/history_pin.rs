@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pin_charge;
 use rtdb_value::budget::count_admits_one;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 ///
@@ -37,7 +37,6 @@ pub const MAX_CLOSED_PINS: usize = 4096;
 
 const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::PinConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
-const EARLIEST_UNTIL: &str = "pin-earliest-until";
 pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The register class a pin is counted in (R45). The holder declares it on the request and the register records it with
@@ -536,7 +535,7 @@ pub fn check_window(pin: HistoryPinState, witnessed: Option<Timestamp>) -> Resul
     if !early && pin.expires.0.saturating_sub(pin.time.0) <= most { return Ok(()); }
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
         .with_context("latest-until", pin.time.0.saturating_add(most).into());
-    Err(if early { refusal.with_context(EARLIEST_UNTIL, earliest_end(pin.time, witnessed)) } else { refusal })
+    Err(if early { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
@@ -717,16 +716,19 @@ fn admit_new_pin(
 /// The refusal of a pin that the witness has passed, or whose end `expires` another witness has. It names the earliest end that
 /// is admitted now.
 pub fn expiry_refusal(expires: Timestamp, witnessed: Option<Timestamp>) -> Anomaly {
-    Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held").with_context(EARLIEST_UNTIL, earliest_end(expires, witnessed))
+    Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held").with_remedy(later_end(expires, witnessed))
 }
 
-fn earliest_end(refused: Timestamp, witnessed: Option<Timestamp>) -> serde_json::Value {
-    pin_charge::earliest_end(refused.0, witnessed.map(|lo| lo.0)).into()
+fn later_end(refused: Timestamp, witnessed: Option<Timestamp>) -> Remedy {
+    Remedy::PinEndTooEarly { earliest: Timestamp(pin_charge::earliest_end(refused.0, witnessed.map(|lo| lo.0))) }
 }
 
 /// The earliest end that the refusal of a pin says would be admitted, if it refused the pin for ending too early.
 pub fn earliest_until(refusal: &Anomaly) -> Option<Timestamp> {
-    refusal.context.get(EARLIEST_UNTIL)?.as_i64().map(Timestamp)
+    match refusal.remedy()? {
+        Remedy::PinEndTooEarly { earliest } => Some(earliest),
+        _ => None,
+    }
 }
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.

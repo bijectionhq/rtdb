@@ -343,6 +343,42 @@ enum PublicationMovedCause {
   PUBLICATION_MOVED_CAUSE_LEASE = 4;
 }
 
+// How the caller cures a refusal. rtdb.data.v1.Refusal.Remedy has the same form.
+message Remedy {
+  enum Repeat {
+    REPEAT_UNSPECIFIED = 0;
+    // The same request can succeed later, and to send it again does no harm.
+    REPEAT_AS_IT_IS = 1;
+    // The same request is refused each time. Change what the cause names.
+    REPEAT_WITH_OTHER_VALUES = 2;
+  }
+  enum Cause {
+    CAUSE_UNSPECIFIED = 0;
+    // Ask for an end after earliest_until_micros.
+    CAUSE_PIN_END_TOO_EARLY = 1;
+    // The hold was settled before its repeat. The next repeat places a new one.
+    CAUSE_PIN_SETTLED = 2;
+    // Start the walk again, without the token.
+    CAUSE_PAGE_TOKEN_EXPIRED = 3;
+    // Wait until the head reaches the position, or name one that is not above
+    // greatest_position.
+    CAUSE_CUT_PAST_HEAD = 4;
+    // Name a cut that is not above greatest_position, under a new retry key.
+    CAUSE_RESTORE_PAST_HEAD = 5;
+    // Read at least_position or after it.
+    CAUSE_CUT_BEFORE_FLOOR = 6;
+  }
+  // Set in every remedy, so a client that does not know the cause can act too.
+  Repeat repeat = 1;
+  Cause cause = 2;
+  // No until before this one is admitted any more. Time goes on, so ask for
+  // one that is later than this by more than a call can take.
+  optional sint64 earliest_until_micros = 3;
+  // Absent where the caller may not learn the head.
+  optional uint64 greatest_position = 4;
+  optional uint64 least_position = 5;
+}
+
 // Serialized in gRPC `rtdb-error-bin` metadata and native ABI error bytes. No SQLSTATE.
 // The kind is the refusal reason and supplies the default retry classification.
 // Use ErrorDiagnostics.effect to resolve whether a keyed request may have applied.
@@ -376,4 +412,6 @@ message Error {
   optional PublicationMovedCause publication_moved_cause = 16;
   StagingRelease staging_release = 17;
   optional uint64 receipt_position = 18;
+  // Absent if no repeat cures the refusal, or if the node does not know one.
+  Remedy remedy = 19;
 }

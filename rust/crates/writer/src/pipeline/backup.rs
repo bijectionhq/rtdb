@@ -11,7 +11,7 @@ use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_reclaim::history::admits_hold;
 use rtdb_value::{
     coord::Cut as Basis,
-    error::{Anomaly, IncorrectKind, Kind, Result},
+    error::{Anomaly, IncorrectKind, Kind, Remedy, Result},
     timestamp::Timestamp,
 };
 
@@ -55,7 +55,7 @@ impl Forks<'_> {
         let newest = head.ordering_position().max(head.cut().basis.position());
         if original_at.is_some() && after.0 > newest {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The cursor acknowledgement exceeds the admitted head"));
+                "The cursor acknowledgement exceeds the admitted head").with_remedy(Remedy::CutPastHead { greatest: None }));
         }
         if let (Some(enrollment), Some(pin)) = (original_at, existing)
             && pin.covers_acknowledgement(after)
@@ -272,7 +272,7 @@ impl Forks<'_> {
                     if next.pin(name).is_none() {
                         let witnessed = next.index().witnessed_lo();
                         return Err(if held.holds(witnessed) {
-                            Anomaly::from_code(PIN_EXPIRY, "The hold is settled, so its repeat keeps nothing")
+                            Anomaly::from_code(PIN_EXPIRY, "The hold is settled, so its repeat keeps nothing").with_remedy(Remedy::PinSettled)
                         } else {
                             expiry_refusal(held.expires, witnessed)
                         });

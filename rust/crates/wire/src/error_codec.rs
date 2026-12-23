@@ -6,12 +6,12 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+    Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, Remedy as NativeRemedy, Repeat as NativeRepeat, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
-    OverloadDimension as WireOverload, ReservationStockExhausted, StagingRelease,
+    OverloadDimension as WireOverload, Remedy as WireRemedy, ReservationStockExhausted, StagingRelease, remedy,
     reservation_stock_exhausted::Stock as WireReservationStock,
     Moved as WireMoved, PublicationMovedCause as WirePublicationMoveCause, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
@@ -346,6 +346,39 @@ fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<Reservat
     Some(ReservationStockExhaustion { stock })
 }
 
+fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
+    let (cause, earliest, greatest, least) = match remedy {
+        NativeRemedy::PinEndTooEarly { earliest } => (remedy::Cause::PinEndTooEarly, Some(earliest.0), None, None),
+        NativeRemedy::PinSettled => (remedy::Cause::PinSettled, None, None, None),
+        NativeRemedy::PageTokenExpired => (remedy::Cause::PageTokenExpired, None, None, None),
+        NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
+        NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
+        NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
+    };
+    let repeat = match remedy.repeat() {
+        NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
+        NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
+    };
+    WireRemedy {
+        repeat: repeat.into(), cause: cause.into(),
+        earliest_until_micros: earliest, greatest_position: greatest, least_position: least,
+    }
+}
+
+/// A cause that this node does not know, or one without its value, is no remedy here.
+fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
+    use remedy::Cause;
+    Some(match Cause::try_from(wire.cause).ok()? {
+        Cause::Unspecified => return None,
+        Cause::PinEndTooEarly => NativeRemedy::PinEndTooEarly { earliest: rtdb_value::timestamp::Timestamp(wire.earliest_until_micros?) },
+        Cause::PinSettled => NativeRemedy::PinSettled,
+        Cause::PageTokenExpired => NativeRemedy::PageTokenExpired,
+        Cause::CutPastHead => NativeRemedy::CutPastHead { greatest: wire.greatest_position },
+        Cause::RestorePastHead => NativeRemedy::RestorePastHead { greatest: wire.greatest_position? },
+        Cause::CutBeforeFloor => NativeRemedy::CutBeforeFloor { floor: wire.least_position? },
+    })
+}
+
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
@@ -399,6 +432,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             }.into()),
             _ => None,
         },
+        remedy: native.remedy().map(wire_remedy),
     }
 }
 
@@ -690,6 +724,9 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
     }
+    if let Some(remedy) = wire.remedy.as_ref().and_then(native_remedy) {
+        anomaly = anomaly.with_remedy(remedy);
+    }
     anomaly
 }
 
@@ -721,6 +758,24 @@ mod tests {
         assert_eq!(decoded.kind, kind);
         assert_eq!(decoded.effect(), NativeEffect::MayHaveApplied);
         assert!(decode_error_bytes(&[0x0a, 0x02, 0x01]).is_err());
+    }
+
+    #[test]
+    fn a_remedy_crosses_with_its_values_and_one_that_is_unknown_is_left_out() {
+        use rtdb_value::timestamp::Timestamp;
+
+        let refusal = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused");
+        assert_eq!(encode_anomaly(&refusal).remedy, None);
+        for remedy in [
+            NativeRemedy::PinEndTooEarly { earliest: Timestamp(51) }, NativeRemedy::PinSettled, NativeRemedy::PageTokenExpired,
+            NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
+            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 },
+        ] {
+            let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
+            assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));
+            let newer = Error { remedy: wire.remedy.map(|remedy| WireRemedy { cause: 99, ..remedy }), ..wire };
+            assert_eq!(decode_anomaly(&newer).remedy(), None);
+        }
     }
 
     #[test]

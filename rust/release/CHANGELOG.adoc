@@ -152,14 +152,22 @@ An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expir
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
 
-=== A pin that would end too early is told apart from a malformed request
+=== A refusal that can be cured is told apart from a malformed request
 
-A `PinFeed` whose `until_micros` is over already was refused with a bare `invalid_request`, on a new pin and on a repeat.
-Now `invalid_request` carries `pin_end_too_early`, and `earliest_until_micros` in it names the earliest end that can be admitted.
-No end before that is admitted, and time goes on, so ask for one that is later by more than a call can take.
+Some refusals of a well-formed request were sent as a bare `invalid_request`.
+Now `invalid_request` carries a `remedy`, which says whether the same request may be sent again (`REPEAT_AS_IT_IS`) or has to change (`REPEAT_WITH_OTHER_VALUES`), the cause, and the value that the caller needs.
+Never repeat an `invalid_request` without a `remedy`.
+
+* a `PinFeed` whose `until_micros` is over already, on a new pin and on a repeat: `earliest_until_micros` names the earliest end that can be admitted. Time goes on, so ask for one that is later by more than a call can take.
+* a repeat of a hold that was just settled: send it again.
+* a `RaiseFloor` past the head: wait, or raise to `greatest_position` at most.
+* an acknowledgement of a change cursor past the head: no position is told.
+* a restore past the head: name a cut that is not above `greatest_position`, under a new retry key.
+
 An `until_micros` that is not after the pinned time still gets `out_of_window`, which now carries `earliest_until_micros` too.
+The errors of the native service (`rtdb-error-bin`) carry the same `remedy`, also for a page token that has expired and for a snapshot before the floor of its session.
 
-The reason, the status code and the effect stay the same.
+The reasons, the status codes and the effects stay the same.
 A client that does not know the fields reads the same refusal as before.
 In Rust, `Reason::InvalidRequest` holds an `InvalidRequest` in place of `Empty`: write `InvalidRequest(Default::default())`.
 

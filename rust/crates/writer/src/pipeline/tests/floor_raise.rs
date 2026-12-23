@@ -319,7 +319,9 @@ async fn a_raise_is_monotone_and_a_raise_at_or_below_the_floor_logs_nothing() {
     assert!(higher.floor.position > raised.floor.position);
     assert_eq!(writer.history_floor().unwrap(), receipts[3].system_time);
     let past_head = writer.head().cut().basis.position() + 1;
-    assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code.name, "rtdb.multi/floor-past-head");
+    let refused = writer.raise_floor(past_head).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb.multi/floor-past-head");
+    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: Some(past_head - 1) }));
 }
 
 #[tokio::test]
@@ -419,6 +421,7 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let ahead = Acknowledge { enrollment: grant.enrollment, after: Version(u64::MAX) };
     let refusal = writer.forks().update_cursor_pin("cursor".into(), ahead).await.unwrap_err();
     assert!(refusal.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)));
+    assert_eq!(refusal.remedy(), Some(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
     assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
     let pin = writer.head().meta.pin("cursor").unwrap();
     assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));

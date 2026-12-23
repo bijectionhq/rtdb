@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_lineage::lineage;
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Remedy, timestamp::Timestamp};
 
 use super::*;
 
@@ -33,7 +33,8 @@ impl WriterCore {
         let writer_epoch = self.authority()?;
         let head = self.require_prefix()?.transactions.head().clone();
         if requested > head.cut().basis.position() {
-            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
+            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
+                .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
         }
         let clamp = self.floor_clamp(&head).await?.filter(|clamp| clamp.at < requested);
         let raised_to = raise_end(requested, clamp.map(|clamp| clamp.at));

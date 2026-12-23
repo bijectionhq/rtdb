@@ -1,4 +1,27 @@
 //! Status details shared by the adapter codec and request admission.
+//!
+//! # Refusals that the caller can cure
+//!
+//! An `InvalidRequest` without a `Remedy` is never repeated. With one, `Remedy.repeat` says what is safe:
+//!
+//! - `AS_IT_IS`: the same request can succeed later, and to send it again does no harm.
+//! - `WITH_OTHER_VALUES`: the same request is refused each time, so change what the cause names.
+//!
+//! `rtdb.error.v1.Error` of the native service carries the same remedy. A node of an earlier build sends none.
+//!
+//! | Code | Reason and cause | Repeat | What to do |
+//! |---|---|---|---|
+//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_END_TOO_EARLY` | with other values | Ask for an end later than `earliest_until_micros` by more than a call can take. |
+//! | `rtdb/pin-expiry` | `InvalidRequest`, `PIN_SETTLED` | as it is | Repeat: the hold was settled, and the repeat places a new one. |
+//! | `rtdb/pin-out-of-window` | `OutOfWindow` | with other values | Ask for an end from `earliest_until_micros` to `latest_until_micros`, as far as they are set. |
+//! | `rtdb.multi/floor-past-head` | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches the position, or raise to `greatest_position` at most. |
+//! | an acknowledgement of a change cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Acknowledge only a cut that the feed has sent. No position is told. |
+//! | `rtdb.multi/restore-target` | `InvalidRequest`, `RESTORE_PAST_HEAD` | with other values | Restore to `greatest_position` at most, under a new retry key: under a suspension the refused order is given up. |
+//! | `rtdb.multi/restore-cut` | `InvalidRequest` without a remedy | never | The cut names a time that is not its own. Read the cut again. |
+//! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
+//! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
+//! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |
+//! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |
 
 mod anomaly;
 

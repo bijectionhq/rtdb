@@ -753,8 +753,10 @@ entity FeedPin {
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (36,525 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- An until that is not after the pinned time refuses OutOfWindow too, and that refusal names the earliest until that can be admitted.
-    -- An until that the witness has reached refuses InvalidRequest with pin_end_too_early, which names the earliest until that can be admitted, on a new pin and on a repeat alike.
+    -- An until that the witness has reached refuses InvalidRequest whose remedy PIN_END_TOO_EARLY names the earliest until that can be admitted, on a new pin and on a repeat alike.
+    -- A hold that was settled before its repeat refuses InvalidRequest whose remedy PIN_SETTLED says that the same request can be sent again.
     -- A cursor that a Changes feed enrolls names no until, because the register sets its deadline.
+    -- An acknowledgement of a cursor past the head refuses InvalidRequest whose remedy CUT_PAST_HEAD names no position, because a scoped reader may not learn the head.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
     -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.

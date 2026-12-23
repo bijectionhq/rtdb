@@ -431,6 +431,7 @@ impl ClaimVerifier for VerifiedClaims {
 
 fn page_token_expired() -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_TOKEN_EXPIRED, "The page token has expired; restart the query")
+        .with_remedy(rtdb_value::error::Remedy::PageTokenExpired)
 }
 
 fn invalid_metadata() -> Anomaly {
@@ -588,10 +589,13 @@ mod tests {
         let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32], erasure: [5; 32], sent: [6; 32] };
         let token = seal_page(database, Arc::clone(&ring), &page, Timestamp(1_000)).await.unwrap();
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(999)).await.unwrap(), page);
-        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err().code.name, "rtdb/page-token-expired");
+        let expired = open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err();
+        assert_eq!(expired.code.name, "rtdb/page-token-expired");
+        assert_eq!(expired.remedy(), Some(rtdb_value::error::Remedy::PageTokenExpired));
         let mut tampered = token.clone();
         *tampered.last_mut().unwrap() ^= 1;
-        assert_eq!(open_page(database, Arc::clone(&ring), &tampered, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
+        let forged = open_page(database, Arc::clone(&ring), &tampered, Timestamp(0)).await.unwrap_err();
+        assert_eq!((forged.code.name, forged.remedy()), ("rtdb/cursor-expired", None));
     }
 
     #[tokio::test]

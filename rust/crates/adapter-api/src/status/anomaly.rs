@@ -3,7 +3,7 @@
 use rtdb_history::history_pin::earliest_until;
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, PublicationMoveCause, ReservationStock, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, PublicationMoveCause, Remedy as NativeRemedy, Repeat as NativeRepeat, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
 use crate::data::v1 as proto;
@@ -334,10 +334,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::from(class).into(), limit: None, feed_item: None,
         }),
-        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest {
-            pin_end_too_early: earliest_until(error)
-                .map(|earliest| proto::refusal::PinEndTooEarly { earliest_until_micros: Some(earliest.0) }),
-        }),
+        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy) }),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
             let root = error.rejected_grant_root();
             Reason::Unauthorized(Unauthorized {
@@ -355,6 +352,26 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return None,
     })
+}
+
+fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
+    use proto::refusal::remedy;
+    let (cause, earliest, greatest, least) = match remedy {
+        NativeRemedy::PinEndTooEarly { earliest } => (remedy::Cause::PinEndTooEarly, Some(earliest.0), None, None),
+        NativeRemedy::PinSettled => (remedy::Cause::PinSettled, None, None, None),
+        NativeRemedy::PageTokenExpired => (remedy::Cause::PageTokenExpired, None, None, None),
+        NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
+        NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
+        NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
+    };
+    let repeat = match remedy.repeat() {
+        NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
+        NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
+    };
+    proto::refusal::Remedy {
+        repeat: repeat.into(), cause: cause.into(),
+        earliest_until_micros: earliest, greatest_position: greatest, least_position: least,
+    }
 }
 
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
@@ -707,11 +724,40 @@ mod tests {
 
         let late = expiry_refusal(Timestamp(20), Some(Timestamp(50)));
         let expected = proto::refusal::InvalidRequest {
-            pin_end_too_early: Some(proto::refusal::PinEndTooEarly { earliest_until_micros: Some(51) }),
+            remedy: Some(proto::refusal::Remedy {
+                repeat: proto::refusal::remedy::Repeat::WithOtherValues.into(),
+                cause: proto::refusal::remedy::Cause::PinEndTooEarly.into(),
+                earliest_until_micros: Some(51), ..Default::default()
+            }),
         };
         assert_eq!(reason_for_anomaly(&late), Reason::InvalidRequest(expected.clone()));
         Empty::decode(expected.encode_to_vec().as_slice()).unwrap();
         assert_eq!(proto::refusal::InvalidRequest::decode(Empty {}.encode_to_vec().as_slice()).unwrap(), Default::default());
+    }
+
+    #[test]
+    fn an_invalid_request_says_whether_the_same_request_may_be_sent_again() {
+        use proto::refusal::remedy::{Cause, Repeat};
+
+        let refusal = Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "refused");
+        let told = |error: &Anomaly| match reason_for_anomaly(error) {
+            Reason::InvalidRequest(request) => request.remedy,
+            other => panic!("expected an invalid request: {other:?}"),
+        };
+        assert_eq!(told(&refusal), None);
+        for (remedy, repeat, cause, greatest, least) in [
+            (NativeRemedy::PinSettled, Repeat::AsItIs, Cause::PinSettled, None, None),
+            (NativeRemedy::PageTokenExpired, Repeat::WithOtherValues, Cause::PageTokenExpired, None, None),
+            (NativeRemedy::CutPastHead { greatest: None }, Repeat::AsItIs, Cause::CutPastHead, None, None),
+            (NativeRemedy::CutPastHead { greatest: Some(8) }, Repeat::AsItIs, Cause::CutPastHead, Some(8), None),
+            (NativeRemedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
+            (NativeRemedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
+        ] {
+            assert_eq!(told(&refusal.clone().with_remedy(remedy)), Some(proto::refusal::Remedy {
+                repeat: repeat.into(), cause: cause.into(),
+                earliest_until_micros: None, greatest_position: greatest, least_position: least,
+            }));
+        }
     }
 
     #[test]

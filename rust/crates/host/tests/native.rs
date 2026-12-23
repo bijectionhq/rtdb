@@ -469,6 +469,8 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     assert_eq!(refused.code, rtdb_database::errors::SNAPSHOT_BEFORE_FLOOR);
     assert_eq!(refused.kind.retry(), rtdb_value::error::Retry::Never);
     assert!(refused.context["position"].as_u64().unwrap() < refused.context["floor"].as_u64().unwrap());
+    let floor = refused.context["floor"].as_u64().unwrap();
+    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutBeforeFloor { floor }));
     reader.state_mut().rollback_tx().unwrap();
     placed.stop().await;
 }

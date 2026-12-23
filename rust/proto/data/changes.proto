@@ -681,7 +681,7 @@ message PinFeedRequest {
   // more than the maximum history window (36,525 days) after the pinned time, is
   // refused OutOfWindow. A pin may outlast the database's own history window.
   // An instant that the bound has reached already is refused InvalidRequest
-  // with pin_end_too_early, which names the earliest one that can be admitted.
+  // with CAUSE_PIN_END_TOO_EARLY and the earliest one that can be admitted.
   optional sint64 until_micros = 4;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 5;

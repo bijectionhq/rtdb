@@ -1423,6 +1423,13 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
         assert_eq!(*trace.standing.lock(), (4, 10, standing.clone()));
     }
 
+    let (_, acts) = started(frozen.clone()).await;
+    for (asked, greatest) in [(order(99), 10), (super::RestoreOrder { custody_edep: Some(9), ..order(99) }, 9)] {
+        let ahead = acts.restore(db, asked).await.unwrap_err();
+        assert_eq!(ahead.code, rtdb_cell_records::errors::RESTORE_TARGET);
+        assert_eq!(ahead.remedy(), Some(rtdb_value::error::Remedy::RestorePastHead { greatest }));
+    }
+
     let (trace, acts) = started(suspended(3, b"looked")).await;
     let stamp = acts.restore(db, super::RestoreOrder { custody_edep: Some(9), ..order(10) }).await.unwrap_err();
     assert_eq!(stamp.code, STANDING_STATE);

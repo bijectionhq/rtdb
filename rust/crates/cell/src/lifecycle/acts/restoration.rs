@@ -2,7 +2,7 @@
 
 use rtdb_store::register::Db;
 use rtdb_value::coord::Version;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Remedy, Result};
 use super::*;
 use rtdb_cell_due::due::Disposition;
 use rtdb_cell_records::records::{LifecycleOutcome, RestoreReceipt, RestoreRefusal, ScopeRef, ServingScope};
@@ -122,8 +122,11 @@ impl LifecycleActs {
             r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: self.pool.clone(), cell: self.cell.clone(),
         }, &current, last_commit, &sender).map_err(RefusedRestore::judged)?;
         if target_position > frontier {
+            // At the frontier itself, an order that ends the suspension is refused too.
+            let greatest = if custody_edep.is_some() && admitted.ends_suspension() { frontier.0.saturating_sub(1) } else { frontier.0 };
             return Err(RefusedRestore {
-                error: Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")),
+                error: Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}"))
+                    .with_remedy(Remedy::RestorePastHead { greatest }),
                 refusal: RestoreRefusal::PastHead,
             });
         }
