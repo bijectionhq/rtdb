@@ -192,6 +192,8 @@ An erase that meets one of them never ends, whether it is under way or new.
 Where the database has or had a fork, an erase in its family stops at once with `rtdb/lineage-manifest-format`.
 Where a part of its log was archived, no collection runs, so the old roots and log segments with the erased rows stay, and the receipt waits for them.
 Where the record of a staged payload is left, no writer starts and no disposal finishes.
+A writer that has a part of the log to archive is refused by an earlier seal index too, with `rtdb.adapter/cut-evidence`.
+That code reads like damage, and here it is not.
 No receipt is issued in these cases, and `RtdbErasureNearDeadline` fires before the deadline.
 So let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
 

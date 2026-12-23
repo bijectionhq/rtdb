@@ -1,6 +1,7 @@
 # Proposal: one format break before the first data
 
-**This is a proposal. Only row 23 is built, and the owner decides each row.**
+**This is a proposal. Of its rows only row 23 is built, and the owner decides each row.**
+Three stored records outside its rows have changed already ([below](#what-has-landed-already)).
 It was written on 2026-12-23 from the source, the other proposals and one question to each lane that owns a format.
 Nothing was compiled, run or measured for it, and every size is an estimate.
 
@@ -8,6 +9,23 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 - **It costs** one reset: every test database is deleted and made again, on one day, together with the pin of Bijection.
 - **It saves** the same reset later, when it would close every database with data. After row 1 a field that only adds something closes none.
 - **It makes sense until** the first database with real data. After that day no row is worth a reset, and row 1 needs none.
+
+## What has landed already
+
+`0fd24b69b9` moved three records to format 3, with the number of items in front of each list. An earlier format is refused, and nothing converts it.
+
+| Record | What changed | What an existing database does |
+|---|---|---|
+| The list of the forks of a database (`lineage`, `custody.rs`) | the page ends with a counted list of forks | It opens and serves. A new fork, the close of old fork cuts and every erase in its fork family are refused with `rtdb/lineage-manifest-format`. A database that never had a fork has no such page |
+| The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | It opens for reads while no archived evidence is asked for. The answer is `rtdb.adapter/cut-evidence`, which reads like damage and is not. A writer that owes a pack reads the index, at its start or later, and is refused. Collection stands still, so an erase does not end. A database that never archived a part of its log has no index |
+| The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Such a record stands only while the key of a staged payload is not settled. Where one is left, no writer starts and no disposal ends |
+
+**So an existing database is not refused when it opens. It stops later, at the first use of such a record, and tries again without end.**
+A database that never forked, never archived log and has no staged payload open is not touched.
+All others need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
+This comes from reading. Nobody opened an old database with the new build.
+
+The other records that took the derived codec kept their bytes and close nothing.
 
 ## The questions for the owner, in the order in which they have to be answered
 
@@ -73,6 +91,13 @@ The numbers are names and not an order.
 | 24 | A head without the counts of each text row, a build state for each text index, and the records of its build | the head holds about 4 KiB for each indexed row, and a text index on a full table is refused ([text counts](text-count-build-proposal.md), steps 1 and 2) | large, twice | `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, maintenance | a feature name | as row 10 |
 | 25 | A cold run says at which history floor it was pruned, and a publication brings an archived run back among the live files ([archive and floor](archive-floor-proposal.md)) | after a raise of the history floor some runs stay hot for ever, and an archived one keeps its old versions for ever | small, then medium | `rtdb-catalog`, `rtdb-fold-persisted`, maintenance | a new manifest version and a feature name | **in** for the first half; the second as row 10 |
 | 13 | Row commitments for audits | no commitment binds a row as it stands after a write ([audited reads](read-audit-proposal.md), part b) | large | log, writer, SQL writes, client verifier | a feature name, two releases | **out**, unless proofs are wanted |
+| 28 | The units under a legal hold (`HeldUnits::Units` in `lineage/<family>/hold-fence`) as digests with a key of the lineage | the digests are plain while a hold is taken, so a reader of the bucket can check a guessed unit | not estimated | erasure, holds | a new format number: a reset or both forms | **in**, says the value lane, with row 9 |
+| 29 | The units of a staged payload (`StagedPayloadKey.units`) as digests with a key of the lineage | the same, from the staging until the key is settled | not estimated | writer, collection, erasure | as row 28 | **in**, says the value lane, with row 9 |
+| 30 | The erases that a recovery activation still owes (`put_owed` in `durable_roots.rs`) are sealed | the same | not estimated | region recovery | as row 28 | **in**, says the value lane, with row 9 |
+| 31 | The place in the id of a vector router generation (`RouterScope.place`) as a digest with a key of the lineage | the place stands in clear in the id of the generation and of its models, and a retired row stays after an erase | not estimated: the calibration that seeks by place has to take it from its scan | `rtdb-index`, vector maintenance, Bijection, which asks for it | every router is trained again | **in**, says the value lane |
+| 32 | The row ids of the samples in each stored vector model | an erase by row id could leave a model that never saw the row | small, but up to 64 KiB for each model | `router_models_table` | a new optional column | optional: it saves work and makes nothing safer |
+| 34 | Scoped holds removed: `ScopedHoldEdit`, the `hold` field of the transaction metadata, `RetentionSnapshot.scoped`, and the hold steps in `outcome.proto` | nothing has made one since `bfe64cbb92` (2026-12-08), but each reader still knows them | medium | `rtdb-fold-persisted`, `rtdb-tx`, the specs of history, reclamation and erasure | a reset | **in**, with row 4, if no hold of this kind is planned |
+| 35 | Compact log framing: a staged batch names its schema by 24 bytes after the first batch of that schema in a segment (`WalBatchCodec`) | about 1.5 KB for each batch, by the comments in the code and not measured | medium: the codec exists and no production path calls it. Missing are the calls in append, replay and followers, a new start of the schema table at each roll, reopen and recovery from a root, and an admission that makes an older node refuse | `rtdb-tx`, log readers | a feature name | **out of the break** until somebody measures it. A replay that starts inside a segment lacks the schema and cannot read the batch, so the second missing part decides |
 
 ### What goes into the break without a further question
 
@@ -101,8 +126,32 @@ The numbers are names and not an order.
 | 19 | What a rebuild of fences keeps: the replaced lineage and the operator's statement | a declared loss that no stamp can close | medium | control records | a new record | **out** until the owner takes the open decision in [control plane](control-plane.md) |
 | 26 | Evidence of kept counts in the entry of an erase | the totals with `keeps_erased` of a fork stay too low for ever where the purge emptied the images, or a compaction left the row out, before the fork recorded the erase | medium: about 170 bytes for each erased row with one plain total | erase ledger, erasure job, mask records of forks | an optional field under a feature name, but an erase recorded before it never gets the evidence | **out**: it is one line for each erased row with its place in clear, where the entry holds only keyed digests, and it outlives the deadline of the erase. `keeps_erased` stays the lower bound that `spec/index.allium` states |
 | 27 | The version since which a table outside `app` and `sys` has each column and type | `SELECT *` at an older cut shows a column that a later write added; typed tables take theirs from the definition | medium: one entry for each change of a column's type | table catalog pages (`SchemaPage`), flush, merge, restore, fork | an optional field under a feature name; the columns that exist then have no version and stay as they are | **out**: it only adds, so it needs no reset |
+| 33 | Row keys of the embedded engine after an erase (row map, `ErasedAddresses`, feed, snapshots) as digests with a key | they stay in clear after an erase | not estimated | `rtdb-typed-memory`, Bijection | a new snapshot format | **out**, unless the embedded host gets a key. That has to be checked first |
+| 36 | The keyring in the derived codec (`rtdb-keys`, `keyring/format.rs`, format 3) | its reader and writer are written by hand and not proved. All its lists count with four bytes and its names with two, where the derive writes eight | medium | every read of protected data | both forms for ever, because a keyring that nobody can read is lost data | **out**: a proof of the form that stands gives the same and changes no byte |
+| 37 | The blocks of a bound in the derived codec (`rtdb-typed`, `bound/ledger.rs`) | its numbers have the least significant byte first and its list has no count, so the derive cannot write it | small | bounds of typed tables | a new version byte | **in only with another change of that row**: nothing is wrong with it |
+| 38 | The ledger of held votes in the derived codec (`VoteLedger`, `rtdb-log`, `held_votes.rs`) | a loop written by hand reads it, and no proof says that it has one form. The number of sets would stand in front, and the length of the votes gets eight bytes | small | the takeover of an open segment, which reads it as a hint | an old ledger reads as none | **in only if the break happens anyway** |
+| 39 | The proof of a frame in the derived codec (`rtdb-log`, `sealed_frame.rs`, version 1) | the same. Lengths and the number of siblings get eight bytes | small to medium: the bound of 64 siblings and all checks stay by hand | whoever keeps or sends a frame proof; the readers are not listed yet | two versions are read | **out**, unless something else changes that form |
+| 40 | The sealed birth in the derived codec (`SealedBirth`, the same file) | little. Its length gets eight bytes, and the leading zero that is refused today needs another place | small | heads, archived births | both forms are read | **out** |
 
-Rows 2, 3, 6, 7, 16 and 18 to 23 are not families with a schema id.
+These records of the crate `rtdb-format` could take the derived codec too, but only with new bytes: their numbers have the least significant byte first, and a count would get eight bytes.
+None is needed for a correct read, and each one closes the files that hold the old form. So all are **out of the break unless files are written again anyway**.
+The format lane named them by reading and did not check each field against the limits of the derive.
+
+| # | Record | What the derive would close |
+|---|---|---|
+| 41 | `trie/filter_frame` | its own proof of the frame |
+| 42 | header of `series_pack/float_frame`; the packed body stays | its own proof |
+| 43 | the 33-byte entries of `dod/directory` | its own proof |
+| 44 | header of `series_pack/stream` | its own proof |
+| 45 | headers of `timeseries/{block_frame, column_frame, retraction_frame}` | their own proofs |
+| 46 | headers of `run_index` and `timeline_segments` | a reader written by hand |
+| 47 | directory rows and page references of `entity_history` | a reader written by hand |
+| 48 | records of `zone_map` | a reader written by hand |
+| 49 | footer of `page_directory`, headers of `segment_bitmap`, `bloom` and `alp` | readers written by hand |
+
+Rows 41 to 44 belong together, because they share the lemmas of `format/src/field.rs`.
+
+Rows 2, 3, 6, 7, 16, 18 to 23, 28, 29 and 36 to 40 are not families with a schema id.
 They have a format number or refuse unknown fields, so row 1 does not make them free later.
 
 **The same date settles one constant.** `LAPSES_COUNT_AS_ERASURE_EVERYWHERE` is `false` only because an older server may still be in the pool.
