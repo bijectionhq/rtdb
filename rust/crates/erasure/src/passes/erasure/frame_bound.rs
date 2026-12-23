@@ -61,9 +61,9 @@ fn bounds_covered(time: i64, erased: i64, version: u64, ordered: Option<u64>) ->
 }
 
 /// Where a member's history orders one erase of its lineage.
-// lean-link: erase_review
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// lean-link: erase_review
 pub(super) struct EraseTurn {
     /// The version of the record with which the history first knew of the erase. One record can bring several.
     pub(super) mask: u64,
