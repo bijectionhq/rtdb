@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(stored_event_slot(&masks, &table, &delete), Some(Slot::Tombstone));
 
         let delete = StoredEvent {
-            operation: StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"closed".as_slice(), b"open"])), ..delete
+            operation: StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"closed".as_slice(), b"open"]).unwrap()), ..delete
         };
         let payload_free = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete.clone() };
         assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(payload_free.clone()));

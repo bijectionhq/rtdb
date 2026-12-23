@@ -264,7 +264,7 @@ mod tests {
         let put = |units: &[&[u8]]| StoredOperation::Put(StructFields::from([
             (UNITS.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into())),
         ]));
-        let rows = [event(3, put(&[b"recent", b"shared"])), event(2, StoredOperation::Delete(DeleteUnits::of([b"removal".as_slice()]))), event(1, put(&[b"old", b"shared"]))];
+        let rows = [event(3, put(&[b"recent", b"shared"])), event(2, StoredOperation::Delete(DeleteUnits::of([b"removal".as_slice()]).unwrap())), event(1, put(&[b"old", b"shared"]))];
         let fields = StructFields::from([(UNITS.into(), Value::List(vec![Value::Binary(vec![1])].into()).logical_type())]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
         let mut builder = SegmentUnits::default();

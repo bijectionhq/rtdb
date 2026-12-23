@@ -152,6 +152,7 @@ impl PieceKey {
 }
 
 mod operation;
+mod unit_set;
 pub use operation::Operation;
 
 /// A decoded event has document fields and erasure dependencies on deletes.
@@ -170,26 +171,16 @@ pub struct DeleteUnits(Option<Arc<[u8]>>);
 impl DeleteUnits {
     pub const NONE: Self = Self(None);
 
-    pub fn of<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> Self {
-        let units: std::collections::BTreeSet<_> = units.into_iter().collect();
-        let mut bytes = Vec::new();
-        for unit in units {
-            bytes.extend_from_slice(&u32::try_from(unit.len()).expect("a unit fits its admitted length").to_be_bytes());
-            bytes.extend_from_slice(unit);
-        }
-        Self((!bytes.is_empty()).then(|| Arc::from(bytes)))
+    /// Refuses an empty unit, as [`Self::from_encoded`] does.
+    pub fn of<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> Result<Self> {
+        let units: Vec<&[u8]> = units.into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        if units.is_empty() { return Ok(Self::NONE); }
+        let bytes = unit_set::encode(&units).ok_or_else(|| invalid("A delete names an empty or oversized unit"))?;
+        Ok(Self(Some(Arc::from(bytes))))
     }
 
     pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
-        let malformed = || invalid("Delete units are not a nonempty ascending set");
-        let mut rest = bytes;
-        let mut last = None;
-        while !rest.is_empty() {
-            let unit = field::prefixed(&mut rest).ok_or_else(malformed)?;
-            if unit.is_empty() || last.is_some_and(|last| last >= unit) { return Err(malformed()); }
-            last = Some(unit);
-        }
-        if last.is_none() { return Err(malformed()); }
+        if !unit_set::admits(bytes) { return Err(invalid("Delete units are not a nonempty ascending set")); }
         Ok(Self(Some(Arc::from(bytes))))
     }
 

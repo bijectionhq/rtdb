@@ -772,11 +772,11 @@ fn stage_over(
             }
             Effect::Delete { table, id, valid, units } => {
                 buffer.delete(table.clone(), id, *valid)?;
-                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
+                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice))?)?;
             }
             Effect::DeletePlaced { table, id, iid, valid, units } => {
                 buffer.delete_placed(table, id, key_place(table, id).as_ref(), *iid, *valid)?;
-                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
+                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice))?)?;
             }
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;

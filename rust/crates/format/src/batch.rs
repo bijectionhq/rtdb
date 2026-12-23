@@ -1598,10 +1598,11 @@ mod tests {
 
     #[test]
     fn delete_units_are_committed_copied_and_masked_with_the_delete() {
-        let units = DeleteUnits::of([b"second".as_slice(), b"first", b"second"]);
+        let units = DeleteUnits::of([b"second".as_slice(), b"first", b"second"]).unwrap();
         assert_eq!(units.iter().collect::<Vec<_>>(), [b"first".as_slice(), b"second"]);
         assert_eq!(DeleteUnits::from_encoded(units.encoded().unwrap()).unwrap(), units);
-        assert_eq!(StoredOperation::Delete(DeleteUnits::of([])), StoredOperation::DELETE);
+        assert_eq!(StoredOperation::Delete(DeleteUnits::of([]).unwrap()), StoredOperation::DELETE);
+        assert!(DeleteUnits::of([b"first".as_slice(), b""]).is_err(), "the reader refuses an empty unit");
         for malformed in [&[][..], &[0, 0, 0, 0], &[0, 0, 0, 2, 1], &[0, 0, 0, 1, 2, 0, 0, 0, 1, 1]] {
             assert!(DeleteUnits::from_encoded(malformed).is_err());
         }

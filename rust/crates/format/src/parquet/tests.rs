@@ -99,7 +99,7 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
             system_from: Timestamp(110),
             commit_position: 2,
             valid_time: Interval::new(Timestamp(20), Timestamp(600)).unwrap(),
-            operation: StoredOperation::Delete(DeleteUnits::of([unit_b, unit_a])),
+            operation: StoredOperation::Delete(DeleteUnits::of([unit_b, unit_a]).unwrap()),
             recency: Some(Timestamp(910)),
         },
         StoredEvent {

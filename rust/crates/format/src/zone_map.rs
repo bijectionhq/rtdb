@@ -1210,7 +1210,7 @@ mod tests {
         let closed = UnitDigest::of(b"closed").0;
         let put = put_event(1, (100, 200), Some(b"tenant"), &[b"closed"]);
         let delete = StoredEvent {
-            iid: Iid([2; 16]), operation: StoredOperation::Delete(crate::event::DeleteUnits::of([b"closed".as_slice()])), ..put.clone()
+            iid: Iid([2; 16]), operation: StoredOperation::Delete(crate::event::DeleteUnits::of([b"closed".as_slice()]).unwrap()), ..put.clone()
         };
         let query = ZoneMapQuery::unrestricted().with_closed_units(vec![closed]);
         for (events, skipped) in [(vec![put.clone()], true), (vec![delete.clone()], false), (vec![delete, put.clone()], false)] {

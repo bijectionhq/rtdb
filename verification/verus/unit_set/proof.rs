@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/format/src/field.rs"]
+mod field;
+#[path = "../../../rust/crates/format/src/event/unit_set.rs"]
+mod unit_set;
+
+mod laws;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
+fn main() {}

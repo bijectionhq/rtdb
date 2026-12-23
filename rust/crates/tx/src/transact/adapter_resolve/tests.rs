@@ -305,7 +305,7 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let events = vec![
         event(40, put()),
         event(37, StoredOperation::DELETE),
-        event(35, StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"removal".as_slice()]))),
+        event(35, StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"removal".as_slice()]).unwrap())),
         event(30, put()),
         event(20, StoredOperation::Erase),
         event(10, put()),

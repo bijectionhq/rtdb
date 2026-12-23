@@ -1,0 +1,58 @@
+{
+  "summary": "The units of a delete have one stored form: the writer takes exactly the sets that the reader admits, and the reader gets the same units back (encode, admits, units_read_back, one_encoding).",
+  "caller_sources": [
+    "rust/crates/format/src/event.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unit_set::encode": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::admits": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::a_length_reads_back": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::a_length_has_one_field": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::a_unit_reads_back": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::units_read_back": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::one_encoding": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::ascending_units_are_proper": "rust/crates/format/src/event/unit_set.rs",
+    "proof::unit_set::one_more_unit": "rust/crates/format/src/event/unit_set.rs",
+    "proof::laws::written_units_are_admitted": "verification/verus/unit_set/laws.rs",
+    "proof::laws::admitted_units_have_one_form": "verification/verus/unit_set/laws.rs"
+  },
+  "controls": {
+    "an_empty_unit_is_written": {
+      "defect": "The writer takes an empty unit, which the reader refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "if unit.is_empty() || unit.len() > u32::MAX as usize { return None; }",
+          "replace": "if unit.len() > u32::MAX as usize { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "function": "encode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_empty_unit_is_read": {
+      "defect": "The reader admits an empty unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "        if unit.is_empty() { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "function": "admits",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

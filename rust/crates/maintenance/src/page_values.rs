@@ -384,7 +384,7 @@ mod tests {
 
         let delete = StoredEvent {
             admission: Some(EventAdmission::from_encoded(b"admission").unwrap()),
-            ..event(ERASED, 20, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()])))
+            ..event(ERASED, 20, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()]).unwrap()))
         };
         let batch = build_event_batch(&[put(Iid([1; 16]), 10, "alpha"), delete.clone()], Some(fields()), None).unwrap();
         let memory = MemoryBudget::new(1 << 20);

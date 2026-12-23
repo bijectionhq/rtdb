@@ -366,7 +366,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
         valid_time: Interval::ALL, operation, recency: None,
     };
     let plain = event(1, StoredOperation::DELETE);
-    let carrying = event(2, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()])));
+    let carrying = event(2, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()]).unwrap()));
     let write = |event: &StoredEvent| TableWrite::new(StructFields::new(),
         Some(IndexBatch::copy_events(std::slice::from_ref(event), &StructFields::new(), &memory).unwrap()));
     let live = LiveTable::new(table, TrieConfig::default())

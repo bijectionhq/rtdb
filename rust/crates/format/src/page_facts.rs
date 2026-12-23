@@ -221,7 +221,7 @@ impl PageFold {
         match units {
             Some(units) => {
                 self.common = if self.empty { Stems::of(units) } else { self.common.shared(units) };
-                if units.len() == 0 { self.bound = false; }
+                if units.is_empty() { self.bound = false; }
             }
             None => {
                 self.common = Stems::new();
