@@ -4040,6 +4040,23 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/read_pins/pin_step.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+rust/crates/writer/src/pipeline/read_pins.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/area.json	-	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/area.json	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/laws.rs	-	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/laws.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/proof.rs	-	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+verification/verus/read_pin/proof.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
+rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs	firing_class	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	firing_class	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/area.json	-	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/area.json	firing_class	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/laws.rs	-	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/laws.rs	firing_class	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/proof.rs	-	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+verification/verus/firing_class/proof.rs	firing_class	verus	keep	r-w1-core	A gated arm fires only if every source is live, and retires none while one is withheld (firing_class)	design	active
+rust/crates/writer/src/speculation/conflict_window/window_step.rs	kept_run	verus	keep	r-w1-core	A write decided on an earlier head stands only if no decision since changed what it read (kept_run)	design	active
 rust/crates/writer/src/pipeline/log_budget.rs	log_headroom	verus	keep	r-w1-core	What the log and the kept evidence leave to an append of each class (log_headroom)	design	active
 rust/crates/writer/src/pipeline/writer/submission/group_budget.rs	group_budget	verus	keep	r-w1-core	A burst never holds more unpublished writes than it has places, and every write brings its group closer to its limit (group_budget)	design	active
 rust/crates/writer/src/pipeline/writer/submission.rs	group_budget	verus	keep	r-w1-core	A burst never holds more unpublished writes than it has places, and every write brings its group closer to its limit (group_budget)	design	active

@@ -1,0 +1,51 @@
+{
+  "summary": "The pins that readers hold at one version. A reader keeps the version and a time at or below its own until its own pin goes, and the last pin frees the version, so retention never drops what a live reader still reads.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/read_pins.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pin_step::join": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+    "proof::pin_step::leave": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+    "proof::laws::a_reader_keeps_its_hold": "verification/verus/read_pin/laws.rs",
+    "proof::laws::the_last_pin_frees_the_version": "verification/verus/read_pin/laws.rs"
+  },
+  "controls": {
+    "a_later_reader_raises_the_time": {
+      "defect": "A reader that joins later lets the history go that an earlier one reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "find": "if held.time < time { held.time } else { time },",
+          "replace": "time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_reader_leaves_for_all": {
+      "defect": "The first reader that ends frees the version of every other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "find": "if held.pins > 1 {",
+          "replace": "if held.pins > 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

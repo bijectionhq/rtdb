@@ -1,0 +1,49 @@
+{
+  "summary": "What the classes of its sources make of a gated arm. One source that is withheld withholds the arm, and the arm is live only if every source is, so a firing whose rights were revoked never publishes and nothing is retired before every source is known.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/firing_gate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::class_step::arm_class": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+    "proof::laws::an_arm_is_retired_only_for_a_retired_source": "verification/verus/firing_class/laws.rs"
+  },
+  "controls": {
+    "an_unknown_source_is_passed_over": {
+      "defect": "An arm retires its sources while the rights of one of them are not known yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "find": "                return SourceClass::Withhold;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "function": "arm_class",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_revoked_source_fires": {
+      "defect": "A firing publishes although the rights of one of its sources were revoked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "find": "                arm = SourceClass::Retire;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "function": "arm_class",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,7 @@
 //! Holds no `TransactState`, no `HeadState`, and performs no async I/O.
 
 mod kept_run;
+mod window_step;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -20,6 +21,8 @@ use rtdb_value::error::Result;
 use rtdb_value::id::{Iid, Place, TableRef};
 
 use kept_run::KeptRun;
+use window_step::window_verdict;
+pub(crate) use window_step::WindowVerdict;
 
 /// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
 pub(crate) const KEPT_DECISIONS: usize = 2048;
@@ -48,18 +51,6 @@ pub(crate) struct WindowPremise<'a> {
     pub(crate) identity: &'a TxKey,
     pub(crate) anchor: Place,
     pub(crate) candidate_tables: &'a BTreeMap<TableRef, TableWrite>,
-}
-
-/// Outcome of judging a pre-resolved candidate against the retained conflict window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WindowVerdict {
-    /// No read in the candidate's read set was touched by intervening decisions.
-    Clean,
-    /// Only the candidate's own receipt row was conservatively marked stale by advancing time;
-    /// no intervening write touched its receipt iid, so its visibility instant may advance in memory.
-    AdvanceReceipt,
-    /// Generation ended, history gap or eviction, non-home write, or read conflict.
-    Conflict,
 }
 
 /// The bounded sliding conflict window and speculative generation liveness.
@@ -223,44 +214,29 @@ impl ConflictWindow {
 
     /// Pure read-only conflict check for a pre-resolved candidate against `(premise.mark.position, premise.predecessor]`.
     pub(crate) fn judge_window(&self, premise: &WindowPremise<'_>, reads: &ReadSet) -> Result<WindowVerdict> {
-        let Some(history) = self.retained_range(premise.mark, premise.predecessor.basis.position()) else {
-            return Ok(WindowVerdict::Conflict);
-        };
-        if history.len() == 0 && reads.cut() != premise.predecessor {
-            return Ok(WindowVerdict::Conflict);
-        }
-        if self.footprint_index.has_non_home_after(premise.mark.position)
-            && Self::has_non_home_write(history.clone(), premise.candidate_tables)
-        {
-            return Ok(WindowVerdict::Conflict);
-        }
-
-        // A receipt is conservatively stale even if no write changed its iid. Exclude
-        // physical conflicts first, then let the caller advance only its visibility instant in memory.
-        match reads.only_receipt_touched_indexed(
-            premise.mark.position,
-            &self.footprint_index,
-            history.clone().map(|decision| &decision.footprint),
-            premise.anchor,
-            premise.identity.namespace,
-            premise.identity.key.as_bytes(),
-        ) {
-            None => Ok(WindowVerdict::Conflict),
-            Some(false) => Ok(WindowVerdict::Clean),
-            Some(true) => {
+        window_verdict(
+            self.retained_range(premise.mark, premise.predecessor.basis.position()),
+            |history| history.len() == 0 && reads.cut() != premise.predecessor,
+            |history| self.footprint_index.has_non_home_after(premise.mark.position)
+                && Self::has_non_home_write(history.clone(), premise.candidate_tables),
+            // A receipt is conservatively stale even if no write changed its iid. The physical conflicts are excluded first, so
+            // the caller advances only its visibility instant in memory.
+            |history| reads.only_receipt_touched_indexed(
+                premise.mark.position,
+                &self.footprint_index,
+                history.clone().map(|decision| &decision.footprint),
+                premise.anchor,
+                premise.identity.namespace,
+                premise.identity.key.as_bytes(),
+            ),
+            |history| {
                 let table = receipts_table();
-                let Some(batch) = premise.candidate_tables.get(&table).and_then(|write| write.batch()) else {
-                    return Ok(WindowVerdict::Conflict);
-                };
+                let Some(batch) = premise.candidate_tables.get(&table).and_then(|write| write.batch()) else { return Ok(true) };
                 let iid = batch.header(0)?.iid;
-                if self.footprint_index.receipt_iid_touched_after(iid, premise.mark.position)
-                    && Self::has_receipt_iid_conflict(history, &table, iid)
-                {
-                    return Ok(WindowVerdict::Conflict);
-                }
-                Ok(WindowVerdict::AdvanceReceipt)
-            }
-        }
+                Ok(self.footprint_index.receipt_iid_touched_after(iid, premise.mark.position)
+                    && Self::has_receipt_iid_conflict(history.clone(), &table, iid))
+            },
+        )
     }
 
     /// Validates the conflict window for `premise` and advances an untouched receipt in `reads` if required.

@@ -4,6 +4,11 @@
 //! one authority observation; the writer's own task builds its inputs against the ordered predecessor and calls it
 //! once per attempt, after the exact-retry dedupe and the structural lane check and before arm judgment.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod class_step;
+use class_step::arm_class;
+pub use class_step::SourceClass;
+
 use rtdb_fold_persisted::history::RetirementObservation;
 use rtdb_format::event::EventAdmission;
 use rtdb_value::{
@@ -71,14 +76,6 @@ pub struct FiringTarget<'a> {
     pub effect: [u8; 32],
 }
 
-/// The authority's class of one recorded source under its one observation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SourceClass {
-    Live,
-    Retire,
-    Withhold,
-}
-
 /// The authority's answer for a whole firing: one observation and one class per recorded source, in order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Observed {
@@ -138,27 +135,20 @@ pub async fn gate<C: Clone + Send + Sync>(
     };
     drop(recorded);
     let mut decided = classes.into_iter();
-    let mut retired = Vec::new();
-    let mut withheld = false;
-    for source in sources {
-        let class = match &source.evidence {
-            SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Retire,
-            SourceEvidence::Owner(_) => SourceClass::Live,
-            SourceEvidence::Recorded { .. } => decided.next().ok_or_else(differs)?,
-            SourceEvidence::CustodyBusy => SourceClass::Withhold,
-        };
-        match class {
-            SourceClass::Live => {}
-            SourceClass::Withhold => withheld = true,
-            SourceClass::Retire => retired.push(source),
-        }
-    }
-    Ok(if withheld {
-        GateVerdict::Withhold(authority.withheld())
-    } else if retired.is_empty() {
-        GateVerdict::Live
-    } else {
-        GateVerdict::Retire { observation, retired }
+    let classes = sources.iter().map(|source| Ok(match &source.evidence {
+        SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Retire,
+        SourceEvidence::Owner(_) => SourceClass::Live,
+        SourceEvidence::Recorded { .. } => decided.next().ok_or_else(differs)?,
+        SourceEvidence::CustodyBusy => SourceClass::Withhold,
+    })).collect::<Result<Vec<_>>>()?;
+    Ok(match arm_class(&classes) {
+        SourceClass::Withhold => GateVerdict::Withhold(authority.withheld()),
+        SourceClass::Live => GateVerdict::Live,
+        SourceClass::Retire => GateVerdict::Retire {
+            observation,
+            retired: sources.into_iter().zip(classes)
+                .filter_map(|(source, class)| (class == SourceClass::Retire).then_some(source)).collect(),
+        },
     })
 }
 
