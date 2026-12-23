@@ -33,27 +33,37 @@ rust/crates/adapter-server/src/cell/heads/route.rs	swap_fence_lineage	shell	pass
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (database/src/feeds/definitions.rs), applied_position (database/src/feeds/adapter_changes.rs)
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	render_terminal_replay	shell	words the terminal replay that was read; open callees: render_terminal_sealed (this file)
 rust/crates/adapter-server/src/cell/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
 rust/crates/adapter-server/src/data/adapter.rs	certify_read_index	shell	checks the reader, then asks the attachment for a read index in its scope; open callees: capability (adapter-server/src/data/service/family_subjects.rs), refusal_of (this file)
 rust/crates/adapter-server/src/data/adapter.rs	handoff	shell	runs the checks of a change, then hands off; open callees: permit_change (this file), handoff_bound (this file)
+rust/crates/adapter-server/src/data/adapter.rs	permit_change	shell	authority_step decides
+rust/crates/adapter-server/src/data/adapter.rs	permit_lineage_swap	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
 rust/crates/adapter-server/src/data/adapter.rs	release_feed_pin	shell	runs the checks of a change, then releases the caller's pin; open callees: permit_change (this file), refusal_of (this file)
 rust/crates/adapter-server/src/data/adapter.rs	unbound	shell	collects the parts of an adapter without a database
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	bind_history_pin	shell	reads the caller's pin and keeps the hold that live_hold admits; open callees: attachment (adapter-server/src/data/service.rs), refusal_of (adapter-server/src/data/adapter.rs), live_hold (adapter-server/src/protocol/pages.rs)
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	definition	shell	reads one feed definition; open callees: read_cut_refusal (adapter-server/src/data/adapter.rs)
+rust/crates/adapter-server/src/data/adapter/change_feed.rs	require_history_pin	shell	resolves the pin and names the refusal; open callees: attachment (adapter-server/src/data/service.rs), refusal_of (adapter-server/src/data/adapter.rs), live_hold (adapter-server/src/protocol/pages.rs)
 rust/crates/adapter-server/src/data/service.rs	next	shell	runs one read of the replies through run and turns an error into a status; open callees: run (this file)
 rust/crates/adapter-server/src/data/service.rs	next_until	shell	runs one read of the replies through run_until and turns an error into a status; open callees: run_until (this file)
 rust/crates/adapter-server/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
+rust/crates/adapter-server/src/data/service/fences.rs	swap_fence_lineage	shell	the authority permits the swap; one call carries it out; open callees: unary_request (adapter-server/src/data/service/unary.rs), lineage_name (adapter-server/src/protocol/fences.rs), fence_actor (adapter-server/src/data/service.rs), run_until (adapter-server/src/data/service.rs), fence_ledger_name (adapter-server/src/cell/heads/route.rs), writer (adapter-server/src/data/service.rs), permit_change (adapter-server/src/data/adapter.rs), permit_lineage_swap (adapter-server/src/data/adapter.rs), check (adapter-server/src/data/service.rs or adapter-server/src/data/service/family_subjects.rs), fence_lineage (adapter-server/src/data/service.rs or adapter-server/src/protocol/native.rs), reply (adapter-server/src/protocol/fences.rs)
 rust/crates/adapter-server/src/data/service/globals.rs	next_page	shell	runs changed_page until the deadline; open callees: run_until (adapter-server/src/data/service.rs), changed_page (this file)
 rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	ceiling_us	shell	reads the ceiling of the witness
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
-rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::lost_may_have_applied decides; each answer names its effect
+rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/protocol/interests/place.rs	kinds	shell	lists the kinds of the values of two bounds
-rust/crates/adapter-server/src/protocol/status.rs	feed_effect	shell	effect::feed_may_have_applied decides; each answer names its effect; open callees: outcome_unknown (this file)
+rust/crates/adapter-server/src/protocol/pages.rs	live_hold	shell	feed_hold_step::held decides; words its answer; open callees: cursor_expired (this file)
+rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
+rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
+rust/crates/adapter-server/src/protocol/status.rs	feed_effect	shell	effect::feed_write decides and WriteState::effect tells it
+rust/crates/adapter-server/src/protocol/status.rs	status_code	shell	class::code decides
+rust/crates/adapter-server/src/protocol/status.rs	told_of	shell	WriteState::effect decides
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
