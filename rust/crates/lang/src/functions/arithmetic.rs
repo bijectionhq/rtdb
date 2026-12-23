@@ -598,28 +598,30 @@ fn eval_power(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(x), Some(y)) = (number(a), number(b)) else {
         return Err(type_mismatch("POWER requires numeric operands"));
     };
-    Ok(Value::F64(x.powf(y)))
+    Ok(Value::F64(libm::pow(x, y)))
 }
 
 fn eval_sqrt(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     unary_f64(args, f64::sqrt)
 }
 
+// The logarithms, exponentials and trigonometry come from the pinned `libm`. The platform's differ in the last bit, and a
+// value that one node computed or stored must equal the one that another node computes.
 fn eval_exp(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    unary_f64(args, f64::exp)
+    unary_f64(args, libm::exp)
 }
 
 fn eval_ln(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    unary_f64(args, f64::ln)
+    unary_f64(args, libm::log)
 }
 
 fn eval_log10(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    unary_f64(args, f64::log10)
+    unary_f64(args, libm::log10)
 }
 
 fn eval_log(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args {
-        [a] => unary_f64(&[a.clone()], f64::log10),
+        [a] => unary_f64(&[a.clone()], libm::log10),
         [base, x] => {
             if is_null(base) || is_null(x) {
                 return Ok(Value::Null);
@@ -627,21 +629,21 @@ fn eval_log(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             let (Some(b), Some(v)) = (number(base), number(x)) else {
                 return Err(type_mismatch("LOG requires numeric operands"));
             };
-            Ok(Value::F64(v.log(b)))
+            Ok(Value::F64(libm::log(v) / libm::log(b)))
         }
         _ => Err(type_mismatch("LOG expects 1 or 2 arguments")),
     }
 }
 
-fn eval_sin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::sin) }
-fn eval_cos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cos) }
-fn eval_tan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tan) }
-fn eval_asin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::asin) }
-fn eval_acos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::acos) }
-fn eval_atan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::atan) }
-fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::sinh) }
-fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::cosh) }
-fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, f64::tanh) }
+fn eval_sin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::sin) }
+fn eval_cos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::cos) }
+fn eval_tan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::tan) }
+fn eval_asin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::asin) }
+fn eval_acos(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::acos) }
+fn eval_atan(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::atan) }
+fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::sinh) }
+fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::cosh) }
+fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::tanh) }
 
 /// `GREATEST` and `LEAST`, as MAX and MIN read their inputs: a NULL argument is skipped, and the present ones are
 /// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the

@@ -191,6 +191,31 @@ mod tests {
     }
 
     #[test]
+    fn the_logarithms_have_the_same_bits_on_every_platform() {
+        let catalog = FunctionCatalog::builtins();
+        let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let path = vec!["public".to_owned()];
+        let ctx = test_ctx(&effects, &budget, &scope, &path);
+
+        for (id, argument, bits) in [
+            (ScalarId::Ln, 3.0, 0x3ff1_93ea_7aad_030a_u64), (ScalarId::Ln, 14.0, 0x4005_1cca_16d7_bba8),
+            (ScalarId::Log10, 2404.0, 0x400b_0c27_5e2f_65bc), (ScalarId::Log10, 1000.0, 3.0_f64.to_bits()),
+        ] {
+            let Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } =
+                catalog.select_scalar(id, &[LogicalType::Scalar(ScalarType::F64)]).unwrap()
+            else {
+                panic!("{id:?} must be compute");
+            };
+            let answer = catalog.compute_overload(handle).unwrap()
+                .kernel.eval_row(&[Value::F64(argument)], &result_type, &ctx).unwrap();
+            assert!(matches!(answer, Value::F64(value) if value.to_bits() == bits), "{id:?}({argument}) = {answer:?}");
+        }
+    }
+
+    #[test]
     fn elementwise_kernel_lifts_to_charged_column() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();

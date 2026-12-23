@@ -1273,3 +1273,13 @@ class ReadShellTests(ShellCase):
              ("clip(uncovered(&self.area.leaves(Some(reach)), &self.sought), self.envelope)",)),
         ):
             self.check_rejected_replacements("distance-rings", law, original, mutants)
+
+    def test_stored_floats_use_the_pinned_math(self):
+        law = "a stored or compared float comes from the platform's math library"
+        for forbidden, original, mutants in (
+            (law, "unary_f64(args, libm::exp)", ("unary_f64(args, f64::exp2)", "unary_f64(args, |x| x.exp())")),
+            (law, "libm::pow(x, y)", ("x.powf(y)",)),
+            (law, "libm::log(1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5))",
+             ("(1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5)).ln()",)),
+        ):
+            self.check_forbidden_replacements("scalar-trace", forbidden, original, mutants)

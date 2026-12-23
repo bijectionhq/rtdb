@@ -68,6 +68,7 @@
 
 -- Floating addition, subtraction, multiplication, division and modulo return the promoted operand type in both row and column evaluation.
 -- REAL with INTEGER yields REAL, while REAL with BIGINT or DOUBLE yields DOUBLE.
+-- EXP, LN, LOG, LOG10, POWER and the trigonometric and hyperbolic functions give the same bits on every platform, so a stored result equals the one that another node computes.
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
