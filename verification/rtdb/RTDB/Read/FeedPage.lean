@@ -280,6 +280,46 @@ theorem project_slots (answers : ∀ p g, groupVisible basis p (classify basis g
     cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty <;>
       simp only [batches, own, bind, Except.bind, pure, Except.pure, Bool.false_eq_true, ite_false, ite_true]
 
+/-- A version has a group on the page exactly if the page reaches it and it has a visible delivery. -/
+theorem mem_batches (cs : List (Nat × G)) (shows : Nat → G → Bool) {c : Nat} : ∀ n p,
+    c ∈ (batches cs shows p n).map Prod.fst ↔
+      (p < c ∧ c ≤ p + n) ∧ ((atPosition cs c).filter (shows c)).isEmpty = false
+  | 0, p => by
+    simp only [batches, List.map_nil]
+    constructor
+    · intro mem; cases mem
+    · intro ⟨⟨low, high⟩, _⟩; omega
+  | n + 1, p => by
+    have later := mem_batches cs shows (c := c) n (p + 1)
+    by_cases same : c = p + 1
+    · subst same
+      cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty with
+      | false =>
+        have shape : batches cs shows p (n + 1) =
+            (p + 1, (atPosition cs (p + 1)).filter (shows (p + 1))) :: batches cs shows (p + 1) n := by
+          simp only [batches, own, Bool.false_eq_true, ite_false]
+        rw [shape]
+        exact ⟨fun _ => ⟨⟨by omega, by omega⟩, rfl⟩, fun _ => List.mem_cons_self⟩
+      | true =>
+        have shape : batches cs shows p (n + 1) = batches cs shows (p + 1) n := by
+          simp only [batches, own, ite_true]
+        rw [shape]
+        exact ⟨fun mem => absurd (later.1 mem).1.1 (Nat.lt_irrefl _), fun held => by cases held.2⟩
+    · have reach : (p + 1 < c ∧ c ≤ p + 1 + n) ↔ (p < c ∧ c ≤ p + (n + 1)) := by omega
+      rw [reach] at later
+      cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty with
+      | false =>
+        have shape : batches cs shows p (n + 1) =
+            (p + 1, (atPosition cs (p + 1)).filter (shows (p + 1))) :: batches cs shows (p + 1) n := by
+          simp only [batches, own, Bool.false_eq_true, ite_false]
+        rw [shape]
+        exact ⟨fun mem => later.1 ((List.mem_cons.1 mem).resolve_left same), fun held => List.mem_cons_of_mem _ (later.2 held)⟩
+      | true =>
+        have shape : batches cs shows p (n + 1) = batches cs shows (p + 1) n := by
+          simp only [batches, own, ite_true]
+        rw [shape]
+        exact later
+
 /-- `changes` over the deliveries laid out by version answers the visible ones after the cursor through the page's end.
 Nothing is assumed about which versions wrote. -/
 theorem a_served_page_is_changes (cs : List (Nat × G)) {trimmed floor after through seen : Nat}

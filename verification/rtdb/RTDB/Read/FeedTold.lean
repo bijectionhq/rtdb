@@ -13,8 +13,8 @@ interest is told of each, and what the groups of a page are then complete for. `
 `project_row_touches` and `StoredChange::masked` settle before it. The selection `S` includes what the reader's label
 admits. `Event.masked` says that an erase hides the image which the event replaced.
 
-* `a_selected_change_is_told`: a commit that changes a row which `S` admits before or after it tells something.
-* `fed`: so it has a group in the page.
+* `a_moved_answer_is_told`: events that move the answer at a key tell something, whether a row or a definition moves it.
+* `fed`: so each commit that moves an answer has a group in the page, and `a_served_page_is_fed` says it of `changes`.
 * `sizes`: the images of the groups count the selected rows from one commit to the next.
 
 What does not hold, each with an example.
@@ -29,6 +29,8 @@ What does not hold, each with an example.
 -/
 
 namespace RTDB.Read.FeedTold
+
+open RTDB.Read.Changes RTDB.Read.FeedPage
 
 variable {K V : Type}
 
@@ -103,68 +105,33 @@ def tells (S : V → Bool) (whole : Bool) : (K → Option V) → List (Event K V
   | _, [] => []
   | held, e :: rest => told S whole e (held e.key) :: tells S whole (set held e) rest
 
-/-- A commit that changes a row which the selection admits before or after it tells something.
-`reads`: the reader is told of hidden images. `alive`: no put is born expired, which the judge refuses. -/
-theorem a_selected_change_is_told {S : V → Bool} {whole : Bool} {k : K} :
-    ∀ (events : List (Event K V)) (held : K → Option V),
-    (∀ e, e ∈ events → e.masked = true → whole = true) →
-    (∀ e, e ∈ events → ∀ v, e.after = some v → S v = true → e.live v = true) →
-    rows held events k ≠ held k →
-    ((held k).any S = true ∨ (rows held events k).any S = true) →
-    ∃ t, t ∈ tells S whole held events ∧ t ≠ .nothing := by
-  intro events
-  induction events with
-  | nil => intro held _ _ differs _; exact absurd rfl differs
-  | cons e rest ih =>
-    intro held reads alive differs selected
-    have onward := ih (set held e) (fun x mem => reads x (List.mem_cons_of_mem _ mem))
-      (fun x mem => alive x (List.mem_cons_of_mem _ mem))
-    have later : (∃ t, t ∈ tells S whole (set held e) rest ∧ t ≠ .nothing) →
-        ∃ t, t ∈ tells S whole held (e :: rest) ∧ t ≠ .nothing :=
-      fun ⟨t, mem, said⟩ => ⟨t, List.mem_cons_of_mem _ mem, said⟩
-    have first : told S whole e (held e.key) ≠ .nothing →
-        ∃ t, t ∈ tells S whole held (e :: rest) ∧ t ≠ .nothing :=
-      fun said => ⟨_, List.mem_cons_self, said⟩
-    change rows (set held e) rest k ≠ held k at differs
-    change (held k).any S = true ∨ (rows (set held e) rest k).any S = true at selected
-    by_cases own : k = e.key
-    · subst own
-      by_cases was : (held e.key).any S = true
-      · obtain ⟨v, there, admits⟩ := any_held was
-        exact first (by rw [there]; exact a_replaced_row_is_told admits (reads e List.mem_cons_self))
-      · have ends := selected.resolve_left was
-        have now : set held e e.key = e.after := by simp [set]
-        by_cases still : rows (set held e) rest e.key = set held e e.key
-        · rw [still, now] at ends
-          obtain ⟨v, after, admits⟩ := any_held ends
-          exact first (an_entering_row_is_told after admits (alive e List.mem_cons_self v after admits))
-        · exact later (onward still (Or.inr ends))
-    · have same : set held e k = held k := by simp [set, own]
-      exact later (onward (by rw [same]; exact differs) (by rw [same]; exact selected))
-
 /-! ## The commits of a page -/
 
 /-- The events of the line through `c`. -/
-def upTo : List (Nat × Event K V) → Nat → List (Event K V)
+def upTo {α : Type} : List (Nat × α) → Nat → List α
   | [], _ => []
   | x :: rest, c => if x.1 ≤ c then x.2 :: upTo rest c else upTo rest c
 
 /-- The events of commit `c`. -/
-def own : List (Nat × Event K V) → Nat → List (Event K V)
+def own {α : Type} : List (Nat × α) → Nat → List α
   | [], _ => []
   | x :: rest, c => if x.1 = c then x.2 :: own rest c else own rest c
 
 def rowsAt (log : List (Nat × Event K V)) (c : Nat) : K → Option V := rows (fun _ => none) (upTo log c)
 
-omit [DecidableEq K] in
-theorem none_yet {c : Nat} : ∀ {log : List (Nat × Event K V)}, (∀ y, y ∈ log → c < y.1) → upTo log c = []
+theorem none_yet {α : Type} {c : Nat} : ∀ {log : List (Nat × α)}, (∀ y, y ∈ log → c < y.1) → upTo log c = []
   | [], _ => rfl
   | x :: rest, late => by
     have high : ¬ x.1 ≤ c := Nat.not_le.2 (late x List.mem_cons_self)
     simp [upTo, high, none_yet fun y mem => late y (List.mem_cons_of_mem _ mem)]
 
-omit [DecidableEq K] in
-theorem next_commit (c : Nat) : ∀ {log : List (Nat × Event K V)}, (log.Pairwise fun a b => a.1 ≤ b.1) →
+theorem none_own {α : Type} {c : Nat} : ∀ {log : List (Nat × α)}, (∀ y, y ∈ log → c < y.1) → own log c = []
+  | [], _ => rfl
+  | x :: rest, late => by
+    have other : ¬ x.1 = c := by have := late x List.mem_cons_self; omega
+    simp [own, other, none_own fun y mem => late y (List.mem_cons_of_mem _ mem)]
+
+theorem next_commit {α : Type} (c : Nat) : ∀ {log : List (Nat × α)}, (log.Pairwise fun a b => a.1 ≤ b.1) →
     upTo log (c + 1) = upTo log c ++ own log (c + 1)
   | [], _ => rfl
   | x :: rest, sorted => by
@@ -189,46 +156,184 @@ theorem rows_step {log : List (Nat × Event K V)} (sorted : log.Pairwise fun a b
   obtain ⟨p, rfl⟩ : ∃ p, c = p + 1 := ⟨c - 1, by omega⟩
   simp only [rowsAt, rows, Nat.add_sub_cancel, next_commit p sorted, List.foldl_append]
 
-/-- The commit has a group in the page `(after, through]`. -/
-def Grouped (S : V → Bool) (whole : Bool) (log : List (Nat × Event K V)) (after through c : Nat) : Prop :=
-  after < c ∧ c ≤ through ∧ ∃ t, t ∈ tells S whole (rowsAt log (c - 1)) (own log c) ∧ t ≠ .nothing
+/-- What a reader's selection reads at one point of the line: the rows, which of them it admits under the definition and
+the visibility in force, and whether the reader reads every row of the table. -/
+structure View (K V : Type) where
+  held : K → Option V
+  admits : V → Bool
+  whole : Bool
 
-/-- The commit changes a row that the selection admits before or after it. -/
-def Selected (S : V → Bool) (log : List (Nat × Event K V)) (c : Nat) : Prop :=
-  ∃ k, rowsAt log c k ≠ rowsAt log (c - 1) k ∧
-    ((rowsAt log (c - 1) k).any S = true ∨ (rowsAt log c k).any S = true)
+/-- One stored event: a change of a row, or a definition with the view that it leaves. -/
+inductive Item (K V : Type) where
+  | row (e : Event K V)
+  | define (next : View K V)
 
-/-- Every selected commit of a page has a group in it. `page` is what `Read.FeedPage.a_page_gives_each_stored_version`
-gives of the events, for a page that ends with a whole commit. -/
-theorem fed {S : V → Bool} {whole : Bool} {log : List (Nat × Event K V)} {after through : Nat} {groups : List Nat}
-    (sorted : log.Pairwise fun a b => a.1 ≤ b.1)
-    (page : ∀ c, c ∈ groups ↔ Grouped S whole log after through c)
-    (reads : ∀ x, x ∈ log → x.2.masked = true → whole = true)
-    (alive : ∀ x, x ∈ log → ∀ v, x.2.after = some v → S v = true → x.2.live v = true) :
-    ∀ c, Selected S log c → after < c → c ≤ through → c ∈ groups := by
-  intro c ⟨k, differs, selected⟩ later ends
-  have mem_own : ∀ {l : List (Nat × Event K V)} {e}, e ∈ own l c → ∃ x, x ∈ l ∧ x.2 = e := by
-    intro l
-    induction l with
-    | nil => intro e mem; cases mem
-    | cons x rest ih =>
-      intro e mem
-      rw [own] at mem
-      split at mem
-      · rcases List.mem_cons.1 mem with rfl | mem
-        · exact ⟨x, List.mem_cons_self, rfl⟩
-        · obtain ⟨y, there, same⟩ := ih mem
-          exact ⟨y, List.mem_cons_of_mem _ there, same⟩
-      · obtain ⟨y, there, same⟩ := ih mem
-        exact ⟨y, List.mem_cons_of_mem _ there, same⟩
-  rw [rows_step sorted (Nat.lt_of_le_of_lt (Nat.zero_le _) later)] at differs selected
-  refine (page c).2 ⟨later, ends, a_selected_change_is_told (own log c) (rowsAt log (c - 1)) ?_ ?_ differs selected⟩
-  · intro e mem masked
-    obtain ⟨x, there, rfl⟩ := mem_own mem
-    exact reads x there masked
-  · intro e mem v after_ admits
-    obtain ⟨x, there, rfl⟩ := mem_own mem
-    exact alive x there v after_ admits
+def View.step (v : View K V) : Item K V → View K V
+  | .row e => { v with held := set v.held e }
+  | .define next => next
+
+def View.after (v : View K V) (items : List (Item K V)) : View K V := items.foldl View.step v
+
+def viewAt (first : View K V) (log : List (Nat × Item K V)) (c : Nat) : View K V := first.after (upTo log c)
+
+/-- The selected row, if any. -/
+def kept (S : V → Bool) : Option V → Option V
+  | some v => if S v then some v else none
+  | none => none
+
+def View.answer (v : View K V) (k : K) : Option V := kept v.admits (v.held k)
+
+def Told.speaks : Told V → Bool
+  | .nothing => false
+  | _ => true
+
+/-- The feed gives a definition to every reader. -/
+def says : View K V × Item K V → Bool
+  | (v, .row e) => (told v.admits v.whole e (v.held e.key)).speaks
+  | (_, .define _) => true
+
+/-- The reader is told of hidden images, and no put is born expired, which the judge refuses. -/
+def Clear : View K V × Item K V → Prop
+  | (v, .row e) => (e.masked = true → v.whole = true) ∧ ∀ x, e.after = some x → v.admits x = true → e.live x = true
+  | (_, .define _) => True
+
+/-- Each event with the view that it meets. -/
+def traces : View K V → List (Item K V) → List (View K V × Item K V)
+  | _, [] => []
+  | v, i :: rest => (v, i) :: traces (v.step i) rest
+
+def lined : View K V → List (Nat × Item K V) → List (Nat × (View K V × Item K V))
+  | _, [] => []
+  | v, x :: rest => (x.1, (v, x.2)) :: lined (v.step x.2) rest
+
+theorem not_kept {S : V → Bool} {x : Option V} (out : ¬ x.any S = true) : kept S x = none := by
+  cases x with
+  | none => rfl
+  | some v =>
+    have denied : ¬ S v = true := by simpa using out
+    simp [kept, denied]
+
+theorem speaks_of {t : Told V} (said : t ≠ .nothing) : t.speaks = true := by
+  cases t with
+  | nothing => exact absurd rfl said
+  | put => rfl
+  | gone => rfl
+  | hidden => rfl
+
+/-- Events that move the answer at a key tell something. -/
+theorem a_moved_answer_is_told {k : K} : ∀ (items : List (Item K V)) (v : View K V),
+    (∀ g, g ∈ traces v items → Clear g) → (v.after items).answer k ≠ v.answer k →
+    ∃ g, g ∈ traces v items ∧ says g = true := by
+  intro items
+  induction items with
+  | nil => intro v _ moved; exact absurd rfl moved
+  | cons i rest ih =>
+    intro v clear moved
+    cases i with
+    | define next => exact ⟨(v, .define next), List.mem_cons_self, rfl⟩
+    | row e =>
+      by_cases here : (v.step (.row e)).answer k = v.answer k
+      · have onward : ((v.step (.row e)).after rest).answer k ≠ (v.step (.row e)).answer k := by
+          rw [here]; exact moved
+        obtain ⟨g, mem, said⟩ := ih (v.step (.row e)) (fun g mem => clear g (List.mem_cons_of_mem _ mem)) onward
+        exact ⟨g, List.mem_cons_of_mem _ mem, said⟩
+      · have own : k = e.key := by
+          by_cases own : k = e.key
+          · exact own
+          · exact absurd (by simp [View.answer, View.step, set, own]) here
+        subst own
+        obtain ⟨reads, alive⟩ : (e.masked = true → v.whole = true) ∧
+            ∀ x, e.after = some x → v.admits x = true → e.live x = true := clear (v, .row e) List.mem_cons_self
+        have said : told v.admits v.whole e (v.held e.key) ≠ .nothing := by
+          by_cases was : (v.held e.key).any v.admits = true
+          · obtain ⟨x, there, admits⟩ := any_held was
+            rw [there]
+            exact a_replaced_row_is_told admits reads
+          · have now : (v.step (.row e)).answer e.key = kept v.admits e.after := by simp [View.answer, View.step, set]
+            have gone : v.answer e.key = none := not_kept was
+            by_cases enters : e.after.any v.admits = true
+            · obtain ⟨x, after, admits⟩ := any_held enters
+              exact an_entering_row_is_told after admits (alive x after admits)
+            · exact absurd (by rw [now, gone, not_kept enters]) here
+        exact ⟨(v, .row e), List.mem_cons_self, speaks_of said⟩
+
+theorem at_here {G : Type} {q p : Nat} {g : G} {rest : List (Nat × G)} (same : q = p) :
+    atPosition ((q, g) :: rest) p = g :: atPosition rest p := by simp [atPosition, same]
+
+theorem at_other {G : Type} {q p : Nat} {g : G} {rest : List (Nat × G)} (other : ¬ q = p) :
+    atPosition ((q, g) :: rest) p = atPosition rest p := by simp [atPosition, other]
+
+theorem after_nil (v : View K V) : v.after [] = v := rfl
+theorem after_cons (v : View K V) (i : Item K V) (rest : List (Item K V)) :
+    v.after (i :: rest) = (v.step i).after rest := rfl
+theorem traces_nil (v : View K V) : traces v [] = [] := rfl
+theorem traces_cons (v : View K V) (i : Item K V) (rest : List (Item K V)) :
+    traces v (i :: rest) = (v, i) :: traces (v.step i) rest := rfl
+
+/-- The deliveries of one commit are its events, each with the view that it meets. -/
+theorem own_lined {p : Nat} : ∀ {log : List (Nat × Item K V)} (v : View K V), (log.Pairwise fun a b => a.1 ≤ b.1) →
+    atPosition (lined v log) (p + 1) = traces (v.after (upTo log p)) (own log (p + 1))
+  | [], _, _ => rfl
+  | x :: rest, v, sorted => by
+    obtain ⟨least, sorted⟩ := List.pairwise_cons.1 sorted
+    have tail := own_lined (p := p) (v.step x.2) sorted
+    show atPosition ((x.1, (v, x.2)) :: lined (v.step x.2) rest) (p + 1) = _
+    by_cases low : x.1 ≤ p
+    · have other : ¬ x.1 = p + 1 := by omega
+      have before : upTo (x :: rest) p = x.2 :: upTo rest p := by rw [upTo, ite_cond_eq_true _ _ (eq_true low)]
+      have here : own (x :: rest) (p + 1) = own rest (p + 1) := by rw [own, ite_cond_eq_false _ _ (eq_false other)]
+      rw [at_other other, before, here, after_cons, tail]
+    · have none_ : upTo rest p = [] := none_yet fun y mem => by have := least y mem; omega
+      have before : upTo (x :: rest) p = [] := by rw [upTo, ite_cond_eq_false _ _ (eq_false low), none_]
+      rw [none_, after_nil] at tail
+      by_cases same : x.1 = p + 1
+      · have here : own (x :: rest) (p + 1) = x.2 :: own rest (p + 1) := by
+          rw [own, ite_cond_eq_true _ _ (eq_true same)]
+        rw [at_here same, before, here, after_nil, traces_cons, tail]
+      · have empty : own rest (p + 1) = [] := none_own fun y mem => by have := least y mem; omega
+        have here : own (x :: rest) (p + 1) = [] := by rw [own, ite_cond_eq_false _ _ (eq_false same), empty]
+        rw [empty, traces_nil] at tail
+        rw [at_other same, before, here, traces_nil, tail]
+
+/-- Every commit of a page that moves an answer has a group in it, over any definitions in the window: a commit changes
+what the selection reads by its rows or by its definition, and the feed tells either. The groups are those of
+`FeedPage.batches`, so the page ends with a whole commit. -/
+theorem fed {first : View K V} {log : List (Nat × Item K V)} {after through c : Nat} {k : K}
+    (sorted : log.Pairwise fun a b => a.1 ≤ b.1) (clear : ∀ x, x ∈ lined first log → Clear x.2)
+    (later : after < c) (ends : c ≤ through)
+    (moved : (viewAt first log c).answer k ≠ (viewAt first log (c - 1)).answer k) :
+    c ∈ (batches (lined first log) (fun _ g => says g) after (through - after)).map Prod.fst := by
+  obtain ⟨p, rfl⟩ : ∃ p, c = p + 1 := ⟨c - 1, by omega⟩
+  have next : viewAt first log (p + 1) = (viewAt first log p).after (own log (p + 1)) := by
+    simp only [viewAt, View.after, next_commit p sorted, List.foldl_append]
+  rw [Nat.add_sub_cancel, next] at moved
+  have here : atPosition (lined first log) (p + 1) = traces (viewAt first log p) (own log (p + 1)) :=
+    own_lined first sorted
+  obtain ⟨g, mem, said⟩ := a_moved_answer_is_told (own log (p + 1)) (viewAt first log p) (fun g mem => by
+    rw [← here] at mem
+    obtain ⟨x, there, rfl⟩ := List.mem_map.1 mem
+    exact clear x (List.mem_filter.1 there).1) moved
+  rw [← here] at mem
+  refine (mem_batches _ _ _ _).2 ⟨⟨later, by omega⟩, Bool.eq_false_iff.2 fun none_ => ?_⟩
+  have empty : (atPosition (lined first log) (p + 1)).filter (fun g => says g) = [] := List.isEmpty_iff.mp none_
+  have shown_ : g ∈ (atPosition (lined first log) (p + 1)).filter (fun g => says g) := List.mem_filter.2 ⟨mem, said⟩
+  rw [empty] at shown_
+  cases shown_
+
+/-- `fed` of what `changes` answers, which is what RTDB serves (`FeedPage.a_served_page_is_changes`). -/
+theorem a_served_page_is_fed {first : View K V} {log : List (Nat × Item K V)}
+    {classify : Basis → View K V × Item K V → GroupAdmission} {trimmed floor after through seen c : Nat} {k : K}
+    {bs : List (Nat × List (View K V × Item K V))}
+    (answers : ∀ p g, groupVisible ⟨through, seen⟩ p (classify ⟨through, seen⟩ g) = .ok (says g))
+    (retained : max trimmed floor ≤ after) (applied : through ≤ seen)
+    (served : changes (slots (lined first log) trimmed (seen - trimmed)) trimmed floor after through seen classify =
+      .ok (⟨through, seen⟩, bs))
+    (sorted : log.Pairwise fun a b => a.1 ≤ b.1) (clear : ∀ x, x ∈ lined first log → Clear x.2)
+    (later : after < c) (ends : c ≤ through)
+    (moved : (viewAt first log c).answer k ≠ (viewAt first log (c - 1)).answer k) : c ∈ bs.map Prod.fst := by
+  rw [a_served_page_is_changes (shows := fun _ g => says g) _ answers retained (by omega) applied] at served
+  cases served
+  exact fed sorted clear later ends moved
 
 /-! ## The size of an answer -/
 
@@ -340,6 +445,12 @@ theorem sizes_at {S : V → Bool} {whole : Bool} {keys : List K} (distinct : key
       rowsAfter (tells S whole (rowsAt log (c - 1)) (own log c)) (size S (rowsAt log (c - 1)) keys) := by
   rw [rows_step sorted first]
   exact sizes distinct (own log c) (rowsAt log (c - 1)) clear
+
+/-- Control: a definition hides the only row, and no event of a row says so. -/
+theorem a_silent_definition_moves_an_answer :
+    (View.after ⟨fun _ => some 1, fun _ => true, true⟩ [.define ⟨fun _ => some 1, fun _ => false, false⟩] :
+        View Nat Nat).answer 0 = none ∧
+      (⟨fun _ => some 1, fun _ => true, true⟩ : View Nat Nat).answer 0 = some 1 := ⟨rfl, rfl⟩
 
 /-! ## What a group does not say -/
 
