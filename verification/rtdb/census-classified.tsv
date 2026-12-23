@@ -1432,6 +1432,9 @@ rust/crates/trust/src/trust_roots.rs	observed	shell	takes the roots of the snaps
 rust/crates/trust/src/trust_roots.rs	pool_signer_slot	shell	takes the signer of the snapshot, which decides; open callees: snapshot (this file)
 rust/crates/trust/src/trust_roots.rs	reader_scope	shell	passes the rights to reader_scope of the label coverage; open callees: label_coverage (this file), reader_scope (trust/src/capability.rs)
 rust/crates/trust/src/trust_roots.rs	roots_rotated	shell	passes the versions to observe_rotation and wakes the refresh; open callees: observe_rotation (this file)
+rust/crates/tx/src/index_settlement.rs	needs_epoch_rows	shell	index_derive::needs_epoch_rows decides; open callees: needs_epoch_rows (tx/src/index_derive.rs)
+rust/crates/tx/src/model/reaction_layout.rs	open_layout_witness	shell	opens the sealed token; LayoutWitness::decode decides what it holds; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/tx/src/model/reaction_layout.rs	seal_layout_read	shell	seals the witness of the layout that was read
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
 rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
