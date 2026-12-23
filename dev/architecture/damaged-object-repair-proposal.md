@@ -125,6 +125,6 @@ What is left to misuse is the load, and the fact that a caller learns whether by
 - Whether `put-back` is built, and before or after the repair from the recovery copy. Both need `replace_damaged`.
 - Whether one operator is enough for `put-back`, or a second one has to agree.
 
-- Whether a repair runs by itself or only when an operator asks for it.
+- Whether a repair runs by itself or only when an operator asks for it. [The scrub proposal](object-scrub-proposal.md) says why it should run by itself, and it adds the repair of a damaged recovery copy.
 - Whether a file without a recorded digest is given one by the next rewrite, so that it can be repaired later.
 - What a repair costs in transfer between regions, and whether a bound for each hour is needed.
