@@ -531,7 +531,7 @@ impl RetentionPlan {
         let slots = log.retained_deadline_slots(&self.observed).await.map_err(rtdb_log::log_error)?;
         let after = if let (Some(index), Some(slots)) = (&index, slots) && !head.meta.placed() {
             let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-            index.reaction_history_after(roots, head.cut().basis.version()).await?
+            index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await?
         } else {
             None
         };

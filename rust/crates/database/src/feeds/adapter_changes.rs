@@ -2307,10 +2307,6 @@ mod tests {
             for (table, ends) in [(&products, true), (&orders, elsewhere)] {
                 let end = source.erase_end(&BTreeSet::from([table.clone()]), &every, false, 1, 2, |_, _, _| true).await.unwrap();
                 assert_eq!(end, ends.then_some(2), "a page of the native feed at head {at}");
-                let passed = |after, through| head.fold().told_without_wake(table, Version(after), Version(through));
-                assert_eq!(passed(1, 2), ends, "a lane that no change woke hears of the closing at head {at}");
-                assert!(!passed(2, at), "and of nothing after it");
-                assert_eq!(passed(0, 1), *table == products, "the definition wakes nobody either");
             }
         }
 

@@ -123,9 +123,9 @@ impl WriterCore {
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         match cap {
-            None => index.reaction_history_after(roots, head.cut().basis.version()).await,
+            None => index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await,
             Some(cap) => match index.reaction_cut(roots, cap).await? {
-                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap).await,
+                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap, Version(0)).await,
                 None => Ok(None),
             },
         }

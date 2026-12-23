@@ -256,6 +256,14 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "only the commit that wakes an idle lane moves it up, in the reservation of its wake": "(?s)let vacant = slots\\.get\\(REACTION_PURPOSE\\)\\.is_none\\(\\);.*?\\} else if vacant && let Some\\(\\(place, id, _, start\\)\\) = ReactionAddress::lane_parts\\(&row\\.row_key\\) \\{.*?idle\\.entry\\(place\\)\\.or_default\\(\\)\\.insert\\(start\\);.*?roots = index\\.stage_idle_lanes\\(roots, place, starts, observations\\.at\\(\\),\\s*\\|after\\| head\\.idle_lane_goes_on_from\\(&place\\.row\\(\\)\\.table, after, observations\\.at\\(\\)\\)\\)\\.await\\?;.*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
@@ -309,6 +317,8 @@
         "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
+        "only a keyed lane with a pending wake holds history": "(?s)pub async fn reaction_history_after\\(.*?let mut waiting = self\\.waiting_lanes\\(&root, &enrollment, layout\\)\\.await\\?;\\s*if waiting\\.is_empty\\(\\) \\{ continue; \\}.*?async fn waiting_lanes\\(.*?if slots\\.get\\(REACTION_PURPOSE\\)\\.is_none\\(\\) \\{ return Ok\\(true\\); \\}",
+        "an idle lane passes no wake of an older layout": "(?s)pub async fn stage_idle_lanes\\(.*?if progress == stored \\|\\| self\\.superseded_wake\\(roots, &entry, layout, address\\)\\.await\\? \\{ return Ok\\(roots\\); \\}\\s*self\\.write_reaction_progress\\(roots, address, &progress\\)\\.await",
         "place progress materializes in the posting reservation and keeps its seed (R74)": "(?s)pub async fn stage_reaction_observation.*?stored_reaction_progress\\(roots, address, at\\).*?Some\\(_\\) => roots,\\s*None => self\\.write_reaction_progress\\(roots, address, &self\\.initial_progress\\(roots, &entry\\)\\.await\\?\\)\\.await\\?,"
       }
     },

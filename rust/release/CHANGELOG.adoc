@@ -1333,6 +1333,19 @@ A lane now also keeps that wake if its handler first consumes earlier changes, o
 A journal that an earlier build wrote after such an erase can end a firing under another name than this build gives it.
 `install_decided` then refuses the record with `rtdb.typed/embedded-format` and changes nothing: nothing is damaged, and the earlier build still opens the journal.
 
+=== A quiet reaction holds no history
+
+A keyed reaction held the history of a hosted database from the last change that it consumed, or from its enrollment, until its next change.
+So a reaction on a quiet table kept the history of all other tables, for months if need be.
+Now it holds history only while a wake is armed or fired and not yet consumed.
+The next change moves the lane to just before itself, and the lane reads exactly that change, however far the floor has moved.
+The lane still states a loss (`BELOW_FLOOR`) if the floor passed it and a restore lies in between, or a definition that drops the table, creates it again or changes its label column.
+Any other change of the definition from before the floor is not told.
+
+A reaction without a key held no history before and holds none now.
+If the floor passes the cursor that its host keeps, the next page is refused as `EXPIRED`, also if nothing of the reaction lies in between, and the host has to start again from the table.
+The embedded engine keeps its earlier rule for now.
+
 === A lapsed cursor pin of the embedded feed is an answer
 
 `MemoryDatabase::changes_held` and `keyed_lane_changes_held` return `HeldFeed` instead of `PinnedChanges`.

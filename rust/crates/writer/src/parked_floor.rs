@@ -278,7 +278,7 @@ impl ParkedFloor {
         let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-        index.reaction_history_after(roots, head.cut().basis.version()).await
+        index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
     }
 }
 

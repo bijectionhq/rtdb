@@ -10506,8 +10506,8 @@ impl TwoValues {
             .find(|value| (coordinate(value) >= Self::UPPER) == upper).expect("a value in each half"))
     }
 
-    /// Fires every armed wake, and gives the pending lanes by the start of their range.
-    async fn firings(&self) -> Vec<(rtdb_typed::changes::lanes::LaneGuard, Uuid)> {
+    /// Fires every armed wake, and gives the pending lanes by the start of their range, each with the version it stands at.
+    async fn firings(&self) -> Vec<(rtdb_typed::changes::lanes::LaneGuard, Uuid, Version)> {
         use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_row_deadlines::RowDeadlineIndex;
@@ -10537,18 +10537,44 @@ impl TwoValues {
         let mut lanes = Vec::new();
         for firing in pending {
             let lane = index.reaction_firing_lane(roots, &firing, PRINCIPAL, at).await.unwrap().lane;
-            lanes.push((lane.guard(), firing.event()));
+            lanes.push((lane.guard(), firing.event(), lane.retained_after().version()));
         }
-        lanes.sort_by_key(|(guard, _)| guard.start);
+        lanes.sort_by_key(|(guard, ..)| guard.start);
         lanes
     }
 
-    async fn woken(&self) -> Vec<u32> { self.firings().await.into_iter().map(|(guard, _)| guard.start).collect() }
+    async fn woken(&self) -> Vec<u32> { self.firings().await.into_iter().map(|(guard, ..)| guard.start).collect() }
+
+    /// A table that no reaction follows.
+    fn quiet_table() -> rtdb_typed::model::TableName { rtdb_typed::model::TableName::new("app", "quiet").unwrap() }
+
+    /// Both lanes with every change consumed, and the last version that they consumed.
+    async fn consumed() -> (Self, Version) {
+        let mut rows = Self::open().await;
+        let quiet = rtdb_typed::model::TableDef { table: Self::quiet_table(), ..adapter_definition() };
+        let written = rows.0.write(vec![adapter::Mutation::Define(quiet)]).await.unwrap();
+        rows.advance(0, written).await;
+        rows.advance(Self::UPPER, written).await;
+        assert!(rows.woken().await.is_empty());
+        (rows, written)
+    }
+
+    /// Commits `count` rows of [`Self::quiet_table`], and answers the last version.
+    async fn quiet(&mut self, count: u8) -> Version {
+        let mut last = self.0.writer.head().cut().basis.version();
+        for id in 0..count {
+            let mut put = put_value(&[b'q', id], b"quiet");
+            let adapter::Mutation::Put { table, .. } = &mut put else { panic!("a put") };
+            *table = Self::quiet_table();
+            last = self.0.write(vec![put]).await.unwrap();
+        }
+        last
+    }
 
     async fn advance(&mut self, start: u32, through: Version) {
         use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
 
-        let (lane, firing) = self.firings().await.into_iter().find(|(guard, _)| guard.start == start).expect("a pending wake");
+        let (lane, firing, _) = self.firings().await.into_iter().find(|(guard, ..)| guard.start == start).expect("a pending wake");
         let commit = LaneCommit::Advance { lane, firing, through: WriterChangeCursor::commit(through), lost: None };
         self.0.write(vec![adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
             reaction: Self::REACTION, place: ADAPTER_PLACE.to_vec(), commit,
@@ -10581,6 +10607,53 @@ async fn an_erase_of_a_row_that_kept_its_key_value_wakes_its_lane_alone() {
     rows.advance(TwoValues::UPPER, written).await;
     rows.0.write(vec![erase_unit(OTHER_UNIT)]).await.unwrap();
     assert_eq!(rows.woken().await, [TwoValues::UPPER]);
+}
+
+/// An idle lane held the history from its last change on, so the floor of a busy database never passed it.
+#[tokio::test]
+async fn the_floor_passes_a_quiet_reaction_and_its_next_wake_sees_exactly_its_own_change() {
+    let (mut rows, written) = TwoValues::consumed().await;
+    let quiet = rows.quiet(5).await;
+    let raised = rows.0.writer.raise_floor(quiet.0).await.unwrap();
+    assert!(quiet > written);
+    assert_eq!((raised.raised_to, raised.clamp), (quiet.0, None), "a reaction that is owed nothing holds nothing");
+
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    let changed = rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(),
+        [(TwoValues::UPPER, Version(changed.0 - 1))]);
+    let later = rows.quiet(2).await;
+    let held = rows.0.writer.raise_floor(later.0).await.unwrap();
+    assert_eq!(held.raised_to, changed.0 - 1, "the woken lane holds from its own change on");
+    // No history is lost to it, so it states no loss.
+    rows.advance(TwoValues::UPPER, changed).await;
+    assert!(rows.woken().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_second_change_leaves_a_woken_lane_before_the_first_one() {
+    let (mut rows, _) = TwoValues::consumed().await;
+    rows.quiet(2).await;
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    let first = rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    rows.quiet(2).await;
+    rows.0.write(vec![put_unit(b"b", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(_, _, after)| *after).collect::<Vec<_>>(), [Version(first.0 - 1)]);
+}
+
+#[tokio::test]
+async fn a_restore_between_two_wakes_leaves_the_lane_where_it_stood() {
+    let (mut rows, written) = TwoValues::consumed().await;
+    let time = rows.0.writer.head().cut().system_time;
+    rows.quiet(2).await;
+    rows.0.cell.reach(time.0 + 10_000);
+    rows.0.writer.forks().restore_to(time).await.unwrap();
+    let [_, upper] = TwoValues::values(&rows.0.writer);
+    rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+    let pending = rows.firings().await;
+    assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), [(TwoValues::UPPER, written)]);
 }
 
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.

@@ -95,6 +95,7 @@
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
+        "each kind of effect that changes no row says so by name, so a new kind has to say whether it wakes": "Self::CountGroup \\{ \\.\\. \\} \\| Self::Place \\{ \\.\\. \\} \\| Self::CensusIndex \\{ \\.\\. \\} \\| Self::FamilyErase \\{ \\.\\. \\} \\| Self::RowsOwed \\{ \\.\\. \\}\\s*\\| Self::HeldCopies \\{ \\.\\. \\} \\| Self::FoldExpired \\{ \\.\\. \\} \\| Self::BindingPremise \\{ \\.\\. \\} \\| Self::LineageAttach\\(_\\) => None,\\s*\\}\\s*\\}\\s*/// What it is, apart from the rows",
         "one function names the row that an effect changes, for the matcher and for the signer": "pub fn changed_row\\(&self\\) -> Option<\\(&TableRef, &\\[u8\\]\\)> \\{\\s*match self \\{\\s*Self::Put \\{ table, cells, \\.\\. \\} => match cells\\.get\\(\"_id\"\\) \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Some\\(\\(table, key\\)\\),\\s*_ => None,\\s*\\},\\s*Self::EraseVersions \\{ versions, \\.\\. \\} if versions\\.is_empty\\(\\) => None,"
       },
       "forbid": {}
@@ -267,7 +268,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed\\)\\);"
+        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?, owner\\)\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed, owner\\)\\);"
       },
       "forbid": {}
     },

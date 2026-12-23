@@ -39,7 +39,8 @@ pub struct DeadlineEdits {
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
     reactions: Option<ReactionDecision>,
-    keyed: Option<KeyedObservations>,
+    /// The keyed rows that the frame changes, with the head before its group, which says how far an idle lane they wake moves up.
+    keyed: Option<(KeyedObservations, Arc<rtdb_fold_persisted::history::DbHead>)>,
     rewind: Option<Arc<RestoredDeadlines>>,
     lanes: Vec<OwnerLaneEdit>,
     /// The firing gate's keyed retirements recorded in a frameless refused entry, folded as recorded.
@@ -84,7 +85,7 @@ impl DeadlineEdits {
                 if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
                 let woken = match reactions {
                     Some(owner) if !write.masked.is_empty() =>
-                        Some(write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?),
+                        Some((write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?, owner)),
                     _ => None,
                 };
                 let control = (rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
@@ -92,8 +93,8 @@ impl DeadlineEdits {
                     automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
                     ..Self::transaction(RowRemovals::default(), Vec::new())
                 });
-                let Some((decision, keyed)) = woken else { return Ok(control); };
-                return Ok(Self::with_keyed(Self::with_reactions(control, decision), keyed));
+                let Some(((decision, keyed), owner)) = woken else { return Ok(control); };
+                return Ok(Self::with_keyed(Self::with_reactions(control, decision), keyed, owner));
             };
             decoded_tx = tx;
             &decoded_tx
@@ -123,7 +124,7 @@ impl DeadlineEdits {
                 }));
             }
             application = Self::with_reactions(application, decision);
-            application = Self::with_keyed(application, keyed);
+            application = Self::with_keyed(application, keyed, owner);
         } else if write.reaction_edits {
             return Err(timer_unavailable());
         }
@@ -153,9 +154,9 @@ impl DeadlineEdits {
         })
     }
 
-    fn with_keyed(edits: Option<Self>, keyed: Option<KeyedObservations>) -> Option<Self> {
-        if keyed.is_none() { return edits; }
-        Some(Self { keyed, ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) })
+    fn with_keyed(edits: Option<Self>, keyed: Option<KeyedObservations>, owner: &OwnerReactions) -> Option<Self> {
+        let Some(keyed) = keyed else { return edits; };
+        Some(Self { keyed: Some((keyed, Arc::clone(&owner.head.meta))), ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) })
     }
 
     /// Include the lane edit in the same reservation as the transaction's other effects.
@@ -796,13 +797,14 @@ impl DeadlineEdits {
             }
         }
         let keyed = match &self.keyed {
-            Some(observations) => {
+            Some((observations, _)) => {
                 let (next, keyed) = observations.stage(index, roots).await?;
                 roots = next;
                 Some(keyed)
             }
             None => None,
         };
+        let mut idle = BTreeMap::<ReactionAddress, BTreeSet<u32>>::new();
         for reactions in reactions.into_iter().chain(keyed.as_ref()) {
             for (address, edit) in reactions.slots() {
                 let row = address.row();
@@ -825,6 +827,9 @@ impl DeadlineEdits {
                     if let Some(progress) = progress.filter(|progress| Some(*progress) != stored) {
                         roots = index.write_member_progress(roots, address, progress).await?;
                     }
+                } else if vacant && let Some((place, id, _, start)) = ReactionAddress::lane_parts(&row.row_key) {
+                    let place = ReactionAddress::new(row.table.clone(), place, id).ok_or_else(invalid_frame)?;
+                    idle.entry(place).or_default().insert(start);
                 }
                 if let Some(armed) = armed {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
@@ -832,6 +837,12 @@ impl DeadlineEdits {
                         at_micros: armed.at_micros, event_id: armed.event_id,
                     });
                 }
+            }
+        }
+        if let Some((observations, head)) = &self.keyed {
+            for (place, starts) in &idle {
+                roots = index.stage_idle_lanes(roots, place, starts, observations.at(),
+                    |after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())).await?;
             }
         }
         let (next, fired) = index.stage_rows_ending(roots, rows, self.transition).await?;

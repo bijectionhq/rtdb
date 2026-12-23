@@ -612,9 +612,6 @@ impl DbHead {
         self.index.erasure.reflected_erase_at(issuer, position)
     }
 
-    /// The versions whose records reflected an erase of an ancestor, from the history floor up.
-    pub(crate) fn reflections(&self) -> impl Iterator<Item = Version> + '_ { self.index.erasure.reflections() }
-
     /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
     /// have taken a row of `table`. Once every row is named, the names say whether it did.
     pub fn closings_reaching(

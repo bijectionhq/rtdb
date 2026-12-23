@@ -741,17 +741,23 @@ entity FeedPin {
     -- An error after a pin is recorded says that the outcome is open.
     -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
-    -- At one owner a durable keyed lane is an R62 history hold at its least advanced constituent frontier.
-    -- An implicit member lane holds from the enrollment predecessor or its inherited birth cut.
-    -- A family or unrestricted member selection also holds that implicit start, since further places may enter the selection.
+    -- At one owner a keyed lane with an armed or fired wake is an R62 history hold at its least advanced constituent frontier.
+    -- A lane without a wake holds nothing, however far it lies behind, and neither does its enrollment: each row change, instant sample edit and erase wakes in its own commit every lane that it concerns, so without a wake none is owed.
+    -- That includes an erase that names its rows in later records, by each of those records, and the mask of an ancestor's erase.
+    -- A wake of an older layout holds for its whole place until it is converted.
+    -- The commit that wakes an idle lane moves its frontier up to the commit before itself, at most to the head before its append group, in the reservation of the wake.
+    -- A restore wakes nobody, and neither does a definition. The lane stays at its frontier if a restore lies in between, or a definition that changes the generation of the table, drops it or changes its label column, or if the head no longer holds the definition before one in between. If the floor has passed the frontier, the lane then states the loss as BelowFloor.
+    -- Any other definition in between is not told to the lane, which reads under the definition in force.
+    -- A reaction without a key holds no history. Its host reads from a cursor of its own, so a cursor below the floor is answered Expired at the next wake, also where nothing of the reaction lies in between, and the host rebuilds. Nothing is lost in silence.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor that hold.
     -- The hold needs no live subscription or clock renewal.
     -- Repartition keeps every constituent frontier and every implicit place baseline at the same position.
     -- Retiring an old wake cannot release this hold before its outstanding receipts are consumed.
     -- The selected restore checkpoint preserves exact surviving progress and gets the restore marker as its new generation.
     -- A fork inherits the count at its selected cut and starts its own receipt line at its birth cut.
-    -- Withdrawal releases the enrollment's hold.
+    -- Consuming the wake or withdrawing the enrollment releases the hold.
     -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
+    -- The embedded engine still holds for each enrolled keyed lane, with or without a wake.
     -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, keyed lane holds and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.

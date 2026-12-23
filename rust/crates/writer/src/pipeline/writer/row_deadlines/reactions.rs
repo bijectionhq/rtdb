@@ -89,6 +89,8 @@ pub(super) struct KeyedObservations {
 }
 
 impl KeyedObservations {
+    pub(super) fn at(&self) -> Version { self.at }
+
     pub(super) fn of<'a>(
         entries: impl Iterator<Item = &'a AdmittedInterest>, at: Version, tx: &ResolvedTransact, keys: &LineageKeys,
     ) -> Option<Self> {

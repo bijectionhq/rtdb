@@ -3556,6 +3556,20 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
+    def test_idle_reaction_lane_mutants(self):
+        for law, original, mutant in (
+            ("only a keyed lane with a pending wake holds history",
+             "if slots.get(REACTION_PURPOSE).is_none() { return Ok(true); }", ""),
+            ("an idle lane passes no wake of an older layout",
+             "if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }",
+             "if progress == stored { return Ok(roots); }"),
+            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
+             "} else if vacant && let Some((place, id, _, start))", "} else if let Some((place, id, _, start))"),
+            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
+             "|after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())", "|_| observations.at().previous()"),
+        ):
+            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
+
     def test_retired_reaction_sources_refusal_mutants(self):
         self.check_rejected_replacements("keyed-changes", "retired reaction sources have a distinct typed refusal",
             "Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),",
