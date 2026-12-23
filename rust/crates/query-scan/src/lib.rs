@@ -49,17 +49,9 @@ mod scan_parts;
 pub use scan_parts::{ScanPart, ScanParts, UnionParts};
 
 pub mod basis;
-pub mod coverage;
 pub mod errors;
 
 pub mod side_index;
-
-pub use coverage::{
-    ColumnEncodingFidelity, CoveredRow, IndexCoveragePlan, LateMaterializeSpec,
-    ScanCoverageRequest, ScanCoverageShape, ScanIndexDescriptor, ScanIndexFilter,
-    build_index_only_count_batch, build_index_only_exists_batch, build_index_only_project_batch,
-    plan_scan_coverage,
-};
 
 /// Physical, instant-ordered pages at a retained cut. The consumer must
 /// authorize the individual rows before projecting away label and metadata.

@@ -94,7 +94,6 @@ Each needs a compiler check before deletion, and they stay in scope until delete
 | --- | ---: |
 | `database/src/serving.rs` `columnar_submit_to_event_batch` | 291 |
 | `maintenance/src/unit_purge.rs` `publish_parquet_row_group_patch`, `plan_row_group_patch` | 203 |
-| `query-scan/src/coverage.rs` `plan_scan_coverage`, `build_index_only_project_batch` | 123 |
 | `cell/src/handoff.rs` `activate_after_fence` (named in `TRACE.md` and `spec/log.allium`) | 112 |
 | `fold-persisted/src/persisted/timeseries_store.rs` `retract_range`, `retract_batch` | 109 |
 | `index/src/coverage.rs` `collect_late_materialize_handles`, `execute_project` | 106 |

@@ -24,7 +24,10 @@ use rtdb_value::{
     zone::{FixedOffset, ZoneId},
 };
 
-use crate::{RowVisibility, coverage::{COL_PLACE, COL_UNITS}};
+use crate::RowVisibility;
+
+pub(crate) const COL_PLACE: &str = "_place";
+pub(crate) const COL_UNITS: &str = "_units";
 
 /// How far, in seconds, a session zone can move a date or local timestamp from a zoned one: it becomes an instant at one
 /// of the zone's offsets, and each offset is at most eighteen hours.

@@ -17,35 +17,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_columnar::ColumnBatch;
-
-use crate::{CandidateIids, LateMaterializeSpec};
-
-/// Covering / late-materializing answer produced by a [`CoveringIndexReader`].
-///
-/// - `Count`, `Exists`, `Projected` resolve with zero base-table page reads (via `ScanPart::resolved`).
-/// - `LateMaterialize` narrows base-table scans to minimal surviving candidate IIDs and required base columns.
-pub enum CoveringIndexAnswer {
-    Count(u64),
-    Exists(bool),
-    Projected(ColumnBatch),
-    LateMaterialize {
-        candidates: CandidateIids,
-        spec: LateMaterializeSpec,
-    },
-}
-
-/// Optional passive covering-scan port for side-index plug-ins that can satisfy [`crate::IndexCoveragePlan`].
-#[async_trait]
-pub trait CoveringIndexReader: IndexReader {
-    async fn read_covering(
-        &self,
-        claim: &AccessClaim,
-        declaration: &IndexDeclaration,
-        partition: &PartitionReadContext<'_>,
-        plan: &crate::IndexCoveragePlan,
-    ) -> Result<Option<CoveringIndexAnswer>>;
-}
+use crate::CandidateIids;
 
 /// One candidate emitted by an ordered side-index stream with its sound upper/lower bound under the exact order key.
 #[derive(Clone, Debug, PartialEq, Eq)]
