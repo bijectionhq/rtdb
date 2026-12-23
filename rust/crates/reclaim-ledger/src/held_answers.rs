@@ -174,7 +174,7 @@ impl HeldAnswers {
                 let key = object.key;
                 let suffix = key.strip_prefix(&directory).ok_or_else(AnswerReadToken::invalid)?;
                 let position = suffix.as_str().split_once('/')
-                    .and_then(|(cut, _)| u64::from_str_radix(cut, 16).ok());
+                    .and_then(|(cut, _)| rtdb_value::ordered_hex::parse_u64_hex16(cut));
                 match position {
                     Some(cut) if cut >= floor => {
                         let Some(matches) = &matches else { continue };

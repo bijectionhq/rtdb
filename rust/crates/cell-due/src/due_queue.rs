@@ -14,7 +14,7 @@ use rtdb_cell_records::records::ControlFamily;
 use crate::marker_token;
 use crate::pacing::pacing_millis;
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
@@ -332,14 +332,13 @@ impl DueMarker {
     pub fn row_deadline_subject(&self) -> Option<(Db, TimerId)> {
         if self.kind != DueKind::RowDeadline { return None; }
         let (db, timer) = self.id.split_once('-')?;
-        let db = (db.len() == 32).then(|| uuid::Uuid::try_parse(db).ok()).flatten()?;
-        Some((Db(db), TimerId::parse(timer)?))
+        Some((Db(parse_simple_uuid(db)?), TimerId::parse(timer)?))
     }
 
     /// The database this marker is about, when it is about one.
     pub fn db(&self) -> Option<Db> {
         if self.kind == DueKind::RowDeadline { return self.row_deadline_subject().map(|(db, _)| db); }
-        uuid::Uuid::try_parse(self.subject()).ok().filter(|_| self.subject().len() == 32).map(Db)
+        parse_simple_uuid(self.subject()).map(Db)
     }
 
     pub(crate) fn moving_database(&self) -> Option<Db> {

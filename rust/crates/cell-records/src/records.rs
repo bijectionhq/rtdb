@@ -1054,7 +1054,7 @@ impl ControlRecords {
     pub async fn named_databases(&self, cell: &Cell) -> Result<Vec<Db>> {
         let prefix = ControlFamily::NameBinding.prefix(cell.as_str(), &[])?;
         let mut databases = self.name_bindings().list_all(&prefix).await?.into_iter().map(|key| {
-            key.strip_prefix(prefix.as_str()).and_then(|db| Uuid::try_parse(db).ok()).map(Db)
+            key.strip_prefix(prefix.as_str()).and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A birth record key names no database"))
         }).collect::<Result<Vec<_>>>()?;
         databases.sort_unstable_by_key(|db| db.0);

@@ -875,7 +875,7 @@ impl ControlRecords {
             Some(ForkDisposition::Ended { .. }) => None,
             _ => return Ok(None),
         };
-        let child = key.rsplit('/').next().and_then(|name| Uuid::parse_str(name).ok()).map(Db)
+        let child = key.rsplit('/').next().and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db)
             .ok_or_else(|| unavailable("Fork disposition key names no database"))?;
         if self.fork_disposition_key(pool, child)?.as_str() != key {
             return Err(unavailable("Fork disposition key names another database"));

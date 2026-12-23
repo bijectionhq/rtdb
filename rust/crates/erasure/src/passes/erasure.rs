@@ -35,6 +35,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
+use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::Successors;
 use rtdb_blob::{Walked, key::ObjectKey};
@@ -68,7 +69,7 @@ pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
     let (_, rest) = patch.split_once("/patches/")?;
     let (issuer, name) = rest.split_once('/')?;
     let (position, _) = name.split_once('-')?;
-    Some((Uuid::try_parse(issuer).ok()?, u64::from_str_radix(position, 16).ok()?))
+    Some((parse_simple_uuid(issuer)?, parse_u64_hex16(position)?))
 }
 
 /// The earliest `erase_by` of the erases that condemned `file`, a sealed object: those whose successors any of its

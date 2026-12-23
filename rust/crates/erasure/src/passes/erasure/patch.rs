@@ -468,6 +468,11 @@ mod tests {
         let patch = patch_key("test", issuer, 19, PatchKind::Metadata).unwrap();
         assert_eq!(super::super::condemned_by(patch.as_str()), Some((issuer, 19)));
         assert_eq!(super::super::condemned_by("data/test/objects/ordinary"), None);
+        let id = issuer.simple();
+        for other in [format!("data/test/patches/{issuer}/0000000000000013-p.meta"), format!("data/test/patches/{id}/+000000000000013-p.meta"),
+            format!("data/test/patches/{id}/13-p.meta")] {
+            assert_eq!(super::super::condemned_by(&other), None, "{other}");
+        }
     }
 
     #[test]

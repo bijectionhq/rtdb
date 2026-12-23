@@ -17,6 +17,7 @@ use rtdb_erase_ledger::erase_ledger;
 use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::ordered_hex::{hex_bytes, parse_hex_bytes, parse_u64_hex16};
 use rtdb_value::{coord::Version, id::Iid};
 use crate::audits::{Audits, answers_each};
 use serde::{Deserialize, Serialize};
@@ -500,25 +501,6 @@ fn fault(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_PROGRESS, message.to_string())
 }
 
-fn hex_bytes(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn unhex_32(text: &str, key: &ObjectKey) -> Result<[u8; 32]> {
-    if text.len() != 64 {
-        return Err(fault(format!("Erase-progress key {} has a malformed value digest", key.as_str())));
-    }
-    if !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())));
-    }
-    let mut out = [0u8; 32];
-    for (byte, pair) in out.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
-        *byte = std::str::from_utf8(pair).ok().and_then(|pair| u8::from_str_radix(pair, 16).ok())
-            .ok_or_else(|| fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())))?;
-    }
-    Ok(out)
-}
-
 /// The version of a progress record. Its name digests these bytes with the rest.
 const PROGRESS: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-progress/v1\0");
 
@@ -604,8 +586,8 @@ impl<'a> EraseProgressRecords<'a> {
         let mut positions = BTreeSet::new();
         for object in self.store.list(Some(&ObjectKey::new(Self::issuer_prefix(self.domain, issuer))?)).await? {
             let at = object.key.as_str().strip_prefix(&prefix).and_then(|path| path.split_once('/'))
-                .map(|(at, _)| at).filter(|at| at.len() == 16).ok_or_else(|| fault("Malformed erase progress position"))?;
-            positions.insert(u64::from_str_radix(at, 16).map_err(fault)?);
+                .and_then(|(at, _)| parse_u64_hex16(at)).ok_or_else(|| fault("Malformed erase progress position"))?;
+            positions.insert(at);
         }
         let mut closed = true;
         let mut failure = None;
@@ -779,7 +761,7 @@ fn parse_progress_digest(prefix: &str, key: &ObjectKey) -> Result<[u8; 32]> {
     if tail.contains('/') {
         return Err(fault(format!("Unexpected extra segment in erase-progress key {}", key.as_str())));
     }
-    unhex_32(tail, key)
+    parse_hex_bytes(tail).ok_or_else(|| fault(format!("Erase-progress key {} has a malformed value digest", key.as_str())))
 }
 
 fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -> Result<EraseProgress> {
