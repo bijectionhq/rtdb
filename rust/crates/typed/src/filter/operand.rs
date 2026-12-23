@@ -19,6 +19,7 @@ impl fmt::Display for MistypedOperand {
             Fault::Operand { wants, given } => write!(f, "The operand for column {column} must be {wants:?}, and it is {given:?}"),
             Fault::Item { wants, given } => write!(f, "The operand for an item of column {column} must be {wants:?}, and it is {given:?}"),
             Fault::NoList(kind) => write!(f, "Column {column} is {kind:?}, and a containment test needs a list"),
+            Fault::NoPrefix(kind) => write!(f, "Column {column} is {kind:?}, and a prefix test needs text, bytes or an id"),
         }
     }
 }
@@ -124,7 +125,8 @@ impl Filter {
             Self::And(terms) | Self::Or(terms) => return terms.iter().find_map(|term| term.mistyped_operand(def)),
             Self::Not(term) => return term.mistyped_operand(def),
             Self::Keyset { order, key, .. } => return key.mistyped(order, def),
-            Self::Prefix { .. } | Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
+            Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(&column.shown(def)?), Kind::of_value(prefix))),
+            Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })
     }
@@ -147,7 +149,7 @@ mod tests {
         TableDef {
             table: TableName::new("app", "kinds").unwrap(),
             columns: vec![
-                column("n", ColumnType::Int64), column("f", ColumnType::Float64), column("d", ColumnType::Decimal { precision: 9, scale: 2 }),
+                column("n", ColumnType::Int64), column("name", ColumnType::Utf8), column("f", ColumnType::Float64), column("d", ColumnType::Decimal { precision: 9, scale: 2 }),
                 column("tags", ColumnType::List(Box::new(ColumnType::Utf8))), column("counts", ColumnType::List(Box::new(ColumnType::Int64))),
             ],
             indexes: vec![], valid_mode: true.into(), expires: true, place_by: None, domain: None,
@@ -216,7 +218,13 @@ mod tests {
     }
 
     #[test]
-    fn a_prefix_of_an_id_is_bytes() {
-        assert_eq!(message(&Filter::Prefix { column: Column::Id, prefix: Value::Binary(vec![1]) }), None);
+    fn a_prefix_test_takes_the_beginning_of_its_column() {
+        let begins = |column, prefix| message(&Filter::Prefix { column, prefix });
+        assert_eq!(begins(Column::Id, Value::Binary(vec![1])), None);
+        assert_eq!(begins(Column::Id, Value::Null), None);
+        assert_eq!(begins(field("name"), Value::Utf8("a".into())), None);
+        assert_eq!(begins(Column::Id, Value::Id(vec![1])).unwrap(), "The operand for column _id must be Binary, and it is Id");
+        assert_eq!(begins(field("name"), Value::Binary(vec![1])).unwrap(), "The operand for column name must be Utf8, and it is Binary");
+        assert_eq!(begins(field("n"), Value::Int64(1)).unwrap(), "Column n is Int64, and a prefix test needs text, bytes or an id");
     }
 }

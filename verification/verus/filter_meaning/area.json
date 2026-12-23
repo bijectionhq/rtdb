@@ -48,7 +48,8 @@
     "proof::kind::compares": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::compared": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::contained": "rust/crates/typed/src/filter/kind.rs",
-    "proof::kind::listed": "rust/crates/typed/src/filter/kind.rs"
+    "proof::kind::listed": "rust/crates/typed/src/filter/kind.rs",
+    "proof::kind::begun": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -243,8 +244,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/kind.rs",
-          "find": "None } else { Some(Fault::Operand { wants, given }) }",
-          "replace": "None } else { None }"
+          "find": "if compares(wants, given) { None } else { Some(Fault::Operand { wants, given }) }",
+          "replace": "if compares(given, given) { None } else { Some(Fault::Operand { wants, given }) }"
         }
       ],
       "expect": [
@@ -285,6 +286,23 @@
         {
           "file": "rust/crates/typed/src/filter/kind.rs",
           "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_begins_an_id": {
+      "defect": "A prefix test over ids takes an id, which begins no id, so it holds for no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "        Kind::Binary | Kind::Id => Kind::Binary,\n        _ => return",
+          "replace": "        Kind::Binary => Kind::Binary,\n        Kind::Id => Kind::Id,\n        _ => return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "begun",
           "category": "postcondition not satisfied"
         }
       ]

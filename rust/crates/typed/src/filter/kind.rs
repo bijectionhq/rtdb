@@ -39,6 +39,8 @@ pub enum Fault {
     Item { wants: Kind, given: Kind },
     /// A containment test over a column that is no list.
     NoList(Kind),
+    /// A prefix test over a column whose values are neither text nor bytes.
+    NoPrefix(Kind),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -49,6 +51,15 @@ pub open spec fn exact_number(kind: Kind) -> bool { kind is Int64 || kind is Dec
 
 pub open spec fn comparable(column: Kind, operand: Kind) -> bool {
     column == operand || exact_number(column) && exact_number(operand)
+}
+
+/// The kind that `leaf::starts_with` takes as a prefix of a `column` value.
+pub open spec fn prefix_kind(column: Kind) -> Option<Kind> {
+    match column {
+        Kind::Utf8 => Some(Kind::Utf8),
+        Kind::Binary | Kind::Id => Some(Kind::Binary),
+        _ => None,
+    }
 }
 
 }
@@ -92,6 +103,25 @@ pub(super) fn contained(wants: Kind, given: Option<Kind>) -> Option<Fault> {
 pub(super) fn listed(wants: Kind, given: Option<Kind>) -> Option<Fault> {
     match given {
         Some(given) => if wants == given { None } else { Some(Fault::Item { wants, given }) },
+        None => None,
+    }
+}
+
+/// The fault of a prefix of a `column` value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match prefix_kind(column) {
+        None => Some(Fault::NoPrefix(column)),
+        Some(wants) => if given is Some && given->0 != wants { Some(Fault::Operand { wants, given: given->0 }) } else { None },
+    },
+))]
+pub(super) fn begun(column: Kind, given: Option<Kind>) -> Option<Fault> {
+    let wants = match column {
+        Kind::Utf8 => Kind::Utf8,
+        Kind::Binary | Kind::Id => Kind::Binary,
+        _ => return Some(Fault::NoPrefix(column)),
+    };
+    match given {
+        Some(given) => if given == wants { None } else { Some(Fault::Operand { wants, given }) },
         None => None,
     }
 }

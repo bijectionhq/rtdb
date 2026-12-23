@@ -2159,10 +2159,14 @@ impl Fixture {
             Filter::Contains { column: field("tags"), value: Value::Int64(1) },
             Filter::Contains { column: Column::Units, value: Value::Id(vec![1]) },
             Filter::Contains { column: field("n"), value: Value::Int64(1) },
+            Filter::Prefix { column: Column::Id, prefix: Value::Id(vec![1]) },
+            Filter::Prefix { column: field("n"), prefix: Value::Int64(1) },
+            Filter::Not(Box::new(Filter::Prefix { column: field("body"), prefix: bytes(1) })),
             Filter::Not(Box::new(compare(field("n"), Compare::Eq, half()))),
         ]);
         let admitted = [
             (Filter::Prefix { column: Column::Id, prefix: bytes(1) }, 1),
+            (Filter::Prefix { column: field("body"), prefix: Value::Utf8("ke".into()) }, 2),
             (Filter::Contains { column: Column::Units, value: Value::Binary(table_unit(&def.table.name)) }, 2),
             (Filter::Contains { column: field("tags"), value: Value::Utf8("a".into()) }, 2),
             (compare(field("n"), Compare::Lt, exact(15)), 1),
