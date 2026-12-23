@@ -23,6 +23,15 @@ pub(crate) struct DisposalRunner {
     deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
 }
 
+/// Answers of keeper stores that the operator recorded as destroyed, since this process started.
+static DESTROYED_STORE_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How often a keeper store answered here although the operator recorded it as destroyed. A loss can have been declared
+/// on that record.
+pub fn destroyed_store_answers() -> u64 {
+    DESTROYED_STORE_ANSWERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The operator's records of destroyed keeper stores, as the passes and the writers of one cell read them.
 pub(crate) struct RecordedStores {
     records: ControlRecords,
@@ -38,6 +47,11 @@ impl rtdb_log::unread::DestroyedStores for RecordedStores {
         Box::pin(async move {
             Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.statement))
         })
+    }
+
+    fn answered(&self, member: &logkeeper_contract::Member, statement: &str) {
+        DESTROYED_STORE_ANSWERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        tracing::error!(?member, statement, "A keeper store that is recorded as destroyed answered");
     }
 }
 

@@ -42,6 +42,7 @@ pub mod cut_views;
 pub mod databases;
 pub mod decide;
 mod disposal;
+pub use disposal::destroyed_store_answers;
 pub mod erasure_bridge;
 pub(crate) mod fresh;
 pub mod head_access;

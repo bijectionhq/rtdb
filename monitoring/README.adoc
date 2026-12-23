@@ -126,6 +126,12 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`logkeeper_writer_key_rival_batches_total`
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
 
+|`rtdb_destroyed_store_answered_total`
+|Answers of a keeper store that an operator recorded with `rtdb destroyed-keeper-store`, since the node started. The record was wrong, or the store came back. Declare no loss on it. If one was declared, the batches it gave up can still exist: keep that keeper's disk and compare its segments with the declared End before anything drops them. The log line names the member and the statement. Only a look at an unread segment asks the keepers, so a store that returns after the loss has ended can stay unseen. `RtdbDestroyedStoreAnswered` alerts on it.
+
+|`rtdb_host_wall_behind_seconds`, `rtdb_host_wall_ahead_seconds`
+|How far this host's wall clock is behind or ahead of the keepers' time at the last verified round. Only the part that neither the length of the round nor the keepers' allowed error can explain is told, so 0 does not prove an exact clock. A host that is behind by more than 0.5 seconds uses certificates past their end, and one that is ahead stops using them early. Repair the time service of the host. If all hosts show the same gap, look at the keepers' clocks first. A node exports neither before its first round. `RtdbHostClockOff` alerts on both.
+
 |`rtdb_seat_without_key_total`
 |Times that a node could not read, create or delete the segment keys of a database it writes and could not hand the database over, about one every 35 seconds for each database while it lasts. Check the key home and this node's right to do all three there. Only the first successor in rank is asked. If its keys do not work either, the database stays, even where a third node could take it. A node tests at most 64 databases every 5 seconds and asks and moves for 16 at a time, so with very many of them the moves and this count come late.
 

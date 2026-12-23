@@ -53,6 +53,17 @@ groups:
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
+      - alert: RtdbDestroyedStoreAnswered
+        expr: increase(rtdb_destroyed_store_answered_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A keeper store that an operator recorded as destroyed answered, so a declared loss can have given up batches that still exist
+      - alert: RtdbHostClockOff
+        # 0.5 s is the bound that every host relies on when it ends a certificate (HOST_WALL_BEHIND). The measure holds only
+        # what no slow round and no allowed keeper error explains, so any value above the bound is a wrong clock.
+        expr: max by (instance) (rtdb_host_wall_behind_seconds{job="rtdb"}) > 0.5 or max by (instance) (rtdb_host_wall_ahead_seconds{job="rtdb"}) > 0.5
+        for: 5m
+        annotations:
+          summary: The wall clock of a host is more than half a second from the keepers' time
       - alert: RtdbWriterEquivocated
         # Two seals of one segment key that cannot lie on one history. The counter is per process, so a restart ends the
         # alert and not the finding: the database stays in quarantine.

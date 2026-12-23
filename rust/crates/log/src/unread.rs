@@ -45,6 +45,9 @@ pub struct UnreadableRange {
 pub trait DestroyedStores: Send + Sync {
     /// The operator's statement about the exact store of `member`.
     fn statement<'a>(&'a self, member: &'a Member) -> BoxFuture<'a, Result<Option<String>>>;
+
+    /// `member` answered although `statement` says that its store no longer exists (premise X-4).
+    fn answered(&self, _member: &Member, _statement: &str) {}
 }
 
 /// A caller without access to those records: every silent keeper may return.
@@ -554,7 +557,15 @@ impl DatabaseLog {
         };
         let mut stated = Vec::with_capacity(owing.len());
         for owing in owing {
-            let statement = if owing.answered { None } else { destroyed.statement(&owing.member).await? };
+            let statement = if owing.answered {
+                // The answer decides alone, so a record that cannot be read changes nothing.
+                if let Ok(Some(statement)) = destroyed.statement(&owing.member).await {
+                    destroyed.answered(&owing.member, &statement);
+                }
+                None
+            } else {
+                destroyed.statement(&owing.member).await?
+            };
             stated.push((owing, statement));
         }
         settled_members(named.id, stated).map_err(undecided)

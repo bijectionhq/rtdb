@@ -955,6 +955,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
                     crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    crate::metrics::register_destroyed_store_answers(metrics)?,
+                    own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
                 );
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),

@@ -622,6 +622,8 @@ pub struct PoolLog {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
+    /// Measures this host's wall clock at each round. Only a serving node sets it.
+    pub(crate) wall_gap: Option<Arc<crate::wall_gap::WallGap>>,
     /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`]; a pool log
     /// built alone keeps its own served log.
     claims: ClaimKeeper,
@@ -700,6 +702,7 @@ impl PoolLog {
             own_keepers: None,
             cell_write_fence: None,
             clock_envelope: Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds))),
+            wall_gap: None,
             claims,
         }
     }
@@ -761,6 +764,13 @@ impl PoolLog {
         self.segment_key_reconciliation = Some(port);
         self
     }
+
+    pub fn with_wall_gap(mut self, gap: Arc<crate::wall_gap::WallGap>) -> Self {
+        self.wall_gap = Some(gap);
+        self
+    }
+
+    pub fn wall_gap(&self) -> Option<&Arc<crate::wall_gap::WallGap>> { self.wall_gap.as_ref() }
 
     pub fn with_append_capacity(mut self, capacity: Arc<AppendCapacity>) -> Self {
         self.append_capacity = Some(capacity);
@@ -838,6 +848,7 @@ impl PoolLog {
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
             clock_envelope: Arc::clone(&self.clock_envelope),
+            wall_gap: self.wall_gap.clone(),
             claims: self.claims.clone(),
         }
     }
@@ -869,6 +880,8 @@ pub struct DatabaseLog {
     restore: Option<RestoreTurn>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
     clock_envelope: Arc<std::sync::Mutex<ClockEnvelope>>,
+    /// Measures this host's wall clock at each round. Only a serving node sets it.
+    pub(crate) wall_gap: Option<Arc<crate::wall_gap::WallGap>>,
     claims: ClaimKeeper,
 }
 
@@ -1112,6 +1125,7 @@ impl DatabaseLog {
             own_keepers: self.own_keepers.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_envelope: Arc::clone(&self.clock_envelope),
+            wall_gap: self.wall_gap.clone(),
             claims: self.claims.clone(),
         }
     }
