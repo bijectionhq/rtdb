@@ -214,9 +214,17 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .map_err(|err| inline.error(err))
     }
 
-    pub(super) fn record_values(&mut self, records: &[ast::Expr], columns: Vec<String>) -> Result<Arc<Relation>> {
+    /// The rows of `records`, and for each row the columns that its record does not name.
+    pub(super) fn record_values(
+        &mut self, records: &[ast::Expr], columns: Vec<String>,
+    ) -> Result<(Arc<Relation>, Vec<BTreeSet<String>>)> {
         let records = self.bind_records(records)?;
-        self.records(records, columns)
+        let named: Vec<BTreeSet<String>> = records.iter().map(record_names).collect();
+        let input = self.records(records, columns)?;
+        let absent = named.iter()
+            .map(|named| input.schema().fields().iter().map(|field| &field.name).filter(|name| !named.contains(*name)).cloned().collect())
+            .collect();
+        Ok((input, absent))
     }
 
     fn bind_records(&mut self, records: &[ast::Expr]) -> Result<Vec<Expr>> {
@@ -1911,6 +1919,14 @@ fn rename_source(input: Arc<Relation>, prefix: String) -> Result<Arc<Relation>> 
         .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .collect();
     Ok(Arc::new(Relation::new(schema, RelationNode::Rename { input, prefix, expressions })?))
+}
+
+/// The fields that `record` can name: those that a literal states, or those of a record's type.
+fn record_names(record: &Expr) -> BTreeSet<String> {
+    if let Expr::Struct(entries) = record { return entries.iter().map(|(name, _)| name.clone()).collect(); }
+    record.data_type().legs().into_iter()
+        .filter_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields.into_iter().map(|(name, _)| name)), _ => None })
+        .flatten().collect()
 }
 
 fn implicit_expression_label(mut syntax: &ast::Expr, expression: &Expr, schema: &Schema) -> Option<String> {

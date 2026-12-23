@@ -26,7 +26,7 @@ pub struct RowWrite {
 }
 
 /// The row effect each row of a [`RowWrite`] stages, and the shape its input has for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
     /// `input` exposes `_valid_from`, `_valid_to` and a `doc` struct carrying `_id`; the resolver keys each row by its
     /// `_id`. An update's put also exposes the field `read_at`, the iid each row it rewrites was read at: a row of a
@@ -34,8 +34,9 @@ pub enum RowKind {
     /// assigning it another locality value puts it at another iid, and the resolver deletes it at the one it left.
     Put { read_at: Option<ColumnId> },
     /// `input` exposes a `doc` struct carrying `_id`, and the `_valid_from` and `_valid_to` every row patches over; the
-    /// resolver merges each document into the row it patches through [`patch`].
-    Patch,
+    /// resolver merges each document into the row it patches through [`patch`], without the columns that `absent` holds
+    /// for the document's row.
+    Patch { absent: Arc<[BTreeSet<String>]> },
     /// `input` exposes `_iid`, `_valid_from` and `_valid_to`.
     Delete,
     /// `input` exposes each distinct `_iid` once.
@@ -77,14 +78,14 @@ fn lower_dml(dml: Dml) -> Result<Lowered> {
             rows(table, Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?), RowKind::Erase, None)
         }
         Dml::Assert { input, message } => Lowered::Assert { input, message },
-        Dml::Patch { table, input, valid_time } => {
+        Dml::Patch { table, input, valid_time, absent } => {
             let mut binder = allocator(&input)?;
             if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("PATCH requires _id")); }
             let (from, to) = patch_endpoints(valid_time)?;
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
             let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true)?)), ("_valid_to", instant_cast(to.to_expr(false)?))].into_iter()
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-            rows(table, Arc::new(input.project(expressions)?), RowKind::Patch, None)
+            rows(table, Arc::new(input.project(expressions)?), RowKind::Patch { absent: absent.into() }, None)
         }
     })
 }

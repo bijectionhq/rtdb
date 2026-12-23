@@ -353,7 +353,7 @@ impl<'input> StatementBinder<'_, 'input> {
             ast::Statement::Query(query) => Ok(Statement::Query(self.query_binder().query(query)?)),
             ast::Statement::Insert(insert) => {
                 if let ast::InsertSource::Records(records) = &insert.source {
-                    let (table, input, _) =
+                    let (table, input, _, _) =
                         self.record_rows(false, &insert.table, &insert.columns, &[], records)?;
                     self.validate_insert_columns(&input)?;
                     return self.bind_insert_returning(table, input, &insert.returning);
@@ -384,7 +384,7 @@ impl<'input> StatementBinder<'_, 'input> {
                 let ast::InsertSource::Records(records) = &patch.source else {
                     return Err(grammar_rejected("PATCH without RECORDS"));
                 };
-                let (table, input, valid_time) =
+                let (table, input, valid_time, absent) =
                     self.record_rows(true, &patch.table, &patch.columns, &patch.temporal, records)?;
                 if !input.schema().fields().iter().any(|field| field.name == "_id") {
                     return Err(error("RECORDS requires an _id column"));
@@ -402,7 +402,7 @@ impl<'input> StatementBinder<'_, 'input> {
                         forbidden.join(" ")
                     ))));
                 }
-                Ok(Statement::Dml(Dml::Patch { table, input, valid_time }))
+                Ok(Statement::Dml(Dml::Patch { table, input, valid_time, absent }))
             }
             ast::Statement::Update(update) => {
                 if !update.from.is_empty() {
@@ -794,12 +794,12 @@ impl<'input> StatementBinder<'_, 'input> {
         columns: &[ast::Ident],
         temporal: &[ast::TemporalClause],
         records: &[ast::Expr],
-    ) -> Result<(QualifiedTable, Arc<Relation>, TemporalFilter)> {
+    ) -> Result<(QualifiedTable, Arc<Relation>, TemporalFilter, Vec<BTreeSet<String>>)> {
         let columns = columns.iter().map(|column| identifier(column).normalized()).collect::<Vec<_>>();
         if columns.iter().collect::<BTreeSet<_>>().len() != columns.len() {
             return Err(error("INSERT repeats a column"));
         }
-        let input = self.query_binder().record_values(records, columns)?;
+        let (input, absent) = self.query_binder().record_values(records, columns)?;
         let target = self.target(table)?;
         let (valid_time, system_time, clamp) = self.query_binder().bind_temporal_clauses(temporal, patch)?;
         if system_time != TemporalFilter::Default
@@ -809,7 +809,7 @@ impl<'input> StatementBinder<'_, 'input> {
         {
             return Err(error("Invalid temporal clause for RECORDS"));
         }
-        Ok((target, input, valid_time))
+        Ok((target, input, valid_time, absent))
     }
 
     fn insert_rows(&mut self, insert: &ast::Insert) -> std::result::Result<InsertRows, InsertRowsError> {

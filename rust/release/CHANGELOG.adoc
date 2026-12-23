@@ -30,6 +30,13 @@ It names each lost region whose copies an erase waited for, with the digest of t
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
 
+=== `PATCH` with records of different fields, or two records of one row
+
+Until this release, `PATCH INTO t RECORDS {_id: 1, a: 1}, {_id: 2, b: 2}` stored null in `b` of row 1 and in `a` of row 2.
+Two records of one row in one `PATCH` kept only the fields of the second.
+Now a field that a record does not name stays as it is stored, and the records of one row apply in order.
+The lost values are in the history of the row: read it at a system time before the patch.
+
 === `PRIMARY KEY` on a column other than `_id`
 
 `CREATE TABLE` refuses `PRIMARY KEY` on a column other than `_id`.

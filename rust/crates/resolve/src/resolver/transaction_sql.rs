@@ -1,12 +1,12 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::Array;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_columnar::{ColumnReader, documents::{ArrowDocuments, DocumentBuilder}};
+use rtdb_columnar::{ColumnReader, documents::{ArrowDocuments, DocumentBuilder, Documents}};
 use rtdb_tx::{SqlArguments, resolution::ReturnedRows, values::BoundArgumentRow};
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_plan::Ddl;
@@ -139,7 +139,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         };
         // A put has no tombstone.
         let tombstone = match kind {
-            RowKind::Patch => return Box::pin(self.patch_sql_documents(&table.table, cursor)).await,
+            RowKind::Patch { absent } => return Box::pin(self.patch_sql_documents(&table.table, &absent, cursor)).await,
             RowKind::Put { .. } => None,
             RowKind::Delete => Some(Tombstone::Delete),
             RowKind::Erase => Some(Tombstone::Erase),
@@ -308,10 +308,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
-    async fn patch_sql_documents(&mut self, table: &TableRef, mut cursor: QueryCursor) -> Result<()> {
+    async fn patch_sql_documents(&mut self, table: &TableRef, absent: &[BTreeSet<String>], mut cursor: QueryCursor) -> Result<()> {
         let memory = &self.reads.context.memory;
         let mut rows = DocumentBuilder::new(memory)?;
         let mut valid = None;
+        let mut absent = absent.iter();
         while let Some(page) = cursor.next_batch().await? {
             let batch = page.as_record_batch();
             let schema = batch.schema_ref();
@@ -322,7 +323,9 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             let to = mutation_column(batch, "_valid_to")?;
             for row in 0..batch.num_rows() {
                 if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
-                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row)? {
+                let absent = absent.next()
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has more rows than records"))?;
+                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, absent)? {
                     return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
                 }
             }
@@ -330,17 +333,19 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
         let documents = rows.finish()?;
-        let arrow = ArrowDocuments::from_rows(&documents, memory)?;
+        let rounds = patch_rounds(&documents, memory)?;
         drop(documents);
-        self.patch_arrow_documents(table, &arrow, Some(from), Some(to)).await
+        for round in &rounds { self.patch_round(table, round, Some(from), Some(to)).await?; }
+        Ok(())
     }
 
     pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        let documents = ArrowDocuments::from_rows(documents, &self.reads.context.memory)?;
-        self.patch_arrow_documents(table, &documents, from, to).await
+        for round in &patch_rounds(documents, &self.reads.context.memory)? { self.patch_round(table, round, from, to).await?; }
+        Ok(())
     }
 
-    pub(super) async fn patch_arrow_documents(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+    /// Patches one round of [`patch_rounds`], which reads the rounds before it.
+    async fn patch_round(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
         let valid = interval(from.unwrap_or(self.writes.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
         if documents.array().is_empty() { return Ok(()); }
@@ -386,6 +391,30 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let put = dml::patch(table, input, temporal, Some(iids), &context.catalog)?;
         Box::pin(self.execute_lowered(Lowered::Rows(put), None, context, arguments, None, None)).await
     }
+}
+
+/// `documents` in the rounds that a patch takes them in. The documents of a round name one set of fields and no `_id`
+/// twice: a column holds null where a document lacks the field, and a patch would store that null, and two documents of
+/// one row would each start from the row before the patch, so the second would undo the first. The documents of one `_id`
+/// keep their order.
+fn patch_rounds(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<Vec<ArrowDocuments>> {
+    let rows = documents.rows();
+    let mut turns = BTreeMap::<EntityId, usize>::new();
+    let mut rounds = BTreeMap::<(usize, BTreeSet<&str>), Vec<&StructFields<Value>>>::new();
+    for row in rows {
+        // A document without a valid `_id` is refused where its round is keyed.
+        let turn = match row.get("_id").and_then(|id| id.entity_id().ok()) {
+            Some(id) => { let turn = turns.entry(id).or_default(); *turn += 1; *turn }
+            None => 0,
+        };
+        rounds.entry((turn, row.keys().map(String::as_str).collect())).or_default().push(row);
+    }
+    if rounds.len() < 2 { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
+    rounds.into_values().map(|round| {
+        let bytes = round.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
+        let _copy = memory.reserve(bytes)?;
+        ArrowDocuments::from_rows(&Documents::new(round.into_iter().cloned().collect(), memory)?, memory)
+    }).collect()
 }
 
 /// A statement planned and lowered for one argument row, and what its planning read from the catalog.

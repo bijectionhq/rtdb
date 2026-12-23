@@ -26,7 +26,7 @@ impl Catalog for EmptyCatalog {
 fn patch_lowering_preserves_direct_endpoint_forms_and_rejects_scalar_operators() {
     for clause in ["","FOR VALID_TIME FROM NULL TO NULL","FOR VALID_TIME FROM CURRENT_TIMESTAMP","FOR VALID_TIME FROM NOW()","FOR VALID_TIME FROM CURRENT_TIMESTAMP() TO NOW()","FOR VALID_TIME FROM DATE '2020-01-01' TO TIMESTAMP '2021-01-01Z'","FOR VALID_TIME FROM $1 TO $2"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1, v: 2}}");
-        let Lowered::Rows(RowWrite { input, kind: RowKind::Patch, .. }) = lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_or_else(|error| panic!("{sql}: {error:?}")) else { panic!() };
+        let Lowered::Rows(RowWrite { input, kind: RowKind::Patch { .. }, .. }) = lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_or_else(|error| panic!("{sql}: {error:?}")) else { panic!() };
         assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(),["doc","_valid_from","_valid_to"],"{sql}");
     }
     for bound in ["FALSE","CURRENT_TIMESTAMP(6)","CURRENT_DATE","COALESCE($1, TIMESTAMP '2020-01-01Z')","CAST('2020-01-01Z' AS TIMESTAMP)","CAST(CURRENT_TIMESTAMP AS TIMESTAMP WITH TIME ZONE)","CAST(NOW() AS TIMESTAMP)","'2020-01-01Z'","1","TIMESTAMP '2020-01-01Z' + INTERVAL '1' DAY"] {
@@ -41,7 +41,7 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
         let here = usize::from(matches!(input.node(), RelationNode::PatchGaps { .. }));
         here + input.children().iter().map(|child|gaps(child)).sum::<usize>()
     }
-    let Lowered::Rows(RowWrite { table, input, kind: RowKind::Patch, .. }) = lower_sql("PATCH INTO docs RECORDS {_id: 1, v: 2}",&EmptyCatalog,&PrepareOptions::default()).unwrap() else { panic!() };
+    let Lowered::Rows(RowWrite { table, input, kind: RowKind::Patch { .. }, .. }) = lower_sql("PATCH INTO docs RECORDS {_id: 1, v: 2}",&EmptyCatalog,&PrepareOptions::default()).unwrap() else { panic!() };
     let mut binder = Binder::after(input.schema()).unwrap();
     let doc = input.schema().fields().iter().find(|field| field.name == "doc").unwrap().clone();
     let iid = Expr::Literal(Value::FixedSizeBinary(vec![0; 16]));
@@ -92,7 +92,7 @@ impl Catalog for Docs {
 #[test]
 fn patch_records_null_valid_time_4448_patches_over_all_valid_time() {
     let mutation = lower_sql_in("PATCH INTO foo FOR PORTION OF VALID_TIME FROM NULL TO NULL RECORDS {_id: 1, price: 42}", &Docs, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
-    let Lowered::Rows(RowWrite { input, kind: RowKind::Patch, .. }) = mutation else { panic!("Expected patch plan") };
+    let Lowered::Rows(RowWrite { input, kind: RowKind::Patch { .. }, .. }) = mutation else { panic!("Expected patch plan") };
     assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["doc", "_valid_from", "_valid_to"]);
     let mut bounds = Vec::new();
     for expr in input.expressions() {
@@ -104,7 +104,7 @@ fn patch_records_null_valid_time_4448_patches_over_all_valid_time() {
 #[test]
 fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
     for sql in ["INSERT INTO foo (_id, price) VALUES (1, 2)", "UPDATE foo SET price = 3 WHERE _id = 1", "PATCH INTO foo RECORDS {_id: 1, price: 4}"] {
-        let Lowered::Rows(RowWrite { input, kind: RowKind::Put { .. } | RowKind::Patch, .. }) = lower_sql_in(sql, &Docs, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap() else { panic!("{sql} writes documents") };
+        let Lowered::Rows(RowWrite { input, kind: RowKind::Put { .. } | RowKind::Patch { .. }, .. }) = lower_sql_in(sql, &Docs, &PrepareOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap() else { panic!("{sql} writes documents") };
         assert!(input.schema().fields().iter().all(|field| field.name != "_iid"), "{sql}");
         let mut calls = false;
         for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { dispatch, .. } if dispatch.scalar_id().canonical_name() == "_iid") { calls = true; } }); }

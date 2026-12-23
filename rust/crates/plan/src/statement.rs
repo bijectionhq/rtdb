@@ -13,7 +13,9 @@ pub enum Dml {
     Update { table: QualifiedTable, input: Arc<Relation>, assignments: Vec<(String, Expr)>, valid_time: TemporalFilter, returning: Option<Returning> },
     Delete { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, returning: Option<Returning> },
     Erase { table: QualifiedTable, input: Arc<Relation> },
-    Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter },
+    /// `absent` holds, for each row of `input` in order, the columns that its record does not name. The row holds null
+    /// there, and the patch leaves the stored value.
+    Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, absent: Vec<BTreeSet<String>> },
     Assert { input: Arc<Relation>, message: Option<String> },
 }
 

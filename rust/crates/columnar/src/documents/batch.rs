@@ -37,12 +37,12 @@ impl DocumentBuilder {
         Ok(Self { rows: Vec::new(), reservation: memory.reserve(0)? })
     }
 
-    /// Appends a document with its absent fields omitted, returning false for a non-document cell.
-    pub fn push_cell(&mut self, reader: &ColumnReader<'_>, array: &dyn Array, row: usize) -> Result<bool> {
+    /// Appends a document without its undefined fields and those in `absent`, returning false for a non-document cell.
+    pub fn push_cell(&mut self, reader: &ColumnReader<'_>, array: &dyn Array, row: usize, absent: &BTreeSet<String>) -> Result<bool> {
         if array.data_type() == &DataType::Null { return Ok(false); }
         let mut cell = self.reservation.budget().reserve(reader.read_allocation_bound(array, row)?)?;
         let Value::Struct(mut document) = reader.read(array, row)? else { return Ok(false); };
-        document.retain(|_, value| !matches!(value, Value::Undefined));
+        document.retain(|name, value| !matches!(value, Value::Undefined) && !absent.contains(name));
         let cell = sole_charge(&mut cell)?;
         cell.shrink_to(Value::document_retained_bytes(&document)?)?;
 
@@ -495,7 +495,7 @@ impl ArrowDocuments {
 
 
 
-    /// The documents as rows, for tests here and in the crates that resolve submissions.
+    /// The documents as rows.
     pub fn to_rows(&self, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Documents> {
         Documents::read_arrow(&self.array, Arc::clone(&self.layout), omit_nulls, memory)
     }

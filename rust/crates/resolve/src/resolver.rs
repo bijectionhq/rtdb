@@ -164,7 +164,10 @@ impl<'a> OpenTransaction<'a> {
             TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => match write {
                 ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, false).await,
                 ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
-                ArrowDocumentWrite::Patch => self.sql().patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
+                ArrowDocumentWrite::Patch => {
+                    let documents = documents.to_rows(false, &self.reads.context.memory)?;
+                    self.sql().patch_documents(table, &documents, *valid_from, *valid_to).await
+                }
             },
             TxOp::InsertDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             TxOp::PutDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
@@ -362,6 +365,30 @@ mod tests {
         assert_eq!(ids.len(), 3, "{rows:?}");
         assert_eq!(query_rows(&tx, "SELECT v, w FROM docs WHERE _id = 1").await?, [vec![Value::I64(1), Value::I64(3)]],
             "the patch merges onto the inserted document");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_patch_keeps_what_its_records_do_not_name_and_takes_the_records_of_one_row_in_order() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        tx.sql().execute_sql("INSERT INTO docs RECORDS {_id: 1, a: 1, b: 1, c: 1}, {_id: 2, a: 2, b: 2, c: 2}", None).await?;
+        tx.sql().execute_sql("PATCH INTO docs RECORDS {_id: 1, a: 10}, {_id: 2, b: 20}, {_id: 1, a: 11, c: 30}, {_id: 2, a: NULL}", None).await?;
+        assert_eq!(query_rows(&tx, "SELECT a, b, c FROM docs ORDER BY _id").await?, [
+            vec![Value::I64(11), Value::I64(1), Value::I64(30)],
+            vec![Value::Null, Value::I64(20), Value::I64(2)],
+        ]);
         Ok(())
     }
 }

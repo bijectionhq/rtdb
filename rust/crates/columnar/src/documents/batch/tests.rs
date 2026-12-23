@@ -1,6 +1,6 @@
 //! The document normaliser through the transaction's document values: row and Arrow documents shaped as one owned
 //! Arrow document column.
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, UnionArray, cast::AsArray};
 use arrow_buffer::{NullBuffer, OffsetBuffer};
@@ -42,15 +42,15 @@ fn document_builder_funds_selected_rows_through_arrow_conversion() {
     let first_reader = crate::ColumnReader::new(&first_field).unwrap();
     let second_reader = crate::ColumnReader::new(&second_field).unwrap();
     let mut builder = DocumentBuilder::new(&memory).unwrap();
-    assert!(builder.push_cell(&first_reader, &first, 0).unwrap());
+    assert!(builder.push_cell(&first_reader, &first, 0, &BTreeSet::new()).unwrap());
     let retained = memory.used_bytes();
     assert!(retained > 0);
     let remaining = memory.reserve(memory.available_bytes()).unwrap();
-    assert!(builder.push_cell(&second_reader, &second, 0).is_err());
+    assert!(builder.push_cell(&second_reader, &second, 0, &BTreeSet::new()).is_err());
     drop(remaining);
     assert_eq!(memory.used_bytes(), retained);
 
-    assert!(builder.push_cell(&second_reader, &second, 0).unwrap());
+    assert!(builder.push_cell(&second_reader, &second, 0, &BTreeSet::new()).unwrap());
     let documents = builder.finish().unwrap();
     assert_eq!(documents.columns(), ["z", "a", "b"]);
     assert_eq!(documents.rows()[0].get("z"), Some(&Value::Utf8("first".into())));
