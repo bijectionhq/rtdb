@@ -50,6 +50,9 @@ pub enum ImagesHeld {
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
+    /// An earlier erase of the member's lineage, at `position` of `database`, took a learned model that can hold what this erase
+    /// covers, and the member still stores the model. That erase has reviews of its own, which drive its work.
+    Model { database: Uuid, position: u64 },
 }
 
 pub type ImageStanding = Standing<ImagesHeld>;
@@ -485,6 +488,9 @@ impl Collector {
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
         let mut kept = Vec::with_capacity(roots.len());
+        // Each kept root reflects the erase, so any of them tells the order of the erases before it. One of the member's own
+        // history also knows the erases of its own ledger.
+        let mut judged: Option<(bool, DbHead)> = None;
         let cache = crate::storage::page_cache(self.storage.options());
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
@@ -493,6 +499,7 @@ impl Collector {
             let clean_from = resolved(&image, &resolutions, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
             if clean_from.is_none() { break; }
+            if judged.as_ref().is_none_or(|(own, _)| !own) { judged = Some((owner == member, image)); }
         }
         let Some(kept) = Retained::of(&kept) else { return Ok(Err(ImagesHeld::Root)) };
         let reflected_at = kept.reflected_at();
@@ -581,7 +588,46 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
+        if let Some((_, image)) = &judged && let Some((database, position)) = Box::pin(self.stored_model(member, issuer, position, image)).await? {
+            return Ok(Err(ImagesHeld::Model { database, position }));
+        }
         Ok(Ok((kept.oldest().unwrap_or_default(), reflected_at, image_inventory(member, roots, names))))
+    }
+
+    /// An erase of `member`'s lineage that took a learned model before the erase at `position` of `issuer` did, by its issuer and
+    /// position, while `member` still stores the model. `image` is of a root that reflects the erase.
+    ///
+    /// A model holds values of the rows that trained it, and the later erase finds none to take. A fork that trained a model on an
+    /// inherited row takes it with an erase of its own before it records that it knows the ancestor's erase
+    /// (`WriterCore::apply_lineage_masks`), and it writes the entry first. So once a root is past that record the ledgers name
+    /// every such model, and a fork that names none holds none.
+    async fn stored_model(&self, member: Uuid, issuer: Uuid, position: u64, image: &DbHead) -> Result<Option<(Uuid, u64)>> {
+        let turn = |database: Uuid, position: u64| {
+            let id = *database.as_bytes();
+            let distance = if image.head().basis.database_id() == id { 0 } else {
+                image.ancestors().iter().position(|ancestor| ancestor.database_id == id).map_or(u64::MAX, |index| index as u64 + 1)
+            };
+            image.erase_on_history(id, position).map(|mask| super::frame_bound::EraseTurn { mask: mask.0, distance, position })
+        };
+        let Some(this) = turn(issuer, position) else { return Ok(None) };
+        let models = rtdb_index::generation::router_models_table();
+        let mut databases = self.ancestors(member).await?;
+        databases.insert(member);
+        for database in databases {
+            for at in self.storage.purge_positions(database).await?.0 {
+                if !turn(database, at).is_some_and(|other| super::frame_bound::takes_before(other, this)) { continue; }
+                let Some((entry, evidence)) = self.reviewed(database, at).await? else { continue };
+                if !entry.tables.iter().any(|(table, _)| *table == models) { continue; }
+                if evidence.frames_destroyed(member) && evidence.images_retired(member) { continue; }
+                // A member born after that erase settled owes it nothing.
+                let records = crate::settlement::ErasureRecords::new(
+                    self.storage.store().as_ref(), self.storage.domain_name(), database, self.storage.masking_marks(),
+                );
+                if records.purge_landed(at).await? { continue; }
+                return Ok(Some((database, at)));
+            }
+        }
+        Ok(None)
     }
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the

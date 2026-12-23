@@ -171,10 +171,9 @@ message SurfacePurge {
 // The writer's attestation that an erase left every physical copy it
 // operates, surface by surface. Comparable with the store's manifests; not a
 // cryptographic proof.
-// It does not cover a vector model that a fork trained from an inherited row
-// before the fork knew of an erase of that row by its id. The fork erases the
-// model by an erase of its own, after its resume if it is suspended. This
-// receipt does not name such a fork.
+// It covers a vector model that a fork trained from an inherited row before
+// the fork knew of an erase of that row by its id. The fork erases the model
+// by an erase of its own, and this receipt waits until the model is gone.
 message PurgeReceipt {
   message KeptTotal {
     // The database or shard database that confirmed the carry.

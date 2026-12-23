@@ -26,11 +26,11 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     {
         return Err(invalid_record());
     }
-    let [Effect::Put { table, valid, cells }, rest @ ..] = tx.effects.as_slice() else { return Err(invalid_record()); };
-    // Only a taint that takes its model with it is an erase.
-    if tx.receipt.erasure.is_some() != matches!(rest, [Effect::EraseVersions { .. }]) { return Err(invalid_record()); }
-    if *valid != Interval::ALL { return Err(invalid_record()); }
     let written = Version(tx.receipt.basis.position());
+    // Only a taint that takes its model with it is an erase.
+    if tx.receipt.erasure.is_some() { return check_taints(&tx.effects, written); }
+    let [Effect::Put { table, valid, cells }, rest @ ..] = tx.effects.as_slice() else { return Err(invalid_record()); };
+    if *valid != Interval::ALL { return Err(invalid_record()); }
     if *table == router_models_table() && rest.is_empty() {
         let id = model_id(cells)?;
         let model = decode_model(cells)?;
@@ -54,12 +54,32 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         }
         (RouterGenerationState::Active { activated_at }, []) if activated_at == written => {}
         (RouterGenerationState::Tainted { tainted_at }, []) if tainted_at == written => {}
-        (RouterGenerationState::Tainted { tainted_at }, [Effect::EraseVersions { table, id, versions, ends_visible, kept_counts, .. }])
-            if tainted_at == written && *table == router_models_table() && *id == router_row_id(generation.id())?
-                && !versions.is_empty() && versions.iter().all(|version| version.version < written.0) && *ends_visible && kept_counts.is_empty() => {}
         (RouterGenerationState::Retired { retired_at }, []) if retired_at == written => {}
         _ => return Err(invalid_record()),
     }
+    Ok(())
+}
+
+/// Checks the record at `written` that erases models: the taint of each lifecycle row and then its model by its versions, each
+/// generation once and in order.
+fn check_taints(effects: &[Effect], written: Version) -> Result<()> {
+    let (pairs, []) = effects.as_chunks::<2>() else { return Err(invalid_record()); };
+    let mut last = None;
+    for pair in pairs {
+        let [Effect::Put { table, valid, cells }, Effect::EraseVersions { table: models, id, versions, ends_visible, kept_counts, .. }] = pair
+            else { return Err(invalid_record()); };
+        let generation = decode_generation(cells)?;
+        if *table != router_generations_table() || *valid != Interval::ALL
+            || generation.state() != (RouterGenerationState::Tainted { tainted_at: written })
+            || *models != router_models_table() || *id != router_row_id(generation.id())?
+            || versions.is_empty() || versions.iter().any(|version| version.version >= written.0) || !*ends_visible || !kept_counts.is_empty()
+            || last.as_ref().is_some_and(|last| last >= generation.id())
+        {
+            return Err(invalid_record());
+        }
+        last = Some(generation.id().clone());
+    }
+    if last.is_none() { return Err(invalid_record()); }
     Ok(())
 }
 
@@ -126,16 +146,12 @@ pub(crate) fn decide_router<'v>(
             }
             (generation.ok_or_else(invalid_router_record)?.activate(at, *coverage)?, None)
         }
-        RouterChange::Taint { id } => {
-            let generation = generation.ok_or_else(invalid_router_record)?;
-            if matches!(generation.state(), RouterGenerationState::Tainted { .. }) {
-                return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The router generation is already tainted"));
-            }
-            let effects = erase_models(view, &ErasedSamples::Model(id), at)?;
+        RouterChange::Taint { ids, erase_by } => {
+            let effects = erase_models(view, &ErasedSamples::Models(ids), at)?;
             if effects.is_empty() {
-                return Err(Anomaly::from_code(rtdb_index::errors::NO_STAGED_INDEX, "The router generation has no model to erase"));
+                return Err(Anomaly::from_code(rtdb_index::errors::NO_STAGED_INDEX, "No named router generation has a model to erase"));
             }
-            return append_router(view, vacant, key, effects, frame, now, Some(legal_erasure_bound));
+            return append_router(view, vacant, key, effects, frame, now, Some((legal_erasure_bound, *erase_by)));
         }
         RouterChange::Retire { id, erased_at } => {
             let history = view.reads.unmasked_router_models(&router_row_id(id)?, erasures)?;
@@ -199,15 +215,17 @@ pub(crate) fn decide_calibration<'v>(
     append_router(view, vacant, key, vec![Effect::Put { table, valid: Interval::ALL, cells }], frame, now, None)
 }
 
-/// The record of a router change. One that takes a model is an erase and has `legal_erasure_bound`.
+/// The record of a router change. One that takes a model is an erase: `erases` has the legal bound, and the deadline of an
+/// erase that waits for it, which it keeps where it still can.
 fn append_router<'v>(
     view: &View<'v>, vacant: Vacant<'v>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp,
-    legal_erasure_bound: Option<std::time::Duration>,
+    erases: Option<(std::time::Duration, Option<Timestamp>)>,
 ) -> Result<Decision<'v>> {
     let time = frame.assigned_at(view.cut)?;
-    let erasure = legal_erasure_bound.map(|bound| {
+    let erasure = erases.map(|(bound, waiting)| {
         crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
-        crate::time_window::erase_by(time.time(), bound)
+        let erase_by = crate::time_window::erase_by(time.time(), bound)?;
+        Ok::<_, Anomaly>(waiting.map_or(erase_by, |waiting| erase_by.min(waiting)).max(time.time()))
     }).transpose()?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let fingerprint = router_fingerprint(&key.key)?;
@@ -266,19 +284,24 @@ pub(in crate::transact) enum ErasedSamples<'a> {
     /// The units that it closes.
     Units(&'a BTreeSet<[u8; 32]>),
     Rows(&'a ErasedRowPlaces),
-    /// One model whose samples another database of the lineage erased.
-    Model(&'a RouterGenerationId),
+    /// Models that can hold a row which another database of the lineage erased, or which the history no longer keeps.
+    Models(&'a BTreeSet<RouterGenerationId>),
 }
 
 impl ErasedSamples<'_> {
-    /// The ranges of the router tables that hold every model it can take.
-    fn ranges(&self) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-        match self {
-            Self::Units(units) if units.is_empty() => Ok(Vec::new()),
-            Self::Units(_) => Ok(vec![Default::default()]),
-            Self::Rows(rows) => rows.0.keys().map(generation_bounds).collect(),
-            Self::Model(id) => Ok(vec![generation_bounds(&id.scope.table)?]),
-        }
+    /// Every version of each model that it can take. A named model is read alone.
+    fn candidates<'v>(&self, view: &'v View<'_>) -> Result<Vec<&'v [rtdb_format::event::StoredEvent]>> {
+        let table = router_models_table();
+        let ranges: Vec<(Vec<u8>, Vec<u8>)> = match self {
+            Self::Units(units) if units.is_empty() => Vec::new(),
+            Self::Units(_) => vec![Default::default()],
+            Self::Rows(rows) => rows.0.keys().map(generation_bounds).collect::<Result<_>>()?,
+            Self::Models(ids) => return found(ids.iter().map(|id| {
+                view.reads.point(&table, view.reads.entity_iid(&table, &router_row_id(id)?)?)
+            })),
+        };
+        let held = found(ranges.iter().map(|(lo, hi)| view.reads.range(&table, lo, hi)))?;
+        Ok(held.into_iter().flatten().map(|(_, events)| events.as_slice()).collect())
     }
 
     fn takes(&self, view: &View<'_>, model: &StructFields<Value>) -> Result<bool> {
@@ -286,7 +309,7 @@ impl ErasedSamples<'_> {
         let (closed, places) = match self {
             Self::Units(units) => (training_units(model)?.any(|unit| units.contains(&unit)), None),
             Self::Rows(rows) => (false, rows.0.get(&id.scope.table)),
-            Self::Model(named) => return Ok(id == **named),
+            Self::Models(ids) => return Ok(ids.contains(&id)),
         };
         let standing = view.meta().table(&id.scope.table).is_some_and(|definition| {
             !definition.dropped && definition.generation == id.scope.table_generation
@@ -296,6 +319,19 @@ impl ErasedSamples<'_> {
     }
 }
 
+/// What `reads` hold. Each of them is asked, so that one more round of reads supplies all that is missing.
+fn found<T>(reads: impl Iterator<Item = Result<T>>) -> Result<Vec<T>> {
+    let mut held = Vec::new();
+    let mut missing = false;
+    for read in reads {
+        match read {
+            Err(error) if db_writer::needs_reads(&error) => missing = true,
+            read => held.push(read?),
+        }
+    }
+    if missing { Err(db_writer::need_reads()) } else { Ok(held) }
+}
+
 fn has_models(view: &View<'_>) -> bool {
     let table = router_models_table();
     view.head.snapshot().contains_table(&table) || view.head.catalog().tables().any(|known| *known == table)
@@ -303,21 +339,13 @@ fn has_models(view: &View<'_>) -> bool {
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.
 pub(in crate::transact) fn erase_models(view: &View<'_>, samples: &ErasedSamples<'_>, at: Version) -> Result<Vec<Effect>> {
-    let ranges = samples.ranges()?;
-    if ranges.is_empty() || !has_models(view) { return Ok(Vec::new()); }
+    if !has_models(view) { return Ok(Vec::new()); }
     let table = router_models_table();
     let generations = router_generations_table();
     let erasures = view.head.snapshot().lineage_erasures();
     let mut effects = Vec::new();
     let mut missing = false;
-    let mut rows = Vec::new();
-    for (lo, hi) in &ranges {
-        match view.reads.range(&table, lo, hi) {
-            Err(error) if db_writer::needs_reads(&error) => missing = true,
-            held => rows.extend(held?),
-        }
-    }
-    for (_, events) in rows {
+    for events in samples.candidates(view)? {
         let mut versions = Vec::new();
         let mut affected = None;
         for event in events {
@@ -337,7 +365,9 @@ pub(in crate::transact) fn erase_models(view: &View<'_>, samples: &ErasedSamples
         };
         let lifecycle = db_writer::visible(&history, view.cut.system_time).and_then(|row| row.cells.as_ref())
             .ok_or_else(invalid_router_record)?;
-        let tainted = decode_generation(lifecycle)?.taint(at)?;
+        let generation = decode_generation(lifecycle)?;
+        if matches!(samples, ErasedSamples::Models(_)) && matches!(generation.state(), RouterGenerationState::Tainted { .. }) { continue; }
+        let tainted = generation.taint(at)?;
         effects.push(Effect::Put { table: generations.clone(), valid: Interval::ALL, cells: generation_cells(&tainted)? });
         effects.push(Effect::EraseVersions { table: table.clone(), id, iid, versions, ends_visible: true, kept_counts: Default::default() });
     }

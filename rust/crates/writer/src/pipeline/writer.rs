@@ -3376,7 +3376,9 @@ impl Writes<'_> {
 
 
 
-    async fn apply_router(
+    /// Commits one router change in its order. One that erases models also writes its ledger entry and raises its mark. It never
+    /// waits for room under the unpublished limit, as [`WriteView::admit_resolution`] says of a resolution.
+    pub(super) async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request,
     ) -> Result<Receipt> {
         if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
@@ -3419,15 +3421,18 @@ impl Writes<'_> {
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
-        view.require_available_for_admission()?;
+        let erases = matches!(&kernel, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
+        if !erases { view.require_available_for_admission()?; }
         let (key, scope_table) = match &kernel {
-            Request::Router(request) => (request.retry()?, request.scope().table.clone()),
-            Request::RouterCalibration(request) => (request.retry()?, request.id.scope.table.clone()),
+            Request::Router(request) => (request.retry()?, request.scope().map(|scope| scope.table.clone())),
+            Request::RouterCalibration(request) => (request.retry()?, Some(request.id.scope.table.clone())),
             _ => return Err(order_error("A router submission carries another request")),
         };
         let family_mask_read = self.database.family_hold_mask_read();
         self.database.require_admitted(kernel.kind())?;
-        let admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
+        let admission = if erases { view.admit_resolution()? } else {
+            view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?
+        };
         let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
@@ -3440,7 +3445,7 @@ impl Writes<'_> {
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let missing = head.unresident([&scope_table]);
+        let missing = head.unresident(&scope_table);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
         let (decision, admission) = resolve_prefetched(
             &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
@@ -3454,7 +3459,8 @@ impl Writes<'_> {
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        if self.database.ledger_overtaken(descent, planned).await? {
+        // A later erase makes no model worth keeping.
+        if !erases && self.database.ledger_overtaken(descent, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;

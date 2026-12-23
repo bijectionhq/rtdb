@@ -1100,7 +1100,8 @@ To go back to the earlier build, first let the new build flush each such databas
 
 An erase of a row by its id now also takes the models of the places where the row stood, and its receipt waits for them.
 A receipt from before this release does not cover them. A model that such an erase left goes with the next erase of a row at its place, or once its table changed and the history window has passed.
-The receipt of a parent does not cover a model that a fork trained itself. The fork erases that one, after its resume if it is suspended.
+The receipt of a parent also waits for a model that a fork trained before it knew of the erase. The fork erases it by its own record, before the record with which it reflects the erase.
+One such record can take up to 32 models. A build that knows only the record with one model refuses it in the same way, so replace all nodes before you go on.
 
 The place of a row in a table with a vector index must hold no personal data. With `PLACE BY (column)` the place is the value of that column, and the index keeps it in the clear after an erase.
 

@@ -131,7 +131,7 @@ The embedded memory backend supplies its own key and uses the same authenticated
   It samples up to 4,096 admitted version identities by deterministic hash priority from the signed flat section, reads those versions, and records their training-unit digests.
   A model whose training data was erased no longer occupies the place's maintenance slot.
   The place is trained again after `RETRAIN_PAUSE_MICROS`.
-  `overdue_model` finds the models that the writer erases by itself: those of a changed table that the history floor has passed, and those of a fork that missed an erase in an ancestor.
+  `outlived_models` finds the models that maintenance erases by itself: those of a changed table that the history floor has passed. `models_under` finds those of a fork that missed an erase in an ancestor, and the fork erases them before it records its mask ([erasure](erasure.md)).
   Nothing counts the deletes of a place, so in a table that is always written each place with a model is trained again once per history window, 7 days by default.
   One round of one place takes an erase with its ledger entry and receipt, the retirement, a stage, an activation and a calibration, and reads up to 4,096 rows for the training and up to 1,024 for the calibration.
   It takes at least three maintenance passes: the erase, the stage, and the activation with the calibration. A pass runs at most every 30 seconds (`AgentOptions::job_every`) while the table is written, and every 10 minutes otherwise.

@@ -700,9 +700,10 @@ This is what an erase does with each form, and what of the row can be computed f
 - **The learned model of a vector router.** Each split stores `right - left` for two normalized training vectors, and the projection of one training vector as its boundary. A reader of the model who has one of the two vectors computes the other. This is the one form found here that gives a value of a row back.
   An erase by unit taints the generation and erases the model if the unit is among the units of its samples.
   An erase of a row by its id takes the model of each place where the row stood, because a model does not name the rows of its samples (`decide::router::erased_row_places`).
-  A model that a fork trained before it knew of such an erase in its parent goes by a record of the fork (`router_maintenance::overdue_model`).
-  The parent's receipt does not cover that model: it can say purged while the fork still stores it, and it does not name the fork. The erase of the fork has its own deadline and receipt.
-  A suspended fork runs no router maintenance, so it keeps the model until the resume. Resume or drop such a fork where the row must be gone there too.
+  A model that a fork trained before it knew of such an erase in its parent goes by an erase of the fork (`WriterCore::apply_lineage_masks`, `router_maintenance::models_under`). The fork writes it before the record that says that it knows the erase, and keeps the parent's deadline.
+  The parent's receipt waits for it. Each review of a member's images looks, last of all, for an earlier erase of the lineage that names a model which the member still stores (`stored_model`), and says `Model` with the database and the position of that erase. A fork without such a model has no such erase, so it writes nothing and holds nothing up.
+  To let the receipt go on, let the erase that is named finish, or drop the fork. A suspended fork is woken for its part, as for every erase in an ancestor.
+  The review reads the ledger entries of all unfinished erases before this one in the lineage of the member. Only an erase that nothing else holds gets that far.
   A row that is deleted or expires is not erased, and its bytes stay until the history floor passes its removal.
   A table TTL is no removal: it ends the valid time of a row, and the bytes stay without limit ([transaction](transaction.md)).
   A model whose table was written since its training goes once the floor has passed that training, by the same function, so it does not outlast those bytes.

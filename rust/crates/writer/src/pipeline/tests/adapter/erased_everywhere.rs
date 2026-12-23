@@ -590,6 +590,38 @@ async fn without_the_passes_of_a_fork_its_own_row_is_found_and_no_receipt_comes(
     assert!(found.contains_key("fork.value"), "the search is blind: {found:#?}");
 }
 
+/// A fork trained a vector model on a row that its parent then erased by its id. The entry of the parent names no model of the
+/// fork. Without the passes of the fork the model stays, and the review of the parent's erase names the fork that has it.
+#[tokio::test(start_paused = true)]
+async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained_before_it_knew() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_fold_core::erasure::LedgerMark;
+
+    let mut world = World::open().await;
+    world.cell.at(10 * DAY);
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    root.apply_transaction(&super::super::put(1, 1, "erased")).await.unwrap();
+    let (at, image) = root.forks().retained_root(None).await.unwrap();
+    world.cell.child(DATABASE, at, image).await;
+    world.members.push(CHILD);
+    let mut child = world.cell.writer(CHILD, 1).await;
+    let epoch = child.writes().adapter_writer().await.unwrap().epoch;
+    let stage = super::super::model_without_units(&child.head(), super::super::table(), Vec::new());
+    child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+
+    let position = root.apply_transaction(&super::super::erase(3, 1)).await.unwrap().basis.position();
+    assert!(child.apply_lineage_masks().await.unwrap());
+    world.park(child).await;
+    world.park(root).await;
+    assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
+    let collector = Collector::over(&world.cell.passes, world.cell.keeper_time(DATABASE));
+    let standing = collector.review_images(&world.cell.logs.observer(CHILD), DATABASE, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Model { database, .. }, .. } if database == CHILD), "{standing:?}");
+
+    assert!(Box::pin(world.settle(position, &[])).await, "{}", world.held(position).await);
+}
+
 /// The control for a stored piece that a purge did not repair. The retractions of an index section, which hold the key and
 /// the indexed value of versions that ended, are written back under a key that lives, after a receipt that was right.
 #[tokio::test(start_paused = true)]

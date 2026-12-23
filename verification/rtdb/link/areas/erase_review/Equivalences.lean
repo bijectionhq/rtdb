@@ -23,6 +23,12 @@ theorem link_bounds_covered (time erased : Int) (version : Nat) (ordered : Optio
     bounds_covered time erased version ordered ↔ FrameBound.Root.Bounds erased ⟨through, time, version, ordered⟩ := by
   cases ordered <;> simp [bounds_covered, FrameBound.Root.Bounds]
 
+def modelTurn (turn : EraseTurn) : FrameBound.Turn := ⟨turn.mask, turn.distance, turn.position⟩
+
+theorem link_takes_before (other erase : EraseTurn) :
+    takes_before other erase ↔ FrameBound.takesBefore (modelTurn other) (modelTurn erase) = true := by
+  simp [takes_before, FrameBound.takesBefore, modelTurn]
+
 theorem link_retired_after (oldest : Option Nat) (at_ : Nat) (roots : List Images.Root) (reflectedAt : Option Nat)
     (dropped : Images.Root) :
     retired_after oldest at_ ↔ Images.Accepts roots ⟨reflectedAt, oldest⟩ (.retired at_ dropped) := by
@@ -52,6 +58,7 @@ theorem link_dischargeable (member : Member) :
 #print axioms link_reflected
 #print axioms link_ordered
 #print axioms link_bounds_covered
+#print axioms link_takes_before
 #print axioms link_retired_after
 #print axioms link_starts_clean
 #print axioms link_pages

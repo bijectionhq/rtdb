@@ -412,11 +412,6 @@ theorem the_newest_router_is_chosen (cut : Nat) : ∀ (routers : List (Option Na
 def takesModel (byUnit lostRow sameGeneration samePlace : Bool) : Bool :=
   byUnit || (lostRow && (!sameGeneration || samePlace))
 
-/-- Whether a model is from before the last erase elsewhere that this database knows. Rust `activation_step::missed_erase`. -/
-def missedErase (staged : Nat) : Option Nat → Bool
-  | some learned => decide (staged < learned)
-  | none => false
-
 /-- Whether a model can hold a row that the history no longer keeps. Rust `activation_step::outlives_rows`. -/
 def outlivesRows (staged floor : Nat) (changed : Bool) : Bool := changed && decide (staged < floor)
 

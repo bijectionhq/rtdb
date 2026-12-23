@@ -60,6 +60,34 @@ fn bounds_covered(time: i64, erased: i64, version: u64, ordered: Option<u64>) ->
     erased <= time && reflected(version, ordered).is_some()
 }
 
+/// Where a member's history orders one erase of its lineage.
+// lean-link: erase_review
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct EraseTurn {
+    /// The version of the record with which the history first knew of the erase. One record can bring several.
+    pub(super) mask: u64,
+    /// How many forks lie between the member and the issuer, none for the member itself.
+    pub(super) distance: u64,
+    /// The position in the issuer's log.
+    pub(super) position: u64,
+}
+
+/// Whether `other` took its learned models before `erase` could, so that the review of `erase` waits for the ones `other` took.
+///
+/// A fork takes the models that miss an erase before it knows of the erase, so its own erase has the lower mask. A database
+/// below that fork can learn of both from one record, and the erase of the nearer issuer is then the first. Two erases never
+/// wait for each other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (other.mask < erase.mask || (other.mask == erase.mask
+        && (other.distance < erase.distance || (other.distance == erase.distance && other.position < erase.position)))),
+))]
+// lean-link: erase_review = RTDB.Erase.FrameBound.takesBefore
+pub(super) fn takes_before(other: EraseTurn, erase: EraseTurn) -> bool {
+    other.mask < erase.mask || (other.mask == erase.mask
+        && (other.distance < erase.distance || (other.distance == erase.distance && other.position < erase.position)))
+}
+
 /// A published root past which no frame is covered. Only [`BoundingRoot::judge`] forms it.
 pub(super) struct BoundingRoot {
     through: u64,
@@ -147,8 +175,20 @@ mod tests {
         assert_eq!(ordered(false, 5, None, true, Some(12)), None, "the inherited rows are not masked yet");
         assert_eq!(ordered(false, 5, Some(12), true, Some(14)), Some(14), "a root between the two still holds the row");
         assert_eq!(ordered(false, 5, Some(14), true, Some(12)), Some(14));
-        assert_eq!(ordered(false, 5, Some(12), false, None), Some(12), "an erase of rows by name owes no resolution");
+        assert_eq!(ordered(false, 5, Some(12), false, None), Some(12), "an erase of rows by name is ordered by the mask alone");
         assert_eq!(ordered(true, 5, None, true, None), Some(5), "a history that shares the erase resolves nothing");
+    }
+
+    /// A fork that erases its models before it records the mask has the lower position. A grandchild can learn of both at once.
+    #[test]
+    fn an_erase_waits_for_the_ones_that_took_the_models_before_it() {
+        let turn = |mask, distance, position| EraseTurn { mask, distance, position };
+        let inherited = turn(12, 1, 40);
+        assert!(takes_before(turn(11, 0, 11), inherited), "the fork's own erase of its models");
+        assert!(!takes_before(turn(13, 0, 13), inherited), "a model that was taken later was trained behind the mask");
+        assert!(takes_before(turn(12, 1, 7), turn(12, 2, 40)) && !takes_before(turn(12, 2, 40), turn(12, 1, 7)));
+        assert!(takes_before(turn(12, 1, 39), inherited) && !takes_before(inherited, inherited));
+        assert_eq!(reflected(11, ordered(false, 40, Some(12), false, None)), None, "a root from before the fork knew counts for nothing");
     }
 
     #[test]

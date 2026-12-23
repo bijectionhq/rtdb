@@ -62,14 +62,6 @@ pub open spec fn takes_model_spec(trained_by_closed_unit: bool, table_lost_a_row
     trained_by_closed_unit || (table_lost_a_row && !(same_generation && !same_place))
 }
 
-// lean-link: section_activation = RTDB.Read.SectionHistory.missedErase
-pub open spec fn missed_erase_spec(staged_at: u64, learned_at: Option<u64>) -> bool {
-    match learned_at {
-        Some(at) => staged_at < at,
-        None => false,
-    }
-}
-
 // lean-link: section_activation = RTDB.Read.SectionHistory.outlivesRows
 pub open spec fn outlives_rows_spec(staged_at: u64, floor: u64, changed: bool) -> bool { changed && staged_at < floor }
 
@@ -125,16 +117,6 @@ pub fn takes_model(trained_by_closed_unit: bool, table_lost_a_row: bool, same_ge
     trained_by_closed_unit || (table_lost_a_row && (!same_generation || same_place))
 }
 
-/// Whether a model staged at `staged_at` can hold a row that another database of the lineage erased. This database recorded
-/// at `learned_at` that it knows the last such erase of the table. A model staged later was trained behind its mask.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == missed_erase_spec(staged_at, learned_at)))]
-pub fn missed_erase(staged_at: u64, learned_at: Option<u64>) -> bool {
-    match learned_at {
-        Some(at) => staged_at < at,
-        None => false,
-    }
-}
-
 /// Whether a model staged at `staged_at` can hold a row whose bytes the history no longer keeps. `floor` is the version below
 /// which it keeps none, and `changed` says that the table was written since, or is gone. A deleted or an expired row leaves
 /// the history once the floor reaches its removal, which is a write after the stage.
@@ -161,11 +143,6 @@ mod tests {
         assert!(takes_model(false, true, true, true) && takes_model(false, true, false, false));
         assert!(!takes_model(false, true, true, false), "the row lay at another place");
         assert!(!takes_model(false, false, true, true) && !takes_model(false, false, false, false), "a row of another table");
-    }
-
-    #[test]
-    fn a_model_from_before_a_known_erase_missed_it() {
-        assert!(missed_erase(7, Some(8)) && !missed_erase(8, Some(8)) && !missed_erase(9, Some(8)) && !missed_erase(7, None));
     }
 
     #[test]

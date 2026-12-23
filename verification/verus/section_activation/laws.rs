@@ -1,4 +1,4 @@
-use crate::production::{Preparation, activates, missed_erase, outlives_rows, serves, takes_model, takes_over, trains_again};
+use crate::production::{Preparation, activates, outlives_rows, serves, takes_model, takes_over, trains_again};
 use vstd::prelude::*;
 
 verus! {
@@ -65,12 +65,6 @@ pub fn an_earlier_generation_is_taken_whole(unit: bool, place: bool) {
 pub fn an_erase_elsewhere_takes_no_model(generation: bool, place: bool) {
     let out = takes_model(false, false, generation, place);
     assert(!out);
-}
-
-/// LAW: every model from before this database knew of an erase elsewhere missed it, and none from after it did.
-pub fn a_model_missed_the_erases_known_after_it(staged: u64, learned: u64) {
-    let out = missed_erase(staged, Some(learned));
-    if staged < learned { assert(out); } else { assert(!out); }
 }
 
 /// LAW: once the floor has reached the removal of a row, a model that was staged before the removal is taken.

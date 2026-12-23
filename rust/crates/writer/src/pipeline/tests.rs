@@ -3251,6 +3251,13 @@ fn a_fence_follows_only_the_history_that_its_writer_applied() {
 
 /// Stages a model for the one place of `table`, trained on rows that carry no unit.
 async fn stage_model_without_units(pipeline: &crate::WriterHandle, epoch: u64, table: TableRef) {
+    let stage = model_without_units(&pipeline.applied_head().await.unwrap(), table, Vec::new());
+    pipeline.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), stage).await.unwrap();
+}
+
+fn model_without_units(
+    head: &rtdb_fold_persisted::head::HeadState, table: TableRef, place: Vec<u8>,
+) -> rtdb_tx::typed::routers::RouterCommit {
     use rtdb_index::generation::RouterScope;
     use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining};
 
@@ -3258,11 +3265,9 @@ async fn stage_model_without_units(pipeline: &crate::WriterHandle, epoch: u64, t
     let units = BTreeSet::new();
     let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
     let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
-    let head = pipeline.applied_head().await.unwrap();
     let table_generation = head.meta.table(&table).map_or(0, |definition| definition.generation);
-    let scope = RouterScope { table, projection: [1; 32], table_generation, place: Vec::new() };
-    let stage = RouterCommit { basis: head.cut().basis, change: RouterChange::Stage { scope, training } };
-    pipeline.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), stage).await.unwrap();
+    let scope = RouterScope { table, projection: [1; 32], table_generation, place };
+    RouterCommit { basis: head.cut().basis, change: RouterChange::Stage { scope, training } }
 }
 
 /// The tables whose models `database` stores, and those whose generations are neither tainted nor retired.
@@ -3313,7 +3318,8 @@ async fn an_erase_of_a_row_by_its_id_takes_the_model_of_its_table_with_it() {
 }
 
 #[tokio::test]
-async fn a_fork_erases_a_model_that_it_trained_before_it_knew_of_an_erase_in_its_parent() {
+async fn a_fork_erases_the_models_that_it_trained_before_it_records_an_erase_in_its_parent() {
+    use rtdb_erase_ledger::erase_ledger::{entry, listed};
     use rtdb_maintenance::jobs::JobWriter as _;
 
     let cell = Cell::new();
@@ -3326,15 +3332,43 @@ async fn a_fork_erases_a_model_that_it_trained_before_it_knew_of_an_erase_in_its
     let child = crate::WriterHandle::new(cell.writer(CHILD, 1).await);
     let epoch = child.adapter_writer().await.unwrap().epoch;
     stage_model_without_units(&child, epoch, table()).await;
-    let trained = BTreeSet::from([table()]);
-
-    parent.apply_transaction(&erase(3, 1)).await.unwrap();
+    let second = model_without_units(&child.applied_head().await.unwrap(), table(), b"another place".to_vec());
+    child.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), second).await.unwrap();
     child.flush().await.unwrap();
-    assert_eq!(routed_tables(&cell.reader(CHILD).await).await, [trained.clone(), trained]);
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    assert!(child.maintain_routers(&cancellation).await.unwrap());
-    assert_eq!(routed_tables(&cell.reader(CHILD).await).await, [BTreeSet::new(), BTreeSet::new()]);
-    assert!(!child.maintain_routers(&cancellation).await.unwrap(), "one record is enough");
+
+    let erased = parent.apply_transaction(&erase(3, 1)).await.unwrap().basis.position();
+    assert!(child.apply_lineage_masks().await.unwrap());
+    let reader = cell.reader(CHILD).await;
+    assert_eq!(routed_tables(&reader).await, [BTreeSet::new(), BTreeSet::new()]);
+    let (store, domain) = (reader.store.as_ref(), &reader.options.domain);
+    let taken = listed(store, domain, CHILD).await.unwrap();
+    let [taken] = taken[..] else { panic!("one record takes both models: {taken:?}") };
+    let head = reader.head();
+    assert!(taken < head.meta.erase_on_history(*DATABASE.as_bytes(), erased).unwrap().0, "the models go before the fork says that it knows");
+    assert_eq!(
+        entry(store, domain, CHILD, taken).await.unwrap().erase_by, entry(store, domain, DATABASE, erased).await.unwrap().erase_by,
+        "the fork keeps the deadline of the erase that waits for it",
+    );
+    assert!(!child.apply_lineage_masks().await.unwrap());
+    assert!(!child.maintain_routers(&tokio_util::sync::CancellationToken::new()).await.unwrap(), "nothing is left to take");
+}
+
+#[tokio::test]
+async fn a_fork_without_a_model_answers_an_erase_in_its_parent_with_its_mask_alone() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.writes().adapter_writer().await.unwrap();
+    let erased = parent.apply_transaction(&erase(3, 1)).await.unwrap().basis.position();
+
+    assert!(child.apply_lineage_masks().await.unwrap());
+    assert!(child.head().meta.erase_on_history(*DATABASE.as_bytes(), erased).is_some());
+    let taken = rtdb_erase_ledger::erase_ledger::listed(child.store.as_ref(), &child.options.domain, CHILD).await.unwrap();
+    assert!(taken.is_empty(), "the parent waits for no erase of the fork: {taken:?}");
 }
 
 #[tokio::test]

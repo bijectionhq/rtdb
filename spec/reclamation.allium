@@ -716,6 +716,13 @@ rule EraseImageRetirement {
     -- The review reads the member's catalog pages, its upload claims, its roots and its retirement records, in the order an object moves through them.
     -- Every root the member keeps must reflect the erase: its registered roots, its fork-edge pins, and its newest or inherited birth root.
     -- A root of a history that does not share an erase by unit with its issuer reflects it only past both the first recorded mask and a resolution, the member's own or one an ancestor made at or before the fork, since the mask says nothing of the rows of the own line (erasure frame_bound ordered).
+    -- A learned vector model holds values of the rows that trained it, and an earlier erase of the lineage can have taken it: one of a fork that trained it before it knew of this erase, or one that took it for another row or for expired history. The later erase then finds no model to name.
+    -- So the review also waits for each earlier erase of the member's own ledger or an ancestor's that names a model, until the frames and images of the member hold it no more (ImagesHeld::Model, which names the database that issued it and its position in the log line and in the late alert).
+    -- A fork takes such models before it records its mask, and writes the ledger entry of that erase first. A root counts only past the mask, so where the review looks for these erases it finds each one. A root from before the mask proves nothing, however late it was audited.
+    -- A fork that trained no model has no such entry, so past its mask nothing is waited for: it writes no record to say so.
+    -- Earlier means: a lower version of the member's record that first reflected the erase, then the nearer issuer, then the lower position. That order is strict, so no two erases wait for each other (frame_bound takes_before, RTDB.Erase.FrameBound).
+    -- A fork below the one that trained the model stores what it inherited. Its records reflect the erases of a nearer ancestor no later than those of a farther one.
+    -- A member that was disposed, or lost and released, keeps no root, and nothing of it is waited for here.
     -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
     -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
     -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned live-epoch upload whose lease lapses reconciles against reachability and unrooted log-tail records without ending the writer epoch.

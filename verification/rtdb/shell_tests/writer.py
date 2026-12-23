@@ -390,6 +390,10 @@ class WriterShellTests(ShellCase):
              ("        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n",
               "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n",
               "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };\n")),
+            # The separating history: the parent's review finds the mask, no entry that names the model, and says purged.
+            ('k12-refreeze-after-clear', "a fork takes the models that miss an ancestor's erase, and writes their ledger entry, before it records the mask",
+             "            if self.erase_models_under(&erases).await? { return Ok(true); }\n",
+             ("", "            self.erase_models_under(&erases).await?;\n")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
              "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",

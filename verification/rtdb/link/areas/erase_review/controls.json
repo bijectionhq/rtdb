@@ -21,6 +21,13 @@
     "theorem": "link_bounds_covered"
   },
   {
+    "name": "waits_for_every_erase_of_one_mask",
+    "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "find": "ensures out == (other.mask < erase.mask ||",
+    "replace": "ensures out == (other.mask <= erase.mask ||",
+    "theorem": "link_takes_before"
+  },
+  {
     "name": "retires_at_the_bound",
     "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "find": "ensures out == (match oldest { Some(first) => first < at,",

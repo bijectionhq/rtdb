@@ -20,13 +20,11 @@
     "proof::laws::the_newer_router_is_chosen_in_either_order": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_later_router_hides_none": "verification/verus/section_activation/laws.rs",
     "proof::production::takes_model": "rust/crates/index/src/activation_step.rs",
-    "proof::production::missed_erase": "rust/crates/index/src/activation_step.rs",
     "proof::production::outlives_rows": "rust/crates/index/src/activation_step.rs",
     "proof::production::trains_again": "rust/crates/index/src/activation_step.rs",
     "proof::laws::an_erase_takes_the_model_of_its_sample": "verification/verus/section_activation/laws.rs",
     "proof::laws::an_earlier_generation_is_taken_whole": "verification/verus/section_activation/laws.rs",
     "proof::laws::an_erase_elsewhere_takes_no_model": "verification/verus/section_activation/laws.rs",
-    "proof::laws::a_model_missed_the_erases_known_after_it": "verification/verus/section_activation/laws.rs",
     "proof::laws::no_model_outlives_a_removed_row": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_place_waits_once": "verification/verus/section_activation/laws.rs"
   },
@@ -129,23 +127,6 @@
         {
           "file": "rust/crates/index/src/activation_step.rs",
           "function": "takes_model",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_model_from_before_the_erase_is_current": {
-      "defect": "A model that was trained before this database knew of an erase elsewhere counts as trained behind its mask.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/activation_step.rs",
-          "find": "pub fn missed_erase(staged_at: u64, learned_at: Option<u64>) -> bool {\n    match learned_at {\n        Some(at) => staged_at < at,",
-          "replace": "pub fn missed_erase(staged_at: u64, learned_at: Option<u64>) -> bool {\n    match learned_at {\n        Some(at) => at < staged_at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/activation_step.rs",
-          "function": "missed_erase",
           "category": "postcondition not satisfied"
         }
       ]

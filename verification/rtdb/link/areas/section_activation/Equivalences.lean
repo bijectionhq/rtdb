@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Read.SectionHistory
 
 /-! `index/src/activation_step.rs` `covered_spec`, `activates_spec`, `serves_spec`, `takes_over_spec`, `takes_model_spec`,
-`missed_erase_spec`, `outlives_rows_spec` and `trains_again_spec`, the contracts of the functions of those names in Verus area `section_activation`, are the Lean definitions of the same names in
+`outlives_rows_spec` and `trains_again_spec`, the contracts of the functions of those names in Verus area `section_activation`, are the Lean definitions of the same names in
 `RTDB.Read.SectionHistory`. -/
 
 namespace RTDB.Link.section_activation
@@ -37,10 +37,6 @@ theorem link_takes_model_spec (byUnit lostRow sameGeneration samePlace : Bool) :
       SectionHistory.takesModel byUnit lostRow sameGeneration samePlace = true := by
   cases byUnit <;> cases lostRow <;> cases sameGeneration <;> cases samePlace <;> simp [takes_model_spec, SectionHistory.takesModel]
 
-theorem link_missed_erase_spec (staged : Nat) (learned : Option Nat) :
-    missed_erase_spec staged learned ↔ SectionHistory.missedErase staged learned = true := by
-  cases learned <;> simp [missed_erase_spec, SectionHistory.missedErase]
-
 theorem link_outlives_rows_spec (staged floor : Nat) (changed : Bool) :
     outlives_rows_spec staged floor changed ↔ SectionHistory.outlivesRows staged floor changed = true := by
   cases changed <;> simp [outlives_rows_spec, SectionHistory.outlivesRows]
@@ -54,7 +50,6 @@ theorem link_trains_again_spec (now : Int) (taken : Option Int) (pause : Nat) :
 #print axioms link_serves_spec
 #print axioms link_takes_over_spec
 #print axioms link_takes_model_spec
-#print axioms link_missed_erase_spec
 #print axioms link_outlives_rows_spec
 #print axioms link_trains_again_spec
 

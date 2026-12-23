@@ -837,9 +837,9 @@ rule DescribeStages {
 -- So an erase of a row by its id takes every model of the table at the places where the row stood, in the same record: it taints the generation and erases the versions of the model, as an erase by unit does for a unit of a sample.
 -- A model of an earlier definition of the table goes whatever its place. A row with no readable version may have stood anywhere.
 -- The ledger entry of the erase names the models, so its receipt waits for their removal and for the retirement of the generations (SettleRouterPurge), and not for a new training.
--- An erase in an ancestor names no model that a fork trained itself. The fork erases a model of a table of native rows that it staged before it recorded that it knows the erase (SketchesDropped), by a record of its own with its own deadline and receipt.
--- Open: the receipt of the ancestor's erase does not wait for that record. It can say purged while the fork still stores its own model, and it does not name the fork.
--- A suspended fork runs no router maintenance, so such a model stays there until the resume.
+-- An erase in an ancestor names no model that a fork trained itself. Before the fork records that it knows the erase, it erases each model that it stores for a table of native rows which the erase names, by records of its own. Each takes up to 32 models and keeps the earliest deadline of the ancestor erases that wait for it.
+-- The receipt of the ancestor's erase waits for those records (reclamation.allium EraseImageRetirement). A fork that stores no such model writes nothing for it beyond the mask that every fork records.
+-- A suspended fork is woken for its mask, as for every erase in an ancestor, so its models go then and not at the resume.
 -- A delete, an expiry and the drop of a table erase nothing. But a model does not outlast the bytes of such a row: once the history floor has passed the stage of a model whose table was written since or is gone, maintenance erases the model by the same kind of record. The model then leaves storage as an erased row does.
 -- An expired row counts from the record of its sweep, as its bytes do. A row of a table with a TTL has no sweep (transaction.allium), so its bytes stay and its end is no change of the table.
 -- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model.

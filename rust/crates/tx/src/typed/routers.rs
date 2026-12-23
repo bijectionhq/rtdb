@@ -18,7 +18,7 @@ use rtdb_index::generation::router_section_identity;
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, timestamp::Timestamp, value::Value};
 use sha2::{Digest, Sha256};
 
 use crate::ledger::TxKey;
@@ -51,7 +51,9 @@ impl RouterTraining {
 pub enum RouterChange {
     Stage { scope: RouterScope, training: RouterTraining },
     Activate { id: RouterGenerationId, coverage: SectionCoverage },
-    Taint { id: RouterGenerationId },
+    /// Erases the models of these generations. They can hold a row that is gone. `erase_by` is the deadline of an erase that
+    /// waits for this one, where there is one.
+    Taint { ids: BTreeSet<RouterGenerationId>, erase_by: Option<Timestamp> },
     Retire { id: RouterGenerationId, erased_at: Version },
 }
 
@@ -63,17 +65,19 @@ pub struct RouterCommit {
 }
 
 impl RouterCommit {
-    pub fn scope(&self) -> &RouterScope {
+    /// The place that the change serves. An erase of models serves none.
+    pub fn scope(&self) -> Option<&RouterScope> {
         match &self.change {
-            RouterChange::Stage { scope, .. } => scope,
-            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => &id.scope,
+            RouterChange::Stage { scope, .. } => Some(scope),
+            RouterChange::Activate { id, .. } | RouterChange::Retire { id, .. } => Some(&id.scope),
+            RouterChange::Taint { .. } => None,
         }
     }
 
     pub fn target(&self) -> Option<&RouterGenerationId> {
         match &self.change {
-            RouterChange::Stage { .. } => None,
-            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => Some(id),
+            RouterChange::Stage { .. } | RouterChange::Taint { .. } => None,
+            RouterChange::Activate { id, .. } | RouterChange::Retire { id, .. } => Some(id),
         }
     }
 
@@ -96,9 +100,10 @@ impl RouterCommit {
                 digest.update(coverage.owners.to_be_bytes());
                 digest.update(router_key(id)?.as_bytes());
             }
-            RouterChange::Taint { id } => {
+            // Each key is a JSON object, which ends itself. An attempt can state another deadline for the same models.
+            RouterChange::Taint { ids, erase_by: _ } => {
                 digest.update([2]);
-                digest.update(router_key(id)?.as_bytes());
+                for id in ids { digest.update(router_key(id)?.as_bytes()); }
             }
             RouterChange::Retire { id, erased_at } => {
                 digest.update([3]);
