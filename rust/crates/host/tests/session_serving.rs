@@ -1112,7 +1112,9 @@ async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_nat
     let before = transact(30, note(2, 2, "gone")).await;
     transact(40, declare(3, Declaration::Drop)).await;
     assert!(read(latest()).await.is_empty(), "a dropped table shows no row");
-    let columns = StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+    let columns = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
     let defined = transact(50, declare(4, Declaration::Schema(columns))).await;
     assert!(read(latest()).await.is_empty(), "a table defined again starts empty");
     let written = transact(60, note(5, 1, "new")).await;
@@ -1142,7 +1144,9 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
     let cancellation = CancellationToken::new();
     let notes = TableRef::new("public", "notes");
     let declare = |change| CatalogEffect::Declare { table: notes.clone(), change };
-    let columns = || Declaration::Schema(StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]));
+    let columns = || Declaration::Schema(StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]));
     let transact = async |now, write: GuardedWrite| {
         clock.advance_to(now);
         let receipt = writer.write().transact(write.into(), &cancellation).await.unwrap();
@@ -1213,7 +1217,8 @@ async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once()
     };
     let declare = |table: &TableRef, change| CatalogEffect::Declare { table: table.clone(), change };
     let columns = || Declaration::Schema(StructFields::from([
-        ("title".into(), LogicalType::Scalar(ScalarType::Utf8)), ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
     ]));
     let labelled = |key, label, id| {
         let mut submission = write(key, "row", None);

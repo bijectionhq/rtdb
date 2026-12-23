@@ -93,7 +93,9 @@ impl Docs {
     }
 
     async fn create(&mut self, indexed: bool) -> Result<()> {
-        let schema = Declaration::Schema(StructFields::from([("body".to_owned(), LogicalType::Scalar(ScalarType::Utf8))]));
+        let schema = Declaration::Schema(StructFields::from([
+            ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("body".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]));
         let index = indexed.then(|| Self::index(None));
         self.declare(Mutation::Define(Self::definition(indexed)), [schema].into_iter().chain(index).collect()).await
     }

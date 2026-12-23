@@ -138,7 +138,9 @@ async fn a_compacted_row_with_a_bounded_valid_time_is_read_by_every_path_until_i
 async fn a_constraint_counts_no_row_of_a_dropped_table() {
     let placed = Placed::start(services()).await;
     let declare = |name: &str, change| CatalogEffect::Declare { table: table(name), change };
-    let columns = || Declaration::Schema(StructFields::from([("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8))]));
+    let columns = || Declaration::Schema(StructFields::from([
+        ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]));
     let capacity = |name: &str| [
         declare(name, Declaration::Index(IndexDefinition { name: "one_v".into(), column: "v".into(), additional_columns: Vec::new() })),
         declare(name, Declaration::Constraint { name: "at_most_one".into(), range: Some(Range {
