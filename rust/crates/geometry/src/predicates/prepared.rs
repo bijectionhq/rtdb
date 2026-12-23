@@ -118,6 +118,7 @@ impl PreparedGeometry {
         self.retained_bytes
     }
 
+    #[allow(clippy::unreachable, reason = "`derive` packs the edges itself where it builds no topology.")]
     fn packed(&self) -> &PackedEdges {
         match (&self.topology, &self.index) {
             (Some(topology), _) => topology.packed(),
@@ -320,6 +321,7 @@ impl PreparedGeometry {
         self.topology(other, super::TopologyPredicate::CoveredBy, work)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Each tree was packed from the edges it numbers.")]
     pub fn distance(&self, other: &Self, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
         if self.space != other.space {
             return Err(crate::invalid(

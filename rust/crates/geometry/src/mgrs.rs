@@ -152,6 +152,7 @@ impl Digits {
         self.0
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`new` admits at most five digits.")]
     fn square_metres(self) -> f64 {
         [100_000.0, 10_000.0, 1_000.0, 100.0, 10.0, 1.0][self.0 as usize]
     }
@@ -338,7 +339,9 @@ pub fn reference(position: Pos, digits: Digits, spelling: Spelling) -> Result<St
     }
     let (zone, letters, projected) = if on_utm(lat) {
         let zone = utm_zone(position);
-        let band = BANDS[(libm::floor((lat + 80.0) / 8.0) as usize).min(19)];
+        let band = *BANDS
+            .get((libm::floor((lat + 80.0) / 8.0) as usize).min(19))
+            .ok_or(MgrsRefusal::Coordinate)?;
         let hemisphere = if lat < 0.0 {
             Hemisphere::South
         } else {
@@ -348,11 +351,15 @@ pub fn reference(position: Pos, digits: Digits, spelling: Spelling) -> Result<St
         let column = (libm::floor(projected.easting / SQUARE_METRES) as i64 - 1)
             .try_into()
             .ok()
-            .and_then(|index: usize| COLUMN_SETS[usize::from(zone % 3)].get(index))
+            .and_then(|index: usize| COLUMN_SETS.get(usize::from(zone % 3))?.get(index))
             .ok_or(MgrsRefusal::Coordinate)?;
-        let row = ROWS[(libm::floor(projected.northing / SQUARE_METRES) as usize
-            + if zone % 2 == 1 { 0 } else { 5 })
-            % 20];
+        let row = *ROWS
+            .get(
+                (libm::floor(projected.northing / SQUARE_METRES) as usize
+                    + if zone % 2 == 1 { 0 } else { 5 })
+                    % 20,
+            )
+            .ok_or(MgrsRefusal::Coordinate)?;
         (format!("{zone}{}", band as char), [*column, row], projected)
     } else {
         let projected = ups_forward(position);
@@ -363,7 +370,7 @@ pub fn reference(position: Pos, digits: Digits, spelling: Spelling) -> Result<St
             (false, true) => b'B',
             (false, false) => b'A',
         };
-        let table = ups_letters(zone).expect("a UPS zone");
+        let table = ups_letters(zone).ok_or(MgrsRefusal::Coordinate)?;
         let mut row =
             libm::floor((projected.northing - table.false_northing) / SQUARE_METRES) as i64;
         if row > code(b'H') {
@@ -500,7 +507,7 @@ pub fn square(text: &str) -> Result<Square, MgrsRefusal> {
     let first = grid_letter(zone_length)?;
     let column = grid_letter(zone_length + 1)?;
     let row = grid_letter(zone_length + 2)?;
-    let digits = &bytes[zone_length + 3..];
+    let digits = bytes.get(zone_length + 3..).ok_or(MgrsRefusal::Syntax)?;
     if !digits.iter().all(u8::is_ascii_digit) || digits.len() % 2 == 1 || digits.len() > 10 {
         return Err(MgrsRefusal::Syntax);
     }
@@ -512,8 +519,8 @@ pub fn square(text: &str) -> Result<Square, MgrsRefusal> {
             .fold(0.0, |value, digit| value * 10.0 + f64::from(digit - b'0'))
             * size_metres
     };
-    let half = digits.len() / 2;
-    let (east, north) = (number(&digits[..half]), number(&digits[half..]));
+    let (east, north) = digits.split_at(digits.len() / 2);
+    let (east, north) = (number(east), number(north));
     let refused = Err(MgrsRefusal::Coordinate);
     if zone_length == 0 {
         let Some(table) = ups_letters(first) else {
@@ -573,26 +580,32 @@ pub fn square(text: &str) -> Result<Square, MgrsRefusal> {
         };
         return if outside { refused } else { Ok(square) };
     }
-    let zone = text[..zone_length]
-        .parse::<u8>()
-        .map_err(|_| MgrsRefusal::Syntax)?;
-    let Some(band) = BANDS.iter().position(|band| *band == first) else {
+    let zone = text
+        .get(..zone_length)
+        .and_then(|zone| zone.parse::<u8>().ok())
+        .ok_or(MgrsRefusal::Syntax)?;
+    let Some((band, (_, lowest))) = BANDS
+        .iter()
+        .zip(BAND_MIN_NORTHING)
+        .enumerate()
+        .find(|(_, (letter, _))| **letter == first)
+    else {
         return refused;
     };
     if !(1..=60).contains(&zone) {
         return refused;
     }
     let (Some(c), Some(r)) = (
-        COLUMN_SETS[usize::from(zone % 3)]
-            .iter()
-            .position(|letter| *letter == column),
+        COLUMN_SETS
+            .get(usize::from(zone % 3))
+            .and_then(|letters| letters.iter().position(|letter| *letter == column)),
         ROWS.iter().position(|letter| *letter == row),
     ) else {
         return refused;
     };
     let r = if zone % 2 == 0 { (r + 15) % 20 } else { r };
     let mut northing = (r * 100_000) as f64;
-    while northing < BAND_MIN_NORTHING[band] {
+    while northing < lowest {
         northing += 2_000_000.0;
     }
     let hemisphere = if first < b'N' {

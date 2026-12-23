@@ -50,7 +50,7 @@ pub(super) fn classify(
                         relevant.push(member);
                     }
                 },
-                _ => unreachable!("known accuracy has a complete spatial classification"),
+                _ => return Err(crate::invalid("A member has no classification at a known accuracy")),
             }
         }
         if relevant.is_empty() {

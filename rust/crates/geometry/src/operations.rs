@@ -346,7 +346,9 @@ impl GeometryOperation {
             )),
             Some(PureKernel::Affine3d) => {
                 let Self::Affine3d { matrix } = self else {
-                    unreachable!("affine kernel parameters")
+                    return Err(crate::invalid(
+                        "No pure kernel for the declared geometry operation",
+                    ));
                 };
                 Ok(KernelResult::Geometry(crate::affine::apply(
                     value, matrix, work,
@@ -358,7 +360,9 @@ impl GeometryOperation {
                     distance_m,
                 } = self
                 else {
-                    unreachable!("destination kernel parameters")
+                    return Err(crate::invalid(
+                        "No pure kernel for the declared geometry operation",
+                    ));
                 };
                 Ok(KernelResult::Geometry(crate::construction::destination(
                     value,

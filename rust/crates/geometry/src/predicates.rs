@@ -106,7 +106,7 @@ impl BoxRegion {
             );
         }
         let closed = |mut ring: Vec<Pos>| {
-            ring.push(ring[0]);
+            ring.extend(ring.first().copied());
             ring
         };
         let polygons = if self.west == -180.0 && self.east == 180.0 {
@@ -230,6 +230,7 @@ fn vertices(geometry: &Geometry) -> Vec<Pos> {
     points
 }
 pub(crate) fn segments(geometry: &Geometry) -> Vec<(Pos, Pos)> {
+    #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
     fn append(geometry: &Geometry, output: &mut Vec<(Pos, Pos)>) {
         if let Coords::Collection(members) = &geometry.coords {
             for member in members { append(member, output); }
@@ -722,13 +723,9 @@ pub fn geometry_point_distance(left: &Geometry, right: &Geometry) -> Result<f64,
             "XYZ distance requires a Cartesian coordinate frame",
         ));
     };
-    let z = |geometry: &Geometry| {
-        geometry
-            .heights
-            .as_ref()
-            .filter(|heights| heights.len() == 1)
-            .map(|heights| heights[0])
-            .ok_or_else(|| crate::invalid("XYZ Point requires its third ordinate"))
+    let z = |geometry: &Geometry| match geometry.heights.as_deref() {
+        Some(&[height]) => Ok(height),
+        _ => Err(crate::invalid("XYZ Point requires its third ordinate")),
     };
     let distance = libm::hypot(
         libm::hypot(a[0] - b[0], a[1] - b[1]) * unit.metres_per_unit.get(),

@@ -61,6 +61,9 @@ pub(crate) fn binary64<const N: usize>(
         })
         .sum::<usize>();
     work.allocate(retained)?;
-    let value = raw.map(|value| Rational::from_float(value).expect("admitted finite coordinate"));
-    Ok(value)
+    raw.iter()
+        .map(|value| Rational::from_float(*value))
+        .collect::<Option<Vec<_>>>()
+        .and_then(|values| values.try_into().ok())
+        .ok_or_else(|| crate::invalid("A coordinate must be finite"))
 }

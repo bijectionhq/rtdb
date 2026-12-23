@@ -72,6 +72,7 @@ impl Geometry {
                 self.out.extend_from_slice(&(n as u32).to_le_bytes());
             }
 
+            #[allow(clippy::indexing_slicing, reason = "A geometry holds one height for each of its positions.")]
             fn point(&mut self, p: &Pos) {
                 self.out.extend_from_slice(&p[0].to_le_bytes());
                 self.out.extend_from_slice(&p[1].to_le_bytes());
@@ -171,7 +172,7 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self, order: u8) -> Result<u32, GeometryRefusal> {
-        let raw = self.take(4)?.try_into().expect("four bytes");
+        let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| wkb_error("truncated WKB"))?;
         Ok(if order == 1 { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) })
     }
 
@@ -184,7 +185,9 @@ impl<'a> Reader<'a> {
     }
 
     fn header(&mut self, expected: Option<Kind>) -> Result<(u8, Kind), GeometryRefusal> {
-        let order = self.take(1)?[0];
+        let &[order] = self.take(1)? else {
+            return Err(wkb_error("truncated WKB"));
+        };
         if order > 1 {
             return Err(wkb_error("WKB byte order"));
         }
@@ -270,6 +273,11 @@ impl<'a> AdmissionValue<'a> for Value<'a> {
 }
 
 impl<'a> Value<'a> {
+    #[allow(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "`read` walked every header, count and point of this text before it made a value."
+    )]
     fn coordinates(mut reader: Reader<'a>, order: u8, kind: Kind) -> impl ExactSizeIterator<Item = Self> {
         let mut point = [0.0; 3];
         let mut next = 0;

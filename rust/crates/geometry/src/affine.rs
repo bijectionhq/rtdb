@@ -31,13 +31,17 @@ fn map(
         }
         return Ok(());
     }
-    let mut heights = value.heights.as_mut().expect("declared XYZ").iter_mut();
+    let mut heights = value
+        .heights
+        .as_mut()
+        .ok_or_else(|| crate::unsupported_space("Height operations require declared XYZ geometry"))?
+        .iter_mut();
     let mut position = |point: &mut Pos| -> Result<(), GeometryRefusal> {
-        let height = heights.next().expect("admitted height");
+        let height = heights.next().ok_or_else(|| crate::invalid("A position has no height"))?;
         let output = work.scoped(|work| {
             let input = binary64([point[0], point[1], *height], work)?;
             let mut output = [0.0; 3];
-            for (axis, row) in matrix.iter().enumerate() {
+            for (axis, row) in output.iter_mut().zip(matrix) {
                 work.allocate(bytes(&row[3]))?;
                 let mut sum = row[3].clone();
                 for (coefficient, coordinate) in row[..3].iter().zip(&input) {
@@ -46,11 +50,11 @@ fn map(
                     })?;
                     work.allocate(bytes(&sum))?;
                 }
-                output[axis] = arithmetic(work, &[&sum], || sum.to_f64())?
+                *axis = arithmetic(work, &[&sum], || sum.to_f64())?
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| crate::invalid("Affine coordinate exceeds finite binary64"))?;
-                if output[axis] == 0.0 {
-                    output[axis] = 0.0;
+                if *axis == 0.0 {
+                    *axis = 0.0;
                 }
             }
             Ok(output)
@@ -82,7 +86,7 @@ fn map(
                 position(point)?;
             }
         },
-        Coords::Collection(_) => unreachable!("collections mapped above"),
+        Coords::Collection(_) => return Err(crate::invalid("A collection holds no position of its own")),
     }
     Ok(())
 }

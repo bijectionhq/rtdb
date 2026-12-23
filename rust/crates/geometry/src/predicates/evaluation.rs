@@ -81,7 +81,7 @@ pub fn evaluate(
             Distance | CenterDistance => SpatialResult::Distance(None),
             Intersects | Equals | Disjoint | CoveredBy | Covers | Contains | Within | Touches
             | Crosses | Overlaps => SpatialResult::Boolean(false),
-            IsUnknown => unreachable!("handled above"),
+            IsUnknown => return Err(crate::invalid("Unknown requires geometry or position")),
         });
     }
     if operation == CenterDistance {
@@ -163,7 +163,7 @@ pub fn evaluate(
                 Crosses => P::Crosses,
                 Overlaps => P::Overlaps,
                 Distance | CenterDistance | Classify | IsUnknown => {
-                    unreachable!("topology predicate")
+                    return Err(crate::invalid("Not a topology predicate"));
                 },
             };
             SpatialResult::Boolean(left.topology(right, predicate, work)?)
@@ -173,7 +173,9 @@ pub fn evaluate(
         } else {
             Some(left.distance(right, work)?)
         }),
-        Classify | CenterDistance | IsUnknown => unreachable!("handled above"),
+        Classify | CenterDistance | IsUnknown => {
+            return Err(crate::invalid("Not a predicate of two geometries"));
+        },
     })
 }
 
@@ -365,7 +367,8 @@ pub fn evaluate_values(
             work,
         )?);
     }
-    let left = admit_operand(&operands[0], space, false, operation.preparation(), work)?;
+    let first = operands.first().context("A spatial operation requires an operand")?;
+    let left = admit_operand(first, space, false, operation.preparation(), work)?;
     let right = match operands.get(1) {
         Some(value) => admit_operand(
             value,

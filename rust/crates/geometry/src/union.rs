@@ -102,7 +102,11 @@ impl State {
                 }
             }
             for key in leaves.into_keys() {
-                let (_, count) = self.members.get_mut(&key).expect("checked contribution");
+                let Some((_, count)) = self.members.get_mut(&key) else {
+                    return Err(crate::invalid(
+                        "Union retraction has no retained contribution",
+                    ));
+                };
                 *count -= 1;
                 if *count == 0 {
                     self.members.remove(&key);

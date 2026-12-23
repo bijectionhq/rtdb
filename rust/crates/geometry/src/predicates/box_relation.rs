@@ -307,7 +307,9 @@ fn each_piece(
             return visit(Piece::Point(*only));
         }
         for pair in points.windows(2) {
-            if visit(Piece::Edge(pair[0], pair[1]))? {
+            if let &[from, to] = pair
+                && visit(Piece::Edge(from, to))?
+            {
                 return Ok(true);
             }
         }

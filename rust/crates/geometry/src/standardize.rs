@@ -49,6 +49,7 @@ fn take(points: Vec<Pos>, heights: &mut Heights) -> Vec<Vertex> {
         .collect()
 }
 
+#[allow(clippy::expect_used, reason = "A geometry holds one height for each of its positions.")]
 fn vertex(point: Pos, heights: &mut Heights) -> Vertex {
     [
         point[0],
@@ -106,17 +107,18 @@ fn polygon(
             }
         }
         ring.pop();
-        let first = ring
+        let Some((first, &start)) = ring
             .iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| compare(a, b))
-            .map(|(index, _)| index)
-            .expect("admitted nonempty ring");
+        else {
+            return Err(crate::invalid("ring bound or unclosed ring"));
+        };
         ring.rotate_left(first);
-        ring.push(ring[0]);
+        ring.push(start);
     }
-    if !rings.is_empty() {
-        rings[1..].sort_by(|a, b| sequence(a, b));
+    if let Some((_, holes)) = rings.split_first_mut() {
+        holes.sort_by(|a, b| sequence(a, b));
     }
     Ok(())
 }

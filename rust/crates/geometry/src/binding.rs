@@ -231,7 +231,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                 let geometry = admit(&value, &declaration, &mut work)?;
                 match operator.evaluate_pure(geometry, &mut work)? {
                     crate::operations::KernelResult::Geometry(value) => {
-                        serde_json::from_str(&value.js_json()).expect("canonical geometry")
+                        serde_json::from_str(&value.js_json()).map_err(crate::invalid)?
                     },
                     crate::operations::KernelResult::Number(value) => serde_json::json!(value),
                 }
@@ -282,8 +282,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                 value, declaration, ..
             } => {
                 let geometry = admit(&value, &declaration, &mut work)?;
-                serde_json::to_value(crate::construction::bounding_cap(&geometry, &mut work)?)
-                    .expect("bounding cap")
+                serde_json::to_value(crate::construction::bounding_cap(&geometry, &mut work)?).map_err(crate::invalid)?
             },
             GeometryRequest::Bounds {
                 values,
@@ -321,8 +320,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                 tolerance_m,
                 max_points as usize,
                 &mut work,
-            )?)
-            .expect("trajectory simplification"),
+            )?).map_err(crate::invalid)?,
             GeometryRequest::Union {
                 values,
                 declaration,
@@ -333,7 +331,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                     .map(|value| admit(value, &declaration, &mut work))
                     .collect::<Result<Vec<_>, _>>()?;
                 let geometry = crate::union::reduce(members, &declaration.space, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).expect("canonical union JSON")
+                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
             },
             GeometryRequest::FromPlanar {
                 value,
@@ -345,7 +343,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                     .map_err(crate::unsupported_space)?;
                 let geometry =
                     crate::planar::from_planar(&Gv::from(&value), &declaration, tolerance_m, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).expect("canonical geometry JSON")
+                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
             },
             GeometryRequest::ToPlanar {
                 value,
@@ -357,13 +355,13 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                 let planar = crate::planar::to_planar(&geometry, tolerance_m, &mut work)?;
                 let mut text = String::new();
                 crate::js_json(&planar, &mut text)?;
-                serde_json::from_str(&text).expect("planar geometry JSON")
+                serde_json::from_str(&text).map_err(crate::invalid)?
             },
             GeometryRequest::Admit {
                 value, declaration, ..
             } => {
                 let geometry = admit(&value, &declaration, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).expect("canonical geometry JSON")
+                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
             },
             GeometryRequest::AdmitPosition {
                 value, declaration, ..
@@ -378,7 +376,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                     declaration.space,
                 );
                 let point: Value =
-                    serde_json::from_str(&point.js_json()).expect("canonical position point JSON");
+                    serde_json::from_str(&point.js_json()).map_err(crate::invalid)?;
                 serde_json::json!({"point": point, "accuracy_m": position.accuracy_m.map(|value| if value == 0.0 { 0.0 } else { value })})
             },
             GeometryRequest::GroundProjection {
@@ -386,8 +384,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
             } => {
                 let geometry =
                     admit(&value, &declaration, &mut work)?.ground_projection(&mut work)?;
-                serde_json::from_str(&geometry.js_json())
-                    .expect("canonical projected geometry JSON")
+                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
             },
             GeometryRequest::Encode {
                 value, declaration, ..
@@ -413,7 +410,7 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
                     &declaration.limits(),
                     &mut work,
                 )?;
-                serde_json::from_str(&geometry.js_json()).expect("canonical geometry JSON")
+                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
             },
         })
     })();
