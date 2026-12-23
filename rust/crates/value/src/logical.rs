@@ -248,16 +248,16 @@ impl LogicalType {
                 value => {
                     if let Some(set) = flat.as_mut() {
                         set.insert(value);
-                    } else if let Some(existing) = single.as_ref() {
-                        if existing != &value {
+                    } else if let Some(existing) = single.take() {
+                        if existing == value {
+                            *single = Some(existing);
+                        } else {
                             let mut set = OrderedSet::new();
+                            // Preserve null-before-second-leg ordering only when null arrived first.
+                            // When single was present before null, single goes first.
+                            set.insert(existing);
                             if *nullable {
-                                // Preserve null-before-second-leg ordering only when null arrived first.
-                                // When single was present before null, single goes first.
-                                set.insert(single.take().unwrap());
                                 set.insert(LogicalType::Null);
-                            } else {
-                                set.insert(single.take().unwrap());
                             }
                             set.insert(value);
                             *flat = Some(set);
@@ -276,10 +276,12 @@ impl LogicalType {
             if single.is_none() && flat.is_none() && !nullable && matches!(leg, LogicalType::Null) {
                 null_before_single = true;
             }
-            if flat.is_none() && null_before_single && single.is_some() && !matches!(leg, LogicalType::Nothing | LogicalType::Null) {
+            if flat.is_none() && null_before_single && !matches!(leg, LogicalType::Nothing | LogicalType::Null)
+                && let Some(first) = single.take()
+            {
                 let mut set = OrderedSet::new();
                 set.insert(LogicalType::Null);
-                set.insert(single.take().unwrap());
+                set.insert(first);
                 flat = Some(set);
             }
             push(leg, &mut nullable, &mut single, &mut flat);

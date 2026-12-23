@@ -25,9 +25,10 @@ impl ObjectSpace {
 
     /// The UUID v4 allocation encoded by this space, when it belongs to a default producer.
     pub fn allocation_uuid(self) -> Option<Uuid> {
-        let (prefix, uuid) = self.0.split_at(16);
-        let allocation = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
-        (prefix == [0; 16]
+        let mut uuid = [0; 16];
+        uuid.copy_from_slice(&self.0[16..]);
+        let allocation = Uuid::from_bytes(uuid);
+        (self.0[..16] == [0; 16]
             && allocation.get_variant() == Variant::RFC4122
             && allocation.get_version_num() == 4)
             .then_some(allocation)

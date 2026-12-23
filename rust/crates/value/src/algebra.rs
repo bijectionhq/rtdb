@@ -5,7 +5,9 @@
 //! and `Heap`, `Join` and `Fold` beside it those of [`heap`], [`join`] and [`fold`]. Lean `RTDB.Repr.Heap` states what a merge emits that always takes a least
 //! head.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod cut;
 pub mod fold;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub mod heap;
 pub mod join;

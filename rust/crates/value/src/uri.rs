@@ -30,15 +30,14 @@ impl<'a> UriParts<'a> {
         let (body, fragment) = text.split_once('#').map_or((text, None), |(body, fragment)| (body, Some(fragment)));
         let mut parts = Self { text, scheme: None, user_info: None, host: None, port: None, body: UriBody::Hierarchical { authority: None, path: "", query: None }, fragment };
         let mut rest = body;
-        if let Some(index) = body.find([':', '/', '?'])
-            && body.as_bytes()[index] == b':' {
-                let scheme = &body[..index];
+        if let Some((scheme, after)) = body.split_once(':')
+            && !scheme.contains(['/', '?']) {
                 if !scheme.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                     || !scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte)) {
                     return Err(invalid("Illegal scheme name"));
                 }
                 parts.scheme = Some(scheme);
-                rest = &body[index + 1..];
+                rest = after;
                 if !rest.starts_with('/') {
                     if rest.is_empty() { return Err(invalid("Expected scheme-specific part")); }
                     check(rest, Component::Uric)?;
@@ -49,9 +48,8 @@ impl<'a> UriParts<'a> {
             }
         let mut raw_authority = None;
         if let Some(authority_and_path) = rest.strip_prefix("//") {
-            let end = authority_and_path.find(['/', '?']).unwrap_or(authority_and_path.len());
-            let authority = &authority_and_path[..end];
-            rest = &authority_and_path[end..];
+            let authority;
+            (authority, rest) = split_before(authority_and_path, ['/', '?']);
             if authority.is_empty() {
                 if rest.is_empty() && fragment.is_none() { return Err(invalid("Expected authority")); }
             } else {
@@ -92,6 +90,7 @@ impl<'a> UriParts<'a> {
 
     /// Applies Java URI.toASCIIString: Unicode 16 NFC followed by UTF-8 percent encoding.
     /// ASCII input keeps its spelling; callers admit `ascii_allocation_bound` before encoding.
+    #[allow(clippy::indexing_slicing, reason = "Half a byte is below sixteen.")]
     pub fn to_ascii_string(&self) -> String {
         if self.text.is_ascii() { return self.text.into(); }
         const HEX: &[u8; 16] = b"0123456789ABCDEF";
@@ -236,8 +235,7 @@ fn ascii_allowed(byte: u8, component: Component) -> bool {
 
 fn scan(text: &str, component: Component) -> Result<usize> {
     let mut offset = 0;
-    while offset < text.len() {
-        let byte = text.as_bytes()[offset];
+    while let Some(&byte) = text.as_bytes().get(offset) {
         if ascii_allowed(byte, component) { offset += 1; }
         else if byte == b'%' {
             if text.as_bytes().get(offset + 1..offset + 3).is_none_or(|pair| !pair.iter().all(u8::is_ascii_hexdigit)) {
@@ -245,7 +243,7 @@ fn scan(text: &str, component: Component) -> Result<usize> {
             }
             offset += 3;
         } else if byte >= 128 {
-            let character = text[offset..].chars().next().ok_or_else(|| invalid("Missing URI character"))?;
+            let character = text.get(offset..).and_then(|rest| rest.chars().next()).ok_or_else(|| invalid("Missing URI character"))?;
             if matches!(character as u32, 0x80..=0x9f | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000) { break; }
             offset += character.len_utf8();
         } else { break; }
@@ -255,6 +253,11 @@ fn scan(text: &str, component: Component) -> Result<usize> {
 
 fn check(text: &str, component: Component) -> Result<()> {
     if scan(text, component)? == text.len() { Ok(()) } else { Err(invalid("Illegal URI character")) }
+}
+
+/// `text` before the first of `marks`, and from that mark on. Without a mark the second part is empty.
+fn split_before<const N: usize>(text: &str, marks: [char; N]) -> (&str, &str) {
+    text.find(marks).and_then(|at| text.split_at_checked(at)).unwrap_or((text, ""))
 }
 
 type Authority<'a> = (Option<&'a str>, Option<&'a str>, Option<i32>);
@@ -271,20 +274,18 @@ fn server_parts(text: &str) -> Option<(Option<&str>, &str, Option<i32>)> {
         if scan(user, Component::User).ok()? != user.len() { return None; }
         (Some(user), rest)
     } else { (None, text) };
-    let (host, port) = if rest.starts_with('[') {
-        let close = rest.find(']')?;
-        let address = &rest[1..close];
+    let (host, port) = if let Some(bracketed) = rest.strip_prefix('[') {
+        let (address, port) = bracketed.split_once(']')?;
         let address = if let Some((address, scope)) = address.split_once('%') {
             if scope.is_empty() || !scope.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.".contains(&byte)) { return None; }
             address
         } else { address };
         if !ipv6(address) { return None; }
-        (&rest[..=close], &rest[close + 1..])
+        (rest.strip_suffix(port)?, port)
     } else {
-        let end = rest.find(':').unwrap_or(rest.len());
-        let host = &rest[..end];
+        let (host, port) = split_before(rest, [':']);
         if !ipv4(host) && !hostname(host) { return None; }
-        (host, &rest[end..])
+        (host, port)
     };
     let port = if port.is_empty() || port == ":" { None } else {
         let digits = port.strip_prefix(':')?;
@@ -344,18 +345,27 @@ fn decode(text: &str) -> Cow<'_, str> {
     if !text.contains('%') { return Cow::Borrowed(text); }
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find('%') {
-        output.push_str(&rest[..start]);
-        rest = &rest[start..];
-        let mut end = 0;
-        while rest.as_bytes().get(end) == Some(&b'%') { end += 3; }
-        let bytes = &rest.as_bytes()[..end];
-        let byte = |index: usize| (hex(bytes[index * 3 + 1]) << 4) | hex(bytes[index * 3 + 2]);
-        crate::utf8::append_java_utf8(&mut output,end / 3,byte);
-        rest = &rest[end..];
+    loop {
+        let (plain, escapes) = split_before(rest, ['%']);
+        output.push_str(plain);
+        rest = escapes;
+        crate::utf8::append_java_utf8(&mut output, std::iter::from_fn(|| {
+            let (byte, after) = escape(rest)?;
+            rest = after;
+            Some(byte)
+        }));
+        // A parsed component holds only complete escapes; any other `%` stands for itself.
+        if rest.len() == escapes.len() { break; }
     }
     output.push_str(rest);
     Cow::Owned(output)
+}
+
+/// The byte of the escape `text` starts with, and what follows it.
+fn escape(text: &str) -> Option<(u8, &str)> {
+    let (escape, after) = text.split_at_checked(3)?;
+    let &[b'%', high, low] = escape.as_bytes() else { return None; };
+    Some(((hex(high) << 4) | hex(low), after))
 }
 
 fn hex(byte: u8) -> u8 { match byte { b'0'..=b'9' => byte - b'0', b'a'..=b'f' => byte - b'a' + 10, _ => byte - b'A' + 10 } }

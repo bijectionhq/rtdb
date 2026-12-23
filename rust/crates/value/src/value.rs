@@ -137,22 +137,6 @@ impl Value {
         let base = self.retained_bytes()?.checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(text_size_overflow)?;
         let extra = match self {
             Value::Uri(text) => crate::uri::UriParts::parse(text)?.ascii_allocation_bound()?,
-            Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) => match self.list_view().unwrap() {
-                ListView::F32(values) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
-                ListView::F64(values) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
-                values @ (ListView::Union(_) | ListView::Numeric(_)) => {
-                    (0..values.len()).try_fold(0usize, |bytes, index| {
-                        let extra = match values.numeric_component(index) {
-                            NumericCell::Decimal(_, params) => usize::from(params.bit_width / 8),
-                            _ => 0,
-                        };
-                        bytes.checked_add(4096 + 64 * (std::mem::size_of::<Value>() + extra)).ok_or_else(text_size_overflow)
-                    })?
-                }
-                values => values.iter().try_fold(0usize, |bytes, value| {
-                    bytes.checked_add(value.as_ref().text_allocation_bound()?).ok_or_else(text_size_overflow)
-                })?,
-            },
             Value::Struct(fields) => fields.values().try_fold(0usize, |bytes, value| {
                 bytes.checked_add(value.text_allocation_bound()?).ok_or_else(text_size_overflow)
             })?,
@@ -161,7 +145,23 @@ impl Value {
                     .and_then(|bytes| bytes.checked_add(value.text_allocation_bound().ok()?))
                     .ok_or_else(text_size_overflow)
             })?,
-            _ => 0,
+            _ => match self.list_view() {
+                None => 0,
+                Some(ListView::F32(values)) => float_bound(values.len(), values.null_count(), &Value::F32(0.0))?,
+                Some(ListView::F64(values)) => float_bound(values.len(), values.null_count(), &Value::F64(0.0))?,
+                Some(values @ (ListView::Union(_) | ListView::Numeric(_))) => {
+                    (0..values.len()).try_fold(0usize, |bytes, index| {
+                        let extra = match values.numeric_component(index) {
+                            NumericCell::Decimal(_, params) => usize::from(params.bit_width / 8),
+                            _ => 0,
+                        };
+                        bytes.checked_add(4096 + 64 * (std::mem::size_of::<Value>() + extra)).ok_or_else(text_size_overflow)
+                    })?
+                }
+                Some(values) => values.iter().try_fold(0usize, |bytes, value| {
+                    bytes.checked_add(value.as_ref().text_allocation_bound()?).ok_or_else(text_size_overflow)
+                })?,
+            },
         };
         base.checked_add(extra).ok_or_else(text_size_overflow)
     }

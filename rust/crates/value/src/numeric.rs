@@ -59,7 +59,7 @@ pub fn parse_integer(text: &str, target: &ScalarType) -> Result<i128> {
         ScalarType::I32 => i128::from(i32::try_from(value).map_err(|_| invalid())?),
         ScalarType::I8 => i128::from(i8::try_from(value).map_err(|_| number_format(format!("Value out of range: \"{text}\"")))?),
         ScalarType::I16 => i128::from(i16::try_from(value).map_err(|_| number_format(format!("Value out of range: \"{text}\"")))?),
-        _ => unreachable!(),
+        _ => return Err(crate::compat::type_edn::function_type_mismatch("integer conversion", &[])),
     })
 }
 

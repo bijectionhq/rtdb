@@ -81,6 +81,7 @@ pub fn decimal_coefficient_display(coefficient: [u8; 32], scale: i32) -> impl st
     DecimalCoefficient { coefficient, scale }
 }
 
+#[allow(clippy::expect_used, reason = "A `String` takes every write, and 77 digits hold every 256-bit coefficient.")]
 pub fn write_decimal_coefficient(out: &mut String, coefficient: [u8; 32], scale: i32) {
     use std::fmt::Write as _;
     write!(out, "{}", decimal_coefficient_display(coefficient, scale)).expect("writing to String");
@@ -103,8 +104,8 @@ impl std::fmt::Display for DecimalCoefficient {
             let mut chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
             let end = start;
             loop {
-                start -= 1;
-                digits[start] = b'0' + (chunk % 10) as u8;
+                start = start.checked_sub(1).ok_or(std::fmt::Error)?;
+                *digits.get_mut(start).ok_or(std::fmt::Error)? = b'0' + (chunk % 10) as u8;
                 chunk /= 10;
                 if chunk == 0 && (quotient == arrow_buffer::i256::ZERO || end - start == 18) {
                     break;
@@ -115,7 +116,7 @@ impl std::fmt::Display for DecimalCoefficient {
             }
             coefficient = quotient;
         }
-        let digits = std::str::from_utf8(&digits[start..]).expect("coefficient digits are ASCII");
+        let digits = digits.get(start..).and_then(|digits| std::str::from_utf8(digits).ok()).ok_or(std::fmt::Error)?;
         crate::decimal_text::write_decimal_digits(out, digits, negative, self.scale)
     }
 }

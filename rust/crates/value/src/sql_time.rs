@@ -1,7 +1,7 @@
 //! SQL and ISO temporal literal parsing and query-clock resolution (Pass H D22).
 
 use crate::{
-    calendar::{CivilDate, CivilDateTime},
+    calendar::{CivilDate, CivilDateTime, two_digits},
     error::{Anomaly, Result},
     instant_text::Instant,
     timestamp::Timestamp,
@@ -32,22 +32,16 @@ fn offset(text: &str) -> Option<FixedOffset> {
     if !matches!(bytes.len(), 3 | 6 | 9) {
         return None;
     }
-    let pair = |at: usize| -> Option<i32> {
-        let digits = bytes.get(at..at + 2)?;
-        digits
-            .iter()
-            .all(u8::is_ascii_digit)
-            .then(|| i32::from(digits[0] - b'0') * 10 + i32::from(digits[1] - b'0'))
-    };
+    let pair = |at: usize| digits(bytes, at).map(|value| value as i32);
     let hours = pair(1)?;
-    let minutes = if bytes.len() >= 6 && bytes[3] == b':' {
+    let minutes = if bytes.len() >= 6 && bytes.get(3) == Some(&b':') {
         pair(4)?
     } else if bytes.len() == 3 {
         0
     } else {
         return None;
     };
-    let seconds = if bytes.len() == 9 && bytes[6] == b':' {
+    let seconds = if bytes.len() == 9 && bytes.get(6) == Some(&b':') {
         pair(7)?
     } else if bytes.len() < 9 {
         0
@@ -109,11 +103,8 @@ impl TimestampParseError {
 }
 
 fn digits(bytes: &[u8], start: usize) -> Option<u32> {
-    let pair = bytes.get(start..start + 2)?;
-    if !pair.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    Some(u32::from(pair[0] - b'0') * 10 + u32::from(pair[1] - b'0'))
+    let &[tens, ones] = bytes.get(start..)?.first_chunk::<2>()?;
+    two_digits(tens, ones)
 }
 
 fn optional_pair(bytes: &[u8], end: &mut usize) -> Option<u32> {
@@ -136,7 +127,7 @@ fn clock_prefix(bytes: &[u8], start: usize) -> Option<([u32; 4], usize)> {
     let second = optional_pair(bytes, &mut end);
     if second.is_some() && bytes.get(end) == Some(&b'.') {
         end += 1;
-        let fraction = bytes[end..].iter().take(9).take_while(|byte| byte.is_ascii_digit());
+        let fraction = bytes.iter().skip(end).take(9).take_while(|byte| byte.is_ascii_digit());
         let width = fraction.clone().count();
         nanos = fraction.fold(0, |value, byte| value * 10 + u32::from(byte - b'0'))
             * 10_u32.pow(9 - width as u32);
@@ -188,8 +179,9 @@ fn scan_timestamp(text: &str) -> std::result::Result<ParsedTimestamp<'_>, Timest
     let bytes = text.as_bytes();
     let signed = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     let digits_end = signed
-        + bytes[signed..]
+        + bytes
             .iter()
+            .skip(signed)
             .take(9)
             .take_while(|byte| byte.is_ascii_digit())
             .count();
@@ -199,7 +191,7 @@ fn scan_timestamp(text: &str) -> std::result::Result<ParsedTimestamp<'_>, Timest
     if bytes.get(digits_end) != Some(&b'-') {
         return Err(Expected(digits_end));
     }
-    let year: i32 = text[..digits_end].parse().map_err(|_| Expected(signed))?;
+    let year: i32 = text.get(..digits_end).and_then(|year| year.parse().ok()).ok_or(Expected(signed))?;
     let month_start = digits_end + 1;
     let month = digits(bytes, month_start).ok_or(Expected(month_start))?;
     let day_start = month_start + 3;
@@ -212,16 +204,14 @@ fn scan_timestamp(text: &str) -> std::result::Result<ParsedTimestamp<'_>, Timest
     let (offset, mut end) = timestamp_offset(bytes, clock.map_or(date_end, |(_, end)| end))?;
     let mut zone = None;
     if bytes.get(end) == Some(&b'[')
-        && let Some(relative) = text[end + 1..].find(']')
+        && let Some((name, _)) = text.get(end + 1..).and_then(|rest| rest.split_once(']'))
+        && ZoneId::parse(name).is_ok()
     {
-        let name = &text[end + 1..end + 1 + relative];
-        if ZoneId::parse(name).is_ok() {
-            zone = Some(name);
-            end += relative + 2;
-        }
+        zone = Some(name);
+        end += name.len() + 2;
     }
     if end != bytes.len() {
-        return Err(Trailing(text[..end].chars().count()));
+        return Err(Trailing(text.char_indices().take_while(|(at, _)| *at < end).count()));
     }
 
     valid_field(month, "MonthOfYear", "1 - 12", 1..=12)?;
@@ -313,21 +303,13 @@ pub fn parse_sql_zoned_datetime(text: &str) -> Result<(Instant, ZoneId)> {
 /// Parses a SQL timestamp literal into epoch microseconds and its optional zone.
 pub fn parse_sql_timestamp_micros(text: &str) -> Result<(i64, Option<String>)> {
     let parsed = parse(text)?;
-    let zoned = parsed.zone.is_some() || parsed.offset.is_some();
-    let value = if zoned {
+    let timezone = parsed.zone.map(str::to_owned).or_else(|| parsed.offset.map(|offset| offset.to_string()));
+    let value = if timezone.is_some() {
         parsed.instant("UTC")?.as_micros()?.0
     } else {
         Instant::new(parsed.local.epoch_second(), parsed.local.nano())?
             .as_micros()?
             .0
-    };
-    let timezone = if zoned {
-        Some(parsed.zone.map(str::to_owned).unwrap_or_else(|| {
-            let offset = parsed.offset.unwrap();
-            offset.to_string()
-        }))
-    } else {
-        None
     };
     Ok((value, timezone))
 }
@@ -377,9 +359,9 @@ fn date_field_message(text: &str) -> Option<String> {
         month.parse::<u32>().ok()?,
         day.parse::<u32>().ok()?,
     );
-    if !(1..=12).contains(&month) {
+    let Some(name) = (month as usize).checked_sub(1).and_then(|index| MONTHS.get(index)) else {
         return Some(format!("Invalid value for MonthOfYear (valid values 1 - 12): {month}"));
-    }
+    };
     if !(1..=31).contains(&day) {
         return Some(format!("Invalid value for DayOfMonth (valid values 1 - 28/31): {day}"));
     }
@@ -389,21 +371,20 @@ fn date_field_message(text: &str) -> Option<String> {
     Some(if month == 2 && day == 29 {
         format!("Invalid date 'February 29' as '{year}' is not a leap year")
     } else {
-        format!("Invalid date '{} {day}'", MONTHS[month as usize - 1])
+        format!("Invalid date '{name} {day}'")
     })
 }
 
 /// Validates SQL TIME literal spelling, including optional offset and fractional seconds.
 pub fn validate_sql_time_literal(text: &str) -> Result<()> {
-    let offset_at = text.find(['+', '-']).unwrap_or(text.len());
-    if offset_at != text.len()
-        && (text.len() - offset_at != 6 || offset(&text[offset_at..]).is_none())
-    {
-        return Err(invalid());
-    }
-    let (clock, fraction) = match text[..offset_at].split_once('.') {
+    let clock = match text.find(['+', '-']).and_then(|at| text.split_at_checked(at)) {
+        Some((clock, zone)) if zone.len() == 6 && offset(zone).is_some() => clock,
+        Some(_) => return Err(invalid()),
+        None => text,
+    };
+    let (clock, fraction) = match clock.split_once('.') {
         Some((clock, fraction)) => (clock, Some(fraction)),
-        None => (&text[..offset_at], None),
+        None => (clock, None),
     };
     let mut fields = clock.split(':');
     let mut next = || -> Result<u32> {

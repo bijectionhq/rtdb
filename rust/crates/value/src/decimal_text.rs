@@ -32,8 +32,7 @@ pub fn decimal_digit(character: char) -> Option<u8> {
         0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0,
         0xa9f0, 0xaa50, 0xabf0, 0xff10,
     ];
-    let index = ZEROES.partition_point(|zero| *zero <= code).checked_sub(1)?;
-    let digit = code - ZEROES[index];
+    let digit = code - ZEROES.get(ZEROES.partition_point(|zero| *zero <= code).checked_sub(1)?)?;
     (digit < 10).then_some(digit as u8)
 }
 
@@ -73,7 +72,7 @@ fn invalid() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_DECIMAL, "In
 
 fn ascii_scale(text: &str) -> Result<i32> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let (mantissa, exponent) = unsigned.find(['e', 'E']).map_or((unsigned, None), |index| (&unsigned[..index], Some(&unsigned[index + 1..])));
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).map_or((unsigned, None), |(mantissa, exponent)| (mantissa, Some(exponent)));
     let (mut point, mut count, mut fraction) = (false, 0usize, 0i64);
     for byte in mantissa.bytes() {
         if byte.is_ascii_digit() { count += 1; if point { fraction = fraction.checked_add(1).ok_or_else(invalid)?; } }
@@ -107,6 +106,7 @@ pub fn decimal_text(value: &DecimalValue) -> String {
 
 /// Formats a Java BigDecimal coefficient and signed scale without exponent-sized padding.
 /// The caller admits coefficient scratch and the returned text; storage is proportional to coefficient digits.
+#[allow(clippy::expect_used, reason = "A `String` takes every write, and a big integer writes at least one digit.")]
 pub fn decimal_parts_text(coefficient: &num_bigint::BigInt, scale: i32) -> String {
     let signed = coefficient.to_str_radix(10);
     let mut result = String::new();
@@ -122,20 +122,21 @@ pub fn write_decimal_digits(result: &mut impl fmt::Write, digits: &str, negative
     if scale >= 0 && adjusted >= -6 {
         let point = digits.len() as i64 - i64::from(scale);
         if point > 0 {
-            let point = point as usize;
-            result.write_str(&digits[..point])?;
+            let (whole, fraction) = digits.split_at_checked(point as usize).ok_or(fmt::Error)?;
+            result.write_str(whole)?;
             result.write_char('.')?;
-            result.write_str(&digits[point..])
+            result.write_str(fraction)
         } else {
             result.write_str("0.")?;
             for _ in point..0 { result.write_char('0')?; }
             result.write_str(digits)
         }
     } else {
-        result.write_str(&digits[..1])?;
-        if digits.len() > 1 {
+        let (first, rest) = digits.split_at_checked(1).ok_or(fmt::Error)?;
+        result.write_str(first)?;
+        if !rest.is_empty() {
             result.write_char('.')?;
-            result.write_str(&digits[1..])?;
+            result.write_str(rest)?;
         }
         result.write_char('E')?;
         if adjusted >= 0 { result.write_char('+')?; }

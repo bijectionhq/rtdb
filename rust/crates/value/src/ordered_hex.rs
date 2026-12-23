@@ -1,5 +1,6 @@
 use crate::error::{Anomaly, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod fixed;
 
 pub fn lex_hex(value: u64) -> String {
@@ -29,15 +30,14 @@ pub fn parse_u64_hex16(text: &str) -> Option<u64> {
 }
 
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
-    let bytes = value.as_bytes();
-    if bytes.len() < 2 || !bytes.iter().all(u8::is_ascii_hexdigit) {
+    let Some((length, digits)) = value.split_at_checked(1).filter(|_| value.bytes().all(|byte| byte.is_ascii_hexdigit())) else {
+        return Err(invalid_storage_key(value));
+    };
+    let expected = usize::from_str_radix(length, 16).map_err(|_| invalid_storage_key(value))? + 1;
+    if digits.len() != expected {
         return Err(invalid_storage_key(value));
     }
-    let expected = (bytes[0] as char).to_digit(16).unwrap_or_default() as usize + 1;
-    if bytes.len() != expected + 1 {
-        return Err(invalid_storage_key(value));
-    }
-    let number = u64::from_str_radix(&value[1..], 16).map_err(|_| invalid_storage_key(value))?;
+    let number = u64::from_str_radix(digits, 16).map_err(|_| invalid_storage_key(value))?;
     if lex_hex(number) != value.to_ascii_lowercase() {
         return Err(invalid_storage_key(value));
     }

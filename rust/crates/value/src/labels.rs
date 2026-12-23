@@ -22,7 +22,10 @@ impl LabelScope {
             hash.update(&(label.len() as u64).to_be_bytes());
             hash.update(label);
         }
-        hash.finalize()[..16].try_into().expect("SHA-256 contains 16 bytes")
+        let digest: [u8; 32] = hash.finalize().into();
+        let mut id = [0; 16];
+        id.copy_from_slice(&digest[..16]);
+        id
     }
 }
 

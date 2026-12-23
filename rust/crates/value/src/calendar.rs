@@ -176,22 +176,34 @@ impl CivilDateTime {
     pub fn epoch_nanos(self) -> i128 { i128::from(self.epoch_second()) * 1_000_000_000 + i128::from(self.nano()) }
 }
 
+/// The number two ASCII digits write.
+pub(crate) fn two_digits(tens: u8, ones: u8) -> Option<u32> {
+    (tens.is_ascii_digit() && ones.is_ascii_digit()).then(|| u32::from(tens - b'0') * 10 + u32::from(ones - b'0'))
+}
+
+/// The digits of a fraction of a second, at most nine, from what follows the seconds: nothing, or a point and the digits.
+pub(crate) fn clock_fraction(rest: &[u8]) -> Option<&[u8]> {
+    match rest {
+        [] => Some(rest),
+        [b'.', digits @ ..] if digits.len() <= 9 && digits.iter().all(u8::is_ascii_digit) => Some(digits),
+        _ => None,
+    }
+}
+
 /// Parses `ISO_LOCAL_TIME` as nanoseconds since midnight.
 /// Hours and minutes have two digits; seconds are optional and may carry up to nine fractional digits.
 /// Values outside one day, offsets and leap seconds return an error.
 pub fn parse_iso_local_time(text: &str) -> Result<u64> {
-    let bytes = text.as_bytes();
     let bad = || Anomaly::from_code(crate::errors::INVALID_TIME, "Invalid ISO local time");
-    if bytes.len() < 5 || bytes[2] != b':' || !bytes[..2].iter().chain(&bytes[3..5]).all(u8::is_ascii_digit) { return Err(bad()); }
-    if bytes.len() != 5 {
-        if bytes.len() < 8 || bytes[5] != b':' || !bytes[6..8].iter().all(u8::is_ascii_digit) { return Err(bad()); }
-        if bytes.len() > 8 && (bytes[8] != b'.' || bytes.len() > 18 || !bytes[9..].iter().all(u8::is_ascii_digit)) { return Err(bad()); }
-    }
-    let pair = |at: usize| u32::from(bytes[at] - b'0') * 10 + u32::from(bytes[at + 1] - b'0');
-    let (hour, minute) = (pair(0), pair(3));
-    let second = if bytes.len() >= 8 { pair(6) } else { 0 };
+    let (hour, minute, second, fraction) = match text.as_bytes() {
+        &[h1, h2, b':', m1, m2] => (two_digits(h1, h2), two_digits(m1, m2), Some(0), b"".as_slice()),
+        &[h1, h2, b':', m1, m2, b':', s1, s2, ref rest @ ..] => {
+            (two_digits(h1, h2), two_digits(m1, m2), two_digits(s1, s2), clock_fraction(rest).ok_or_else(bad)?)
+        }
+        _ => return Err(bad()),
+    };
+    let (Some(hour), Some(minute), Some(second)) = (hour, minute, second) else { return Err(bad()); };
     if hour > 23 || minute > 59 || second > 59 { return Err(bad()); }
-    let fraction = bytes.get(9..).unwrap_or_default();
     let nanos = fraction.iter().fold(0u64, |value, byte| value * 10 + u64::from(byte - b'0')) * 10u64.pow(9 - fraction.len() as u32);
     Ok(u64::from(hour * 3600 + minute * 60 + second) * 1_000_000_000 + nanos)
 }

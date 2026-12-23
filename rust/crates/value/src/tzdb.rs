@@ -33,10 +33,13 @@ impl<'a> Reader<'a> {
         self.position = end;
         Ok(bytes)
     }
-    fn byte(&mut self) -> Result<u8, String> { Ok(self.take(1)?[0]) }
-    fn short(&mut self) -> Result<usize, String> { Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()) as usize) }
-    fn int(&mut self) -> Result<i32, String> { Ok(i32::from_be_bytes(self.take(4)?.try_into().unwrap())) }
-    fn long(&mut self) -> Result<i64, String> { Ok(i64::from_be_bytes(self.take(8)?.try_into().unwrap())) }
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.take(N)?.try_into().map_err(|_| String::from("Truncated TZDB data"))
+    }
+    fn byte(&mut self) -> Result<u8, String> { Ok(u8::from_be_bytes(self.array()?)) }
+    fn short(&mut self) -> Result<usize, String> { Ok(usize::from(u16::from_be_bytes(self.array()?))) }
+    fn int(&mut self) -> Result<i32, String> { Ok(i32::from_be_bytes(self.array()?)) }
+    fn long(&mut self) -> Result<i64, String> { Ok(i64::from_be_bytes(self.array()?)) }
     fn count(&mut self, maximum: usize) -> Result<usize, String> {
         let count = self.short()?;
         if count > maximum { return Err("TZDB count exceeds format bound".into()); }
@@ -46,7 +49,7 @@ impl<'a> Reader<'a> {
         let size = self.count(255)?;
         let bytes = self.take(size)?;
         if bytes.is_empty() || !bytes.iter().all(|byte| byte.is_ascii_graphic()) { return Err("TZDB identifiers must be nonempty printable ASCII".into()); }
-        Ok(std::str::from_utf8(bytes).unwrap().into())
+        Ok(std::str::from_utf8(bytes).map_err(|error| error.to_string())?.into())
     }
     fn epoch_second(&mut self) -> Result<i64, String> {
         let first = self.byte()?;
@@ -59,13 +62,15 @@ impl<'a> Reader<'a> {
         let offset = if byte == 127 { self.int()? } else { i32::from(byte) * 900 };
         checked_offset(offset)
     }
-    fn transitions(&mut self) -> Result<(Vec<i64>, Vec<i32>), String> {
+    /// The offset before the first transition, then each transition with the offset after it.
+    fn transitions(&mut self) -> Result<(i32, Vec<(i64, i32)>), String> {
         let count = usize::try_from(self.int()?).map_err(|_| "Negative transition count")?;
         if count > 1024 { return Err("Too many TZDB transitions".into()); }
         let times = (0..count).map(|_| self.epoch_second()).collect::<Result<Vec<_>, _>>()?;
-        if times.windows(2).any(|pair| pair[0] >= pair[1]) { return Err("Unordered TZDB transitions".into()); }
-        let offsets = (0..=count).map(|_| self.offset()).collect::<Result<Vec<_>, _>>()?;
-        Ok((times, offsets))
+        if !times.is_sorted_by(|earlier, later| earlier < later) { return Err("Unordered TZDB transitions".into()); }
+        let initial = self.offset()?;
+        let transitions = times.into_iter().map(|second| Ok((second, self.offset()?))).collect::<Result<Vec<_>, String>>()?;
+        Ok((initial, transitions))
     }
     fn rule(&mut self) -> Result<Rule, String> {
         let bits = self.int()? as u32;
@@ -88,21 +93,19 @@ impl<'a> Reader<'a> {
     }
     fn rules(&mut self) -> Result<Rules, String> {
         if self.byte()? != 1 { return Err("TZDB rule is not a ZoneRules record".into()); }
-        let (standard_times, standard_offsets) = self.transitions()?;
-        let (times, offsets) = self.transitions()?;
-        for (index, second) in times.iter().enumerate() {
-            checked_local_transition(*second, offsets[index])?;
-            checked_local_transition(*second, offsets[index + 1])?;
+        let (standard_initial, standards) = self.transitions()?;
+        let (initial, transitions) = self.transitions()?;
+        let mut before = initial;
+        for &(second, after) in &transitions {
+            checked_local_transition(second, before)?;
+            checked_local_transition(second, after)?;
+            before = after;
         }
-        let initial = offsets[0];
-        let transitions: Vec<_> = times.into_iter().zip(offsets.into_iter().skip(1)).collect();
         let count = self.byte()?;
         if count > 16 { return Err("Too many recurring TZDB rules".into()); }
         let recurring: Vec<_> = (0..count).map(|_| self.rule()).collect::<Result<_, _>>()?;
         if self.position != self.bytes.len() { return Err("Trailing ZoneRules bytes".into()); }
-        let fixed = standard_times.is_empty() && transitions.is_empty() && recurring.is_empty() && standard_offsets[0] == initial;
-        let standard_initial = standard_offsets[0];
-        let standards = standard_times.into_iter().zip(standard_offsets.into_iter().skip(1)).collect();
+        let fixed = standards.is_empty() && transitions.is_empty() && recurring.is_empty() && standard_initial == initial;
         Ok(Rules { initial, fixed, standard_initial, standards, transitions, recurring })
     }
 }

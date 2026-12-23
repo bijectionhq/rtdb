@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key;
 
 pub use key::{row_key_into, split_key};
@@ -13,7 +14,7 @@ pub use key::row_key_spec;
 
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 pub fn family_of(place: &[u8]) -> &[u8] {
-    place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
+    place.split(|byte| *byte == 0).next().unwrap_or(place)
 }
 
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places

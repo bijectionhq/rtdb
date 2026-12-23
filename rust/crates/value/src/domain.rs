@@ -43,7 +43,7 @@ impl DomainName {
     pub fn new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
         let well_formed = (1..=MAX_DOMAIN_NAME).contains(&name.len())
-            && name.as_bytes()[0].is_ascii_lowercase()
+            && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
             && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'.' | b'-'));
         if !well_formed {
             return Err(invalid(format!("A domain name is 1 to {MAX_DOMAIN_NAME} bytes of [a-z0-9_.-] starting with a letter")));

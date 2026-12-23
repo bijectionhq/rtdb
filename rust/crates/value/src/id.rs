@@ -21,10 +21,10 @@ impl Iid {
 
     /// Returns the unsigned two-bit bucket at a trie depth in `0..64`.
     pub fn bucket(&self, depth: usize) -> Result<u8> {
-        if depth >= 64 {
+        let Some(byte) = self.0.get(depth / 4) else {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_DEPTH, "IID trie depth exceeds 63"));
-        }
-        Ok((self.0[depth / 4] >> (6 - (depth % 4) * 2)) & 3)
+        };
+        Ok((byte >> (6 - (depth % 4) * 2)) & 3)
     }
 
     /// The iid of a placed row: its place's four bytes, then the first twelve of `home`, its iid at `Home`.
@@ -33,6 +33,7 @@ impl Iid {
 
 mod place;
 pub use place::Place;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 mod placing;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
@@ -169,8 +170,8 @@ impl FromStr for Iid {
         }
         let mut bytes = [0; 16];
         for (idx, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&value[idx * 2..idx * 2 + 2], 16)
-                .map_err(|_| Anomaly::from_code(crate::errors::INVALID_IID, "Invalid hexadecimal IID"))?;
+            *byte = value.get(idx * 2..idx * 2 + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_IID, "Invalid hexadecimal IID"))?;
         }
         Ok(Self(bytes))
     }
@@ -194,9 +195,15 @@ impl fmt::Debug for StatsSeed {
 
 impl StatsSeed {
     pub fn from_subkey(bytes: &[u8; 32]) -> Self {
-        let word = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
-        let seed = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
-        Self { hll: (word(0), word(8)), bloom: (seed(16), seed(20)) }
+        let (mut high, mut low, mut first, mut second) = ([0; 8], [0; 8], [0; 4], [0; 4]);
+        high.copy_from_slice(&bytes[..8]);
+        low.copy_from_slice(&bytes[8..16]);
+        first.copy_from_slice(&bytes[16..20]);
+        second.copy_from_slice(&bytes[20..24]);
+        Self {
+            hll: (u64::from_be_bytes(high), u64::from_be_bytes(low)),
+            bloom: (u32::from_be_bytes(first), u32::from_be_bytes(second)),
+        }
     }
 
     /// The hash an HLL sketch registers a cell under: SipHash-2-4, under the full 128-bit key, of the cell's canonical

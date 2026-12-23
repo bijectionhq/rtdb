@@ -45,7 +45,7 @@ impl DomainEpoch {
 
     /// A partitioned domain's epoch of `bucket`; `None` for a whole one.
     pub fn bucket(&self, bucket: DomainBucket) -> Option<u64> {
-        if let Self::Partitioned(buckets) = self { Some(buckets[bucket.index()]) } else { None }
+        if let Self::Partitioned(buckets) = self { Some(epoch_of(buckets, bucket)) } else { None }
     }
 
     /// Advances what `advance` names. An advance of the other shape, which the decision's declaration check rules out,
@@ -62,6 +62,9 @@ impl DomainEpoch {
         }
     }
 }
+
+#[allow(clippy::indexing_slicing, reason = "A `DomainBucket` is below `DOMAIN_BUCKETS` however it is made.")]
+fn epoch_of(buckets: &[u64; DOMAIN_BUCKETS], bucket: DomainBucket) -> u64 { buckets[bucket.index()] }
 
 /// How one change advances one domain: a whole domain by one, or the named buckets of a partitioned one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,7 +202,7 @@ impl StructuralEpochs {
         let unsupported = |message: String| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED, message));
         let epoch = match (self.domain(&entry.domain), entry.bucket) {
             (Some(DomainEpoch::Whole(epoch)), None) => *epoch,
-            (Some(DomainEpoch::Partitioned(buckets)), Some(bucket)) => buckets[bucket.index()],
+            (Some(DomainEpoch::Partitioned(buckets)), Some(bucket)) => epoch_of(buckets, bucket),
             (None, _) if entry.epoch.is_none() => return Ok(None),
             (None, _) => return Err(unsupported(format!("No table declares the dependency domain {} at this cut", entry.domain))),
             (Some(_), _) => return Err(unsupported(format!("The dependency domain {} takes a bucket exactly when it is partitioned", entry.domain))),

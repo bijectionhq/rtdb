@@ -96,6 +96,7 @@ impl ScalarList {
         Self { field: self.field.clone(), array: self.array.slice(offset, len), scalar: self.scalar.clone() }
     }
 
+    #[allow(clippy::expect_used, reason = "`new` took the scalar type, or a leaf type for each union leg.")]
     pub(crate) fn observed_type(&self) -> LogicalType {
         if let DataType::Union(fields, UnionMode::Dense) = self.field.data_type() {
             return numeric_list::observed_union_type(fields, self.array.as_union(), |field| {
@@ -112,6 +113,7 @@ impl ScalarList {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "The array has the type of the field, so each tag names a leg.")]
     fn active_cell(&self, index: usize) -> (&Field, &dyn Array, usize) {
         let array = self.array.as_ref();
         let DataType::Union(fields, _) = self.field.data_type() else {
@@ -136,6 +138,7 @@ impl ScalarList {
             && array.is_valid(row)).then(|| array.as_binary::<i32>().value(row))
     }
 
+    #[allow(clippy::expect_used, clippy::unwrap_used, reason = "`new` took a leg that is no scalar as a numeric input, and the span holds one row.")]
     pub(crate) fn value(&self, index: usize) -> Value {
         if let Some(scalar) = &self.scalar {
             return Self::scalar_value(scalar, self.array.as_ref(), index);
@@ -149,6 +152,7 @@ impl ScalarList {
         }
     }
 
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "`supported_type` made the scalar type from the type of the array.")]
     fn scalar_value(scalar: &ScalarType, array: &dyn Array, index: usize) -> Value {
         if array.is_null(index) { return Value::Null; }
         let temporal = || Self::temporal_raw(array, index).expect("validated temporal storage");

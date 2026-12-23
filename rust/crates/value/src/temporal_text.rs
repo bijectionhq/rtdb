@@ -180,7 +180,7 @@ pub fn interval(months: i32, days: i32, nanos: i64) -> String {
         output.push_str(&format!("{days}D"));
     }
     if nanos != 0 {
-        output.push_str(&format_iso_duration(i128::from(nanos))[1..]);
+        output.push_str(format_iso_duration(i128::from(nanos)).trim_start_matches('P'));
     }
     output
 }
@@ -233,6 +233,7 @@ impl DurationLiteral {
         i128::from(self.seconds) * NANOS_PER_SECOND + i128::from(self.nanosecond)
     }
 
+    #[allow(clippy::expect_used, reason = "A `String` takes every write, and `write_iso_duration` fails for nothing else.")]
     pub fn to_iso_string(self) -> String {
         let mut text = String::with_capacity(Self::MAX_TEXT_LEN);
         write_iso_duration(&mut text, self.nanoseconds())
@@ -301,7 +302,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
             *pos = start;
             return None;
         }
-        Some(&text[start..*pos])
+        text.get(start..*pos)
     };
 
     let mut days: Option<&str> = None;
@@ -310,7 +311,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
     let mut seconds: Option<&str> = None;
     let mut fraction_str: Option<&str> = None;
 
-    if pos < bytes.len() && !matches!(bytes[pos], b'T' | b't') {
+    if bytes.get(pos).is_some_and(|byte| !matches!(byte, b'T' | b't')) {
         let saved = pos;
         if let Some(num) = take_signed_digits(&mut pos) {
             if matches!(bytes.get(pos), Some(b'D' | b'd')) {
@@ -351,7 +352,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
                     while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
                         pos += 1;
                     }
-                    let frac = &text[frac_start..pos];
+                    let frac = text.get(frac_start..pos).ok_or(INVALID)?;
                     if frac.len() > 9 || !matches!(bytes.get(pos), Some(b'S' | b's')) {
                         return Err(INVALID);
                     }
@@ -414,6 +415,7 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
     Ok(nanos)
 }
 
+#[allow(clippy::expect_used, reason = "A `String` takes every write, and `write_iso_duration` fails for nothing else.")]
 pub fn format_iso_duration(nanos: i128) -> String {
     let mut output = String::new();
     write_iso_duration(&mut output, nanos).expect("writing a duration to a String cannot fail");
@@ -450,14 +452,9 @@ fn write_iso_duration(output: &mut impl fmt::Write, nanos: i128) -> fmt::Result 
                 *digit += (value % 10) as u8;
                 value /= 10;
             }
-            let end = digits
-                .iter()
-                .rposition(|digit| *digit != b'0')
-                .expect("nonzero fraction");
+            let digits = std::str::from_utf8(&digits).map_err(|_| fmt::Error)?;
             output.write_char('.')?;
-            output.write_str(
-                std::str::from_utf8(&digits[..=end]).expect("decimal digits are ASCII"),
-            )?;
+            output.write_str(digits.trim_end_matches('0'))?;
         }
         output.write_char('S')?;
     }
@@ -571,15 +568,14 @@ fn parse_iso_period(text: &str, negative: bool) -> std::result::Result<(i32, i32
     let invalid = || String::from("Text cannot be parsed to a Period");
     let mut rest = text;
     let mut take = |unit: char| -> std::result::Result<i32, String> {
-        let Some(pos) = rest.find(unit) else {
+        let Some((num, after)) = rest.split_once(unit) else {
             return Ok(0);
         };
-        let num = &rest[..pos];
         if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
             return Err(invalid());
         }
         let value = num.parse::<i32>().map_err(|_| invalid())?;
-        rest = &rest[pos + 1..];
+        rest = after;
         if negative {
             value.checked_neg().ok_or_else(invalid)
         } else {
@@ -604,14 +600,13 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
     let invalid = || String::from("Text cannot be parsed to a Duration");
     let mut rest = text;
     let mut take_scaled = |unit: char, mult: i64, name: &str| -> std::result::Result<i64, String> {
-        let Some(pos) = rest.find(unit) else {
+        let Some((num, after)) = rest.split_once(unit) else {
             return Ok(0);
         };
-        let num = &rest[..pos];
         if num.is_empty() || num.bytes().any(|b| !(b.is_ascii_digit() || b == b'-')) {
             return Err(invalid());
         }
-        rest = &rest[pos + 1..];
+        rest = after;
         num.parse::<i64>()
             .ok()
             .and_then(|v| v.checked_mul(mult))
@@ -619,10 +614,8 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
     };
     let hours = take_scaled('H', 3600, "hours")?;
     let minutes = take_scaled('M', 60, "minutes")?;
-    let (seconds, fraction) = if let Some(pos) = rest.find('S') {
-        let body = &rest[..pos];
-        rest = &rest[pos + 1..];
-        if !rest.is_empty() {
+    let (seconds, fraction) = if let Some((body, after)) = rest.split_once('S') {
+        if !after.is_empty() {
             return Err(invalid());
         }
         let (whole_str, frac_str) = match body.split_once('.') {
@@ -667,6 +660,7 @@ fn parse_iso_time_duration(text: &str, negative: bool) -> std::result::Result<i1
 }
 
 fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::Result<Option<IntervalParts>, String> {
+    let misread = || String::from("Interval text is not read at its characters");
     let lower = text.to_lowercase();
     let bytes = lower.as_bytes();
     let mut i = 0;
@@ -679,11 +673,11 @@ fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::R
     };
     while i < bytes.len() {
         let num_start = i;
-        if bytes[i] == b'-' {
+        if bytes.get(i) == Some(&b'-') {
             i += 1;
         }
         let digit_start = i;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
             i += 1;
         }
         if i == digit_start {
@@ -692,19 +686,19 @@ fn parse_postgres_interval(text: &str, fractional_units: bool) -> std::result::R
         }
         if fractional_units && bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
             i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
+            while bytes.get(i).is_some_and(u8::is_ascii_digit) {
                 i += 1;
             }
         }
-        let num_str = &lower[num_start..i];
-        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
+        let num_str = lower.get(num_start..i).ok_or_else(misread)?;
+        while bytes.get(i).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')) {
             i += 1;
         }
         let unit_start = i;
-        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
             i += 1;
         }
-        let unit = &lower[unit_start..i];
+        let unit = lower.get(unit_start..i).ok_or_else(misread)?;
         let matched = matches!(
             unit,
             "year" | "years" | "month" | "months" | "week" | "weeks" | "day" | "days"

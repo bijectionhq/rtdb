@@ -43,6 +43,7 @@ impl NumericList {
     }
 }
 
+#[allow(clippy::expect_used, reason = "Only the element types change, to ones of the same width; keeping the unsigned layout would be a wrong answer.")]
 pub(crate) fn signed_layout(field: &Field, array: &ArrayRef) -> Option<(Field, ArrayRef)> {
     macro_rules! reinterpret {
         ($source:ty, $target:ty) => {
@@ -134,6 +135,7 @@ pub(crate) fn observed_numeric_type(field: &Field, array: &dyn Array) -> Logical
     LogicalType::join_all(&types)
 }
 
+#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The array is a dense union of these fields, and Arrow allows no negative tag.")]
 pub(crate) fn observed_union_type(
     fields: &UnionFields, array: &UnionArray, leg_type: impl Fn(&Field) -> LogicalType,
 ) -> LogicalType {
@@ -184,6 +186,7 @@ impl NumericCell {
         })
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A decimal cell is 32, 64, 128 or 256 bits wide.")]
     pub fn into_value(self) -> Value {
         match self {
             Self::Null => Value::Null,
@@ -238,6 +241,7 @@ impl NumericCell {
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "Every caller passes 4, 8, 16 or 32 bytes.")]
 fn extend_coefficient(bytes: &[u8]) -> [u8; 32] {
     let mut extended = [if bytes[0] & 128 == 0 { 0 } else { 255 }; 32];
     extended[32 - bytes.len()..].copy_from_slice(bytes);
@@ -292,6 +296,7 @@ impl<'a> NumericSpan<'a> {
     }
 }
 
+#[allow(clippy::expect_used, reason = "Callers pass a field that `supported_scalar` took, whose other types are decimals with checked parameters.")]
 pub(crate) fn scalar_type(field: &Field) -> LogicalType {
     let scalar = match field.data_type() {
         DataType::Null => return LogicalType::Null,
@@ -314,6 +319,7 @@ pub(crate) fn scalar_type(field: &Field) -> LogicalType {
     LogicalType::Scalar(scalar)
 }
 
+#[allow(clippy::expect_used, clippy::unreachable, reason = "The array has the type of the field, and Arrow checks union tags and run ends.")]
 fn numeric_position<'a>(mut field: &'a Field, mut array: &'a dyn Array, mut index: usize) -> (&'a Field, &'a dyn Array, usize) {
     loop {
         (field, array, index) = match field.data_type() {
@@ -342,6 +348,7 @@ fn numeric_position<'a>(mut field: &'a Field, mut array: &'a dyn Array, mut inde
     }
 }
 
+#[allow(clippy::expect_used, clippy::unreachable, reason = "`supported` or `numeric_input` took the field, and the array has its type.")]
 fn read_number(field: &Field, array: &dyn Array, index: usize) -> NumericCell {
     use NumericCell as N;
     let (field, array, index) = numeric_position(field, array, index);
@@ -453,7 +460,7 @@ impl NumericListBuilder {
             }
             Field::new(name, ty, value == NumericCell::Null)
         } else {
-            let NumericCell::Decimal(_, params) = value else { unreachable!() };
+            let NumericCell::Decimal(_, params) = value else { return None };
             if let Some(&(_, leg)) = self.decimal_legs.iter().find(|(key, _)| *key == params) {
                 return self.append_leg(leg, value);
             }
@@ -494,7 +501,7 @@ impl NumericListBuilder {
             && let Some(null) = self.fields.iter().position(|field| field.data_type() == &DataType::Null)
         {
             let data = 1 - null;
-            let finished = self.builders[data].finish();
+            let finished = self.builders.get_mut(data)?.finish();
             let child: &dyn arrow_array::Array = finished.as_ref();
             let data_type = child.data_type().clone();
             let array: ArrayRef = arrow_array::downcast_primitive_array! {

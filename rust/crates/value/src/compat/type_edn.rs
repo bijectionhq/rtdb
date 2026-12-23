@@ -54,11 +54,11 @@ fn quoted(value: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             '\u{8}' => "\\b", '\u{c}' => "\\f", ch if ch < '\u{20}' => "",
             _ => continue,
         };
-        f.write_str(&value[start..index])?;
+        f.write_str(value.get(start..index).ok_or(fmt::Error)?)?;
         if escape.is_empty() { write!(f, "\\u{:04x}", u32::from(ch))?; } else { f.write_str(escape)?; }
         start = index + ch.len_utf8();
     }
-    f.write_str(&value[start..])?;
+    f.write_str(value.get(start..).ok_or(fmt::Error)?)?;
     f.write_str("\"")
 }
 

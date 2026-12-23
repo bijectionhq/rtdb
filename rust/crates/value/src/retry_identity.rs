@@ -21,6 +21,7 @@ pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity"
 /// A bounded key's horizon is admitted at most an hour ahead of its decision, which is shorter.
 pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod ledger;
 mod receipt;
 mod slot;

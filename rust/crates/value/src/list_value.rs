@@ -123,7 +123,14 @@ pub struct FloatListSlice<'a> {
 
 impl Serialize for FloatListSlice<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.range.clone().map(|index| self.view.typed_float(index).expect("float component")))
+        use serde::ser::SerializeSeq;
+        let mut sequence = serializer.serialize_seq(Some(self.range.len()))?;
+        for index in self.range.clone() {
+            let component = self.view.typed_float(index)
+                .ok_or_else(|| <S::Error as serde::ser::Error>::custom("A float list holds a value that is no float"))?;
+            sequence.serialize_element(&component)?;
+        }
+        sequence.end()
     }
 }
 
@@ -164,7 +171,7 @@ impl<'a> ListView<'a> {
                 }
             }
             Self::Scalars(_) | Self::TimeBins(_) => None,
-            Self::Values(values) => match &values[index] {
+            Self::Values(values) => match values.get(index)? {
                 Value::Null => Some(FloatComponent::Null),
                 Value::F32(value) => Some(FloatComponent::F32(*value)),
                 Value::F64(value) => Some(FloatComponent::F64(*value)),
@@ -176,7 +183,7 @@ impl<'a> ListView<'a> {
     pub fn get(self, index: usize) -> Option<Cow<'a, Value>> {
         if index >= self.len() { return None; }
         Some(match self {
-            Self::Values(values) => Cow::Borrowed(&values[index]),
+            Self::Values(values) => Cow::Borrowed(values.get(index)?),
             Self::Numeric(values) => Cow::Owned(values.value(index)),
             Self::Scalars(values) => Cow::Owned(values.value(index)),
             Self::TimeBins(bins) => Cow::Owned(bins.value(index)),
@@ -216,6 +223,7 @@ impl<'a> ListView<'a> {
 
     pub fn is_packed_numeric(self) -> bool { !matches!(self, Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_)) }
 
+    #[allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only a list that `is_packed_numeric`, and an index below its length, are asked for.")]
     pub fn numeric_component(self, index: usize) -> NumericCell {
         match self {
             Self::F32(values) => if values.is_null(index) { NumericCell::Null } else { NumericCell::F32(values.value(index)) },
@@ -260,6 +268,7 @@ impl<'a> ListView<'a> {
         value.filter(|value| value.is_finite())
     }
 
+    #[allow(clippy::expect_used, reason = "`get` answers every index below the length.")]
     pub fn iter(self) -> impl ExactSizeIterator<Item = Cow<'a, Value>> + Clone + 'a {
         (0..self.len()).map(move |index| self.get(index).expect("index in list"))
     }
@@ -504,9 +513,9 @@ impl From<Vec<Value>> for ListValue {
                     | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_)
                     | Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) | Value::Decimal(_)))
                     && let Some(packed) = numeric_list::pack(&values)
+                    && let Some(list) = Self::from_numeric_arrow(Arc::clone(packed.field()), Arc::clone(packed.array()))
                 {
-                    Self::from_numeric_arrow(Arc::clone(packed.field()), Arc::clone(packed.array()))
-                        .expect("constructed numeric buffer")
+                    list
                 } else {
                     Self(Storage::Values(values))
                 }
@@ -532,7 +541,7 @@ impl ListBuilder {
             BuildingList::Mixed { tail, .. } => tail.push(value),
             BuildingList::Numeric(builder) => {
                 if NumericCell::from_value(&value).is_some_and(|number| builder.push(number).is_some()) { return; }
-                let BuildingList::Numeric(builder) = std::mem::replace(&mut self.0, BuildingList::Numeric(NumericListBuilder::new(0))) else { unreachable!() };
+                let builder = std::mem::replace(builder, NumericListBuilder::new(0));
                 self.0 = BuildingList::Mixed { prefix: finish_numeric(builder), tail: vec![value] };
             }
         }
@@ -571,6 +580,7 @@ impl ListBuilder {
     }
 }
 
+#[allow(clippy::expect_used, reason = "The builder made every field with its array, and losing the cells it took would be a wrong answer.")]
 fn finish_numeric(builder: NumericListBuilder) -> ListValue {
     let array = builder.finish().expect("validated numeric components");
     ListValue::from_numeric_arrow(Arc::clone(array.field()), Arc::clone(array.array()))
@@ -606,7 +616,8 @@ impl Serialize for ListValue {
             if let Some(component) = view.typed_float(index) {
                 sequence.serialize_element(&component)?;
             } else {
-                sequence.serialize_element(&view.get(index).expect("index in list"))?;
+                let value = view.get(index).ok_or_else(|| <S::Error as serde::ser::Error>::custom("A list is shorter than its length"))?;
+                sequence.serialize_element(&value)?;
             }
         }
         sequence.end()

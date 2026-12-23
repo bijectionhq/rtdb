@@ -12,6 +12,7 @@ pub fn decimal_i128_to_f64(unscaled: i128, scale: u8) -> f64 {
     decimal_parts_to_f64(BigInt::from(unscaled), i32::from(scale))
 }
 
+#[allow(clippy::expect_used, reason = "The denominator is a power of ten, so the ratio always has a nearest binary64.")]
 pub fn decimal_parts_to_f64(coefficient: BigInt, scale: i32) -> f64 {
     if coefficient.is_zero() {
         return 0.0;

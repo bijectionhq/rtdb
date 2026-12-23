@@ -84,6 +84,7 @@ impl Iid {
     /// share a coordinate (probability `2^-32` per pair) and their own digests agree on all 64 bits (`2^-64` per pair), so a
     /// pair collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits; the
     /// derived rows of one base row share the cell and are told apart by the 64 bits alone, of which a base row has a handful.
+    #[allow(clippy::indexing_slicing, reason = "A digest of fewer than eight bytes must not become an identity.")]
     pub fn derived(base: &Iid, digest: &[u8]) -> Self {
         let mut bytes = [0; 16];
         bytes[..8].copy_from_slice(&base.0[..8]);

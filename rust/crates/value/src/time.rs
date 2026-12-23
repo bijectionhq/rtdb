@@ -2,6 +2,7 @@ use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_st
 use serde::{Deserialize, Serialize};
 
 mod event_order;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod position_bytes;
 
 /// Exclusive log cutoff bound to the exact clock certificate that authorized it.
@@ -200,12 +201,16 @@ impl EventOrigin {
     }
 
     pub fn ordinal(self) -> u64 {
-        u64::from_be_bytes(self.0[16..24].try_into().expect("event ordinal width"))
+        let mut ordinal = [0; 8];
+        ordinal.copy_from_slice(&self.0[16..24]);
+        u64::from_be_bytes(ordinal)
     }
 
     /// The tail position of the L0 trie the event was first flushed into.
     pub fn source(self) -> Version {
-        Version(u64::from_be_bytes(self.0[24..].try_into().expect("event source width")))
+        let mut source = [0; 8];
+        source.copy_from_slice(&self.0[24..]);
+        Version(u64::from_be_bytes(source))
     }
 }
 

@@ -18,10 +18,13 @@
 //! its [`Total`] once, at the end, never per addition.
 
 mod answer;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod digits;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod magnitude;
 mod nearest;
 mod ratio;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod state;
 mod wide;
 
@@ -29,6 +32,8 @@ pub use state::{ExactSum, LinearSum};
 use answer::Chosen;
 use magnitude::negated;
 use state::{LIMBS, UNIT};
+
+use std::borrow::Cow;
 
 use num_bigint::BigUint;
 
@@ -208,14 +213,11 @@ impl DecimalSum {
         }
         let digits = wide::of_limbs(&magnitude).to_str_radix(10);
         let scale = usize::from(DEC_SCALE);
-        let padded = if digits.len() <= scale {
-            format!("{}{digits}", "0".repeat(scale + 1 - digits.len()))
-        } else {
-            digits
+        let (whole, frac) = match digits.len().checked_sub(scale).and_then(|split| digits.split_at_checked(split)) {
+            Some((whole, frac)) if !whole.is_empty() => (whole, Cow::Borrowed(frac)),
+            _ => ("0", Cow::Owned(format!("{digits:0>scale$}"))),
         };
-        let split = padded.len() - scale;
-        let whole = &padded[..split];
-        let frac = padded[split..].trim_end_matches('0');
+        let frac = frac.trim_end_matches('0');
         let sign = if negative { "-" } else { "" };
         if frac.is_empty() {
             Some(format!("d:{sign}{whole}"))
@@ -234,14 +236,14 @@ impl DecimalSum {
         if magnitude.iter().all(|&limb| limb == 0) {
             return Some((0, 0));
         }
-        let digits = wide::of_limbs(&magnitude).to_str_radix(10);
+        let mut digits = wide::of_limbs(&magnitude).to_str_radix(10);
         let trailing = digits.len() - digits.trim_end_matches('0').len();
         let removable = trailing.min(usize::from(DEC_SCALE));
-        let reduced = &digits[..digits.len() - removable];
-        if reduced.len() > usize::from(DEC_SCALE) {
+        digits.truncate(digits.len() - removable);
+        if digits.len() > usize::from(DEC_SCALE) {
             return None;
         }
-        let abs = reduced.parse::<u128>().ok()?;
+        let abs = digits.parse::<u128>().ok()?;
         let coeff = i128::try_from(abs).ok()?;
         let signed = if negative { -coeff } else { coeff };
         Some((signed, DEC_SCALE - removable as u8))

@@ -39,11 +39,14 @@ impl FieldValue<'_> {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bound;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod comparison;
 mod cut;
 mod field;
 mod order;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ordered;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
@@ -57,33 +60,34 @@ fn find_zero(bytes: &[u8]) -> Option<usize> {
     const LO: u64 = 0x0101_0101_0101_0101;
     const HI: u64 = 0x8080_8080_8080_8080;
     let mut offset = 0usize;
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
+    let mut rest = bytes;
+    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+        let word = u64::from_le_bytes(*chunk);
         let has_zero = word.wrapping_sub(LO) & !word & HI;
         if has_zero != 0 {
             return Some(offset + (has_zero.trailing_zeros() / 8) as usize);
         }
         offset += 8;
+        rest = tail;
     }
-    for (i, &byte) in chunks.remainder().iter().enumerate() {
-        if byte == 0 {
-            return Some(offset + i);
-        }
-    }
-    None
+    rest.iter().position(|byte| *byte == 0).map(|at| offset + at)
+}
+
+/// What precedes the first zero byte of `key`, the byte after that zero, and what follows both.
+#[inline]
+fn split_zero(key: &[u8]) -> Option<(&[u8], u8, &[u8])> {
+    let (before, marked) = key.split_at_checked(find_zero(key)?)?;
+    let [_, mark, rest @ ..] = marked else { return None };
+    Some((before, *mark, rest))
 }
 
 /// Validate and skip an escaped place without materializing its bytes.
 #[inline]
 pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
     loop {
-        let zero = find_zero(key)?;
-        match *key.get(zero + 1)? {
-            0xff => key = &key[zero + 2..],
-            1 => return Some(&key[zero + 2..]),
+        match split_zero(key)? {
+            (_, 0xff, rest) => key = rest,
+            (_, 1, rest) => return Some(rest),
             _ => return None,
         }
     }
@@ -92,10 +96,9 @@ pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
 /// The place an ordered form names, borrowing when unescaped, and what follows it in the key.
 #[inline]
 pub fn split_ordered_place_cow(key: &[u8]) -> Option<(Cow<'_, [u8]>, &[u8])> {
-    let zero = find_zero(key)?;
-    match *key.get(zero + 1)? {
-        1 => Some((Cow::Borrowed(&key[..zero]), &key[zero + 2..])),
-        0xFF => split_ordered_place_escaped(key, zero).map(|(place, rest)| (Cow::Owned(place), rest)),
+    match split_zero(key)? {
+        (place, 1, rest) => Some((Cow::Borrowed(place), rest)),
+        (first, 0xFF, rest) => split_ordered_place_escaped(first, rest).map(|(place, rest)| (Cow::Owned(place), rest)),
         _ => None,
     }
 }
@@ -103,29 +106,28 @@ pub fn split_ordered_place_cow(key: &[u8]) -> Option<(Cow<'_, [u8]>, &[u8])> {
 /// The place an ordered form names, and what follows it in the key.
 #[inline]
 pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
-    let zero = find_zero(key)?;
-    match *key.get(zero + 1)? {
-        1 => Some((key[..zero].to_vec(), &key[zero + 2..])),
-        0xFF => split_ordered_place_escaped(key, zero),
+    match split_zero(key)? {
+        (place, 1, rest) => Some((place.to_vec(), rest)),
+        (first, 0xFF, rest) => split_ordered_place_escaped(first, rest),
         _ => None,
     }
 }
 
+/// The place that starts with `first` and an escaped zero, and goes on in `rest`.
 #[cold]
-fn split_ordered_place_escaped(key: &[u8], first_zero: usize) -> Option<(Vec<u8>, &[u8])> {
-    let mut place = Vec::with_capacity(first_zero.saturating_add(16));
-    place.extend_from_slice(&key[..first_zero]);
+fn split_ordered_place_escaped<'a>(first: &[u8], mut rest: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])> {
+    let mut place = Vec::with_capacity(first.len().saturating_add(16));
+    place.extend_from_slice(first);
     place.push(0);
-    let mut rest = &key[first_zero + 2..];
     loop {
-        let zero = find_zero(rest)?;
-        place.extend_from_slice(&rest[..zero]);
-        match *rest.get(zero + 1)? {
+        let (run, mark, after) = split_zero(rest)?;
+        place.extend_from_slice(run);
+        match mark {
             0xFF => {
                 place.push(0);
-                rest = &rest[zero + 2..];
+                rest = after;
             }
-            1 => return Some((place, &rest[zero + 2..])),
+            1 => return Some((place, after)),
             _ => return None,
         }
     }
@@ -251,13 +253,20 @@ pub enum WideField {
 
 /// Decodes the first value of a SQL key that [`split_ordered_field`] does not know.
 pub fn split_wide_field(key: &[u8]) -> Option<(WideField, &[u8])> {
-    let wide = |rest: &[u8]| rest.first_chunk::<16>().map(|bytes| (u128::from_be_bytes(*bytes) ^ (1 << 127)) as i128);
+    fn wide(rest: &[u8]) -> Option<(i128, &[u8])> {
+        let (bytes, rest) = rest.split_first_chunk::<16>()?;
+        Some(((u128::from_be_bytes(*bytes) ^ (1 << 127)) as i128, rest))
+    }
     let (tag, rest) = key.split_first()?;
     Some(match tag {
-        9 => (WideField::Int128(wide(rest)?), &rest[16..]),
+        9 => {
+            let (value, rest) = wide(rest)?;
+            (WideField::Int128(value), rest)
+        }
         10 => {
             let ([precision, scale], rest) = rest.split_first_chunk::<2>()?;
-            (WideField::Decimal(*precision, *scale, wide(rest)?), &rest[16..])
+            let (value, rest) = wide(rest)?;
+            (WideField::Decimal(*precision, *scale, value), rest)
         }
         11 => {
             let (bytes, rest) = rest.split_first_chunk::<8>()?;

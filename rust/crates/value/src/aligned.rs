@@ -42,8 +42,9 @@ pub struct AlignedFrameRef<'a> {
     count: usize,
 }
 
-fn word(bytes: &[u8], at: usize) -> usize {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+fn word(bytes: &[u8], at: usize) -> Result<usize, FrameError> {
+    let word = bytes.get(at..).and_then(|rest| rest.first_chunk::<4>());
+    word.map(|word| u32::from_le_bytes(*word) as usize).ok_or(FrameError::Bounds)
 }
 
 fn aligned(n: usize) -> Result<usize, FrameError> {
@@ -66,21 +67,21 @@ impl<'a> AlignedFrameRef<'a> {
         if bytes.len() < HEADER || u32::try_from(bytes.len()).is_err() {
             return Err(FrameError::Bounds);
         }
-        if &bytes[..8] != MAGIC {
+        if bytes.first_chunk::<8>() != Some(MAGIC) {
             return Err(FrameError::Magic);
         }
-        if word(bytes, 8) != 1 {
+        if word(bytes, 8)? != 1 {
             return Err(FrameError::Version);
         }
-        let count = word(bytes, 12);
+        let count = word(bytes, 12)?;
         let mut cursor = payload(count)?;
         let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
         for entry in directory.chunks_exact(ENTRY) {
-            if word(entry, 0) != cursor {
+            if word(entry, 0)? != cursor {
                 return Err(FrameError::Directory);
             }
             for at in [4, 8, 12] {
-                let end = word(entry, at);
+                let end = word(entry, at)?;
                 if end < cursor {
                     return Err(FrameError::Directory);
                 }
@@ -120,10 +121,10 @@ impl<'a> AlignedFrameRef<'a> {
             return None;
         }
         let at = HEADER + ENTRY * index;
-        let key = word(self.bytes, at);
-        let k = word(self.bytes, at + 4);
-        let v = word(self.bytes, at + 8);
-        let l = word(self.bytes, at + 12);
+        let key = word(self.bytes, at).ok()?;
+        let k = word(self.bytes, at + 4).ok()?;
+        let v = word(self.bytes, at + 8).ok()?;
+        let l = word(self.bytes, at + 12).ok()?;
         let e = aligned(l).ok()?;
         Some(AlignedRowView {
             key: self.bytes.get(key..k)?,
@@ -133,6 +134,7 @@ impl<'a> AlignedFrameRef<'a> {
         })
     }
 
+    #[allow(clippy::expect_used, reason = "`parse` and `try_build` checked every entry of the directory.")]
     pub fn rows(self) -> impl ExactSizeIterator<Item = AlignedRowView<'a>> {
         (0..self.count).map(move |i| self.row(i).expect("validated directory"))
     }
@@ -200,21 +202,21 @@ impl AlignedFrameBuilder {
                 return Err(FrameError::Directory);
             }
             let mut offsets = [cursor as u32; 4];
-            for (i, field) in [row.key, row.value, row.label].into_iter().enumerate() {
+            for (offset, field) in offsets.iter_mut().skip(1).zip([row.key, row.value, row.label]) {
                 let end = cursor.checked_add(field.len()).ok_or(FrameError::Bounds)?;
                 cursor = aligned(end)?;
                 self.reserve(cursor)?;
-                offsets[i + 1] = end as u32;
+                *offset = end as u32;
                 self.storage.extend_from_slice(field);
                 self.storage.resize(self.start + cursor, 0);
             }
             cursor = cursor.checked_add(8).ok_or(FrameError::Bounds)?;
             self.reserve(cursor)?;
             self.storage.extend_from_slice(&row.epoch.to_le_bytes());
-            let mut at = self.start + HEADER + written * ENTRY;
-            for offset in offsets {
-                self.storage[at..at + 4].copy_from_slice(&offset.to_le_bytes());
-                at += 4;
+            let at = self.start + HEADER + written * ENTRY;
+            let entry = self.storage.get_mut(at..at + ENTRY).ok_or(FrameError::Bounds)?;
+            for (slot, offset) in entry.chunks_exact_mut(4).zip(offsets) {
+                slot.copy_from_slice(&offset.to_le_bytes());
             }
             written += 1;
         }
@@ -225,7 +227,7 @@ impl AlignedFrameBuilder {
         // entry records the previous cursor and all three ends before padding.
         // Exact iterator exhaustion seals the directory, even for zero rows.
         Ok(AlignedFrameRef {
-            bytes: &self.storage[self.start..],
+            bytes: self.storage.get(self.start..).ok_or(FrameError::Bounds)?,
             count,
         })
     }

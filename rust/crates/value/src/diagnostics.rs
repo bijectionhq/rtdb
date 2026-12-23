@@ -56,8 +56,10 @@ impl Serialize for JsonValue<'_> {
             Some(Wrapped::Map(entries)) if entries.iter().all(|entry| map_entry(entry).and_then(|(key, _)| map_key(key)).is_some()) => {
                 let mut map = serializer.serialize_map(Some(entries.len()))?;
                 for entry in entries {
-                    let (key, value) = map_entry(entry).expect("validated Transit map pair");
-                    map.serialize_entry(map_key(key).expect("validated JSON key"), &node(value))?;
+                    let Some((key, value)) = map_entry(entry).and_then(|(key, value)| Some((map_key(key)?, value))) else {
+                        return Err(serde::ser::Error::custom("A Transit map entry has no text key"));
+                    };
+                    map.serialize_entry(key, &node(value))?;
                 }
                 return map.end();
             }

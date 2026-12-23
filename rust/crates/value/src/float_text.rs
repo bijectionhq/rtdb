@@ -15,6 +15,7 @@ pub fn java_f32_text(value: f32) -> String {
     text
 }
 
+#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "Rust writes a finite float in under 64 ASCII bytes, with a digit that is not zero unless the float is.")]
 pub fn write_java_float(out: &mut String, value: f64, single: Option<f32>) {
     if value.is_sign_negative() && !value.is_nan() { out.push('-'); }
     let special = if value.is_nan() { Some("NaN") }

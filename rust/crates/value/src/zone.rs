@@ -36,22 +36,23 @@ impl FixedOffset {
             units[1] = u16::from(b'0');
             len = 3;
         }
-        let fail = |reason| invalid(format!("Invalid ID for ZoneOffset, {reason}: {}", String::from_utf16_lossy(&units[..len])));
-        let pair = |start: usize, after_colon: bool| {
-            if after_colon && units[start - 1] != u16::from(b':') {
+        let shown = || char::decode_utf16(units.iter().copied().take(len))
+            .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect::<String>();
+        let fail = |reason| invalid(format!("Invalid ID for ZoneOffset, {reason}: {}", shown()));
+        let pair = |colon: Option<u16>, first: u16, second: u16| {
+            if colon.is_some_and(|unit| unit != u16::from(b':')) {
                 return Err(fail("colon not found when expected"));
             }
-            let [first, second] = [units[start], units[start + 1]];
             let digit = |value| (u16::from(b'0')..=u16::from(b'9')).contains(&value);
             if !digit(first) || !digit(second) { return Err(fail("non numeric characters found")); }
             Ok(i32::from(first - u16::from(b'0')) * 10 + i32::from(second - u16::from(b'0')))
         };
         let (hours, minutes, seconds) = match len {
-            3 => (pair(1, false)?, 0, 0),
-            5 => (pair(1, false)?, pair(3, false)?, 0),
-            6 => (pair(1, false)?, pair(4, true)?, 0),
-            7 => (pair(1, false)?, pair(3, false)?, pair(5, false)?),
-            9 => (pair(1, false)?, pair(4, true)?, pair(7, true)?),
+            3 => (pair(None, units[1], units[2])?, 0, 0),
+            5 => (pair(None, units[1], units[2])?, pair(None, units[3], units[4])?, 0),
+            6 => (pair(None, units[1], units[2])?, pair(Some(units[3]), units[4], units[5])?, 0),
+            7 => (pair(None, units[1], units[2])?, pair(None, units[3], units[4])?, pair(None, units[5], units[6])?),
+            9 => (pair(None, units[1], units[2])?, pair(Some(units[3]), units[4], units[5])?, pair(Some(units[6]), units[7], units[8])?),
             _ => return Err(invalid_format()),
         };
         let sign = match units[0] {
@@ -124,8 +125,9 @@ impl ZoneId {
                 invalid(format!("Invalid ID for region-based ZoneId, invalid format: {name}"))
             }
         })?;
-        let zone = &database.zones[index];
-        Ok(Self { kind: ZoneKind::Region(Region { name: zone.name.as_str(), rules: &database.rules[zone.rules] }) })
+        let (name, rules) = database.zones.get(index).and_then(|zone| Some((zone.name.as_str(), database.rules.get(zone.rules)?)))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::TZDB_UNAVAILABLE, format!("The time-zone database holds no rules for {name}")))?;
+        Ok(Self { kind: ZoneKind::Region(Region { name, rules }) })
     }
 
     pub fn utc() -> Self { Self { kind: ZoneKind::Fixed { offset: FixedOffset::UTC, prefix: Prefix::Utc } } }
@@ -264,10 +266,15 @@ fn database() -> Result<&'static Database> {
     })).as_ref().map_err(Clone::clone)
 }
 
+/// The offset after the last of `transitions` at or before `second`, if there is one.
+fn offset_after(transitions: &[(i64, i32)], second: i64) -> Option<i32> {
+    let last = transitions.partition_point(|(transition, _)| *transition <= second).checked_sub(1)?;
+    transitions.get(last).map(|(_, offset)| *offset)
+}
+
 impl Rules {
     fn standard_at(&self, second: i64) -> i32 {
-        let index = self.standards.partition_point(|(transition,_)|*transition <= second);
-        if index == 0 { self.standard_initial } else { self.standards[index - 1].1 }
+        offset_after(&self.standards, second).unwrap_or(self.standard_initial)
     }
     fn offset_at(&self, second: i64) -> Result<i32> {
         let Some(&(last, last_offset)) = self.transitions.last() else { return Ok(self.initial); };
@@ -280,8 +287,7 @@ impl Rules {
             }
             return Ok(offset);
         }
-        let index = self.transitions.partition_point(|(transition, _)| *transition <= second);
-        Ok(if index == 0 { self.initial } else { self.transitions[index - 1].1 })
+        Ok(offset_after(&self.transitions, second).unwrap_or(self.initial))
     }
     fn gap_transition(&self, local: i64, year: i32) -> Result<Option<i64>> {
         let mut before = self.initial;

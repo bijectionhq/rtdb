@@ -20,6 +20,7 @@ pub(super) fn shifted(n: &Wide, by: u64) -> Wide { n << by }
 pub(super) fn at_least(left: &Wide, right: &Wide) -> bool { left >= right }
 
 /// The quotient, which fits 64 bits, and the rest against half of the divisor.
+#[allow(clippy::expect_used, reason = "`rounded_ratio` scales both sides so that the quotient has at most 53 bits, as Verus proves.")]
 pub(super) fn divided(n: &Wide, by: &Wide) -> (u64, Rest) {
     let quotient = (n / by).to_u64().expect("a rounded significand fits 64 bits");
     let rest: Wide = n % by;

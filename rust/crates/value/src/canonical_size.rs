@@ -158,6 +158,7 @@ fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_j
         | Value::IntervalDayTime { .. }
         | Value::IntervalMonthDayMicro { .. }
         | Value::IntervalMonthDayNano { .. }) => {
+            #[allow(clippy::expect_used, reason = "`interval_parts` answers each of the four variants this arm matches.")]
             let (months, days, ns) = interval_parts(v).expect("matched interval");
             Json::String(interval_text(months, days, ns))
         }

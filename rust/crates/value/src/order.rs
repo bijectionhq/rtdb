@@ -123,26 +123,19 @@ impl<'a> DecimalCoeff<'a> {
         match self {
             Self::I128(v) => Some(*v),
             Self::Bytes(bytes) => {
-                if bytes.is_empty() {
+                let Some(first) = bytes.first() else {
                     return Some(0);
-                }
-                if bytes.len() <= 16 {
-                    let sign_byte = if bytes[0] & 0x80 != 0 { 0xff } else { 0x00 };
+                };
+                let sign_byte = if first & 0x80 != 0 { 0xff } else { 0x00 };
+                let Some((prefix, low)) = bytes.split_last_chunk::<16>() else {
                     let mut buf = [sign_byte; 16];
-                    buf[16 - bytes.len()..].copy_from_slice(bytes);
+                    for (slot, byte) in buf.iter_mut().rev().zip(bytes.iter().rev()) {
+                        *slot = *byte;
+                    }
                     return Some(i128::from_be_bytes(buf));
-                }
-                let sign_byte = if bytes[0] & 0x80 != 0 { 0xff } else { 0x00 };
-                let prefix_len = bytes.len() - 16;
-                if bytes[..prefix_len].iter().all(|&b| b == sign_byte)
-                    && ((bytes[prefix_len] & 0x80 != 0) == (sign_byte != 0))
-                {
-                    let mut buf = [0u8; 16];
-                    buf.copy_from_slice(&bytes[prefix_len..]);
-                    Some(i128::from_be_bytes(buf))
-                } else {
-                    None
-                }
+                };
+                (prefix.iter().all(|&b| b == sign_byte) && ((low[0] & 0x80 != 0) == (sign_byte != 0)))
+                    .then(|| i128::from_be_bytes(*low))
             }
         }
     }
@@ -164,7 +157,7 @@ impl<'a> DecimalCoeff<'a> {
             Self::Bytes(bytes) => {
                 if bytes.is_empty() {
                     Ordering::Equal
-                } else if bytes[0] & 0x80 != 0 {
+                } else if bytes.first().is_some_and(|byte| byte & 0x80 != 0) {
                     Ordering::Less
                 } else if bytes.iter().any(|&b| b != 0) {
                     Ordering::Greater
@@ -476,8 +469,8 @@ impl<'a> OrderKey<'a> {
             let mut first = 0;
             left.len() == right.len() && left.iter().all(|member| {
                 while used.get(first) == Some(&true) { first += 1; }
-                let found = (first..right.len()).find(|&index| !used[index] && same(member, &right[index]));
-                found.is_some_and(|index| { used[index] = true; true })
+                let found = used.iter_mut().zip(right).skip(first).find(|(used, other)| !**used && same(member, *other));
+                found.is_some_and(|(used, _)| { *used = true; true })
             })
         }
         let same = |left: &OrderKey<'a>, right: &OrderKey<'a>| left == right && left.same_kind(right);
@@ -507,6 +500,7 @@ impl PartialOrd for OrderKey<'_> {
 }
 
 impl Ord for OrderKey<'_> {
+    #[allow(clippy::unreachable, reason = "`by_rank` orders two families that differ, and the arms take every pair of one family.")]
     fn cmp(&self, other: &Self) -> Ordering {
         if let Some(order) = key_order::by_rank(self.family_rank(), other.family_rank()) {
             return order.into();
@@ -824,6 +818,7 @@ fn compare_int_decimal(int_val: i128, dec_coeff: &DecimalCoeff<'_>, dec_scale: i
 
 /// Big decimals order by the verified `decimal_order::numerals` over their coefficients' radix-10 numerals, the same
 /// `decimal_order` as the `i128` path. Trusted: `num-bigint` writes a big integer's value as a numeral.
+#[allow(clippy::expect_used, reason = "`to_str_radix(10)` writes a sign and at least one digit, and any default order would be a wrong answer.")]
 fn compare_bigint_decimals(a: &BigInt, scale_a: i64, b: &BigInt, scale_b: i64) -> Ordering {
     crate::decimal_order::numerals(a.to_str_radix(10).as_bytes(), scale_a, b.to_str_radix(10).as_bytes(), scale_b)
         .expect("a big integer's radix-10 text is a numeral")
@@ -1587,20 +1582,20 @@ mod arrow_support {
                     let DataType::Struct(entry_fields) = entries_field.data_type() else {
                         return Err(format_err("Map entries field must be a Struct"));
                     };
-                    if entry_fields.len() != 2 {
+                    let [key_field, value_field] = &**entry_fields else {
                         return Err(format_err("Map entries struct must have key and value fields"));
-                    }
+                    };
                     let mut pairs = Vec::with_capacity(entries.len());
                     for idx in 0..entries.len() {
                         let k = OrderKey::from_arrow(
-                            entry_fields[0].as_ref(),
+                            key_field.as_ref(),
                             entries.column(0).as_ref(),
                             idx,
                             zone,
                         )?
                         .into_owned();
                         let v = OrderKey::from_arrow(
-                            entry_fields[1].as_ref(),
+                            value_field.as_ref(),
                             entries.column(1).as_ref(),
                             idx,
                             zone,

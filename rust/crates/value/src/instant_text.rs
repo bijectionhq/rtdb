@@ -1,7 +1,7 @@
 use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{calendar::CivilDate, zone::FixedOffset};
+use crate::{calendar::{CivilDate, clock_fraction, two_digits}, zone::FixedOffset};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "InstantParts", into = "InstantParts")]
@@ -72,13 +72,10 @@ impl Instant {
             _ if matches!(offset.len(), 6 | 9) && offset.as_bytes().get(3) == Some(&b':') => FixedOffset::parse(offset).map_err(|_| invalid())?,
             _ => return Err(invalid()),
         };
-        let bytes = clock.as_bytes();
-        if bytes.len() < 8 || bytes[2] != b':' || bytes[5] != b':'
-            || !bytes[..2].iter().chain(&bytes[3..5]).chain(&bytes[6..8]).all(u8::is_ascii_digit)
-            || bytes.len() > 8 && (bytes[8] != b'.' || bytes.len() > 18 || !bytes[9..].iter().all(u8::is_ascii_digit)) { return Err(invalid()); }
-        let pair = |at: usize| i64::from(bytes[at] - b'0') * 10 + i64::from(bytes[at + 1] - b'0');
-        let (hour, minute, mut second) = (pair(0), pair(3), pair(6));
-        let fraction = bytes.get(9..).unwrap_or_default();
+        let &[h1, h2, b':', m1, m2, b':', s1, s2, ref rest @ ..] = clock.as_bytes() else { return Err(invalid()); };
+        let pair = |tens, ones| two_digits(tens, ones).map(i64::from).ok_or_else(invalid);
+        let (hour, minute, mut second) = (pair(h1, h2)?, pair(m1, m2)?, pair(s1, s2)?);
+        let fraction = clock_fraction(rest).ok_or_else(invalid)?;
         let nanos = fraction.iter().fold(0u32, |value, byte| value * 10 + u32::from(byte - b'0')) * 10u32.pow(9 - fraction.len() as u32);
         if hour == 23 && minute == 59 && second == 60 { second = 59; }
         if minute > 59 || second > 59 || hour > 24 || hour == 24 && (minute != 0 || second != 0 || nanos != 0) { return Err(invalid()); }
@@ -102,9 +99,11 @@ impl Instant {
         let second = self.seconds().rem_euclid(86_400);
         let mut text = format!("{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}", second / 3600, second / 60 % 60, second % 60);
         if self.nanos() != 0 {
-            let digits = if self.nanos().is_multiple_of(1_000_000) { 3 } else if self.nanos().is_multiple_of(1000) { 6 } else { 9 };
-            text.push('.');
-            text.push_str(&format!("{:09}", self.nanos())[..digits]);
+            let nanos = self.nanos();
+            let (fraction, digits) = if nanos.is_multiple_of(1_000_000) { (nanos / 1_000_000, 3) }
+                else if nanos.is_multiple_of(1000) { (nanos / 1000, 6) }
+                else { (nanos, 9) };
+            text.push_str(&format!(".{fraction:0digits$}"));
         }
         text.push('Z');
         Ok(text)
