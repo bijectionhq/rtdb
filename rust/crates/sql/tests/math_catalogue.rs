@@ -118,7 +118,7 @@ fn sql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_dem
 #[tokio::test]
 async fn sql_numeric_admission_uses_the_sql_registry_before_shared_expression_normalization() {
     assert_eq!(query(r#"SELECT "log10"(100),custom.LOG10(100),"Custom"."sinh"(0),"mod"(-5,3)"#).await.unwrap(),
-        [vec![V::F64(2.0),V::F64(2.0),V::F64(0.0),V::I64(1)]]);
+        [vec![V::F64(2.0),V::F64(2.0),V::F64(0.0),V::I64(-2)]]);
     for expression in [
         r#""LOG10"(100)"#, r#"custom."SINH"(0)"#, r#""double"(7)"#, "custom.double(7)",
         "RANDOM()", "SLEEP(NULL)", "TRUNC(1)", "ATAN2(1,1)", "DEGREES(1)", "RADIANS(1)",

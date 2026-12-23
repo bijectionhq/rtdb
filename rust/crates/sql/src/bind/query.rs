@@ -1168,10 +1168,6 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if !captured {
             return Ok(Some(join(Arc::clone(input), Arc::clone(dependent), JoinKind::Cross, None)?));
         }
-        let name = self.expressions.ids.rewrite_symbol()?;
-        let staged_field = self.expressions.ids.field(name, None, collection.data_type())?;
-        self.expressions.columns.hide(staged_field.id, HiddenColumn::Internal);
-        let staged = Arc::new(Arc::clone(input).extend(vec![NamedExpr { field: staged_field.clone(), expr: collection }])?);
         let [element, ordinal @ ..] = dependent.schema().fields() else {
             return Err(error("A column table has no column"));
         };
@@ -1180,8 +1176,9 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             field.data_type = LogicalType::Scalar(ScalarType::I32);
             field
         });
+        // The list belongs to the UNNEST, so a selection on `input` runs before it is computed.
         let schema = Schema::new(
-            staged
+            input
                 .schema()
                 .fields()
                 .iter()
@@ -1193,8 +1190,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let expanded = Arc::new(Relation::new(
             schema,
             RelationNode::Unnest {
-                input: staged,
-                expr: staged_field.expression(),
+                input: Arc::clone(input),
+                expr: collection,
                 element,
                 ordinality: ordinal,
                 outer: false,

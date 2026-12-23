@@ -47,7 +47,6 @@ fn sql_scalar_arguments_select_nulls_before_payloads() {
             "REPLACE(CAST(1 / 0 AS TEXT),'x',NULL)", "STRING_TO_ARRAY(NULL,CAST(1 / 0 AS TEXT))", "FORMAT_TYPE(NULL,1 / 0)",
             "CAST(PG_SLEEP(0.005) AS BIGINT)", "-PG_SLEEP(0.005)", "NOT PG_SLEEP(0.005)",
             "ABS(PG_SLEEP(0.005))", "CURRENT_SCHEMAS(PG_SLEEP(0.005))", "CURRENT_SETTING(PG_SLEEP(0.005))", "URI_PATH(PG_SLEEP(0.005))", "CHAR_LENGTH(PG_SLEEP(0.005))",
-            "GREATEST(PG_SLEEP(0.005),1 / 0)",
         ] { assert_eq!(query_with(&format!("SELECT {expression}"),vec![],Some(&effects)).await.unwrap(),[vec![V::Null]],"{expression}"); }
         assert_eq!(effects.monotonic().now(),start);
         assert_eq!(query_with("SELECT (1 / 0) IS NULL,(1 / 0) IS TRUE,(1 / 0) IS FALSE,COALESCE(PG_SLEEP(0.005),7)",vec![],Some(&effects)).await.unwrap(),[vec![V::Bool(false),V::Bool(false),V::Bool(false),V::I64(7)]]);

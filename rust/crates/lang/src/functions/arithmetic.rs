@@ -1025,7 +1025,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("greatest"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::PromotePresent,
                 kernel: Kernel::Elementwise(eval_greatest),
                 volatility: Volatility::Immutable,
             }]),
@@ -1035,7 +1035,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("least"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::PromotePresent,
                 kernel: Kernel::Elementwise(eval_least),
                 volatility: Volatility::Immutable,
             }]),

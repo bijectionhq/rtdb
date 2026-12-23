@@ -44,6 +44,9 @@ pub fn evaluate(
     run.eval_row(ExpressionRow::Values(row), ctx)
 }
 
+/// Runs one level of a walk over an expression with a stack to run on, so an expression may be as deep as the parser admits.
+fn nested<T>(walk: impl FnOnce() -> T) -> T { stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, walk) }
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

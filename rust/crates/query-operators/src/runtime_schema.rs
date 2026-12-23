@@ -363,8 +363,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
                 rtdb_plan::validate_equality_types(left, right)?;
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
-                | Format | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
+            let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | SqlStr | StringToArray
+                | Format | SqlFormat | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
                 | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
                 | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
             if nullable_call && types.contains(&L::Null) { L::Null }

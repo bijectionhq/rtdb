@@ -33,9 +33,10 @@ async fn temporal_precision_survives_sql_binding_and_arrow_execution() {
         ("XTQL $$(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))$$",V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("America/New_York".into()) }),
     ] { assert_eq!(query(source,"America/New_York").await.unwrap(),(expected.logical_type(),expected)); }
     assert_eq!(query("SELECT CAST('01:02:03' AS TIME(10))","UTC").await.unwrap_err().code.name,"rtdb.lang/invalid-fractional-precision");
-    for refused in ["CAST(NULL AS TIME(10))", "CAST(TIME '01:02:03' AS TIME(10))", "CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP(10))", "CAST(DURATION 'PT1S' AS DURATION(99999999999999999999))"] {
+    for refused in ["CAST(NULL AS TIME(10))", "CAST(TIME '01:02:03' AS TIME(10))", "CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP(10))", "CAST(DURATION 'PT1S' AS DURATION(10))"] {
         assert_eq!(query(&format!("SELECT {refused}"),"UTC").await.unwrap_err().code.name,"rtdb.lang/invalid-fractional-precision","{refused}");
     }
+    assert_eq!(query("SELECT CAST(DURATION 'PT1S' AS DURATION(99999999999999999999))","UTC").await.unwrap_err().code.name,"rtdb.sql/sql-error");
 }
 
 #[tokio::test]

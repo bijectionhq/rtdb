@@ -290,7 +290,7 @@ async fn string_null_policy_is_preserved_when_system_table_columns_narrow_at_exe
     let source = "SELECT STR(_valid_from),STRING_TO_ARRAY('ab',CAST(_valid_from AS TEXT)),FORMAT('%s',_valid_from) FROM pg_catalog.pg_namespace LIMIT 1";
     let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("query") };
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(context, vec![]).await.unwrap();
-    assert!(cursor.runtime_schema().fields().iter().all(|field| field.data_type != LogicalType::Null));
+    assert!(cursor.runtime_schema().fields().iter().all(|field| field.data_type != LogicalType::Null), "{:?}", cursor.runtime_schema().fields());
     let batch = cursor.next_batch().await.unwrap().unwrap();
     let row = batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), 0).unwrap()).collect::<Vec<_>>();
     assert_eq!(row, [text(""), V::list(vec![text("a"), text("b")]), text("")]);

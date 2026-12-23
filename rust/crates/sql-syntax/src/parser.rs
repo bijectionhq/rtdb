@@ -440,6 +440,8 @@ impl<'b> Parser<'b> {
                 ResetTarget::Setting(Ident { value: "timezone".into(), quoted: false, span: a.merge(b) })
             } else if let Some(name) = self.eat_session_authorization() {
                 ResetTarget::Setting(name)
+            } else if self.is_kw("SESSION") {
+                return Err(self.detail_error(self.current().span, "RESET SESSION takes AUTHORIZATION"));
             } else {
                 ResetTarget::Setting(self.parse_ident()?)
             };

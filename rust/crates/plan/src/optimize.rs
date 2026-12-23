@@ -78,8 +78,8 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
     if predicate.referenced_columns().is_empty() { return over_scan(query); }
     let moved = match input.node() {
         RelationNode::Project { .. } | RelationNode::Rename { .. } | RelationNode::Extend { .. } =>
-            match rules::select_below_projection(query)? {
-                Some(moved) => Some(moved.then(|projection| Rewrite::beneath(projection, select))?),
+            match rules::select_below_projection(query, select)? {
+                Some(moved) => Some(moved),
                 None => match rules::restrict_below_projection(query)? {
                     Some(restricted) => Some(restricted.then(|query|
                         Rewrite::beneath(query, |projection| Rewrite::beneath(projection, select)))?),
@@ -107,10 +107,7 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
                 },
             }
         }
-        RelationNode::Unnest { .. } => match rules::select_below_unnest(query)? {
-            Some(moved) => Some(moved.then(|unnest| Rewrite::beneath(unnest, select))?),
-            None => None,
-        },
+        RelationNode::Unnest { .. } => rules::select_below_unnest(query, select)?,
         RelationNode::Mark { .. } => match rules::select_membership(query)? {
             Some(selected) => Some(selected.then(|extended| Rewrite::beneath(extended, select))?),
             None => None,

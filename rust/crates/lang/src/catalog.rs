@@ -385,6 +385,8 @@ pub enum ResultRule {
     FixedNullable(LogicalType),
     SameAsArg(usize),
     PromoteArgs,
+    /// The common type of the arguments that are not NULL alone, for a function that skips NULL.
+    PromotePresent,
     Derived(fn(&[LogicalType]) -> Result<LogicalType>),
 }
 
@@ -395,6 +397,7 @@ impl std::fmt::Debug for ResultRule {
             Self::FixedNullable(ty) => f.debug_tuple("FixedNullable").field(ty).finish(),
             Self::SameAsArg(idx) => f.debug_tuple("SameAsArg").field(idx).finish(),
             Self::PromoteArgs => f.write_str("PromoteArgs"),
+            Self::PromotePresent => f.write_str("PromotePresent"),
             Self::Derived(_) => f.write_str("Derived"),
         }
     }
@@ -432,6 +435,17 @@ impl ResultRule {
                 if args.contains(&LogicalType::Nothing) {
                     Ok(LogicalType::Nothing)
                 } else if args.contains(&LogicalType::Null) {
+                    Ok(LogicalType::Null)
+                } else {
+                    least_upper_bound(args).ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Incompatible argument types")
+                    })
+                }
+            }
+            Self::PromotePresent => {
+                if args.contains(&LogicalType::Nothing) {
+                    Ok(LogicalType::Nothing)
+                } else if args.iter().all(|ty| *ty == LogicalType::Null) {
                     Ok(LogicalType::Null)
                 } else {
                     least_upper_bound(args).ok_or_else(|| {
@@ -559,9 +573,10 @@ impl ComputeDispatch {
             _ => ArgumentOrder::Eager,
         };
         policy.literal_null = match scalar {
-            S::Compare | S::Power | S::SqlPower | S::Log | S::SqlLog | S::Substring | S::Replace | S::SqlReplace | S::StringToArray
+            S::Compare | S::Power | S::SqlPower | S::Log | S::SqlLog | S::Substring | S::Replace | S::SqlReplace
             | S::Like | S::Ilike => LiteralNull::SelectBeforeFirst,
-            S::FormatType => LiteralNull::SelectBeforePrefix(1),
+            // A NULL delimiter splits into characters, and a NULL null string stands for none.
+            S::FormatType | S::StringToArray => LiteralNull::SelectBeforePrefix(1),
             S::Mod => LiteralNull::SelectAll,
             scalar if scalar.is_bitwise() => LiteralNull::SkipAll,
             _ => LiteralNull::Kernel,

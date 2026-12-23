@@ -46,8 +46,8 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
         Expr::call(id, args).unwrap().data_type()
     };
     for (name, args) in [
-        ("least", vec![int.clone(), L::Null, int.clone()]),
-        ("greatest", vec![int.clone(), L::Null, int.clone()]),
+        ("least", vec![L::Null, L::Null]),
+        ("greatest", vec![L::Null, L::Null]),
         ("length", vec![L::Null]),
         ("cardinality", vec![L::Null]),
         ("floor", vec![L::Null]),
@@ -74,6 +74,8 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
 
     assert_eq!(sig_id(rtdb_plan::ScalarId::Least, &[int.clone(), maybe_int.clone(), int.clone()]), maybe_int);
     assert_eq!(PgType::from_logical(&sig_id(rtdb_plan::ScalarId::Least, &[int.clone(), maybe_int, int.clone()])).unwrap().descriptor().oid, 20);
+    // LEAST and GREATEST skip a NULL, so it does not decide their type.
+    for name in ["least", "greatest"] { assert_eq!(sig_named(name, &[int.clone(), L::Null, int.clone()]), int.clone().maybe(), "{name}"); }
     assert_eq!(sig_id(rtdb_plan::ScalarId::Nullif, &[int.clone(), L::Null]), int.clone().maybe());
     assert_eq!(sig_id(rtdb_plan::ScalarId::Nullif, &[L::Null, int]), L::Null);
     assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::I64(1)), Expr::Literal(V::Null)]).unwrap().data_type(), L::Null);

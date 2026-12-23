@@ -115,8 +115,9 @@ pub(crate) fn swap_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> 
     Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), [predicate.clone(), existing.clone()])?)))
 }
 
-/// `Rule.selectBelowProject`: every output that the predicate reads is a copy of an input column.
-pub(crate) fn select_below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+/// `Rule.selectBelowProject`: every output that the predicate reads is a copy of an input column. `lower` rewrites the
+/// moved selection.
+pub(crate) fn select_below_projection(query: &Arc<Relation>, lower: impl FnOnce(&Arc<Relation>) -> Result<Rewrite>) -> Result<Option<Rewrite>> {
     let Some((projection, predicate)) = selection(query) else { return Ok(None) };
     let (child, expressions, keeps_inputs) = match projection.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => (input, expressions, false),
@@ -134,6 +135,7 @@ pub(crate) fn select_below_projection(query: &Arc<Relation>) -> Result<Option<Re
         }
     }
     let selected = Arc::new(Arc::clone(child).filter(replace(predicate.clone(), &sources))?);
+    let selected = lower(&selected)?.of(&selected)?;
     Ok(Some(Rewrite::to(query, with_children(projection, |_| Ok(Arc::clone(&selected)))?)))
 }
 
@@ -197,12 +199,13 @@ pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewr
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(Arc::clone(left), Arc::clone(right), JoinKind::Inner, condition)?))))
 }
 
-/// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded.
-pub(crate) fn select_below_unnest(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+/// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded. `lower` rewrites the moved selection.
+pub(crate) fn select_below_unnest(query: &Arc<Relation>, lower: impl FnOnce(&Arc<Relation>) -> Result<Rewrite>) -> Result<Option<Rewrite>> {
     let Some((unnest, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Unnest { input, .. } = unnest.node() else { return Ok(None) };
     if !reads_only(predicate, input) { return Ok(None); }
     let selected = Arc::new(Arc::clone(input).filter(predicate.clone())?);
+    let selected = lower(&selected)?.of(&selected)?;
     Ok(Some(Rewrite::to(query, with_children(unnest, |_| Ok(Arc::clone(&selected)))?)))
 }
 
@@ -219,7 +222,7 @@ pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
         None => scan.predicates.push(predicate.clone()),
     }
     scan.predicates.sort_by_key(|predicate| scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)));
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::scan(scan)?))))
+    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(input.schema().clone(), RelationNode::Scan(scan))?))))
 }
 
 /// `Rule.selectMembership`: a row whose id is in a short list of constants, as a disjunction of equalities.

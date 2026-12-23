@@ -284,6 +284,16 @@ impl ProgramRun<'_> {
         if mask.is_empty() {
             return Ok(BatchValue::Scalar(Value::Null));
         }
+        crate::nested(|| self.eval_vector_node(node, batch, mask, ctx))
+    }
+
+    fn eval_vector_node(
+        &mut self,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
         match node {
             ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => {
                 Ok(BatchValue::Scalar(value.clone()))

@@ -96,7 +96,8 @@ impl Parser<'_> {
             if !all {
                 let _ = self.eat_kw("DISTINCT");
             }
-            let right = self.parse_query_body(prec + 1)?;
+            // The right side stands beside the chain, so it is a tree of its own and adds no level to it.
+            let right = self.nested(|parser| parser.parse_query_body(prec + 1))?;
             left = QueryBody::SetOperation {
                 op,
                 all,

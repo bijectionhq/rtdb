@@ -125,17 +125,17 @@ async fn scalar_shared_marks_select_hash_candidates_before_temporal_comparison()
 }
 
 #[tokio::test]
-async fn scalar_shared_marks_keep_raw_uri_hash_selection_and_nested_object_equality() {
+async fn the_spellings_of_one_uri_are_in_a_list_of_any_length() {
     let needle = V::Uri("HTTP://EXAMPLE.com/%ab".into());
     let candidate = V::Uri("http://example.com/%AB".into());
     assert_eq!(query("SELECT $1 IN ($2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
-    assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(false)]]);
-    assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Null]]);
+    assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
+    assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![V::list(vec![needle]),V::list(vec![candidate])]).await.unwrap(), [vec![V::Bool(true)]]);
 }
 
 #[tokio::test]
-async fn spilled_scalar_shared_marks_select_raw_hash_candidates_before_comparing() {
+async fn spilled_scalar_shared_marks_select_hash_candidates_before_comparing() {
     let cancellation = CancellationToken::new();
     let base = context(&cancellation, 1 << 27);
     let spilled = QueryContext::new(
@@ -148,7 +148,7 @@ async fn spilled_scalar_shared_marks_select_raw_hash_candidates_before_comparing
     assert_eq!(query_at(Arc::clone(&spilled), "SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle,candidate]).await.unwrap(), [vec![V::Bool(false)]]);
     let needle = V::Uri("HTTP://EXAMPLE.com/%ab".into());
     let candidate = V::Uri("http://example.com/%AB".into());
-    assert_eq!(query_at(spilled, "SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle,candidate]).await.unwrap(), [vec![V::Null]]);
+    assert_eq!(query_at(spilled, "SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle,candidate]).await.unwrap(), [vec![V::Bool(true)]]);
 }
 
 #[test]

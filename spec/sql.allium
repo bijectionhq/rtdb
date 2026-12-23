@@ -49,9 +49,10 @@
 -- Preparation and execution use the same rule for aggregate arguments.
 -- NULLIF applies that coercion to its second argument when its first argument is temporal.
 -- GREATEST and LEAST evaluate every argument, skip the null ones as MAX and MIN do, and yield null only when every argument is null.
+-- Their type is the common type of the arguments that are not the literal NULL.
 -- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
--- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
+-- SQL expression parsing, binding, folding and evaluation respect the parser budget independently of the calling thread stack.
 -- Every production that can reach itself again takes a level of that budget, and a chain of operators, set operations or joins is bounded in length.
 -- A JSON parameter is bounded in nesting as SQL expressions are, so no text a client sends can exhaust the stack and abort the process.
 -- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
@@ -113,6 +114,7 @@
 -- The clock of an AGE whose end is before its start is zero or negative, also where it falls short of a day by less than a second.
 -- FORMAT writes the text of an argument of any type, %L quotes it as a literal, and a null argument is NULL for %L and nothing for %s and %I.
 -- SPLIT_PART with an empty delimiter takes the whole text as its only field.
+-- STRING_TO_ARRAY with a null delimiter splits the text into its characters.
 -- STRING_TO_ARRAY gives null for each field equal to its third argument, whatever the delimiter is, and refuses a third argument that is not text.
 -- A call with more arguments than its function reads is refused when the statement is bound, so no argument is dropped.
 -- EXTRACT of a decade is the year divided by ten, rounded down before year 0 too.
@@ -223,6 +225,7 @@
 -- XTQL and typed reads compare two such kinds as signed bytes.
 -- No page bound is read for a comparison of two such kinds under either rule.
 -- A URI equals its other spellings, so its bytes exclude nothing.
+-- Two URIs compare under `<` and in a sort by the same normal form that decides whether they are equal.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
 -- A join filters its own probe side only when a probe row that matches nothing gives no row.
@@ -254,6 +257,7 @@
 -- A required read failure survives slicing, including when a successful read would yield no disclosed rows.
 -- Selection may cross a projection, rename or extension of direct copies by substituting the source slots and keeping inherited extension columns.
 -- Every retained output must be a copy, including siblings the predicate never mentions.
+-- The list of an UNNEST belongs to the UNNEST, so a selection on the columns that it expands runs before the list is computed.
 -- Native join pruning and forwarding a remaining-order bound stop at computed outputs too.
 -- A copy-only extension permits the same ordered slice fusion as a positional projection.
 -- Grouping resolved occurrences by active slot preserves counts, not arrival order.

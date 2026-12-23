@@ -20,6 +20,7 @@ rtdb-columnar.workspace = true
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
+stacker.workspace = true
 
 [dev-dependencies]
 logkeeper-contract.workspace = true

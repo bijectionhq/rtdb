@@ -69,8 +69,9 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
                 Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
                 _ => {}
             });
-            let input = prune(Arc::clone(input), &columns)?;
-            Ok(Arc::new(input.filter(predicate.clone())?))
+            let new_input = prune(Arc::clone(input), &columns)?;
+            if Arc::ptr_eq(&new_input, input) { return Ok(relation); }
+            Ok(Arc::new(new_input.filter(predicate.clone())?))
         }
         RelationNode::Scan(scan) => {
             let mut columns = required.clone();

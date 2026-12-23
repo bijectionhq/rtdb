@@ -51,14 +51,15 @@ async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
 
 #[tokio::test]
 async fn sql_date_bin_starts_at_or_before_the_source() {
-    let instant = |value: i64| [vec![V::Timestamp { value: value * 1_000_000,unit: U::Microsecond,timezone: Some("UTC".into()) }]];
-    for (arguments, seconds) in [
-        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z'", -900),
-        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:45:00Z'", -900),
-        ("INTERVAL '15' MINUTE,TIMESTAMP '1970-01-01T00:16:00Z'", 900),
-        ("INTERVAL '1' HOUR,TIMESTAMP '1970-01-01T00:20:00Z',TIMESTAMP '1970-01-01T02:30:00Z'", -1_800),
+    // The bins have the zone of their origin, which is the epoch in UTC where none is given.
+    for (arguments, seconds, zone) in [
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z'", -900, "UTC"),
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:45:00Z'", -900, "UTC"),
+        ("INTERVAL '15' MINUTE,TIMESTAMP '1970-01-01T00:16:00Z'", 900, "UTC"),
+        ("INTERVAL '1' HOUR,TIMESTAMP '1970-01-01T00:20:00Z',TIMESTAMP '1970-01-01T02:30:00Z'", -1_800, "Z"),
     ] {
-        assert_eq!(query(&format!("SELECT DATE_BIN({arguments})"),"UTC").await.unwrap(), instant(seconds), "{arguments}");
+        assert_eq!(query(&format!("SELECT DATE_BIN({arguments})"),"UTC").await.unwrap(),
+            [vec![V::Timestamp { value: seconds * 1_000_000,unit: U::Microsecond,timezone: Some(zone.into()) }]], "{arguments}");
     }
     for (stride, code) in [
         ("INTERVAL '0' MINUTE", "rtdb.lang/division-by-zero"),
@@ -77,7 +78,7 @@ async fn extract_of_second_and_epoch_keeps_the_fraction() {
     for (source, second, epoch) in [
         ("TIMESTAMP '1970-01-01T00:01:05.25'", decimal(5_250_000, 8, 6), decimal(65_250_000, 19, 6)),
         ("TIMESTAMP '1969-12-31T23:59:59.5Z'", decimal(59_500_000, 8, 6), decimal(-500_000, 19, 6)),
-        ("CAST(TIMESTAMP '1970-01-01T00:00:01.000000001' AS TIMESTAMP(9))", decimal(1_000_000_001, 11, 9), decimal(1_000_000_001, 19, 9)),
+        ("CAST('1970-01-01T00:00:01.000000001' AS TIMESTAMP(9))", decimal(1_000_000_001, 11, 9), decimal(1_000_000_001, 19, 9)),
     ] {
         assert_eq!(query(&format!("SELECT EXTRACT(SECOND FROM {source}) AS s, EXTRACT(EPOCH FROM {source}) AS e"),"UTC").await.unwrap(),
             [vec![second, epoch]], "{source}");

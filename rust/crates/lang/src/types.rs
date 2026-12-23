@@ -1046,16 +1046,10 @@ pub fn validate_percentile_order_types(ty: &LogicalType) -> Result<()> {
     validate_comparison_types(ty, ty)
 }
 
-/// Validates the possible types of a sort key. URI pairs order by their normal form.
+/// Validates the possible types of a sort key.
 pub fn validate_sort_key_types(ty: &LogicalType) -> Result<()> {
     validate_vector_order_family(ty)?;
-    validate_comparison_pairs(ty, ty, |left, right| {
-        if matches!((left, right), (LogicalType::Scalar(ScalarType::Uri), LogicalType::Scalar(ScalarType::Uri))) {
-            Ok(())
-        } else {
-            validate_comparable_pair(left, right)
-        }
-    })
+    validate_comparison_types(ty, ty)
 }
 
 /// Validates an ordered predicate, including mixed byte-buffer operands.
@@ -1106,6 +1100,8 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
         | (S::Utf8, S::Utf8)
         | (S::Keyword, S::Keyword)
         | (S::Uuid, S::Uuid)
+        // By their normal form, as they are equal.
+        | (S::Uri, S::Uri)
         | (S::Binary | S::FixedSizeBinary(_), S::Binary | S::FixedSizeBinary(_))
         | (S::Time { .. }, S::Time { .. })
         | (S::Duration(_), S::Duration(_)) => Ok(()),

@@ -198,8 +198,9 @@ fn strict_null_arguments_infer_null_type() {
         let args = types.iter().enumerate().map(|(index, data_type)| Expr::Parameter { index, data_type: data_type.clone() }).collect();
         Expr::call_named(name, args).map(|expr| expr.data_type())
     };
-    assert_eq!(sig_id(ScalarId::Least, &[i64_ty.clone(), LogicalType::Null, i64_ty.clone()]).unwrap(), LogicalType::Null);
-    assert_eq!(sig_id(ScalarId::Greatest, &[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
+    assert_eq!(sig_id(ScalarId::Least, &[i64_ty.clone(), LogicalType::Null, i64_ty.clone()]).unwrap(), i64_ty.clone().maybe());
+    assert_eq!(sig_id(ScalarId::Greatest, &[i64_ty.clone(), LogicalType::Null]).unwrap(), i64_ty.clone().maybe());
+    assert_eq!(sig_id(ScalarId::Greatest, &[LogicalType::Null, LogicalType::Null]).unwrap(), LogicalType::Null);
     assert_eq!(sig_id(ScalarId::Least, &[i64_ty.clone(), i64_ty.clone().maybe()]).unwrap(), i64_ty.clone().maybe());
     for name in ["abs", "floor", "ceil", "ceiling", "sqrt", "exp", "ln", "length", "cardinality", "keyword", "namespace", "local_name", "lower_inf", "upper_inf"] {
         assert_eq!(sig_named(name, &[LogicalType::Null]).unwrap(), LogicalType::Null, "{name}");
