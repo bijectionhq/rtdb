@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_second_read_takes_a_fresh_basis",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,\n        Stands::Pinned => ReadAt::Kept,",
+    "replace": "open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,\n        Stands::Pinned => ReadAt::Fixed,",
+    "theorem": "link_reads_at"
+  },
+  {
+    "name": "an_unconfirmed_basis_goes_on",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Reopen,",
+    "replace": "open spec fn confirms(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened => Confirm::Open,\n        Stands::Staged { confirmed: false } => Confirm::Stands,",
+    "theorem": "link_confirms"
+  },
+  {
+    "name": "a_pinned_read_takes_a_write",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,",
+    "replace": "open spec fn stages(stands: Stands) -> Stage {\n    match stands {\n        Stands::Idle | Stands::Undeclared => Stage::Begins,\n        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,\n        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,",
+    "theorem": "link_stages"
+  }
+]

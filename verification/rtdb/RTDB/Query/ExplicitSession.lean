@@ -7,11 +7,37 @@ inductive Access where
   | readOnly
   | readWrite
 
+/-- The basis that the writes of a transaction are staged over. An optimistic one may miss a commit of another writer. -/
+inductive Hold (Basis : Type) where
+  | unopened
+  | optimistic (basis : Basis)
+  | confirmed (basis : Basis) (shown : Bool)
+
+/-- The basis of a write: its first one, or a confirmed one at which the writes were staged again. -/
+def Hold.opened : Hold Basis → Basis → Bool → Hold Basis
+  | .confirmed held shown, _, _ => .confirmed held shown
+  | .optimistic held, basis, confirmed => if confirmed then .confirmed basis false else .optimistic held
+  | .unopened, basis, confirmed => if confirmed then .confirmed basis false else .optimistic basis
+
+/-- The basis at which a client sees rows, if `fresh` is a confirmed one. -/
+def Hold.basisAt : Hold Basis → Basis → Basis
+  | .confirmed held _, _ => held
+  | .optimistic _, fresh => fresh
+  | .unopened, fresh => fresh
+
+/-- The basis that a commit must be judged at, because a client saw rows of it. -/
+def Hold.kept : Hold Basis → Option Basis
+  | .confirmed held true => some held
+  | .confirmed _ false => none
+  | .optimistic _ => none
+  | .unopened => none
+
 inductive Phase (Basis Op : Type) where
   | pending (readOnly : Bool)
   | reading (basis : Basis)
-  | writing (operations : List Op)
+  | writing (operations : List Op) (hold : Hold Basis)
 
+/-- A session and its explicit transaction. A statement outside one is not modelled, so `idle` refuses it. -/
 inductive Session (Basis Op : Type) where
   | idle
   | active (phase : Phase Basis Op) (failed : Bool)
@@ -20,7 +46,10 @@ inductive Session (Basis Op : Type) where
 inductive Command (Basis Op : Type) where
   | start (access : Access)
   | query (freshBasis : Basis)
-  | dml (operation : Op)
+  /-- A write whose rows the client does not ask for. -/
+  | dml (operation : Op) (basis : Basis) (confirmed : Bool)
+  /-- A write that answers the rows it wrote. -/
+  | returning (operation : Op) (freshBasis : Basis)
   | fail
   | commit
   | rollback
@@ -30,12 +59,12 @@ inductive Outcome (Basis Op : Type) where
   | done
   | refused
   | read (basis : Basis)
-  | submit (operations : List Op)
+  | submit (operations : List Op) (keptBasis : Option Basis)
 
 def initialPhase : Access → Phase Basis Op
   | .unspecified => .pending false
   | .readOnly => .pending true
-  | .readWrite => .writing []
+  | .readWrite => .writing [] .unopened
 
 def step : Session Basis Op → Command Basis Op → Session Basis Op × Outcome Basis Op
   | _, .close => (.closed, .done)
@@ -47,9 +76,17 @@ def step : Session Basis Op → Command Basis Op → Session Basis Op × Outcome
   | .active phase true, _ => (.active phase true, .refused)
   | .active (.pending _) false, .query basis => (.active (.reading basis) false, .read basis)
   | .active (.reading pinned) false, .query _ => (.active (.reading pinned) false, .read pinned)
-  | .active (.pending false) false, .dml op => (.active (.writing [op]) false, .done)
-  | .active (.writing buffered) false, .dml op => (.active (.writing (buffered ++ [op])) false, .done)
-  | .active (.writing buffered) false, .commit => (.idle, .submit buffered)
+  | .active (.writing buffered hold) false, .query fresh =>
+      (.active (.writing buffered (.confirmed (hold.basisAt fresh) true)) false, .read (hold.basisAt fresh))
+  | .active (.pending false) false, .dml op basis confirmed =>
+      (.active (.writing [op] (Hold.unopened.opened basis confirmed)) false, .done)
+  | .active (.writing buffered hold) false, .dml op basis confirmed =>
+      (.active (.writing (buffered ++ [op]) (hold.opened basis confirmed)) false, .done)
+  | .active (.pending false) false, .returning op fresh =>
+      (.active (.writing [op] (.confirmed fresh true)) false, .read fresh)
+  | .active (.writing buffered hold) false, .returning op fresh =>
+      (.active (.writing (buffered ++ [op]) (.confirmed (hold.basisAt fresh) true)) false, .read (hold.basisAt fresh))
+  | .active (.writing buffered hold) false, .commit => (.idle, .submit buffered hold.kept)
   | .active _ false, .commit => (.idle, .done)
   | session, _ => (session, .refused)
 
@@ -59,7 +96,8 @@ def run (session : Session Basis Op) (commands : List (Command Basis Op)) : Sess
 inductive KeepsOpen : Command Basis Op → Prop
   | start (access : Access) : KeepsOpen (.start access)
   | query (basis : Basis) : KeepsOpen (.query basis)
-  | dml (op : Op) : KeepsOpen (.dml op)
+  | dml (op : Op) (basis : Basis) (confirmed : Bool) : KeepsOpen (.dml op basis confirmed)
+  | returning (op : Op) (basis : Basis) : KeepsOpen (.returning op basis)
   | fail : KeepsOpen .fail
 
 theorem first_query_resolves_pending_and_returns_the_captured_basis (readOnly : Bool) (basis : Basis) :
@@ -67,10 +105,10 @@ theorem first_query_resolves_pending_and_returns_the_captured_basis (readOnly : 
       (.active (.reading basis) false, .read basis) := by
   cases readOnly <;> rfl
 
-theorem first_dml_resolves_only_an_unspecified_pending_transaction (op : Op) :
-    step (.active (.pending false) false : Session Basis Op) (.dml op) =
-      (.active (.writing [op]) false, .done) ∧
-    step (.active (.pending true) false : Session Basis Op) (.dml op) =
+theorem first_dml_resolves_only_an_unspecified_pending_transaction (op : Op) (basis : Basis) (confirmed : Bool) :
+    step (.active (.pending false) false : Session Basis Op) (.dml op basis confirmed) =
+      (.active (.writing [op] (Hold.unopened.opened basis confirmed)) false, .done) ∧
+    step (.active (.pending true) false : Session Basis Op) (.dml op basis confirmed) =
       (.active (.pending true) false, .refused) := by
   exact ⟨rfl, rfl⟩
 
@@ -91,32 +129,68 @@ theorem pin_persists_through_every_nonterminal_sequence (pinned : Basis) (failed
     have keeps := inScope cmd List.mem_cons_self
     cases keeps <;> cases failed <;> exact ih _ continuation
 
-theorem admitted_dml_preserves_complete_operation_order (buffered operations : List Op) :
-    run (.active (.writing buffered) false : Session Basis Op) (operations.map Command.dml) =
-      .active (.writing (buffered ++ operations)) false := by
-  induction operations generalizing buffered with
-  | nil => simp [run]
+/-- A read inside a writing transaction leaves its writes and answers at a confirmed basis: the one it has, or a fresh one
+in place of an optimistic one. -/
+theorem a_query_in_a_writing_transaction_keeps_its_writes (buffered : List Op) (held fresh : Basis) (shown : Bool) :
+    step (.active (.writing buffered (.confirmed held shown)) false : Session Basis Op) (.query fresh) =
+      (.active (.writing buffered (.confirmed held true)) false, .read held) ∧
+    step (.active (.writing buffered (.optimistic held)) false : Session Basis Op) (.query fresh) =
+      (.active (.writing buffered (.confirmed fresh true)) false, .read fresh) := by
+  exact ⟨rfl, rfl⟩
+
+/-- Once a client saw rows of a writing transaction, no statement moves its basis. -/
+theorem a_shown_basis_persists_through_every_nonterminal_sequence (basis : Basis) (buffered : List Op) (failed : Bool)
+    (commands : List (Command Basis Op)) (inScope : ∀ cmd ∈ commands, KeepsOpen cmd) :
+    ∃ operations finalFailure, run (.active (.writing buffered (.confirmed basis true)) failed) commands =
+      .active (.writing operations (.confirmed basis true)) finalFailure := by
+  induction commands generalizing buffered failed with
+  | nil => exact ⟨buffered, failed, rfl⟩
+  | cons cmd rest ih =>
+    have continuation := fun later present => inScope later (List.mem_cons_of_mem cmd present)
+    change ∃ operations finalFailure, run (step (.active (.writing buffered (.confirmed basis true)) failed) cmd).1 rest =
+      .active (.writing operations (.confirmed basis true)) finalFailure
+    have keeps := inScope cmd List.mem_cons_self
+    cases keeps <;> cases failed <;> exact ih _ _ continuation
+
+/-- The commit after such a read names the basis that the client saw. -/
+theorem the_commit_keeps_the_basis_that_was_shown (buffered : List Op) (basis : Basis) :
+    step (.active (.writing buffered (.confirmed basis true)) false : Session Basis Op) .commit =
+      (.idle, .submit buffered (some basis)) := rfl
+
+theorem admitted_dml_preserves_complete_operation_order (buffered operations : List Op) (hold : Hold Basis)
+    (basis : Basis) (confirmed : Bool) :
+    ∃ finalHold, run (.active (.writing buffered hold) false : Session Basis Op)
+        (operations.map fun op => Command.dml op basis confirmed) =
+      .active (.writing (buffered ++ operations) finalHold) false := by
+  induction operations generalizing buffered hold with
+  | nil => exact ⟨hold, by simp [run]⟩
   | cons first rest ih =>
-    change run (.active (.writing (buffered ++ [first])) false) (rest.map Command.dml) = _
-    rw [ih]
+    obtain ⟨finalHold, same⟩ := ih (buffered ++ [first]) (hold.opened basis confirmed)
+    refine ⟨finalHold, ?_⟩
+    change run (.active (.writing (buffered ++ [first]) (hold.opened basis confirmed)) false)
+      (rest.map fun op => Command.dml op basis confirmed) = _
+    rw [same]
     simp [List.append_assoc]
 
-theorem writing_commit_submits_the_buffer_once (buffered : List Op) :
-    step (.active (.writing buffered) false : Session Basis Op) .commit =
-      (.idle, .submit buffered) ∧
+theorem writing_commit_submits_the_buffer_once (buffered : List Op) (hold : Hold Basis) :
+    step (.active (.writing buffered hold) false : Session Basis Op) .commit =
+      (.idle, .submit buffered hold.kept) ∧
     step (.idle : Session Basis Op) .commit = (.idle, .done) := by
   exact ⟨rfl, rfl⟩
 
-theorem rollback_and_close_discard_the_buffer_without_submission (buffered : List Op) (failed : Bool) :
-    step (.active (.writing buffered) failed : Session Basis Op) .rollback = (.idle, .done) ∧
-    step (.active (.writing buffered) failed : Session Basis Op) .close = (.closed, .done) := by
+theorem rollback_and_close_discard_the_buffer_without_submission (buffered : List Op) (hold : Hold Basis)
+    (failed : Bool) :
+    step (.active (.writing buffered hold) failed : Session Basis Op) .rollback = (.idle, .done) ∧
+    step (.active (.writing buffered hold) failed : Session Basis Op) .close = (.closed, .done) := by
   exact ⟨rfl, rfl⟩
 
-theorem failed_transactions_reject_queries_dml_and_commit (phase : Phase Basis Op) (fresh : Basis) (op : Op) :
+theorem failed_transactions_reject_queries_dml_and_commit (phase : Phase Basis Op) (fresh : Basis) (op : Op)
+    (confirmed : Bool) :
     step (.active phase true) (.query fresh) = (.active phase true, .refused) ∧
-    step (.active phase true) (.dml op) = (.active phase true, .refused) ∧
+    step (.active phase true) (.dml op fresh confirmed) = (.active phase true, .refused) ∧
+    step (.active phase true) (.returning op fresh) = (.active phase true, .refused) ∧
     step (.active phase true) .commit = (.active phase true, .refused) := by
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem a_closed_session_remains_closed (commands : List (Command Basis Op)) :
     run .closed commands = .closed := by
@@ -125,14 +199,125 @@ theorem a_closed_session_remains_closed (commands : List (Command Basis Op)) :
   | cons command rest ih =>
     cases command <;> exact ih
 
+/-! What production decides from: how far the transaction has fixed its basis
+(`session/src/txn/basis.rs`, link area `transaction_basis`). -/
+
+inductive Stands where
+  | idle
+  | undeclared
+  | declared
+  | pinned
+  | unopened
+  | staged (confirmed : Bool)
+  | failed
+
+inductive ReadAt where
+  | refused
+  | kept
+  | fixed
+  | once
+  | staged
+
+inductive Confirm where
+  | openFresh
+  | reopen
+  | goesOn
+
+inductive Stage where
+  | begins
+  | continues
+  | readOnly
+
+def standing : Phase Basis Op → Bool → Stands
+  | _, true => .failed
+  | .pending false, false => .undeclared
+  | .pending true, false => .declared
+  | .reading _, false => .pinned
+  | .writing _ .unopened, false => .unopened
+  | .writing _ (.optimistic _), false => .staged false
+  | .writing _ (.confirmed _ _), false => .staged true
+
+/-- Where a read answers from. Outside a transaction only a session without auto-commit keeps the basis. -/
+def readsAt : Stands → Bool → ReadAt
+  | .failed, _ => .refused
+  | .pinned, _ => .kept
+  | .unopened, _ => .staged
+  | .staged _, _ => .staged
+  | .undeclared, _ => .fixed
+  | .declared, _ => .fixed
+  | .idle, autoCommit => if autoCommit then .once else .fixed
+
+/-- What a writing transaction does before a client sees a row of it. -/
+def confirms : Stands → Confirm
+  | .unopened => .openFresh
+  | .staged false => .reopen
+  | .staged true => .goesOn
+  | .idle => .goesOn
+  | .undeclared => .goesOn
+  | .declared => .goesOn
+  | .pinned => .goesOn
+  | .failed => .goesOn
+
+/-- Whether a transaction takes a write. -/
+def stages : Stands → Stage
+  | .idle => .begins
+  | .undeclared => .begins
+  | .unopened => .continues
+  | .staged _ => .continues
+  | .declared => .readOnly
+  | .pinned => .readOnly
+  | .failed => .readOnly
+
+/-- The basis that a phase holds, or `fresh` where it holds none. -/
+def held : Phase Basis Op → Basis → Basis
+  | .pending _, fresh => fresh
+  | .reading basis, _ => basis
+  | .writing _ .unopened, fresh => fresh
+  | .writing _ (.optimistic basis), _ => basis
+  | .writing _ (.confirmed basis _), _ => basis
+
+/-- The answer to a query, by the decisions of production. -/
+def answered (phase : Phase Basis Op) (failed autoCommit : Bool) (fresh : Basis) : Outcome Basis Op :=
+  match readsAt (standing phase failed) autoCommit with
+  | .refused => .refused
+  | .kept => .read (held phase fresh)
+  | .fixed => .read fresh
+  | .once => .read fresh
+  | .staged =>
+    match confirms (standing phase failed) with
+    | .openFresh => .read fresh
+    | .reopen => .read fresh
+    | .goesOn => .read (held phase fresh)
+
+theorem a_query_is_answered_as_production_decides (phase : Phase Basis Op) (failed autoCommit : Bool) (fresh : Basis) :
+    (step (.active phase failed) (.query fresh)).2 = answered phase failed autoCommit fresh := by
+  rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> rfl
+
+/-- The answer to a write, by the decision of production. -/
+def written (phase : Phase Basis Op) (failed : Bool) : Outcome Basis Op :=
+  match stages (standing phase failed) with
+  | .begins => .done
+  | .continues => .done
+  | .readOnly => .refused
+
+theorem a_write_is_taken_as_production_decides (phase : Phase Basis Op) (failed : Bool) (op : Op) (basis : Basis)
+    (confirmed : Bool) :
+    (step (.active phase failed) (.dml op basis confirmed)).2 = written phase failed := by
+  rcases phase with ⟨_ | _⟩ | _ | ⟨_, _ | _ | _⟩ <;> cases failed <;> rfl
+
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction
 #print axioms a_later_query_observes_the_pinned_basis
 #print axioms pin_persists_through_every_nonterminal_sequence
+#print axioms a_query_in_a_writing_transaction_keeps_its_writes
+#print axioms a_shown_basis_persists_through_every_nonterminal_sequence
+#print axioms the_commit_keeps_the_basis_that_was_shown
 #print axioms admitted_dml_preserves_complete_operation_order
 #print axioms writing_commit_submits_the_buffer_once
 #print axioms rollback_and_close_discard_the_buffer_without_submission
 #print axioms failed_transactions_reject_queries_dml_and_commit
 #print axioms a_closed_session_remains_closed
+#print axioms a_query_is_answered_as_production_decides
+#print axioms a_write_is_taken_as_production_decides
 
 end RTDB.Query.ExplicitSession

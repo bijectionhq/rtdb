@@ -13,7 +13,7 @@
       "order": 119,
       "name": "lean-explicit-session-baseline",
       "expect": {
-        "axiom_reports": 9
+        "axiom_reports": 14
       }
     },
     {
@@ -22,7 +22,7 @@
       "expect": {
         "failed_theorems": [
           "a_later_query_observes_the_pinned_basis",
-          "a_later_query_observes_the_pinned_basis"
+          "a_query_is_answered_as_production_decides"
         ]
       },
       "mutations": [
@@ -38,14 +38,15 @@
       "name": "lean-explicit-session-allow-dml-in-pending-read-only",
       "expect": {
         "failed_theorems": [
-          "first_dml_resolves_only_an_unspecified_pending_transaction"
+          "first_dml_resolves_only_an_unspecified_pending_transaction",
+          "a_write_is_taken_as_production_decides"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
-          "find": "| .active (.pending false) false, .dml op",
-          "replace": "| .active (.pending _) false, .dml op"
+          "find": "| .active (.pending false) false, .dml op basis",
+          "replace": "| .active (.pending _) false, .dml op basis"
         }
       ]
     },
@@ -61,7 +62,7 @@
         {
           "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "  | _, .rollback => (.idle, .done)",
-          "replace": "  | .active (.writing buffered) _, .rollback => (.idle, .submit buffered)\n  | _, .rollback => (.idle, .done)"
+          "replace": "  | .active (.writing buffered hold) _, .rollback => (.idle, .submit buffered hold.kept)\n  | _, .rollback => (.idle, .done)"
         }
       ]
     },
@@ -76,8 +77,8 @@
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
-          "find": "(.writing (buffered ++ [op]))",
-          "replace": "(.writing (op :: buffered))"
+          "find": "(.writing (buffered ++ [op]) (hold.opened basis confirmed))",
+          "replace": "(.writing (op :: buffered) (hold.opened basis confirmed))"
         }
       ]
     },
@@ -86,11 +87,6 @@
       "name": "lean-explicit-session-clear-closed-state",
       "expect": {
         "failed_theorems": [
-          "a_closed_session_remains_closed",
-          "a_closed_session_remains_closed",
-          "a_closed_session_remains_closed",
-          "a_closed_session_remains_closed",
-          "a_closed_session_remains_closed",
           "a_closed_session_remains_closed"
         ]
       },
@@ -99,6 +95,52 @@
           "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "| .closed, _ => (.closed, .refused)",
           "replace": "| .closed, _ => (.idle, .refused)"
+        }
+      ]
+    },
+    {
+      "name": "lean-explicit-session-read-an-unconfirmed-basis",
+      "expect": {
+        "failed_theorems": [
+          "a_query_in_a_writing_transaction_keeps_its_writes",
+          "a_query_is_answered_as_production_decides"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
+          "find": "  | .optimistic _, fresh => fresh\n",
+          "replace": "  | .optimistic held, _ => held\n"
+        }
+      ]
+    },
+    {
+      "name": "lean-explicit-session-move-a-shown-basis",
+      "expect": {
+        "failed_theorems": [
+          "a_shown_basis_persists_through_every_nonterminal_sequence"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
+          "find": "  | .confirmed held shown, _, _ => .confirmed held shown\n",
+          "replace": "  | .confirmed _ _, basis, _ => .confirmed basis false\n"
+        }
+      ]
+    },
+    {
+      "name": "lean-explicit-session-forget-a-shown-basis-at-commit",
+      "expect": {
+        "failed_theorems": [
+          "the_commit_keeps_the_basis_that_was_shown"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
+          "find": "  | .confirmed held true => some held\n  | .confirmed _ false => none\n",
+          "replace": "  | .confirmed _ _ => none\n"
         }
       ]
     }

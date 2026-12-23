@@ -1,7 +1,8 @@
 //! The basis that each statement of a session's transaction reads at, and the basis that its commit is judged at.
 //!
 //! Once a client saw rows inside a transaction, every later read answers at the basis of those rows and the commit is
-//! judged at that basis. `verification/verus/transaction_basis` mounts this file.
+//! judged at that basis. `verification/verus/transaction_basis` mounts this file, and the link area of
+//! the same name binds its decisions to Lean `RTDB.Query.ExplicitSession`.
 
 #![allow(unexpected_cfgs)]
 
@@ -11,6 +12,7 @@ use vstd::prelude::*;
 /// How far a session's transaction has fixed its basis.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum Stands {
     Idle,
     /// Open, and its first statement fixes its access.
@@ -29,6 +31,7 @@ pub(crate) enum Stands {
 /// Where a read answers from.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum ReadAt {
     Refused,
     /// The basis that the transaction keeps.
@@ -44,6 +47,7 @@ pub(crate) enum ReadAt {
 /// What a write transaction does before a client sees a row of it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum Confirm {
     /// Opens at a confirmed basis.
     Open,
@@ -56,6 +60,7 @@ pub(crate) enum Confirm {
 /// Whether a transaction takes a write.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: transaction_basis
 pub(crate) enum Stage {
     /// The write makes it a read-write transaction.
     Begins,
@@ -114,6 +119,7 @@ pub(crate) enum JudgedAt {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.readsAt
 pub(crate) open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {
     match stands {
         Stands::Failed => ReadAt::Refused,
@@ -124,6 +130,7 @@ pub(crate) open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.confirms
 pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
     match stands {
         Stands::Unopened => Confirm::Open,
@@ -132,6 +139,7 @@ pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.stages
 pub(crate) open spec fn stages(stands: Stands) -> Stage {
     match stands {
         Stands::Idle | Stands::Undeclared => Stage::Begins,
