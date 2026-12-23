@@ -510,17 +510,13 @@ fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> R
         let delete = pending.next_if(|write| matches!(write,
             adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
                 if table == &first.table && key == &first.key && units.is_empty())).is_some();
-        let Some(adapter::Write::EndExpiries { expiries, .. }) = pending.next_if(|write| matches!(write,
+        let ended = pending.next_if(|write| matches!(write,
             adapter::Write::EndExpiries { table, key, .. } if table == &first.table && key == &first.key))
-        else {
-            if delete { return Err(invalid_record()); }
-            continue;
-        };
-        if expiries.is_empty() || (delete && expiries.len() != group.len())
-            || expiries.iter().any(|expiry| group.binary_search_by_key(expiry, |entry| entry.expires).is_err())
-        {
-            return Err(invalid_record());
-        }
+            .and_then(|write| match write { adapter::Write::EndExpiries { expiries, .. } => Some(expiries), _ => None });
+        let nominated = ended.is_none_or(|expiries| {
+            expiries.iter().all(|expiry| group.binary_search_by_key(expiry, |entry| entry.expires).is_ok())
+        });
+        if !page_step::sweeps(delete, ended.map(BTreeSet::len), nominated, group.len()) { return Err(invalid_record()); }
     }
     if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. })) { return Err(invalid_record()); }
     Ok(())
@@ -528,11 +524,12 @@ fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> R
 
 /// A reclamation deletes only rows its page nominated, in the page's order. The page kept the others.
 fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -> Result<()> {
-    let mut nominated = rows.iter();
-    let exact = writes.iter().all(|write| matches!(write,
-        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
-            if units.is_empty() && nominated.any(|row| row.table == *table && row.key == *key)));
-    if exact { Ok(()) } else { Err(invalid_record()) }
+    let deletes = |row: usize, write: usize| match (rows.get(row), writes.get(write)) {
+        (Some(row), Some(adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units })) =>
+            units.is_empty() && row.table == *table && row.key == *key,
+        _ => false,
+    };
+    if page_step::names_in_order(rows.len(), writes.len(), deletes) { Ok(()) } else { Err(invalid_record()) }
 }
 
 /// A seeding page advances its own seed to where it read and otherwise moves only the ledger.

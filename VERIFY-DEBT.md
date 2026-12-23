@@ -5057,3 +5057,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The link area then derives the premises `law` and `pages` of `CatalogHistory.Catalogued.merge` from the specs of the merge law (`a_merge_stands_for_its_inputs`, `a_dated_page_bounds_its_rows`), and the three Lean lemmas that did it by reading are gone.
   Read: `cells_tell_ahead`, the visiting order, and that the outputs hold what was kept.
   Nothing was compiled or proved. Owed: Verus `compaction_step` and `primary_walk` with their controls, link `compaction_step` with its two new controls and `served_page`, Lean `RTDB.Read.CatalogHistory`, a build of `rtdb-maintenance` and `rtdb-fold-persisted`, and the rendered index tables.
+- `transact/adapter_resolve/page_step.rs` holds the two rules of a nominated page: which deletes a reclamation may make, and what a sweep may do to one row. `check_bound_reclaim` and `check_sweep` call them.
+  The Verus area `page_step` states that the reclamation walk is sound and complete, and that a deleted row ends every posting.
+  Nothing was compiled, proved or run. Owed: the Verus area `page_step` with its four controls, whose failure categories are guesses, `cargo test --locked -p rtdb-tx page_step` and `-p rtdb-tx sweep`, and the census.

@@ -1,0 +1,85 @@
+{
+  "summary": "What a page's writes may do to the rows it nominates: a reclamation's deletes name rows of the page in its order and none twice, and are refused only where no such placing exists; a sweep ends only postings that the page names, and a row's delete ends every one.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_step::names_in_order": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+    "proof::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+    "proof::laws::a_deleted_row_ends_every_posting": "verification/verus/page_step/laws.rs",
+    "proof::laws::a_bare_delete_is_refused": "verification/verus/page_step/laws.rs"
+  },
+  "controls": {
+    "a_row_is_named_twice": {
+      "defect": "Two deletes name one row of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "        next += 1;\n        write += 1;",
+          "replace": "        write += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "function": "names_in_order",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unnamed_row_is_deleted": {
+      "defect": "A delete of a row that the page does not name is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "function": "names_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deleted_row_keeps_a_posting": {
+      "defect": "A deleted row leaves an expiry posting.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "(!deleted || ended == held)",
+          "replace": "(!deleted || ended <= held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "function": "sweeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bare_delete_passes": {
+      "defect": "A row is deleted and no posting of it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "find": "        None => !deleted,\n        Some(ended) => ended > 0 && nominated && (!deleted",
+          "replace": "        None => true,\n        Some(ended) => ended > 0 && nominated && (!deleted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+          "function": "sweeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
