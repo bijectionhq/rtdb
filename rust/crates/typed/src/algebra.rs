@@ -848,21 +848,21 @@ pub fn compose_union_all(
     pending_erasure: bool,
     logical_limit: Option<u64>,
 ) -> Result<Properties, CompositionRefusal> {
-    if branches.len() < 2 {
+    let (Some((first, others)), 2..) = (branches.split_first(), branches.len()) else {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
-    }
+    };
     let req = Requirements {
         multiplicity: MultiplicityNeed::UnweightedOnly,
         requires_clear_fields: true,
         ..Requirements::default()
     };
-    branches[0].satisfies(req)?;
-    let mut valid_time = branches[0].valid_time;
-    let mut disclosure = branches[0].disclosure;
-    let mut dependency = branches[0].dependency;
-    let mut approximation = branches[0].approximation;
-    let mut bounds = branches[0].bounds;
-    for branch in &branches[1..] {
+    first.satisfies(req)?;
+    let mut valid_time = first.valid_time;
+    let mut disclosure = first.disclosure;
+    let mut dependency = first.dependency;
+    let mut approximation = first.approximation;
+    let mut bounds = first.bounds;
+    for branch in others {
         branch.satisfies(req)?;
         valid_time = match (valid_time, branch.valid_time) {
             (ValidTime::MovingPresent, _) | (_, ValidTime::MovingPresent) => ValidTime::MovingPresent,

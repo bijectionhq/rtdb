@@ -315,7 +315,7 @@
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "typed declarations exclude the engine prefix and share the stored attachment name": "fn declared_identifier\\(name: &str\\) -> bool \\{[\\s\\S]*?&& bytes\\[0\\]\\.is_ascii_lowercase\\(\\)[\\s\\S]*?pub use rtdb_value::unit_digest::UNITS;[\\s\\S]*?self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_identifier\\(&column\\.name\\)\\)"
+        "typed declarations exclude the engine prefix and share the stored attachment name": "fn declared_identifier\\(name: &str\\) -> bool \\{[\\s\\S]*?bytes\\.first\\(\\)\\.is_some_and\\(u8::is_ascii_lowercase\\)[\\s\\S]*?pub use rtdb_value::unit_digest::UNITS;[\\s\\S]*?self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_identifier\\(&column\\.name\\)\\)"
       }
     },
     {

@@ -699,12 +699,13 @@ impl FromIterator<ValidTime> for ScannedVersions {
 impl ScannedVersions {
     pub fn meets(valid: ValidTime, from: i64, to: i64) -> bool { window_step::within(span(valid), from, to) }
     /// The valid time of the version at `position`, as `(start, end)`.
+    #[allow(clippy::indexing_slicing, reason = "A position comes from `meeting` over these same versions.")]
     pub fn span(&self, position: usize) -> (i64, i64) { self.0[position] }
 }
 
 impl ValidTimeIndex for ScannedVersions {
     fn valid(&self, position: usize) -> ValidTime {
-        let (from, to) = self.0[position];
+        let (from, to) = self.span(position);
         ValidTime { from, to: (to != i64::MAX).then_some(to) }
     }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {

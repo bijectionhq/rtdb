@@ -156,8 +156,10 @@ pub(super) fn contains(page: &Page<'_>, column: &Column, value: &Value, want: bo
     // List offsets reference the original child even for a sliced page.
     let offsets = lists.value_offsets();
     // The unit list and its members are never null, so an absent list holds no unit.
-    Ok(BooleanBuffer::collect_bool(page.batch.num_rows(), |at| {
+    #[allow(clippy::indexing_slicing, reason = "`collect_bool` stays below the row count, and an Arrow list has one offset more than it has rows.")]
+    let known = BooleanBuffer::collect_bool(page.batch.num_rows(), |at| {
         want == (lists.is_valid(at) && (offsets[at] as usize..offsets[at + 1] as usize)
             .any(|i| units.is_valid(i) && units.value(i) == unit.as_slice()))
-    }))
+    });
+    Ok(known)
 }

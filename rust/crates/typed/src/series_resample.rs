@@ -61,7 +61,7 @@ impl Instants {
         if instants.len() > MAX_RESAMPLE_INSTANTS {
             return Err(too_many());
         }
-        if instants.is_empty() || instants.windows(2).any(|pair| pair[0] >= pair[1]) {
+        if instants.is_empty() || !instants.is_sorted_by(|earlier, later| earlier < later) {
             return Err(incorrect("A resampling names at least one instant, strictly ascending"));
         }
         if instants.last() == Some(&i64::MAX) {
@@ -154,7 +154,9 @@ impl<'a> Resampler<'a> {
             return Err(incorrect("A resampling's gap is positive"));
         }
         let pending = instants.as_slice();
-        let (first, last) = (pending[0], pending[pending.len() - 1]);
+        let (Some(&first), Some(&last)) = (pending.first(), pending.last()) else {
+            return Err(incorrect("A resampling names at least one instant, strictly ascending"));
+        };
         // Saturates at the ends of the axis, where no sample lies further.
         let from = match method {
             Method::Next => first,

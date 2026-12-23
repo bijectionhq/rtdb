@@ -55,11 +55,10 @@ impl Frame {
             return Err(incorrect("Every column of a series frame holds one number per sample"));
         }
         let length = match &spacing {
-            Spacing::Step(step) if *step > 0 => i128::from(*step) * (samples as i128 - 1),
-            Spacing::Offsets(offsets) if offsets.len() == samples && offsets[0] == 0
-                && offsets.windows(2).all(|pair| pair[0] < pair[1]) => i128::from(offsets[samples - 1]),
-            _ => return Err(incorrect("A series frame's samples ascend strictly from its start")),
-        };
+            Spacing::Step(step) => (*step > 0).then(|| i128::from(*step) * (samples as i128 - 1)),
+            Spacing::Offsets(offsets) => offsets.last().filter(|_| offsets.len() == samples && offsets.first() == Some(&0)
+                && offsets.is_sorted_by(|earlier, later| earlier < later)).map(|last| i128::from(*last)),
+        }.ok_or_else(|| incorrect("A series frame's samples ascend strictly from its start"))?;
         // `i64::MAX` is no instant: no half-open range of `i64` ends holds it.
         if i128::from(at) + length >= i128::from(i64::MAX) {
             return Err(incorrect("A series frame ends on the axis"));
@@ -104,6 +103,7 @@ impl Frame {
     }
 
     /// The instant of sample `index`, which `new` admitted on the axis.
+    #[allow(clippy::indexing_slicing, reason = "Callers pass an index below `samples`, and `new` admitted one offset for each sample.")]
     fn instant(&self, index: usize) -> i64 {
         self.at + match &self.spacing {
             Spacing::Step(step) => step * index as i64,
@@ -129,7 +129,7 @@ impl Sample<'_> {
 
     /// The number the sample holds in `field`: `None` when the frame has no such column or the number is NaN.
     pub fn number(&self, field: &str) -> Option<f64> {
-        self.frame.columns.get(field).map(|column| column[self.index]).filter(|number| !number.is_nan())
+        self.frame.columns.get(field).and_then(|column| column.get(self.index).copied()).filter(|number| !number.is_nan())
     }
 }
 

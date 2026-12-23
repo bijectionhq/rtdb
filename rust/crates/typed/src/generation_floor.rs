@@ -171,12 +171,12 @@ impl GenerationLease {
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let (header, entries) = bytes.split_at_checked(32)?;
+        let (header, entries) = bytes.split_first_chunk::<32>()?;
         let database = header[..16].try_into().ok()?;
         let position = u64::from_be_bytes(header[16..24].try_into().ok()?);
         let before = Timestamp(i64::from_be_bytes(header[24..].try_into().ok()?));
         let (rows, rest) = entries.as_chunks::<40>();
-        if !rest.is_empty() || rows.windows(2).any(|pair| pair[0][..32] >= pair[1][..32]) {
+        if !rest.is_empty() || !rows.is_sorted_by(|earlier, later| earlier[..32] < later[..32]) {
             return None;
         }
         let units = rows.iter().map(|row| {

@@ -99,8 +99,8 @@ impl<'r> ScoredText<'r> {
             element.update(hit.score.0.to_bits().to_be_bytes());
             let element: [u8; 32] = element.finalize().into();
             let mut carry = false;
-            for (limb, bytes) in sum.iter_mut().zip(element.rchunks_exact(8)) {
-                let (value, first) = limb.overflowing_add(u64::from_be_bytes(bytes.try_into().expect("an eight-byte limb")));
+            for (limb, bytes) in sum.iter_mut().zip(element.as_chunks::<8>().0.iter().rev()) {
+                let (value, first) = limb.overflowing_add(u64::from_be_bytes(*bytes));
                 let (value, second) = value.overflowing_add(u64::from(carry));
                 *limb = value;
                 carry = first || second;
@@ -114,6 +114,7 @@ impl<'r> ScoredText<'r> {
     }
 
     /// Keep the entire equal prefix for logical slice and hydrated origin comparison.
+    #[allow(clippy::indexing_slicing, reason = "`index` counts the hits, and `resumed` never passes it.")]
     pub fn rank(self, after: Option<&RankedPosition>) -> RankedText<'r> {
         let cursor = after.map(|p| rank_prefix(p.score, &p.id, &p.place));
         let Self { mut hits, statistics } = self;
@@ -152,6 +153,7 @@ impl<'r> RankedText<'r> {
         self.take_chunk(128, |hit| window.beyond_page(hit.score, &hit.id, &hit.place))
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`from <= end`, `ordered <= hits.len()` and `ordered + take <= hits.len()` hold, and the chunk is not empty.")]
     fn take_chunk(&mut self, count: usize, beyond: impl Fn(&Hit<'r>) -> bool) -> &[Hit<'r>] {
         let from = self.consumed;
         let end = from.saturating_add(count).min(self.hits.len());
@@ -330,7 +332,7 @@ impl<'a> TextRead<'a> {
                         successor(sliced_entry_key(&entry.key).ok_or_else(corrupt_posting)?)
                     } else {
                         self.add_expansion(&mut terms, &token);
-                        successor(&entry.key[..entry.key.len() - rest.len()])
+                        successor(crate::seek::consumed(&entry.key, rest).ok_or_else(corrupt_posting)?)
                     };
                     if range.0 >= range.1 { break; }
                 }
@@ -469,7 +471,8 @@ impl<'a> TextRead<'a> {
                             if mode.admits(label) { df += 1; }
                         }
                     }
-                    epochs::RareTerm::Published => unreachable!("checked for a posting dependency"),
+                    // The page summaries alone count such a term.
+                    epochs::RareTerm::Published => {}
                 }
             }
             frequencies.push(df);
@@ -495,9 +498,9 @@ impl<'a> TextRead<'a> {
             let (length, document_terms) = analyze_document(self.query.analyzer(), document);
             statistics.documents += 1;
             statistics.length += i128::from(length);
-            let terms = self.terms.iter().enumerate().filter_map(|(index, term)| {
+            let terms = self.terms.iter().zip(&mut statistics.frequencies).enumerate().filter_map(|(index, (term, documents))| {
                 let frequency = *document_terms.get(&term.name)?;
-                statistics.frequencies[index] += 1;
+                *documents += 1;
                 Some((index, frequency))
             }).collect();
             StagedDocument { row, length, terms, matched: self.matches_row(row, column) }
@@ -552,7 +555,7 @@ impl<'a> TextRead<'a> {
             if !matched || !self.covered.matches_row(row) { return None; }
             let mut score = 0.0;
             terms.retain(|&(index, frequency)| {
-                if !has_documents || !self.terms[index].scoring { return false; }
+                if !has_documents || !self.terms.get(index).is_some_and(|term| term.scoring) { return false; }
                 score += corpus.scorer.term_score(index, frequency, length);
                 true
             });

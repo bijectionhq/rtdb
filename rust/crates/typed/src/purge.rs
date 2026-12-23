@@ -162,7 +162,7 @@ mod settlement_members {
             return BTreeMap::deserialize(deserializer);
         }
         let entries = Vec::<(DatabaseId, MemberDischarge)>::deserialize(deserializer)?;
-        if entries.windows(2).any(|entries| entries[0].0 >= entries[1].0) {
+        if !entries.is_sorted_by(|earlier, later| earlier.0 < later.0) {
             return Err(D::Error::custom("purge settlement members must be unique and ordered by database ID"));
         }
         Ok(entries.into_iter().collect())
@@ -264,7 +264,7 @@ impl PurgeEvidence {
             || named.len() != self.surfaces.len() || !StoreSurface::BASE.iter().all(|surface| named.contains_key(surface))
             || self.surfaces.iter().any(|line| line.state == SurfaceState::Pending && line.settled.is_some())
             || self.lost_regions.iter().enumerate().any(|(at, lost)| lost.cell.is_empty() || lost.region.is_empty()
-                || self.lost_regions[..at].iter().any(|named| named.loss == lost.loss))
+                || self.lost_regions.iter().take(at).any(|named| named.loss == lost.loss))
         {
             return false;
         }
@@ -272,9 +272,12 @@ impl PurgeEvidence {
             return self.family_mask_digest.is_none() && self.retired.is_none() && !named.contains_key(&StoreSurface::Replica)
                 && self.surfaces.iter().all(|line| line.state != SurfaceState::Punctured);
         };
-        let objects = named[&StoreSurface::Objects];
-        let backups = named[&StoreSurface::Backups];
-        self.family_mask_digest.is_some() && settlement.members.contains_key(&self.databases[0])
+        let (Some(objects), Some(backups), Some(database)) =
+            (named.get(&StoreSurface::Objects), named.get(&StoreSurface::Backups), self.databases.first())
+        else {
+            return false;
+        };
+        self.family_mask_digest.is_some() && settlement.members.contains_key(database)
             && settlement.members.keys().all(|db| databases.contains(db))
             && (backups.state, backups.settled) == (objects.state, objects.settled)
             && backups.punctured == 0

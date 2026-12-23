@@ -564,7 +564,7 @@ fn recompute_fused<R: Clone + PartialEq>(
             };
             if leg.weight.0 > 0.0 {
                 let rank = u32::try_from(position + 1).map_err(|_| RefillReason::FusedRankShift)?;
-                ranks[leg_index] = Some(rank);
+                *ranks.get_mut(leg_index).ok_or(RefillReason::FusedRankShift)? = Some(rank);
             }
         }
     }

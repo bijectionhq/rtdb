@@ -570,7 +570,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         let accumulated = match *last {
             None => None,
             Some(index) => {
-                let Write::Put { row, .. } = &writes[index] else { return Err(Refusal::EvidenceUnavailable) };
+                let Some(Write::Put { row, .. }) = writes.get(index) else { return Err(Refusal::EvidenceUnavailable) };
                 Some(row)
             }
         };
@@ -703,7 +703,9 @@ pub fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, 
     digest.update(position.0.to_be_bytes());
     digest.update(ordinal.to_be_bytes());
     let bytes: Digest = digest.finalize().into();
-    uuid::Builder::from_custom_bytes(bytes[..16].try_into().expect("a SHA-256 digest has sixteen bytes")).into_uuid()
+    let mut event = [0; 16];
+    event.copy_from_slice(&bytes[..16]);
+    uuid::Builder::from_custom_bytes(event).into_uuid()
 }
 
 pub fn row_deadline_receipt(
@@ -1172,7 +1174,8 @@ fn judge_arm<V: Predecessor>(
             submit.selected_ops(Branch::Alternative).ok_or(Refusal::EvidenceUnavailable)?),
         Candidate::Sweep(writes) => (Branch::Primary, writes, &[][..]),
     };
-    let finish = |outcome: Option<BatchOutcome>| outcome.expect("A full arm produces a decision");
+    // Only a mandatory local pass or a scoped candidate stops without a decision.
+    let finish = |outcome: Option<BatchOutcome>| outcome.ok_or(Refusal::EvidenceUnavailable);
     let selected = if branch == Branch::Primary && let Some(scope) = submit.scoped_unique() {
         let mut tables = ops.iter().filter_map(|op| match op {
             Mutation::RequireUnique(condition) => Some(&condition.table),
@@ -1182,7 +1185,8 @@ fn judge_arm<V: Predecessor>(
             Materialization::MandatoryLocal(&tables));
         match local {
             Err(cause) => Err(cause),
-            Ok(Some(_)) => unreachable!("Mandatory uniqueness does not settle either arm"),
+            // Mandatory uniqueness settles neither arm.
+            Ok(Some(_)) => Err(Refusal::EvidenceUnavailable),
             Ok(None) if scope.held().is_none() => {
                 require_observed_arm(judged, judged.view.head(), submit, Branch::Primary)?;
                 Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition))
@@ -1193,8 +1197,8 @@ fn judge_arm<V: Predecessor>(
                     Materialization::ScopedCandidate(&tables))
                 {
                     Ok(None) => materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
-                        Materialization::ScopedPrimary).map(finish),
-                    outcome => outcome.map(finish),
+                        Materialization::ScopedPrimary).and_then(finish),
+                    outcome => outcome.and_then(finish),
                 }
             },
         }
@@ -1204,11 +1208,11 @@ fn judge_arm<V: Predecessor>(
             && ops.iter().any(|op| !op.binding_refs().is_empty());
         let conditions = defer_bindings.then(|| initial.clone());
         let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
-            Materialization::Ordinary).map(finish);
+            Materialization::Ordinary).and_then(finish);
         match (conditions, selected) {
             (Some(initial), Ok(BatchOutcome::Writes { branch: Branch::Primary, .. })) =>
                 materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
-                    Materialization::Ordinary).map(finish),
+                    Materialization::Ordinary).and_then(finish),
             (_, outcome) => outcome,
         }
     };
@@ -1931,7 +1935,7 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(ended);
     // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
-        writes: &writes[..arm_end], mutation_starts: &mutation_starts, condition, branch, position: identity.position,
+        writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, condition, branch, position: identity.position,
         seed: submit.bound_seed(),
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
@@ -2163,7 +2167,7 @@ fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]
     }
     let mut writes = Vec::new();
     for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
-        let ExpiryEntry { table, key, .. } = &group[0];
+        let [ExpiryEntry { table, key, .. }, ..] = group else { continue };
         if !view.definition(table)?.is_some_and(|defined| defined.def.expires) {
             continue;
         }

@@ -443,8 +443,9 @@ pub fn decode_blocks(bytes: &[u8]) -> Option<BTreeMap<u64, u64>> {
     let mut blocks = BTreeMap::new();
     let mut last = None;
     for entry in body.chunks_exact(16) {
-        let owner = u64::from_le_bytes(entry[..8].try_into().ok()?);
-        let granted = u64::from_le_bytes(entry[8..].try_into().ok()?);
+        let (owner, granted) = entry.split_first_chunk::<8>()?;
+        let owner = u64::from_le_bytes(*owner);
+        let granted = u64::from_le_bytes(granted.try_into().ok()?);
         if last.is_some_and(|last| last >= owner) || granted == 0 {
             return None;
         }

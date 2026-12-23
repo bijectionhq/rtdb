@@ -131,6 +131,7 @@ impl Keyset {
     }
 
     /// Compare a complete position with an authored bound at the bound's precision.
+    #[allow(clippy::indexing_slicing, reason = "The length is checked first, and `compare_values` reads only below it.")]
     pub fn precedes_position(&self, order: &[OrderKey], position: &Self) -> bool {
         let len = order.len() + 1 + usize::from(self.place(order).is_some()) + usize::from(self.valid_start(order).is_some());
         len == self.0.len() && len <= position.0.len()
@@ -167,6 +168,7 @@ impl Keyset {
     }
 
     /// Compares two positions under `order`, by their common prefix and then by length.
+    #[allow(clippy::indexing_slicing, reason = "`compare_values` reads only below the length it is given.")]
     pub fn compare(order: &[OrderKey], left: &Self, right: &Self) -> Ordering {
         Self::compare_values(order, left.0.len(), |index| &left.0[index], right)
     }
@@ -483,7 +485,7 @@ impl Filter {
 /// Checks an order: every key names an orderable column once.
 pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
     for (index, key) in order.iter().enumerate() {
-        if order[..index].iter().any(|prior| prior.column == key.column) {
+        if order.iter().take(index).any(|prior| prior.column == key.column) {
             return Err("An order names a column twice".to_owned());
         }
         if key.column == Column::Units || key.column.check(def)?.is_some_and(|ty| !ty.ordered()) {

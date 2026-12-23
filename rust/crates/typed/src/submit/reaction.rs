@@ -246,7 +246,16 @@ pub fn reaction_id(bytes: &[u8]) -> Option<Uuid> {
 
 /// The R63 row address reserved for a reaction wake.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "RowAddress")]
 pub struct ReactionAddress(RowAddress);
+
+impl TryFrom<RowAddress> for ReactionAddress {
+    type Error = &'static str;
+
+    fn try_from(row: RowAddress) -> std::result::Result<Self, &'static str> {
+        if Self::parts(&row.row_key).is_some() { Ok(Self(row)) } else { Err("A reaction address has a place and an interest") }
+    }
+}
 
 impl ReactionAddress {
     pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
@@ -262,6 +271,7 @@ impl ReactionAddress {
         key::start_of_layout(interest.as_bytes(), generation.0)
     }
 
+    #[allow(clippy::expect_used, reason = "`new` writes the key from a place and an interest, and `try_from` refuses any other key.")]
     pub fn lane(&self, generation: Version, start: u32) -> Self {
         let (place, interest) = Self::parts(&self.0.row_key).expect("a reaction address has a place and interest");
         let row_key = key::write(interest.as_bytes(), Some((generation.0, start)), place);
@@ -303,6 +313,7 @@ impl ReactionDebtSelection {
 
     pub fn ordinary(&self) -> &RowAddress { self.0.row() }
 
+    #[allow(clippy::expect_used, reason = "`ReactionAddress::new` made this key from a place and an interest.")]
     pub fn enrollment(&self) -> Uuid {
         ReactionAddress::parts(&self.ordinary().row_key).expect("a reaction address has an enrollment").1
     }
@@ -411,6 +422,7 @@ impl ReactionFiring {
         mut newest: impl FnMut(&Lane<C>) -> Result<Option<(u32, C)>> + 'a,
     ) -> impl Iterator<Item = Result<ReactionWake>> + 'a {
         layout.count.ranges().filter_map(move |range| {
+            #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
             let lane = progress.lane(layout, range.start()).expect("canonical lane");
             let (hash, receipt) = match newest(&lane) {
                 Ok(Some(posting)) => posting,

@@ -132,7 +132,7 @@ impl<'s> Reads<'s> {
     /// The read whose window contains `range`.
     pub(crate) fn at(&self, range: &KeyRange) -> Result<&IndexRead<'s>> {
         let after = self.windows.partition_point(|(window, _)| window.0 <= range.0);
-        after.checked_sub(1).map(|index| &self.windows[index])
+        after.checked_sub(1).and_then(|index| self.windows.get(index))
             .filter(|(window, _)| contains(window, range))
             .map(|(_, read)| read)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A sought range lies outside its held sections"))

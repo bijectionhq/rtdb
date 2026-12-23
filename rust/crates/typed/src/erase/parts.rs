@@ -76,6 +76,7 @@ pub fn leave<'a>(writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a m
         false
     });
     before.push(taken);
+    #[allow(clippy::indexing_slicing, reason = "A start is a position in `writes` or its end, and `before` has one entry for each.")]
     for start in starts { *start -= before[*start]; }
     (left.versions != 0).then_some(left)
 }

@@ -91,7 +91,7 @@ impl<'a, I: Iterator<Item = (&'a [u8], T)>, T> OrderedMerge<'a, I, T> {
     /// Takes the least head's entry and offers the step the next entry of the same range.
     fn advance(&mut self) -> Result<(&'a [u8], T)> {
         let &(_, _, range) = self.heads.first().ok_or_else(disordered)?;
-        let run = &mut self.runs[range];
+        let run = self.runs.get_mut(range).ok_or_else(disordered)?;
         let next = run.entries.next();
         let suffix = match next.as_ref() {
             Some(&(key, _)) => Some(suffix_of(key, run.suffix_start)?),

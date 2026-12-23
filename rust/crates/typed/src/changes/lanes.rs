@@ -29,6 +29,7 @@ impl LaneCount {
 
     fn width(self) -> u64 { DOMAIN_END / u64::from(self.get()) }
 
+    #[allow(clippy::expect_used, reason = "A count is a power of two through 256, so a lane is a nonempty part of the domain.")]
     pub fn covering(self, hash: u32) -> KeyHashRange {
         let start = u64::from(hash) / self.width() * self.width();
         KeyHashRange::new(start as u32, start + self.width()).expect("a lane covers part of the domain")
@@ -48,11 +49,9 @@ impl TryFrom<u32> for LaneCount {
     type Error = Anomaly;
 
     fn try_from(count: u32) -> Result<Self> {
-        if count.is_power_of_two() && count <= 256 {
-            Ok(Self(NonZeroU16::new(count as u16).expect("a power of two is nonzero")))
-        } else {
-            Err(invalid("A keyed reaction lane count must be a power of two from 1 through 256"))
-        }
+        u16::try_from(count).ok().and_then(NonZeroU16::new)
+            .filter(|count| count.is_power_of_two() && count.get() <= 256).map(Self)
+            .ok_or_else(|| invalid("A keyed reaction lane count must be a power of two from 1 through 256"))
     }
 }
 
@@ -108,6 +107,7 @@ impl<C: Copy + Ord> Lane<C> {
 
     pub fn range(&self) -> KeyHashRange { self.range }
 
+    #[allow(clippy::expect_used, reason = "A lane covers a nonempty range, so it has a window.")]
     pub fn retained_after(&self) -> C {
         self.windows().map(|(_, after)| after).min().expect("a lane covers a nonempty hash range")
     }
@@ -150,6 +150,7 @@ impl<C: Copy + Ord> LaneProgress<C> {
         Self { frontiers: vec![(LaneCount::ONE.covering(0), after)], revisions: None, retired: Vec::new() }
     }
 
+    #[allow(clippy::expect_used, reason = "The frontiers cover the whole domain in order: `new` and `advance` make them so, and `validates` admits stored ones.")]
     pub fn retained_after(&self) -> C {
         self.frontiers.iter().map(|(_, after)| *after).min().expect("progress covers the entire domain")
     }
@@ -161,9 +162,8 @@ impl<C: Copy + Ord> LaneProgress<C> {
             .and_then(|revisions| revisions.overrides.get(&start).copied())
             .unwrap_or(layout.generation);
         let first = self.frontiers.partition_point(|(window, _)| window.end() <= u64::from(start));
-        let frontiers = self.frontiers[first..].iter()
-            .take_while(|(window, _)| u64::from(window.start()) < range.end())
-            .map(|&(window, cursor)| (intersection(window, range).expect("the selected run intersects the lane"), cursor))
+        let frontiers = self.frontiers.iter().skip(first)
+            .map_while(|&(window, cursor)| intersection(window, range).map(|inside| (inside, cursor)))
             .collect();
         let retired = self.retired.iter().copied().filter(|&(_, hash)| range.contains(hash)).collect();
         Some(Lane {
@@ -202,13 +202,14 @@ impl<C: LaneCursor> LaneProgress<C> {
                 revisions.layout.count.range(start).is_some()
                     && at_revision > revisions.layout.generation && at_revision <= at
             })
-        }) && self.retired.windows(2).all(|pair| pair[0].0 < pair[1].0)
+        }) && self.retired.is_sorted_by(|earlier, later| earlier.0 < later.0)
             && self.retired.iter().all(|&(cursor, hash)| {
                 cursor.is_event() && cursor.version() <= at && cursor > self.frontier_at(hash)
             })
     }
 
     /// The frontier of the window that contains `hash`.
+    #[allow(clippy::expect_used, reason = "The frontiers cover the whole domain in order: `new` and `advance` make them so, and `validates` admits stored ones.")]
     fn frontier_at(&self, hash: u32) -> C {
         self.frontiers.iter().find(|(window, _)| window.contains(hash)).map(|&(_, after)| after)
             .expect("progress covers the entire domain")
@@ -244,6 +245,7 @@ impl<C: LaneCursor> LaneProgress<C> {
             }
             push_run(&mut frontiers, inside, after.max(through));
             if inside.end() < window.end() {
+                #[allow(clippy::expect_used, reason = "The branch holds only when the suffix is nonempty, and a lost suffix would leave a gap in the progress.")]
                 let right = KeyHashRange::new(inside.end() as u32, window.end()).expect("a suffix is nonempty");
                 push_run(&mut frontiers, right, after);
             }
@@ -285,6 +287,7 @@ fn intersection(a: KeyHashRange, b: KeyHashRange) -> Option<KeyHashRange> {
     KeyHashRange::new(a.start().max(b.start()), a.end().min(b.end()))
 }
 
+#[allow(clippy::expect_used, reason = "`advance` pushes the runs in domain order, so the joined run is nonempty.")]
 fn push_run<C: Copy + Ord>(frontiers: &mut Vec<(KeyHashRange, C)>, range: KeyHashRange, after: C) {
     if let Some((previous, cursor)) = frontiers.last_mut()
         && *cursor == after
@@ -399,6 +402,7 @@ impl<C: LaneCursor> LanePublication<C> {
         }
         let progress = prior.advance(layout, &lane, through, at)?;
         validate_cursor(&lane, through)?;
+        #[allow(clippy::expect_used, reason = "The guard was checked against a lane of the same layout above.")]
         let lane = progress.lane(layout, guard.start).expect("an advance keeps the lane");
         let mut successor = Slots::default();
         if let Some((hash, newest)) = newest_unconsumed(&lane)? {

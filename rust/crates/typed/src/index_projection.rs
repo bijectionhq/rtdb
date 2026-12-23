@@ -30,7 +30,7 @@ fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: imp
     }).collect();
     (!values.is_empty()).then(|| {
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.index.v1/typed-backfills\0");
-        bincode::serialize_into(&mut writer, &values).expect("a typed backfill has a fixed serialization");
+        writer.value(&values);
         writer.finalize()
     })
 }
@@ -255,6 +255,7 @@ impl<'a> CoveredFilter<'a> {
             payload = rest;
         }
         if !payload.is_empty() { return None; }
+        #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`new` keeps only the terms that read the id and these fields, and each field has a value above.")]
         let read = |column: &Column| match column {
             Column::Id => Cow::Owned(Value::Id(id.to_vec())),
             Column::Field(name) => Cow::Borrowed(&values[name.as_str()]),

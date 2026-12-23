@@ -130,8 +130,8 @@ pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
 /// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
 pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
     let (place, rest) = split_ordered_place(key)?;
-    let instant = u64::from_be_bytes(rest.get(..8)?.try_into().ok()?) ^ (1 << 63);
-    Some((place, instant as i64, &rest[8..]))
+    let (instant, id) = rest.split_first_chunk::<8>()?;
+    Some((place, (u64::from_be_bytes(*instant) ^ (1 << 63)) as i64, id))
 }
 
 /// The typed table whose `expires` index has this storage name.
@@ -162,8 +162,8 @@ use reach::prefixed;
 /// The place, the batch position and the row id a `changes` entry names.
 pub fn split_changes_key(key: &[u8]) -> Option<(Vec<u8>, u64, &[u8])> {
     let (place, rest) = split_ordered_place(key)?;
-    let position = u64::from_be_bytes(rest.get(..8)?.try_into().ok()?);
-    Some((place, position, &rest[8..]))
+    let (position, id) = rest.split_first_chunk::<8>()?;
+    Some((place, u64::from_be_bytes(*position), id))
 }
 
 /// The storage key of the row a `changes` or `expires` entry at `key` names: its ordered place, then `skip` bytes, then
@@ -324,13 +324,16 @@ impl AggregateFields {
 
 impl AggregateIndex<'_> {
     pub fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
-        aggregate_prefix(entry, &self.columns[..self.summary_fields], self.summary_id)
+        aggregate_prefix(entry, self.columns.get(..self.summary_fields)?, self.summary_id)
     }
 
     pub(crate) fn fields(&self) -> AggregateFields {
-        AggregateFields { columns: self.columns[..self.summary_fields].to_vec(), id: self.summary_id }
+        AggregateFields { columns: self.columns.iter().take(self.summary_fields).cloned().collect(), id: self.summary_id }
     }
 }
+
+/// The bytes of `key` before `rest`, which a reader of `key` left.
+pub(crate) fn consumed<'a>(key: &'a [u8], rest: &[u8]) -> Option<&'a [u8]> { key.get(..key.len().checked_sub(rest.len())?) }
 
 fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
     let mut rest = skip_ordered_place(entry)?;
@@ -345,7 +348,7 @@ fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) 
         rest = end;
         Some(id)
     } else { None };
-    Some(AggregatePrefix { key: &entry[..entry.len() - rest.len()], fields, id })
+    Some(AggregatePrefix { key: consumed(entry, rest)?, fields, id })
 }
 
 impl AggregatePrefix<'_> {
@@ -354,6 +357,7 @@ impl AggregatePrefix<'_> {
         filter.matches_columns(&|column| match column {
             Column::Id => Cow::Owned(self.id.as_ref().map_or(Value::Null, |id| Value::Id(id.clone()))),
             Column::Field(name) => Cow::Borrowed(self.fields.get(name).unwrap_or(&Value::Null)),
+            #[allow(clippy::unreachable, reason = "`aggregate_index` admits a filter only when these fields and the id cover it.")]
             _ => unreachable!("a covered aggregate observes only indexed fields and id"),
         })
     }
@@ -420,7 +424,7 @@ pub fn aggregate_index<'a>(
         let (sets, next) = ordered_constraints_with(columns, filter, labels);
         let pinned = sets.len();
         // Every sought range must hold only admitted labels, including ranges visited by a sparse page.
-        if let Some((label, _)) = labels && !columns[..pinned].iter().any(|column| column == label) { return None; }
+        if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
         let bounded = !next.0.is_empty() || !next.1.is_empty();
         let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
         if let Shape::LiveMin { index, column } = &query.shape
@@ -431,16 +435,16 @@ pub fn aggregate_index<'a>(
         let summary_id = !predicate_in_ranges && filter.is_some_and(|filter| !filter.references_only(&|column| *column != Column::Id));
         let summary_fields = if summary_id { columns.len() } else {
             (0..=columns.len()).find(|&width| {
-                let fields = &columns[..width];
-                keys.iter().all(|key| fields.contains(key))
+                let within = |name: &String| columns.iter().take(width).any(|column| column == name);
+                keys.iter().all(within)
                     && measures.iter().all(|measure| match measure {
                         Measure::Count => true,
-                        Measure::Sum(name) | Measure::Min(name) | Measure::Max(name) => fields.contains(name),
+                        Measure::Sum(name) | Measure::Min(name) | Measure::Max(name) => within(name),
                     })
                     && (predicate_in_ranges || filter.is_none_or(|filter| {
-                        filter.references_only(&|column| matches!(column, Column::Field(name) if fields.contains(name)))
+                        filter.references_only(&|column| matches!(column, Column::Field(name) if within(name)))
                     }))
-            }).expect("the projection covers the aggregate")
+            })?
         };
         let plan = AggregateIndex {
             name, columns, window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
@@ -581,7 +585,7 @@ fn window_value(value: &Value) -> Option<Scalar<'_>> {
 fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
     filter.is_none_or(|filter| conjuncts(filter).all(|term| match term {
         Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
-        | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
+        | Filter::In { column: Column::Field(name), .. } => columns.iter().take(pinned).any(|column| column == name),
         Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
             columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty())
                 && window_value(value).is_some(),
@@ -616,6 +620,7 @@ pub struct OrderedRun<'a> {
 
 impl OrderedRun<'_> {
     /// The part of this run that precedes or ties the page's lookahead in the global order.
+    #[allow(clippy::indexing_slicing, reason = "`ranges` makes every run, and its lower end keeps the first `suffix_start` bytes: a cursor only extends them.")]
     pub fn through(&self, suffix: &[u8], place: &[u8], reverse: bool) -> Option<KeyRange> {
         let prefix = &self.range.0[..self.suffix_start];
         let (lo, hi) = page::through(self.range.clone(), prefix, self.place, reverse, (suffix, place));
@@ -675,12 +680,13 @@ impl OrderedPage {
 
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = OrderedRun<'a>> + 'a {
         self.window.prefixes.iter().filter_map(move |values| {
-            let mut prefix = ordered_tuple_key(place, &values[..self.omitted])?;
+            let mut prefix = ordered_tuple_key(place, values.iter().take(self.omitted))?;
             let suffix_start = prefix.len();
-            for value in &values[self.omitted..] {
+            for value in values.iter().skip(self.omitted) {
                 if !ordered_field(&value.field(), &mut prefix) { return None; }
             }
             let (lo, hi) = window::under(&prefix, &self.window.next);
+            #[allow(clippy::indexing_slicing, reason = "`suffix_start` is a length that `prefix` had, and it only grew.")]
             let (lo, hi) = match &self.cursor {
                 Some(after) => page::after(
                     (lo, hi), &prefix[..suffix_start], place, self.reverse, (after.suffix.as_slice(), after.place.as_deref()), after.within_row,
@@ -703,7 +709,10 @@ pub(crate) fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Op
 pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {
     let explicit_id = order.last().filter(|key| key.column == Column::Id);
     let reverse = explicit_id.is_some_and(|key| key.descending);
-    let order_fields = &order[..order.len() - usize::from(explicit_id.is_some())];
+    let order_fields = match order {
+        [fields @ .., last] if last.column == Column::Id => fields,
+        _ => order,
+    };
     if order_fields.iter().any(|key| key.descending != reverse) {
         return None;
     }
@@ -728,22 +737,24 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
     let filter = predicate.row_filter();
     let mut best: Option<OrderedPage> = None;
     for (name, columns) in ordered_indexes(def) {
-        let Some(leading) = columns.len().checked_sub(order_fields.len()) else { continue };
-        if !columns[leading..].iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
+        let split = columns.len().checked_sub(order_fields.len()).and_then(|leading| columns.split_at_checked(leading));
+        let Some((pinned, ordered)) = split else { continue };
+        let leading = pinned.len();
+        if !ordered.iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
             continue;
         }
         // Preserve the entire ordered suffix and all previous constraints. An extra
         // singleton prefix can eliminate residual misses without adding merge runs.
-        let previous = best.as_ref().map(|page| &page.columns[..page.omitted]);
+        let previous = best.as_ref().and_then(|page| page.columns.get(..page.omitted));
         if let Some(prefix) = previous
-            && (leading <= prefix.len() || !prefix.iter().all(|field| columns[..leading].contains(field)))
+            && (leading <= prefix.len() || !prefix.iter().all(|field| pinned.contains(field)))
         {
             continue;
         }
         let (sets, next) = ordered_constraints(columns, filter);
         if sets.len() < leading { continue; }
         if let Some(prefix) = previous
-            && columns[..leading].iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
+            && pinned.iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
         {
             continue;
         }

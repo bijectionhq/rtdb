@@ -80,10 +80,12 @@ pub fn stored_unit(rows: &[Row], time: i64, point: Option<BindingPoint>) -> Resu
 #[derive(Debug)]
 pub struct BindingRowError;
 
+#[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn table() -> TableName {
     TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
 }
 
+#[allow(clippy::expect_used, reason = "The name is a constant that the rules of table names admit.")]
 pub fn attachment_table() -> TableName {
     TableName::new("sys", "unit_lineage_attachments").expect("the lineage attachment table has a fixed name")
 }
@@ -194,8 +196,8 @@ pub struct SubjectRows {
 
 impl SubjectRows {
     pub fn merge(mut parts: Vec<Self>, limit: u32) -> Self {
-        if parts.len() == 1 {
-            return parts.pop().unwrap();
+        if parts.len() == 1 && let Some(only) = parts.pop() {
+            return only;
         }
         let mut page = Self::default();
         let mut more = false;

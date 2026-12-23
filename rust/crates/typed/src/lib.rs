@@ -74,13 +74,25 @@ impl Sha256Writer {
         let _ = self.write_all(bytes);
     }
 
+    /// Digests the bincode form of `value`, whose sequences all know their length.
+    #[allow(clippy::expect_used, reason = "The digest accepts every byte, and a digest without the value would name another subject.")]
+    pub(crate) fn value(&mut self, value: &impl serde::Serialize) {
+        bincode::serialize_into(self, value).expect("a digested value has a fixed serialization");
+    }
+
     #[inline]
-    pub(crate) fn finish_digest(mut self) -> sha2::Sha256 {
+    #[allow(clippy::indexing_slicing, reason = "`len` counts bytes that `write` copied into `buf`.")]
+    fn drain(&mut self) {
         use sha2::Digest as _;
         if self.len != 0 {
             self.digest.update(&self.buf[..self.len]);
             self.len = 0;
         }
+    }
+
+    #[inline]
+    pub(crate) fn finish_digest(mut self) -> sha2::Sha256 {
+        self.drain();
         self.digest
     }
 
@@ -96,31 +108,19 @@ impl std::io::Write for Sha256Writer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         use sha2::Digest as _;
         let avail = self.buf.len() - self.len;
-        if bytes.len() <= avail {
-            self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+        if bytes.len() > avail { self.drain(); }
+        if let Some(free) = self.buf.get_mut(self.len..self.len + bytes.len()) {
+            free.copy_from_slice(bytes);
             self.len += bytes.len();
         } else {
-            if self.len != 0 {
-                self.digest.update(&self.buf[..self.len]);
-                self.len = 0;
-            }
-            if bytes.len() >= self.buf.len() {
-                self.digest.update(bytes);
-            } else {
-                self.buf[..bytes.len()].copy_from_slice(bytes);
-                self.len = bytes.len();
-            }
+            self.digest.update(bytes);
         }
         Ok(bytes.len())
     }
 
     #[inline]
     fn flush(&mut self) -> std::io::Result<()> {
-        use sha2::Digest as _;
-        if self.len != 0 {
-            self.digest.update(&self.buf[..self.len]);
-            self.len = 0;
-        }
+        self.drain();
         Ok(())
     }
 }

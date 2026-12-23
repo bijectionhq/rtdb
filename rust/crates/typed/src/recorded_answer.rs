@@ -267,7 +267,7 @@ impl crate::read::ReadResult {
         for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
             let recorded = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
             if recorded.is_none() && let Some(queries) = query.fuse_queries() {
-                let inputs = &self.fuse_inputs[&index];
+                let inputs = self.fuse_inputs.get(&index).ok_or_else(AnswerReadToken::invalid)?;
                 let mut components = Vec::with_capacity(inputs.len());
                 for (component, input) in queries.zip(inputs) {
                     let record = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
@@ -403,7 +403,7 @@ impl RecordedAnswer {
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
         if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
-            let defined = &definitions[&predicate.table];
+            let defined = definitions.get(&predicate.table).ok_or_else(AnswerReadToken::invalid)?;
             let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
                 if let Shape::LiveMin { column, .. } = &self.query.shape {
@@ -557,9 +557,9 @@ impl RecordedAnswer {
     ) -> impl Iterator<Item = &'a Row> + use<'a, 'scope> {
         let predicate = &self.query.predicate;
         let staged = match &self.query.shape {
-            Shape::Fuse { components, .. } => &components[0].staged,
-            _ => &self.query.staged,
-        };
+            Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),
+            _ => None,
+        }.unwrap_or(&self.query.staged);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {
                 Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
@@ -607,7 +607,7 @@ impl RecordedAnswer {
     fn replay_ordered_rows<'a>(
         &self, def: &TableDef, plan: &OrderedPage, rows: impl Iterator<Item = &'a Row>,
     ) -> Result<Digest> {
-        let Shape::Rows { project, order, limit, after } = &self.query.shape else { unreachable!() };
+        let Shape::Rows { project, order, limit, after } = &self.query.shape else { return Err(AnswerReadToken::invalid()) };
         let mut candidates: Vec<_> = rows.filter(|row| self.query.predicate.valid.admits(&row.valid))
             .filter_map(|row| plan.candidate_suffix(row).map(|suffix| (suffix, row))).collect();
         // The held rows arrive in no index order, so replay sorts them by the merge's comparator.
@@ -619,7 +619,7 @@ impl RecordedAnswer {
         for (examined, group) in candidates.chunk_by_mut(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
             // The group in hand is the candidate still pending when serving stops here.
             if page::stops_short(examined, SECTION_PAGE_WORK, 1) {
-                let (suffix, place) = previous.expect("a section page examines at least one candidate");
+                let (suffix, place) = previous.ok_or_else(AnswerReadToken::invalid)?;
                 let position = SectionPosition::Rows { suffix, place };
                 let rows = page.iter().map(ProjectedRow::new).collect();
                 return value_digest(&AnswerValue::SectionRows { rows, position: &position });
@@ -635,7 +635,7 @@ impl RecordedAnswer {
                     page.push(project.apply(Row::clone(row)));
                 }
             }
-            previous = Some((group[0].0.clone(), group[0].1.place.clone()));
+            previous = group.first().map(|(suffix, row)| (suffix.clone(), row.place.clone()));
         }
         let rows = page.iter().map(ProjectedRow::new).collect();
         value_digest(&AnswerValue::Rows { rows, resume: &None })

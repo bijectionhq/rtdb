@@ -124,7 +124,7 @@ fn invalid() -> Anomaly {
 impl Timeline {
     pub fn new(spans: Vec<ValidTime>) -> Result<Self> {
         if spans.iter().any(|span| span.to.is_some_and(|end| end <= span.from))
-            || spans.windows(2).any(|pair| pair[0].to.is_none_or(|end| end > pair[1].from))
+            || !spans.is_sorted_by(|earlier, later| earlier.to.is_some_and(|end| end <= later.from))
         {
             return Err(invalid());
         }
@@ -142,7 +142,7 @@ impl Timeline {
 
     /// A predecessor that has ended cannot fill a withdrawal.
     pub fn as_of(&self, at: i64) -> Option<usize> {
-        self.predecessor(at).filter(|&index| self.spans[index].contains(at))
+        self.predecessor(at).filter(|&index| self.spans.get(index).is_some_and(|span| span.contains(at)))
     }
 
     /// The slice in force at `at` (if any) and the earliest valid-time boundary
@@ -150,9 +150,10 @@ impl Timeline {
     pub fn present_witness(&self, at: i64) -> PresentWitness {
         let pos = self.spans.partition_point(|span| span.from <= at);
         if let Some(prev) = pos.checked_sub(1)
-            && self.spans[prev].contains(at)
+            && let Some(span) = self.spans.get(prev)
+            && span.contains(at)
         {
-            return PresentWitness { active: Some(prev), next_edge: self.spans[prev].to };
+            return PresentWitness { active: Some(prev), next_edge: span.to };
         }
         PresentWitness { active: None, next_edge: self.spans.get(pos).map(|span| span.from) }
     }
@@ -211,14 +212,13 @@ impl Timeline {
 
         let mut r = 0usize;
         for (l, left_span) in self.spans.iter().enumerate() {
-            while r < right.spans.len() && right.spans[r].to.is_some_and(|end| end <= left_span.from) {
+            while right.spans.get(r).and_then(|span| span.to).is_some_and(|end| end <= left_span.from) {
                 r += 1;
             }
             let mut cursor = left_span.from;
             let mut covered_to_open_end = false;
             let mut j = r;
-            while j < right.spans.len() {
-                let right_span = right.spans[j];
+            while let Some(&right_span) = right.spans.get(j) {
                 if left_span.to.is_some_and(|end| right_span.from >= end) {
                     break;
                 }

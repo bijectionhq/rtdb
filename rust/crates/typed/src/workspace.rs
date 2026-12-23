@@ -338,7 +338,9 @@ impl Hold {
     pub fn absorb(&mut self, mut other: Self) {
         assert!(Arc::ptr_eq(&self.node, &other.node), "Hold::absorb requires holds from the same Account");
         let moved = std::mem::take(&mut other.bytes);
-        self.bytes = self.bytes.checked_add(moved).expect("Combined holds fit their Account");
+        #[allow(clippy::expect_used, reason = "One account holds both, and its total fits a u64.")]
+        let combined = self.bytes.checked_add(moved).expect("Combined holds fit their Account");
+        self.bytes = combined;
     }
 
     /// Checked merge of `other` (from the same [`Account`]) into `self` without releasing or re-charging. Bijection's

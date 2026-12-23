@@ -38,7 +38,7 @@ pub use cursor::{PAGE_OCCURRENCES, Position, admits_page};
 /// The most frame bytes one page carries. The transport's framing and [`Page::next`] are outside it.
 pub const PAGE_BYTES: usize = 1 << 20;
 /// Live storage keys one window of the redemption walk visits.
-const WALK_KEYS: NonZeroUsize = match NonZeroUsize::new(PAGE_OCCURRENCES + 1) { Some(keys) => keys, None => unreachable!() };
+const WALK_KEYS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(PAGE_OCCURRENCES);
 
 /// The existing authenticated held-answer pair, with a metadata projection and the position after which to resume.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,7 +144,7 @@ pub fn rebind_cursor<S: SectionSource>(
     let section = crate::index_projection::section_key(&def.def, plan.name, source.generation(&table))
         .ok_or_else(AnswerReadToken::invalid)?;
     let context = SectionCursor::context(query, &section, scope.read_fingerprint(), erasures, incarnation);
-    query.section_after.as_mut().expect("authenticated section cursor").context = context;
+    if let Some(cursor) = &mut query.section_after { cursor.context = context; }
     Ok(())
 }
 

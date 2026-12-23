@@ -43,14 +43,19 @@ impl LayoutWitness {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != LayoutToken::MAX_BYTES { return Err(LayoutToken::invalid()); }
-        let at = |offset| u64::from_be_bytes(bytes[offset..offset + 8].try_into().expect("fixed layout witness width"));
-        let incarnation = at(0);
-        let observed = Version(at(8));
-        let principal = bytes[16..48].try_into().expect("fixed layout witness principal");
-        let id = Uuid::from_bytes(bytes[48..64].try_into().expect("fixed layout witness ID"));
-        let generation = Version(at(64));
-        let count = u32::from_be_bytes(bytes[72..76].try_into().expect("fixed layout witness count"));
+        let fields = || {
+            let (incarnation, rest) = bytes.split_first_chunk::<8>()?;
+            let (observed, rest) = rest.split_first_chunk::<8>()?;
+            let (principal, rest) = rest.split_first_chunk::<32>()?;
+            let (id, rest) = rest.split_first_chunk::<16>()?;
+            let (generation, count) = rest.split_first_chunk::<8>()?;
+            Some((incarnation, observed, *principal, Uuid::from_bytes(*id), generation, <[u8; 4]>::try_from(count).ok()?))
+        };
+        let (incarnation, observed, principal, id, generation, count) = fields().ok_or_else(LayoutToken::invalid)?;
+        let incarnation = u64::from_be_bytes(*incarnation);
+        let observed = Version(u64::from_be_bytes(*observed));
+        let generation = Version(u64::from_be_bytes(*generation));
+        let count = u32::from_be_bytes(count);
         let count = LaneCount::try_from(count).map_err(|_| LayoutToken::invalid())?;
         if id.is_nil() || generation == Version(0) || generation > observed {
             return Err(LayoutToken::invalid());

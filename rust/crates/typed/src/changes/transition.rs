@@ -19,7 +19,7 @@ pub struct ChangeTransition {
 }
 
 fn append_digest(sink: &mut Sha256Writer, value: impl serde::Serialize) {
-    bincode::serialize_into(sink, &value).expect("typed transition fields serialize into a digest");
+    sink.value(&value);
 }
 
 /// Hash the address and ordered cells of an admitted clear, atemporal image without copying them.

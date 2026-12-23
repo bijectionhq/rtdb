@@ -49,8 +49,7 @@ impl SectionCursor {
         writer.update(&incarnation.to_be_bytes());
         writer.update(&scope);
         writer.update(&erasures);
-        bincode::serialize_into(&mut writer, &(&query.predicate, &query.shape))
-            .expect("a typed scan has a fixed serialization");
+        writer.value(&(&query.predicate, &query.shape));
         writer.finalize()
     }
 
@@ -64,8 +63,7 @@ impl SectionCursor {
         writer.update(&scope);
         writer.update(&erasures);
         let shape = (&query.predicate, &query.shape, &query.staged);
-        bincode::serialize_into(&mut writer, &shape)
-            .expect("a typed query has a fixed serialization");
+        writer.value(&shape);
         writer.finalize()
     }
 }

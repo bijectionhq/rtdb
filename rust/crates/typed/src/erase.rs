@@ -89,6 +89,7 @@ pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIter
 }
 
 /// Encodes the exact typed source row version retained as a legal-hold image.
+#[allow(clippy::expect_used, reason = "A row encodes into memory without failing, and a hold must never keep a part of an image.")]
 pub fn held_image(row: &Row) -> Vec<u8> {
     let mut image = IMAGE_ENCODING.to_vec();
     image_encoding().serialize_into(&mut image, row).expect("The typed row encodes in memory");

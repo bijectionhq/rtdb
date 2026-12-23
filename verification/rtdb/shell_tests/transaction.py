@@ -4944,7 +4944,7 @@ class TransactionShellTests(ShellCase):
             ("staged custody and expiry share the admitted corpus before residual filtering",
              "Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),\n", ""),
             ("staged custody and expiry share the admitted corpus before residual filtering",
-             "Shape::Fuse { components, .. } => &components[0].staged,\n",
+             "Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),\n",
              ""),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))

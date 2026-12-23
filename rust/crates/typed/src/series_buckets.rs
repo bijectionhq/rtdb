@@ -126,7 +126,7 @@ impl Panes {
 
     /// The panes between consecutive `edges`, strictly ascending.
     pub fn edges(edges: Vec<i64>) -> Result<Self> {
-        if edges.len() < 2 || edges.windows(2).any(|pair| pair[0] >= pair[1]) {
+        if edges.len() < 2 || !edges.is_sorted_by(|earlier, later| earlier < later) {
             return Err(incorrect("A series window's edges are two or more strictly ascending instants"));
         }
         if edges.len() - 1 > MAX_SERIES_BUCKETS { return Err(too_many()); }
@@ -158,6 +158,7 @@ impl Panes {
     }
 
     /// The start of pane `index`, or the range's end at `index == count()`.
+    #[allow(clippy::indexing_slicing, reason = "Callers pass a pane or `count()`, and there is one edge more than there are panes.")]
     fn edge(&self, index: usize) -> i64 {
         match &self.cut {
             // Within `[from, to]`, both i64.
@@ -291,6 +292,7 @@ impl Term {
                 },
             },
             (Self::Sum(SumTerm::Decimal(_)), Some(Number::Integer(_) | Number::Float(_))) => {
+                #[allow(clippy::unreachable, reason = "`fold` refuses a field that mixes the two before it pushes a number.")]
                 unreachable!("decimal and binary numbers are rejected before push")
             },
             (Self::Squares(sum), Some(number)) => {
@@ -349,6 +351,7 @@ impl Term {
             (Self::Last(last), Self::Last(Some(number))) => *last = Some(*number),
             (Self::Min(_), Self::Min(None)) | (Self::Max(_), Self::Max(None)) | (Self::First(_), Self::First(None))
             | (Self::Last(_), Self::Last(None)) => {},
+            #[allow(clippy::unreachable, reason = "Every pane of one fold starts from the same measures.")]
             _ => unreachable!("two parts of one window hold the same measures in the same order"),
         }
     }
@@ -458,10 +461,10 @@ impl<'a> BucketFold<'a> {
             let growth = empty.clone().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>();
             memory.charge(PANE_BYTES + (self.measures.len() * size_of::<Term>() + growth) as u64)?;
             self.folded.push(Pane { index, state: empty.collect() });
-        } else {
-            let state = &self.folded.last().expect("the pane was just found").state;
+        } else if let Some(Pane { state, .. }) = self.folded.last() {
             memory.charge(state.iter().zip(&numbers).map(|(term, number)| term.growth(*number)).sum::<usize>() as u64)?;
         }
+        #[allow(clippy::expect_used, reason = "The branch above pushed the pane if there was none.")]
         let pane = self.folded.last_mut().expect("the sample's pane was just ensured");
         for ((term, seen), number) in pane.state.iter_mut().zip(&mut self.seen_decimal).zip(numbers) {
             if let Some(num) = number {

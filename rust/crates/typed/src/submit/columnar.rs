@@ -146,15 +146,15 @@ impl ColumnarSubmitBatch {
         let batch_idx = match self.offsets.binary_search(&index) {
             Ok(mut pos) => {
                 // Skip empty batches that share the same offset.
-                while pos + 1 < self.batches.len() && self.batches[pos].num_rows() == 0 {
+                while pos + 1 < self.batches.len() && self.batches.get(pos)?.num_rows() == 0 {
                     pos += 1;
                 }
                 pos
             }
-            Err(next) => next - 1,
+            Err(next) => next.checked_sub(1)?,
         };
-        let row = index - self.offsets[batch_idx];
-        Some((&self.batches[batch_idx], row))
+        let row = index - *self.offsets.get(batch_idx)?;
+        Some((self.batches.get(batch_idx)?, row))
     }
 
     /// Zero-copy slice view of `(_id, _place)` for row `index`.
@@ -640,8 +640,8 @@ fn unique_binary_len_sum(bin: &BinaryArray) -> usize {
         for i in 0..len {
             if !bin.is_null(i) {
                 let v = bin.value(i);
-                if !seen[..count].contains(&v) {
-                    seen[count] = v;
+                if !seen.iter().take(count).any(|held| *held == v) && let Some(free) = seen.get_mut(count) {
+                    *free = v;
                     count += 1;
                     total = total.saturating_add(v.len());
                 }
@@ -718,7 +718,7 @@ fn vector_items(array: &dyn Array, index: usize, dims: u16) -> Result<&[f32], &'
     let start = index * usize::from(dims);
     let end = start + usize::from(dims);
     if items.null_count() != 0 && (start..end).any(|i| items.is_null(i)) { return Err(mismatch); }
-    Ok(&items.values()[start..end])
+    items.values().get(start..end).ok_or(mismatch)
 }
 
 fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
@@ -829,8 +829,7 @@ fn infer_type(field: &Field) -> Result<ColumnType, &'static str> {
                 dims: u16::try_from(*dims).map_err(|_| "a vector column is too wide")?,
             }
         }
-        (DataType::Struct(fields), Some("point")) if fields.len() == 2
-            && fields[0].name() == "lon" && fields[1].name() == "lat"
+        (DataType::Struct(fields), Some("point")) if matches!(&**fields, [lon, lat] if lon.name() == "lon" && lat.name() == "lat")
             && fields.iter().all(|child| child.data_type() == &DataType::Float64
                 && !child.metadata().contains_key(TYPED_KEY)) => ColumnType::Point,
         (DataType::List(item), None) => ColumnType::List(Box::new(infer_type(item)?)),

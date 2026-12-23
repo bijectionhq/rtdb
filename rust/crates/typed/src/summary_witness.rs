@@ -69,7 +69,7 @@ impl MinimumWitness {
         for _ in 1..self.fields.width() {
             suffix = skip_ordered_field(suffix).ok_or_else(invalid)?;
         }
-        let mut start = lo[..lo.len() - suffix.len()].to_vec();
+        let mut start = crate::seek::consumed(lo, suffix).ok_or_else(invalid)?.to_vec();
         if !ordered_field(&value.field(), &mut start) { return Err(invalid()); }
         let mut end = successor(&start);
         if !hi.is_empty() && (end.is_empty() || hi < &end) { end.clone_from(hi); }

@@ -141,19 +141,25 @@ impl Node {
         let node = match tag {
             0 => {
                 if body.is_empty() || body.len() % 24 != 0 { return None; }
-                Self::Leaf(body.chunks_exact(24).map(|entry| Some(Point {
-                    at: At(u64::from_be_bytes(entry[..8].try_into().ok()?)), change: i128::from_be_bytes(entry[8..].try_into().ok()?),
-                })).collect::<Option<_>>()?)
+                Self::Leaf(body.chunks_exact(24).map(|entry| {
+                    let (at, change) = entry.split_first_chunk::<8>()?;
+                    Some(Point { at: At(u64::from_be_bytes(*at)), change: i128::from_be_bytes(change.try_into().ok()?) })
+                }).collect::<Option<_>>()?)
             }
             1 => {
                 if body.is_empty() || body.len() % 49 != 0 { return None; }
-                Self::Inner(body.chunks_exact(49).map(|entry| Some(Child {
-                    place: Place::from_bytes(&entry[..9])?,
-                    span: Span {
-                        points: u64::from_be_bytes(entry[9..17].try_into().ok()?), net: i128::from_be_bytes(entry[17..33].try_into().ok()?),
-                        high: i128::from_be_bytes(entry[33..].try_into().ok()?),
-                    },
-                })).collect::<Option<_>>()?)
+                Self::Inner(body.chunks_exact(49).map(|entry| {
+                    let (place, span) = entry.split_first_chunk::<9>()?;
+                    let (points, span) = span.split_first_chunk::<8>()?;
+                    let (net, high) = span.split_first_chunk::<16>()?;
+                    Some(Child {
+                        place: Place::from_bytes(place)?,
+                        span: Span {
+                            points: u64::from_be_bytes(*points), net: i128::from_be_bytes(*net),
+                            high: i128::from_be_bytes(high.try_into().ok()?),
+                        },
+                    })
+                }).collect::<Option<_>>()?)
             }
             _ => return None,
         };
@@ -164,7 +170,7 @@ impl Node {
     fn fits(&self, place: Place) -> bool {
         match self {
             Self::Leaf(points) => points.len() <= LEAF && points.iter().all(|point| point.change != 0 && place.contains(point.at))
-                && points.windows(2).all(|pair| pair[0].at < pair[1].at),
+                && points.is_sorted_by(|earlier, later| earlier.at < later.at),
             Self::Inner(children) => place.depth < DEPTHS && (children.len() > 1 || place == Place::ROOT)
                 && self.span().is_some_and(|span| span.points > LEAF as u64)
                 && children.iter().all(|child| {
@@ -172,7 +178,7 @@ impl Node {
                     child.span.points > 0 && place.contains(child.place.first)
                         && if leaf { child.place.depth == place.depth + 1 } else { place.depth < child.place.depth && child.place.depth < DEPTHS }
                 })
-                && children.windows(2).all(|pair| pair[0].place.first.digit(place.depth) < pair[1].place.first.digit(place.depth)),
+                && children.is_sorted_by(|earlier, later| earlier.place.first.digit(place.depth) < later.place.first.digit(place.depth)),
         }
     }
 }
@@ -394,8 +400,9 @@ impl Scan {
 fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Fault> {
     match points.binary_search_by_key(&point.at, |held| held.at) {
         Ok(i) => {
-            points[i].change = points[i].change.checked_add(point.change).ok_or(Fault::Invalid)?;
-            if points[i].change == 0 { points.remove(i); }
+            let held = points.get_mut(i).ok_or(Fault::Invalid)?;
+            held.change = held.change.checked_add(point.change).ok_or(Fault::Invalid)?;
+            if held.change == 0 { points.remove(i); }
         }
         Err(i) => points.insert(i, point),
     }

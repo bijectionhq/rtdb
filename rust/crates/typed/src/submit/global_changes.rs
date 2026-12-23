@@ -81,7 +81,10 @@ pub fn page<Versions: IntoIterator<Item = Version>>(
         }
         count += 1;
     }
-    let position = if count == changes.len() { head.position } else { changes[count - 1].0 };
+    let position = match last {
+        Some(last) if count < changes.len() => last,
+        _ => head.position,
+    };
     let cursor = Cursor { position, ..head };
     let changes = changes.into_iter().take(count).map(|(generation, key)| Change { generation, key: key.clone() }).collect();
     Ok(Page { cursor, changes })

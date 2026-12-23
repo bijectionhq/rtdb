@@ -148,7 +148,8 @@ impl RowDeadlineEdit {
         let edit = self.edit.resolve_relative(|_| receipt.armed.map(|armed| armed.at_micros))
             .ok_or(DeadlinePreviewError::ReceiptMismatch)?;
         let armed = slots.edit(&self.address.role, edit, || {
-            receipt.armed.expect("an arming edit has an arming receipt").event_id
+            // The nil event of a receipt that armed nothing refuses the edit.
+            receipt.armed.map_or(uuid::Uuid::nil(), |armed| armed.event_id)
         }).map_err(DeadlinePreviewError::Refused)?;
         if armed != receipt.armed { return Err(DeadlinePreviewError::ReceiptMismatch); }
         Ok(slots)
@@ -610,9 +611,9 @@ impl ScopedUnique {
         let mut prefixes = BTreeSet::new();
         for tuple in &tuples {
             if tuple.values.is_empty() || !prefixes.insert(crate::seek::ordered_tuple_key(&scope, &tuple.values)?)
-                || !tuple.holders.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || !tuple.holders.is_sorted_by(|earlier, later| earlier.id < later.id)
                 || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
-                || !tuple.final_holders.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || !tuple.final_holders.is_sorted_by(|earlier, later| earlier.id < later.id)
                 || tuple.final_holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES)
             {
                 return None;
@@ -1332,7 +1333,7 @@ impl Submit {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
             && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
-            && entries.windows(2).all(|pair| pair[0] < pair[1])
+            && entries.is_sorted_by(|earlier, later| earlier < later)
             && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
                 let max = crate::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
@@ -1357,7 +1358,7 @@ impl Submit {
         let [Mutation::ReclaimBounds(rows)] = self.ops.as_slice() else { return None };
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
             && !rows.is_empty() && rows.len() <= SWEEP_PAGE_SIZE
-            && rows.windows(2).all(|pair| pair[0] < pair[1])
+            && rows.is_sorted_by(|earlier, later| earlier < later)
             && rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some())).then_some(rows)
     }
 
@@ -1394,6 +1395,7 @@ impl Submit {
         payload[0] = 1;
         payload[1..33].copy_from_slice(&expiry.stamp);
         payload[33..63].copy_from_slice(&attempt[..30]);
+        #[allow(clippy::expect_used, reason = "The payload starts with a one, so it is not the zero payload that a perpetual key refuses.")]
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
             fence_lineage: None, blinding: None,
@@ -1407,7 +1409,8 @@ impl Submit {
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
         let payload = perpetual.payload();
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && payload.len() == 63 && payload[0] == 1 && payload[1..33] == expiry.stamp).then_some(expiry)
+            && payload.len() == 63
+            && payload.strip_prefix(&[1]).is_some_and(|rest| rest.starts_with(&expiry.stamp))).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
@@ -1949,6 +1952,7 @@ impl From<Recorded> for Evidence {
 
 /// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its
 /// own, in the class and under the horizon of `retry_key` ([`RetryIdentity::receipt`]).
+#[allow(clippy::expect_used, reason = "A receipt refuses only the zero digest. No input is known to give it, and one key must not stand for another.")]
 pub fn receipt_key(principal: &Digest, retry_key: &RetryIdentity) -> RetryIdentity {
     retry_key.receipt(b"rtdb.adapter.v1.submit\0", principal).expect("SHA-256 digest is non-zero")
 }
@@ -2107,7 +2111,9 @@ mod tests {
         assert_eq!(after.get("due"), Some(Slot::Armed(armed)));
         assert_eq!(edit.preview_slots(after, &receipt), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
         let absolute = RowDeadlineEdit { edit: Edit::Move { event_id: old_event, at_micros: 41 }, ..edit };
-        assert_eq!(absolute.preview_slots(before, &receipt), Err(DeadlinePreviewError::ReceiptMismatch));
+        assert_eq!(absolute.preview_slots(before.clone(), &receipt), Err(DeadlinePreviewError::ReceiptMismatch));
+        let unarmed = RowDeadlineEdited { armed: None, ..receipt };
+        assert_eq!(absolute.preview_slots(before, &unarmed), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
     }
 
     fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }) }

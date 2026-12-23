@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_value::place::{row_key, split_key};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
 
@@ -11,8 +11,16 @@ pub const MAX_STAGED_BYTES: usize = 1 << 20;
 /// The replacement timeline for each edited key of the query's table.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Staged {
+    #[serde(deserialize_with = "split_rows")]
     rows: BTreeMap<Vec<u8>, Option<Arc<Row>>>,
     pub instant_series: Vec<crate::instant::Edit>,
+}
+
+/// Refuses a key that has no place and id, which [`Staged::keys`] could not name.
+fn split_rows<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Vec<u8>, Option<Arc<Row>>>, D::Error> {
+    let rows = BTreeMap::<Vec<u8>, Option<Arc<Row>>>::deserialize(from)?;
+    if rows.keys().any(|key| split_key(key).is_none()) { return Err(D::Error::custom("Malformed staged key")); }
+    Ok(rows)
 }
 
 impl Staged {
@@ -77,6 +85,7 @@ impl Staged {
         Ok(())
     }
 
+    #[allow(clippy::expect_used, reason = "`new` writes each key from a place and an id, and `split_rows` refuses any other key.")]
     pub fn keys(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
         self.rows.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
     }
@@ -96,6 +105,14 @@ impl Staged {
 }
 
 fn keyable(key: &[u8]) -> bool { !key.is_empty() && key.len() <= MAX_KEY_BYTES }
+
+#[test]
+fn a_decoded_overlay_refuses_a_key_without_a_place_and_an_id() {
+    let staged = |key: Vec<u8>| bincode::serialize(&Staged { rows: [(key, None)].into(), instant_series: Vec::new() }).unwrap();
+    assert!(bincode::deserialize::<Staged>(&staged(row_key(b"place", b"id"))).is_ok());
+    assert!(split_key(&[]).is_none());
+    assert!(bincode::deserialize::<Staged>(&staged(Vec::new())).is_err());
+}
 
 #[test]
 fn series_staging_checks_table_and_place_before_selection() {

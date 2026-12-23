@@ -475,7 +475,7 @@ impl Charges {
         self.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
         for (group, (max, mut changes)) in moves.timed {
             changes.retain(|_, change| *change != 0);
-            let steps = self.groups[group].timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
+            let steps = self.groups.get_mut(group).and_then(|group| group.timed.as_mut()).ok_or(Refusal::EvidenceUnavailable)?;
             steps.push(TimedStep { max, refuses: false, changes, at });
         }
         Ok(())
@@ -653,7 +653,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         for (group, (max, mut changes)) in timed {
             changes.retain(|_, change| *change != 0);
             if changes.is_empty() { continue; }
-            let group = &mut self.charges.groups[group];
+            let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
             if unenforced(&group.key) {
                 let steps = group.timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
                 steps.push(TimedStep { max, refuses: false, changes, at: DebitSite { order, site, ordinal } });
@@ -674,7 +674,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let debits = changes.debits();
         let mut refuses = Vec::with_capacity(debits.len());
         for debit in &debits {
-            let group = &mut self.charges.groups[debit.group];
+            let group = self.charges.groups.get_mut(debit.group).ok_or(Refusal::EvidenceUnavailable)?;
             if unenforced(&group.key) {
                 refuses.push(false);
                 continue;
@@ -700,7 +700,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let slices = self.overlay.slices(table, key)?;
         let mut ordered: Vec<_> = slices.iter().map(|row| row.valid).collect();
         ordered.sort_unstable();
-        if ordered.windows(2).any(|pair| pair[0].overlaps(&pair[1])) { return Err(Refusal::EvidenceUnavailable); }
+        if !ordered.is_sorted_by(|earlier, later| !earlier.overlaps(later)) { return Err(Refusal::EvidenceUnavailable); }
         let valid = match write {
             Write::Put { row, .. } => row.valid,
             Write::Delete { valid, .. } => valid.at(self.overlay.view.time),
@@ -898,8 +898,8 @@ pub(super) fn spend<V: Predecessor>(
 
     let mut settled = settle(view, held, reclaims)?;
     settled.extend(timelines(view, &plan, &active)?);
-    let mut moved: BTreeMap<_, _> = reclaims.writes().cloned().map(|write| (ledger_write_key(&write), write)).collect();
-    moved.extend(settled.into_iter().map(|write| (ledger_write_key(&write), write)));
+    let mut moved = BTreeMap::new();
+    for write in reclaims.writes().cloned().chain(settled) { moved.insert(ledger_write_key(&write)?, write); }
     Ok(Spend::Writes(moved.into_values().collect()))
 }
 
@@ -934,7 +934,7 @@ fn settle<S: StoredRows>(
             writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, parent).ok_or(Refusal::EvidenceUnavailable)? });
         }
         for owner in &state.moved {
-            let block = &state.blocks[owner];
+            let block = state.blocks.get(owner).ok_or(Refusal::EvidenceUnavailable)?;
             if block.spent.checked_add(block.headroom) != Some(parent.granted(*owner)) {
                 return Err(Refusal::EvidenceUnavailable);
             }
@@ -976,11 +976,12 @@ pub fn settle_erased<'r, S: StoredRows>(
     Ok(writes)
 }
 
-fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
+/// Escrow only puts or deletes its own rows.
+fn ledger_write_key(write: &Write) -> Result<(TableName, Vec<u8>), Refusal> {
     match write {
-        Write::Put { table, row } => (table.clone(), row.key()),
-        Write::Delete { table, key, .. } => (table.clone(), key.clone()),
-        _ => unreachable!("escrow only puts or deletes its own rows"),
+        Write::Put { table, row } => Ok((table.clone(), row.key())),
+        Write::Delete { table, key, .. } => Ok((table.clone(), key.clone())),
+        _ => Err(Refusal::EvidenceUnavailable),
     }
 }
 

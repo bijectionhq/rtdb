@@ -23,13 +23,10 @@ pub struct FenceIncarnation {
 
 impl FenceIncarnation {
     pub fn from_bytes(bytes: [u8; 24]) -> Self {
-        let (database, marker) = bytes.split_at(16);
-        Self {
-            database: DatabaseId(database.try_into().expect("16 database bytes")),
-            marker: Version(u64::from_be_bytes(
-                marker.try_into().expect("8 marker bytes"),
-            )),
-        }
+        let (mut database, mut marker) = ([0; 16], [0; 8]);
+        database.copy_from_slice(&bytes[..16]);
+        marker.copy_from_slice(&bytes[16..]);
+        Self { database: DatabaseId(database), marker: Version(u64::from_be_bytes(marker)) }
     }
 
     pub fn bytes(self) -> [u8; 24] {
@@ -115,13 +112,11 @@ impl FenceLineage {
     }
 
     pub fn from_bytes(bytes: [u8; 28]) -> Self {
-        let (ledger, suffix) = bytes.split_at(16);
-        let (marker, epoch) = suffix.split_at(8);
-        Self {
-            ledger: DatabaseId(ledger.try_into().expect("16 ledger bytes")),
-            marker: u64::from_be_bytes(marker.try_into().expect("8 marker bytes")),
-            epoch: u32::from_be_bytes(epoch.try_into().expect("4 epoch bytes")),
-        }
+        let (mut ledger, mut marker, mut epoch) = ([0; 16], [0; 8], [0; 4]);
+        ledger.copy_from_slice(&bytes[..16]);
+        marker.copy_from_slice(&bytes[16..24]);
+        epoch.copy_from_slice(&bytes[24..]);
+        Self { ledger: DatabaseId(ledger), marker: u64::from_be_bytes(marker), epoch: u32::from_be_bytes(epoch) }
     }
 
     pub fn bytes(self) -> [u8; 28] {
@@ -156,11 +151,10 @@ pub struct FenceKey {
 
 impl FenceKey {
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
-        let (lineage, slot) = bytes.split_at(28);
-        Self {
-            lineage: FenceLineage::from_bytes(lineage.try_into().expect("28 lineage bytes")),
-            slot: u32::from_be_bytes(slot.try_into().expect("4 slot bytes")),
-        }
+        let (mut lineage, mut slot) = ([0; 28], [0; 4]);
+        lineage.copy_from_slice(&bytes[..28]);
+        slot.copy_from_slice(&bytes[28..]);
+        Self { lineage: FenceLineage::from_bytes(lineage), slot: u32::from_be_bytes(slot) }
     }
 
     pub fn bytes(self) -> [u8; 32] {

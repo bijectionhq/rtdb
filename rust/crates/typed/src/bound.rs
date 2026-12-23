@@ -144,8 +144,9 @@ pub fn table_prefix(table: &TableName) -> [u8; TABLE_PREFIX] {
     let name = table.to_string();
     digest.update((name.len() as u64).to_be_bytes());
     digest.update(name.as_bytes());
+    let digest: [u8; 32] = digest.finalize().into();
     let mut prefix = [0; TABLE_PREFIX];
-    prefix.copy_from_slice(&digest.finalize()[..TABLE_PREFIX]);
+    prefix.copy_from_slice(&digest[..TABLE_PREFIX]);
     prefix
 }
 
@@ -245,7 +246,7 @@ pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
         TIMES => (place == BOUND_PLACE, 57),
         _ => (place == BOUND_PLACE, GENERATION_PREFIX),
     };
-    (placed && id.len() == length).then(|| row_key(BOUND_PLACE, &id[..GENERATION_PREFIX]))
+    id.get(..GENERATION_PREFIX).filter(|_| placed && id.len() == length).map(|generation| row_key(BOUND_PLACE, generation))
 }
 
 /// The generation an end row's key names.
@@ -307,9 +308,10 @@ pub fn generation_prefix(table: &TableName, index: &str, generation: u64) -> [u8
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
+    let digest: [u8; 32] = digest.finalize().into();
     let mut prefix = [0; GENERATION_PREFIX];
     prefix[..TABLE_PREFIX].copy_from_slice(&table_prefix(table));
-    prefix[TABLE_PREFIX..].copy_from_slice(&digest.finalize()[..GENERATION_PREFIX - TABLE_PREFIX]);
+    prefix[TABLE_PREFIX..].copy_from_slice(&digest[..GENERATION_PREFIX - TABLE_PREFIX]);
     prefix
 }
 
@@ -331,9 +333,10 @@ impl LedgerKey {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part);
         }
+        let digest: [u8; 32] = digest.finalize().into();
         let mut id = [0; 48];
         id[..GENERATION_PREFIX].copy_from_slice(&generation_prefix(table, index, self.generation));
-        id[GENERATION_PREFIX..].copy_from_slice(&digest.finalize()[..48 - GENERATION_PREFIX]);
+        id[GENERATION_PREFIX..].copy_from_slice(&digest[..48 - GENERATION_PREFIX]);
         id
     }
 

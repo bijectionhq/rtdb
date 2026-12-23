@@ -54,9 +54,8 @@ pub const MAX_QUERIES: usize = 64;
 /// A declared identifier: lowercase, at most [`MAX_NAME_BYTES`], and never starting with `_`.
 pub fn declared_identifier(name: &str) -> bool {
     let bytes = name.as_bytes();
-    !bytes.is_empty()
+    bytes.first().is_some_and(u8::is_ascii_lowercase)
         && bytes.len() <= MAX_NAME_BYTES
-        && bytes[0].is_ascii_lowercase()
         && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
 }
 
