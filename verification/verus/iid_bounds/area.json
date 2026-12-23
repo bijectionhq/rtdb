@@ -1,5 +1,5 @@
 {
-  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. Whether the ids given are those of the page's rows is read off the builder. iid_native::before is a trusted library specification.",
+  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/metadata/iid_path.rs",
@@ -46,7 +46,10 @@
     "proof::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::below": "rust/crates/format/src/page_walk.rs",
     "proof::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
-    "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs"
+    "proof::page_walk::walk": "rust/crates/format/src/page_walk.rs",
+    "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
+    "proof::iid_native::extended": "rust/crates/format/src/iid_native.rs",
+    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs"
   },
   "controls": {
     "a_highest_row_is_not_counted": {

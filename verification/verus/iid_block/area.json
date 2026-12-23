@@ -1,5 +1,5 @@
 {
-  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. iid_native::before is a trusted library specification.",
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/run_index.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
@@ -33,7 +33,10 @@
     "proof::iid_block::SelectionWalk::holds": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::rank": "rust/crates/format/src/iid_block.rs",
     "proof::iid_block::of_page": "rust/crates/format/src/iid_block.rs",
-    "proof::laws::a_written_block_hides_no_row": "verification/verus/iid_block/laws.rs"
+    "proof::laws::a_written_block_hides_no_row": "verification/verus/iid_block/laws.rs",
+    "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
+    "proof::iid_native::extended": "rust/crates/format/src/iid_native.rs",
+    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs"
   },
   "controls": {
     "a_descent_is_accepted": {
@@ -152,6 +155,23 @@
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "of_page",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_id_is_before_itself": {
+      "defect": "Two equal ids are taken for ids in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_native.rs",
+          "find": "u128::from_be_bytes(*left) < u128::from_be_bytes(*right)",
+          "replace": "u128::from_be_bytes(*left) <= u128::from_be_bytes(*right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_native.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
         }
       ]
     }
