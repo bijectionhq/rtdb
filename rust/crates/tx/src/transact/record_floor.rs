@@ -53,7 +53,7 @@ mod tests {
         let page = RecordBatch::try_from_iter([("doc", Arc::new(documents) as ArrayRef)]).unwrap();
         let taken: usize = (1..).zip(texts).map(|(id, text)| {
             let mut cells = StructFields::from([("_id".to_owned(), Value::I64(id))]);
-            if let Some(text) = text { cells.insert("note".to_owned(), Value::String(text.to_owned())); }
+            if let Some(text) = text { cells.insert("note".to_owned(), Value::Utf8(text.to_owned())); }
             super::super::outcome::effect(&Effect::Put { table: table.clone(), valid: Interval::ALL, cells }).encoded_len()
         }).sum();
         assert_eq!(least_put_bytes(&table, &page), 3 * "publicdocs".len() + "a note".len());
