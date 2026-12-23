@@ -1315,6 +1315,12 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
     }
 
+    /// Whether the caller may set the named globals of the submission. A global has no label, so it takes a read scope
+    /// over every row.
+    pub fn admits_global_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+        !self.sets_global() || *visibility.read_scope() == rtdb_value::labels::ReaderScope::Unrestricted
+    }
+
     pub fn has_fence_writes(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
     }

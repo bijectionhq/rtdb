@@ -54,6 +54,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Who may write a new schema during an upgrade](schema-admission-proposal.md) is a proposal, and nothing in it is built.
 [What happens to a record that a suspension should not hold](suspension-evidence-proposal.md) is a proposal, and nothing in it is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
+[How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 

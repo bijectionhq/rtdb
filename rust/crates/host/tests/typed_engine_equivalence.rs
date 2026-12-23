@@ -20,8 +20,8 @@ impl Reference for Embedded {
 
     fn control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
 
-    fn submit(&mut self, request: &Submit, time: Timestamp) -> Evidence {
-        self.0.submit(request, [4; 32], &DecisionVisibility::unrestricted(), time).unwrap_or_else(Evidence::Unrecorded)
+    fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence {
+        self.0.submit(request, [4; 32], visibility, time).unwrap_or_else(Evidence::Unrecorded)
     }
 
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> Result<ObservedEpochs, EpochRefusal> {
@@ -69,6 +69,16 @@ fn epochs_are_checked_at_the_requested_cut_before_scanning() {
 #[test]
 fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
     engine_equivalence::unchanged_guards_distinguish_disjoint_writes_from_conflicts::<Embedded>();
+}
+
+#[test]
+fn callers_limited_to_labels_get_one_decision() {
+    engine_equivalence::callers_limited_to_labels_get_one_decision::<Embedded>();
+}
+
+#[test]
+fn scoped_uniqueness_gets_one_decision() {
+    engine_equivalence::scoped_uniqueness_gets_one_decision::<Embedded>();
 }
 
 #[test]

@@ -136,14 +136,14 @@ impl MemoryDatabase {
         }
         match route {
             RetryRoute::Expired => return unrecorded(SubmitOrder::Refused(Refusal::KeyExpired)),
-            RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, visibility, cover)),
+            RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),
             RetryRoute::Fresh => {}
         }
-        if self.require_submit_scope(request, visibility).is_ok() && self.resolve_before_write(time).is_err() {
+        if self.require_submit_scope(request).is_ok() && self.resolve_before_write(time).is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         if let Some(expected) = epochs {
-            if let Err(reason) = self.require_submit_scope(request, visibility) {
+            if let Err(reason) = self.require_submit_scope(request) {
                 return unrecorded(SubmitOrder::Refused(reason));
             }
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -175,9 +175,9 @@ impl MemoryDatabase {
         unrecorded(answer)
     }
 
-    fn require_submit_scope(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {
-        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
-            || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
+    /// The request names this database and nothing that this engine lacks. A retry answers to it as a fresh decision does.
+    fn require_submit_scope(&self, request: &Submit) -> Result<(), Refusal> {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
@@ -206,9 +206,9 @@ impl MemoryDatabase {
     /// The hosted retry_adapter also compares an occupied slot before building
     /// a fresh predecessor. A redacted receipt never evaluates the fingerprint.
     fn replay_ordered(
-        &self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, cover: Option<u64>,
+        &self, request: &Submit, principal: Digest, cover: Option<u64>,
     ) -> SubmitOrder {
-        if let Err(reason) = self.require_submit_scope(request, visibility) { return SubmitOrder::Refused(reason); }
+        if let Err(reason) = self.require_submit_scope(request) { return SubmitOrder::Refused(reason); }
         let family = self.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
         if !family.open(id) { return SubmitOrder::Refused(Refusal::EvidenceUnavailable); }
@@ -255,9 +255,14 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> Result<OrderedDecision, Refusal> {
-        self.require_submit_scope(request, visibility)?;
+        self.require_submit_scope(request)?;
         if request.retry_key.expired(Some(time)) { return Err(Refusal::KeyExpired); }
         request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        // The right comes before any row is read, so a refusal for it tells nothing of one.
+        if request.has_reaction_edits() {
+            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        }
+        if !request.admits_global_writes(visibility) { return Err(Refusal::Unauthorized); }
         let normalized = Self::normalized_submit(request);
         let request = normalized.as_ref().unwrap_or(request);
         let family = Arc::clone(&self.erasures);
@@ -301,9 +306,6 @@ impl MemoryDatabase {
             }
         };
         let (read_units, folded) = view.into_dependencies();
-        if request.has_reaction_edits() {
-            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
-        }
         let prepared = match resolution {
             // Occupied keys returned before the turn. No other task can fill this slot.
             Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),

@@ -475,6 +475,8 @@ pub enum Expected {
     },
     Read(ReadAnswer),
     CountContributors { count: u64, rows: Vec<rtdb_typed::model::Row> },
+    /// The live samples of one instant series, each by its instant and value.
+    Samples(Vec<(i64, Vec<u8>)>),
     Rows {
         cells: Vec<(Vec<u8>, Vec<u8>, BTreeMap<String, Value>)>,
     },
@@ -778,6 +780,11 @@ impl Observations {
                     }
                     assert!(row.columns.keys().all(|name| cells.contains_key(name)));
                 }
+            }
+            (ReadAnswer::Rows(rows), Expected::Samples(samples)) => {
+                let found: Vec<_> = rows.iter().map(|row| (row.valid.from, row.columns["value"].clone())).collect();
+                let expected: Vec<_> = samples.iter().map(|(at, value)| (*at, Value::Binary(value.clone()))).collect();
+                assert_eq!(found, expected);
             }
             (ReadAnswer::Described(description), Expected::Described { def, added, stage }) => {
                 assert_eq!(&description.def, def);

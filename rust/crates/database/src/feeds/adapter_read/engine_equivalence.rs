@@ -12,7 +12,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
-    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    submit::{Alternative, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -20,7 +20,7 @@ use rtdb_value::{
     timestamp::Timestamp,
     domain::{DomainDecl, DomainName},
     epochs::{DomainExpectation, EpochExpectation, EpochRefusal, ObservedEpochs},
-    error::Result,
+    error::{ForbiddenKind, Kind, Result},
     labels::{DecisionVisibility, ReaderScope},
     retry_identity::RetryIdentity,
 };
@@ -77,7 +77,7 @@ pub trait Reference {
     fn create(id: [u8; 16]) -> Self;
     fn cut(&self) -> TimedCut;
     fn control(&mut self, cut: TimedCut);
-    fn submit(&mut self, request: &Submit, time: Timestamp) -> Evidence;
+    fn submit(&mut self, request: &Submit, visibility: &DecisionVisibility, time: Timestamp) -> Evidence;
     fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
     fn read(&self, query: &Query, at: Option<u64>, record: bool, max_bytes: Option<u64>)
         -> impl Future<Output = Result<Page>>;
@@ -181,6 +181,13 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
 
 impl<R: Reference> InMemoryHostedHarness<R> {
     async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
+        self.submit_as(&DecisionVisibility::unrestricted(), ops, guards, None).await
+    }
+
+    /// Decides one submission of one caller on both engines, which must answer alike.
+    async fn submit_as(
+        &mut self, visibility: &DecisionVisibility, ops: Vec<Mutation>, guards: Vec<Guard>, alternative: Option<Alternative>,
+    ) -> Evidence {
         self.serial += 1;
         let time = i64::from(self.serial) * 1_000_000;
         self.keepers.set_time(time);
@@ -190,13 +197,18 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         key[0] = 1;
         let request = Submit {
             database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual(key).unwrap(),
-            ops, guards, alternative: None, within: None, fence_lineage: None, blinding: None,
+            ops, guards, alternative, within: None, fence_lineage: None, blinding: None,
         };
-        let visibility = DecisionVisibility::unrestricted();
-        let (receipt, _) = self.hosted.handle().adapter_submit(
-            seat.epoch, [4; 32], request.clone(), None, visibility,
-        ).await.unwrap_or_else(|e| panic!("submit {} {e:?}", self.serial));
-        let actual = receipt.adapter.unwrap();
+        let submitted = self.hosted.handle().adapter_submit(
+            seat.epoch, [4; 32], request.clone(), None, visibility.clone(),
+        ).await;
+        let (actual, decided_at) = match submitted {
+            Ok((receipt, _)) => (receipt.adapter.unwrap(), receipt.system_time),
+            // The wire gives this error and the refusal one reason.
+            Err(error) if error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) =>
+                (Evidence::Unrecorded(Refusal::ProtectedRowUnreadable), Timestamp(time)),
+            Err(error) => panic!("submit {} {error:?}", self.serial),
+        };
         let captured = self.hosted.applied_head().await.unwrap().unmasked();
         // An unrecorded conflict leaves no typed entry, but a flush can publish a control at the same time.
         let predecessor = match &actual {
@@ -208,8 +220,8 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             let control = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
             self.embedded.control(control);
         }
-        let judged_at = if matches!(actual, Evidence::Unrecorded(_)) { Timestamp(time) } else { receipt.system_time };
-        let expected = self.embedded.submit(&request, judged_at);
+        let judged_at = if matches!(actual, Evidence::Unrecorded(_)) { Timestamp(time) } else { decided_at };
+        let expected = self.embedded.submit(&request, visibility, judged_at);
         // The hosted digest commits to the encoded log frame, the embedded digest to the judged batch.
         let decision = |mut evidence: Evidence| {
             if let Evidence::Applied { batch_digest, .. } = &mut evidence { *batch_digest = [0; 32]; }
@@ -522,6 +534,143 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
         let after_conflict = pair.embedded.cut().basis.position();
         let Answer::Rows { rows, .. } = pair.page(point(3), Some(after_conflict), false).await.unwrap() else { panic!() };
         assert!(rows.is_empty());
+    });
+}
+
+/// Each engine reads the predecessor by its own means, and one judge decides over what they answer.
+pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode}, submit::UniqueCondition};
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    const FOREVER: i64 = 1 << 50;
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let caller = |labels: &[&[u8]]| {
+            let labels: BTreeSet<Vec<u8>> = labels.iter().map(|label| label.to_vec()).collect();
+            ReaderScope::scoped(LabelScope { read: labels.clone(), write: labels }).for_decision()
+        };
+        let (one, two, both) = (caller(&[PLACE]), caller(&[OTHER]), caller(&[PLACE, OTHER]));
+        let every = DecisionVisibility::unrestricted();
+        let governed = |def: TableDef, column: &str| Mutation::DefineGoverned { def, visibility: Visibility { column: column.into() } };
+        let Mutation::Define(mut records) = define(true) else { unreachable!() };
+        records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
+        let samples = TableName::new("app", "samples").unwrap();
+        let series = TableDef {
+            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+            columns: ["value", "label"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+            }).into(),
+        };
+        pair.apply(vec![governed(records, BY_PLACE), governed(series, "label")]).await;
+        pair.apply(vec![put(1, 10, Some((0, FOREVER)))]).await;
+
+        let retract = |id: u32| Mutation::Retract {
+            table: table(), place: PLACE.to_vec(), id: id.to_be_bytes().to_vec(),
+            from: Some(Instant::At(20)), to: Some(Instant::At(30)), units: BTreeSet::new(),
+        };
+        let unique = || Mutation::RequireUnique(UniqueCondition {
+            table: table(), index: "by_seq".into(), place: PLACE.to_vec(), values: vec![Value::Int64(10)],
+        });
+        let edit = |label: &[u8], op| Mutation::InstantSeries(Edit {
+            table: samples.clone(), place: PLACE.to_vec(), series_id: vec![7], key_payload: vec![7], label: label.to_vec(), op,
+        });
+        let sample = |label: &[u8], at_micros| edit(label, Op::Put(Sample {
+            at_micros, value: vec![1], label: label.to_vec(), units: Default::default(),
+            expires_micros: None, expires_after_micros: None, accepted_micros: None,
+        }));
+        let global = || Mutation::SetGlobal { key: b"release".to_vec(), value_digest: [8; 32] };
+        let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
+
+        let protected = || Refusal::ProtectedRowUnreadable;
+        let duplicate = Refusal::Duplicate { table: table(), index: "by_seq".into(), mutation: Some(0) };
+        let steps: Vec<(&DecisionVisibility, Vec<Mutation>, Option<Refusal>)> = vec![
+            // A missing row and a stored one answer alike.
+            (&two, vec![retract(1)], Some(protected())),
+            (&two, vec![retract(2)], Some(protected())),
+            (&two, vec![put(2, 20, Some((0, FOREVER)))], Some(protected())),
+            (&two, vec![unique()], Some(Refusal::ConstraintAboveWriter)),
+            (&one, vec![unique(), put(2, 10, Some((0, FOREVER)))], Some(duplicate)),
+            (&one, vec![drop()], Some(protected())),
+            (&one, vec![retract(1)], None),
+            (&one, vec![global()], Some(Refusal::Unauthorized)),
+            (&every, vec![global()], None),
+            (&one, vec![sample(PLACE, 10)], None),
+            (&one, vec![sample(OTHER, 20)], Some(protected())),
+            (&two, vec![sample(OTHER, 10)], Some(protected())),
+            (&two, vec![edit(OTHER, Op::Span { from: 0, to: Some(50) })], Some(protected())),
+            (&both, vec![sample(OTHER, 10)], Some(protected())),
+            (&two, vec![sample(OTHER, 20)], None),
+            (&both, vec![edit(PLACE, Op::Point(10)), sample(OTHER, 10)], None),
+            (&one, vec![edit(PLACE, Op::Point(10))], Some(protected())),
+        ];
+        for (at, (caller, ops, refusal)) in steps.into_iter().enumerate() {
+            let answer = pair.submit_as(caller, ops, vec![], None).await;
+            match refusal {
+                Some(refusal) => assert_eq!(answer, Evidence::Unrecorded(refusal), "step {at}"),
+                None => assert!(answer.applied_primary(), "step {at}: {answer:?}"),
+            }
+        }
+
+        let since = pair.embedded.cut().basis.position();
+        let guard = Guard::Unchanged { predicate: scan(1, None, false).predicate, since };
+        assert_eq!(pair.submit_as(&two, vec![sample(OTHER, 30)], vec![guard], None).await, Evidence::Unrecorded(protected()));
+    });
+}
+
+pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
+    use rtdb_typed::{
+        model::{IndexDef, IndexKind, PLACE as BY_PLACE},
+        submit::{Branch, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite},
+    };
+    use rtdb_value::{coord::{DatabaseId, LogCut, LogId}, labels::{LabelScope, Visibility}};
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let claims = TableName::new("sys", "family_claim_registry").unwrap();
+        let Mutation::Define(mut def) = define(false) else { unreachable!() };
+        def.table = claims.clone();
+        def.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
+        let claim = |id, seq| {
+            let Mutation::Put { row, .. } = put(id, seq, None) else { unreachable!() };
+            Mutation::Put { table: claims.clone(), row }
+        };
+        pair.apply(vec![Mutation::DefineGoverned { def, visibility: Visibility { column: BY_PLACE.into() } }]).await;
+        let first = pair.apply(vec![claim(1, 10)]).await;
+        let current = pair.apply(vec![claim(1, 10)]).await;
+
+        let custody = ScopedHolder::custody_digest([]);
+        let id = |id: u32| id.to_be_bytes().to_vec();
+        let held = |through, holder: Option<u64>, finals: &[u32], seq| Condition::ScopedUnique(ScopedUnique::new(
+            claims.clone(), "by_seq".into(), PLACE.to_vec(),
+            LogCut { log: LogId::of(DatabaseId(*ID.as_bytes())), through: Version(through) },
+            vec![ScopedTuple {
+                values: vec![Value::Int64(seq)],
+                holders: holder.map(|position| ScopedHolder {
+                    id: id(1), database: *ID.as_bytes(), position, valid_from: i64::MIN, valid_to: None, custody,
+                }).into_iter().collect(),
+                final_holders: finals.iter().map(|holder| ScopedFinalHolder { id: id(*holder), custody }).collect(),
+            }],
+        ).unwrap());
+        let awaiting = Condition::ScopedUnique(ScopedUnique::awaiting(claims.clone(), "by_seq".into(), PLACE.to_vec()).unwrap());
+        let stranger = ReaderScope::scoped(LabelScope { read: [b"two".to_vec()].into(), write: [PLACE.to_vec()].into() }).for_decision();
+        let every = DecisionVisibility::unrestricted();
+        let moved = || Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
+        for (caller, condition, seq, expected) in [
+            (&every, awaiting, 20, moved()),
+            (&every, held(current, Some(first), &[1, 2], 10), 10, moved()),
+            (&every, held(current, None, &[2], 10), 10, moved()),
+            (&every, held(current, Some(current), &[2], 10), 10, moved()),
+            (&stranger, held(current, Some(current), &[1, 2], 10), 10, Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition))),
+            (&every, held(current, Some(current), &[1, 2], 10), 10, Ok(Branch::Alternative)),
+            (&every, held(current, None, &[2], 20), 20, Ok(Branch::Primary)),
+        ] {
+            let alternative = Alternative { condition, on_false: vec![claim(3, 30)] };
+            let answer = pair.submit_as(caller, vec![claim(2, seq)], vec![], Some(alternative)).await;
+            match (answer, expected) {
+                (Evidence::Applied { branch, .. }, Ok(expected)) => assert_eq!(branch, expected),
+                (answer, Err(refusal)) => assert_eq!(answer, Evidence::Unrecorded(refusal)),
+                (answer, expected) => panic!("expected {expected:?}, received {answer:?}"),
+            }
+        }
     });
 }
 

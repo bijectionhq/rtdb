@@ -10,17 +10,18 @@ use rtdb_typed::{
         PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
     },
     generation_floor::GenerationFloor,
+    instant,
     interest::Selection,
     model::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
-        TableDef, TableName, TotalBound, ValidTime, Value,
+        TableDef, TableName, TotalBound, ValidMode, ValidTime, Value,
     },
     query::{FirstExpiry, Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
         CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
-        RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
+        RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
     },
 };
 use rtdb_value::{labels::Visibility, place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit};
@@ -75,6 +76,9 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
     vectors.push(f.placement_declarations());
+    vectors.push(f.retraction());
+    vectors.push(f.uniqueness());
+    vectors.push(f.instant_series());
     vectors.push(f.keyed_reactions());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
@@ -2253,6 +2257,128 @@ impl Fixture {
                 ]), "again"),
                 read(Some("again"), rows(&home), cells(HERE, 1, [("body", Value::Utf8("home".into()))])),
                 read(Some("again"), rows(&placed), cells(HERE, 1, [("body", Value::Utf8("keyed".into()))])),
+            ],
+        }
+    }
+
+    fn retraction(&self) -> Vector {
+        let def = TableDef { valid_mode: ValidMode::Period, ..self.def("retraction") };
+        let plain = self.def("retraction_plain");
+        let retract = |def: &TableDef, id, from, to| Mutation::Retract {
+            table: def.table.clone(), place: HERE.to_vec(), id: vec![id],
+            from: Some(Instant::At(from)), to: Some(Instant::At(to)), units: BTreeSet::new(),
+        };
+        let written = PutRow { valid_from: Some(Instant::At(10)), valid_to: Some(Instant::At(40)), ..row(HERE, 1, "held") };
+        let during = |from, to| {
+            let mut query = rows(&def);
+            query.predicate.valid = ValidSelect::Overlaps(ValidTime { from, to: Some(to) });
+            query
+        };
+        let held = || cells(HERE, 1, [("body", Value::Utf8("held".into()))]);
+        let none = || Expected::Rows { cells: vec![] };
+        let invalid = || Expected::Refused(Refusal::InvalidMutation { mutation: 0 });
+        Vector {
+            name: "a retraction ends one interval of a row",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def), define(&plain)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, written)]), "written"),
+                submit(self.batch(3, vec![retract(&def, 1, 20, 20)]), invalid()),
+                submit(self.batch(4, vec![retract(&plain, 1, 20, 30)]), invalid()),
+                submit(self.batch(5, vec![retract(&def, 2, 20, 30)]), Expected::Validated),
+                submit(self.batch(6, vec![retract(&def, 1, 50, 60)]), Expected::Validated),
+                applied(self.batch(7, vec![retract(&def, 1, 20, 30)]), "retracted"),
+                read(Some("written"), during(20, 30), held()),
+                read(Some("retracted"), during(10, 20), held()),
+                read(Some("retracted"), during(20, 30), none()),
+                read(Some("retracted"), during(30, 40), held()),
+                read(Some("retracted"), during(40, 50), none()),
+            ],
+        }
+    }
+
+    fn uniqueness(&self) -> Vector {
+        let mut def = self.def("uniqueness");
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        let tuple = |body: &str| UniqueCondition {
+            table: def.table.clone(), index: "by_body".into(), place: HERE.to_vec(), values: vec![Value::Utf8(body.into())],
+        };
+        let write = |id, body| put(&def, row(HERE, id, body));
+        let invalid = || Expected::Refused(Refusal::InvalidMutation { mutation: 0 });
+        let either = |retry, condition, id, body, fallback| Batch {
+            alternative: Some(Alternative { condition, on_false: vec![write(fallback, "kept")] }),
+            ..self.batch(retry, vec![write(id, body)])
+        };
+        let arm = |mark, branch| Expected::SelectedArm { mark, branch, fit_denials: vec![] };
+        let taken = either(7, Condition::RequireUnique(tuple("fox")), 3, "fox", 5);
+        let either_taken = Condition::RequireUniqueAll(UniqueGroup::new(vec![tuple("owl"), tuple("fox")]).unwrap());
+        let at = |id, body: &str| (HERE.to_vec(), vec![id], BTreeMap::from([("body".into(), Value::Utf8(body.into()))]));
+        Vector {
+            name: "uniqueness judges the live holders of one place after the writes of the arm",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![
+                    Mutation::RequireUnique(tuple("fox")), write(1, "fox"), put(&def, row(THERE, 9, "fox")),
+                ]), "one"),
+                submit(self.batch(3, vec![Mutation::RequireUnique(tuple("fox")), write(2, "fox")]),
+                    Expected::Refused(Refusal::Duplicate {
+                        table: def.table.clone(), index: "by_body".into(), mutation: Some(0),
+                    })),
+                applied(self.batch(4, vec![
+                    write(2, "fox"), Mutation::RequireUnique(tuple("fox")),
+                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() },
+                ]), "swapped"),
+                submit(self.batch(5, vec![Mutation::RequireUnique(UniqueCondition { index: "absent".into(), ..tuple("fox") })]), invalid()),
+                submit(self.batch(6, vec![Mutation::RequireUnique(UniqueCondition { values: vec![Value::Int64(1)], ..tuple("fox") })]), invalid()),
+                submit(taken.clone(), arm("taken", Branch::Alternative)),
+                submit(either(8, either_taken, 3, "fox", 6), arm("group", Branch::Alternative)),
+                submit(either(9, Condition::RequireUnique(tuple("owl")), 4, "owl", 7), arm("free", Branch::Primary)),
+                submit(taken, Expected::Replay("taken")),
+                read(Some("free"), rows(&def), Expected::Rows { cells: vec![at(2, "fox"), at(4, "owl"), at(5, "kept"), at(6, "kept")] }),
+            ],
+        }
+    }
+
+    fn instant_series(&self) -> Vector {
+        use instant::{Edit, Op, Sample};
+
+        let mut def = self.def("instant_series");
+        def.valid_mode = ValidMode::Instant;
+        def.columns = ["value", "label"].map(|name| column(name, ColumnType::Binary, false, None)).into();
+        let plain = self.def("instant_series_plain");
+        let edit = |def: &TableDef, op| Mutation::InstantSeries(Edit {
+            table: def.table.clone(), place: HERE.to_vec(), series_id: vec![7], key_payload: vec![7], label: vec![1], op,
+        });
+        let sample = |at_micros, value, expires_micros| Op::Put(Sample {
+            at_micros, value: vec![value], label: vec![1], units: BTreeSet::new(),
+            accepted_micros: None, expires_after_micros: None, expires_micros,
+        });
+        let write = |at_micros, value| edit(&def, sample(at_micros, value, None));
+        let invalid = || Expected::Refused(Refusal::InvalidMutation { mutation: 0 });
+        let missing = self.def("instant_series_missing");
+        let samples = |mark, expected: &[(i64, u8)]| read(
+            Some(mark),
+            shape(&def, Shape::InstantSeries { ids: [vec![7]].into(), prefix: None, limit: 10, after: None }),
+            Expected::Samples(expected.iter().map(|(at, value)| (*at, vec![*value])).collect()),
+        );
+        Vector {
+            name: "the edits of an instant series apply in their order within one batch",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def), define(&plain)])],
+            operation: vec![
+                applied(self.batch(2, vec![write(10, 1), write(30, 3), write(40, 4)]), "first"),
+                applied(self.batch(3, vec![
+                    write(20, 2), edit(&def, Op::Span { from: 35, to: Some(50) }), write(45, 5), edit(&def, Op::Point(10)), write(30, 6),
+                ]), "edited"),
+                submit(self.batch(4, vec![put(&def, row(HERE, 1, "row"))]), invalid()),
+                submit(self.batch(5, vec![Mutation::DropTable { table: def.table.clone(), permit: [1; 32] }]), invalid()),
+                submit(self.batch(6, vec![edit(&plain, Op::Point(10))]), invalid()),
+                submit(self.batch(7, vec![edit(&def, sample(50, 7, Some(i64::MAX)))]), invalid()),
+                submit(self.batch(8, vec![edit(&missing, Op::Point(10))]),
+                    Expected::Refused(Refusal::UnknownTable { table: missing.table.clone() })),
+                samples("first", &[(10, 1), (30, 3), (40, 4)]),
+                samples("edited", &[(20, 2), (30, 6), (45, 5)]),
             ],
         }
     }

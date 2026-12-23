@@ -541,7 +541,10 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     assert_eq!(db.retry_route([5; 32], &request.retry_key, None), RetryRoute::Fresh);
     apply(&mut db, 20, vec![Mutation::SetGlobal { key: b"later".to_vec(), value_digest: [2; 32] }]);
     let restricted = ReaderScope::PublicOnly.for_decision();
-    assert_eq!(db.submit(&request, principal, &restricted, Timestamp(30)), Err(Refusal::InvalidMutation { mutation: 0 }));
+    assert_eq!(db.submit(&request, principal, &restricted, Timestamp(30)), Ok(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))),
+        "a retained receipt answers its retry under a narrower grant");
+    let fresh = Submit { retry_key: perpetual_key(2), within: None, ..request.clone() };
+    assert_eq!(db.submit(&fresh, principal, &restricted, Timestamp(30)), Err(Refusal::Unauthorized));
     let mut rebound = request.clone();
     rebound.ops = vec![definition(), definition()];
     assert_eq!(db.submit(&rebound, principal, &scope, Timestamp(30)), Err(Refusal::KeyConflict));

@@ -103,8 +103,8 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         ));
     }
     let visibility = &adapter.visibility;
-    if submit.sets_global() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
-        return Err(Anomaly::from_code(crate::errors::GLOBAL_WRITE_SCOPE, "Setting a named global requires unrestricted database authority"));
+    if !submit.admits_global_writes(visibility) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
     if submit.all_ops().any(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
         && (!visibility.is_unrestricted() || adapter.publication_manifest.is_some()

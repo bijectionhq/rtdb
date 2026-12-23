@@ -5496,7 +5496,7 @@ class TransactionShellTests(ShellCase):
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
             ("the folded bound dominates absence and occupied slots bypass reservation admission",
-             "RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, visibility, cover)),",
+             "RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),",
              "RetryRoute::Retained => {}"),
             ("the folded bound dominates absence and occupied slots bypass reservation admission",
              "self.state.epochs.require(expected, family.independent(id))?;", ""),

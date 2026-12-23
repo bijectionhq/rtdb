@@ -2068,6 +2068,7 @@ rule RefuseIncompatibleDefinition {
 -- A reaction runs no code in the database and has no rights of its own.
 -- The writes of a handler are an ordinary Submit of the authenticated principal that enrolled the reaction, judged under the rights and the write labels that this principal has at the time of that Submit.
 -- Every reaction edit also needs unrestricted read authority, so a principal whose authority is limited to labels can neither enroll nor settle.
+-- A fresh decision asks this before it reads any row, so the refusal tells nothing of one.
 -- Only the principal that enrolled a reaction can advance, check, repartition or withdraw it, and another one is refused Forbidden.
 -- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its reactions.
 -- An enrollment outlives the rights of its principal. Nobody else can list it, withdraw it or take over its wakes.
@@ -2106,6 +2107,8 @@ rule RefuseIncompatibleDefinition {
 -- The PostgreSQL wire protocol reports GlobalChanged as SQLSTATE 55000, object_not_in_prerequisite_state.
 -- A selected SetGlobal on Home installs the decision version as the key's generation.
 -- A refused or unselected SetGlobal installs no generation.
+-- A SetGlobal in either arm needs unrestricted read authority, and a caller without it is refused Unauthorized before any row is read.
+-- Only a fresh decision asks this, so a retained receipt answers its retry under a narrower grant.
 -- For an applied adapter arm replay derives per-protection maxima from that arm's exact erase units.
 -- Neither the application entry nor its owner share stores this map.
 -- A checkpoint generation section in an ordered entry is invalid, even if it matches the selected raises.
