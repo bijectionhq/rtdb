@@ -44,16 +44,8 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Five defects must be fixed first.
+/// Three defects must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
 ///
-/// - A replacement roots its fork family in its own storage domain (`inherit_birth`), so the
-///   family register of the source's domain does not list it. A dropped sibling there is then judged to have no living relative,
-///   and an erase that it can never publish leaves neither a flag on the replacement nor an incident (TRACE.md).
-/// - Two databases of one family that are imported each become a root of the same founder in this domain. Collection takes any
-///   such root for the last member of its family (`forget_ended`, `rtdb_lineage::lineage_secrets::destroy_last_member`), so the
-///   disposal of the first destroys the founder's key, and the other cannot be read any more. Record every imported root
-///   under the founder before its birth record (`inherit_birth`, `rejoin_birth`), and destroy the key only once that list is
-///   closed and empty.
 /// - Witness time is a host clock, and each change of the Cell record keeps the highest reading (`RecoveryWitness`). One clock
 ///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
 ///   is refused as expired, also for the partner of a lost region. Judge the liveness of a certificate on keeper rounds, and

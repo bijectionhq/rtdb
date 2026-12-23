@@ -238,6 +238,14 @@ SQL gives such a reader scoped numbers instead: the count of the batches that co
 - **Cost:** large. A sealed page names the frame of the log, and a seal cannot hide the position that it proves. A caller also compares the position of its own write with the feed, so all surfaces have to change together.
 - **Recommendation:** leave it. Say in the contract that a reader of labels learns how many commits there were. If that is ever not acceptable, add scoped cursors as a second mode; new wire fields close no database.
 
+## The records of regional recovery change outside this break
+
+No shipped build writes a record of regional recovery, because its gate is closed: the witness records, the certified images and their buckets, the family states, and `replaced-regions`, `recovery` and the destroyed regions under a founder.
+A running node looks for some of them and finds none.
+So their form changes at will until the gate opens, and closes no database.
+
+- `replaced-regions` is format 3 and the image base is version 11: each lost region names the end of its images. The lineage key of an imported family waits that long for a sibling that is still to come.
+
 ## What was not found
 
 - No lane named a change of the log frame, of epochs or of lineage that is wanted and not built.

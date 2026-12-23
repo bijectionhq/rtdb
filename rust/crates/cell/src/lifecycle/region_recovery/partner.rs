@@ -428,7 +428,12 @@ impl PartnerRecovery {
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
         let manifest = cut.manifest();
-        let lost = ReplacedRegion::new(&manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time)?;
+        // The siblings that are still to be imported need the key that this birth adopts.
+        let images_end = manifest.databases.iter().filter(|cut| cut.bucket.founder == database.bucket.founder)
+            .fold(database.bucket.expires_at, |end, cut| end.max(cut.bucket.expires_at));
+        let lost = ReplacedRegion::new(
+            &manifest.cell, fence.loss.operation, &manifest.source_region, logical.system_time, images_end,
+        )?;
         let born = self.plane.bear(ReplacementBirth {
             source: *source,
             lost: &lost,

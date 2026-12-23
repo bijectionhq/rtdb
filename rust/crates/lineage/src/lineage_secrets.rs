@@ -72,7 +72,7 @@ pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Res
     write_family(store, database, birth).await
 }
 
-const REPLACED_FORMAT: u8 = 2;
+const REPLACED_FORMAT: u8 = 3;
 
 fn replaced_record(founder: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/replaced-regions", founder.simple()))?)
@@ -595,7 +595,7 @@ mod tests {
     }
 
     fn lost_from(region: &str, loss: u128, since: i64) -> ReplacedRegions {
-        let lost = ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since)).unwrap();
+        let lost = ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since), Timestamp(since)).unwrap();
         ReplacedRegions::default().followed_by(lost).unwrap()
     }
 
@@ -674,7 +674,7 @@ mod tests {
         let bare = rtdb_unit_store::memory::units();
         let store = bare.clone().with_control_statements(Arc::new(SignsAsOne));
         let east = lost_from("east", 1, 17);
-        let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30)).unwrap()).unwrap();
+        let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30), Timestamp(30)).unwrap()).unwrap();
         inherit_birth(&store, CHILD, ROOT, &both).await.unwrap();
         write_birth(&store, OTHER, OTHER).await.unwrap();
         let statement = |cell: &str, loss: u128, text: &str| SignedDestroyedRegion {

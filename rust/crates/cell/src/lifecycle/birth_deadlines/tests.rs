@@ -200,7 +200,7 @@ async fn a_replacement_and_its_unflushed_successor_keep_the_deadlines_of_the_cer
     let storage = partner.logs.storage();
     let lineage = LineageKey::new(SOURCE, Key32::new([6; 32]));
     storage.units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
-    let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", cut.system_time).unwrap();
+    let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", cut.system_time, cut.system_time).unwrap();
     let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
     rtdb_lineage::lineage_secrets::inherit_birth(partner.cell.store().as_ref(), REPLACEMENT, SOURCE, &regions).await.unwrap();
     let roots = ImportedRoots::new(

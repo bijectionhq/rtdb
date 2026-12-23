@@ -673,7 +673,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let [founder, first, second, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
-        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10)).unwrap();
+        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10), rtdb_value::timestamp::Timestamp(10)).unwrap();
         let regions = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
         for import in [first, second] { lineage_secrets::inherit_birth(&store, import, founder, &regions).await.unwrap(); }
         lineage::open_birth_edge(&store, second, fork, 0, Uuid::from_u128(9), i64::MAX, None).await.unwrap();

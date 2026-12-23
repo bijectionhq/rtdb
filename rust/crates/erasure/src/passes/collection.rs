@@ -3698,6 +3698,9 @@ impl Reclamation<'_> {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             }
         }
+        if last_member && let Some(until) = self.awaited_imports(db_id).await? {
+            return Ok((deleted, DisposalProgress::Remaining { until }));
+        }
         lineage::remove(store, db_id).await?;
         if let Some(founder) = rooted {
             // The root's birth record lets a retry find this step until the secret and slot are both gone.
@@ -3735,6 +3738,17 @@ impl Reclamation<'_> {
             }
         }
         Ok(Some(founder))
+    }
+
+    /// Until when the disposal of `database`, the last member of its family here, waits for other databases of the family that
+    /// can still be imported from a lost region. They need the adopted lineage key, and a destroyed one is never adopted
+    /// again. `None` for a family founded here, and once every image has ended for certain.
+    async fn awaited_imports(&self, database: Uuid) -> Result<Option<Timestamp>> {
+        let regions = lineage_secrets::replaced_regions(self.storage.store().as_ref(), database).await?;
+        let Some(end) = regions.images_end() else { return Ok(None) };
+        let now = self.time.witness_scope().await?;
+        if rtdb_log::WitnessedDeadline::from_micros(end.0).judge(now) == rtdb_log::DeadlineVerdict::Past { return Ok(None); }
+        Ok(Some(end.max(self.next_disposal_pass())))
     }
 
     /// The pages and published files each root reaches.

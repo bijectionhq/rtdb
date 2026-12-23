@@ -3317,7 +3317,7 @@ mod erase_retirement {
             if imported {
                 let mut regions = lineage_secrets::ReplacedRegions::default();
                 for (loss, region, since) in [(0xe1, "east", 17), (0xe2, "west", 19)] {
-                    let lost = lineage_secrets::ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since)).unwrap();
+                    let lost = lineage_secrets::ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since), Timestamp(since)).unwrap();
                     regions = regions.followed_by(lost).unwrap();
                 }
                 lineage_secrets::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &regions).await.unwrap();

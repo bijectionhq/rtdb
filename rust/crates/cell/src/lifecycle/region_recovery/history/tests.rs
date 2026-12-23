@@ -174,7 +174,7 @@ impl PartnerNode for StagedNode {
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         let Staged { image, point, binding, lineage } = self.staged.lock().take().expect("a staged birth");
         let loss = &request.fence.loss;
-        let lost = ReplacedRegion::new(&loss.source_cell, loss.operation, "east", point.cut.system_time).unwrap();
+        let lost = ReplacedRegion::new(&loss.source_cell, loss.operation, "east", point.cut.system_time, point.cut.system_time).unwrap();
         self.plane.bear(ReplacementBirth {
             source: request.source, lost: &lost, replacement: request.replacement, point, binding, image: &image, lineage: &lineage,
         }).await
@@ -306,11 +306,11 @@ async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
 #[tokio::test]
 async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
     let fixture = fixture().await;
-    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5)).unwrap();
+    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5), Timestamp(5)).unwrap();
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
     let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried.clone(), Vec::new()).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
-    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time).unwrap();
+    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time, point(&image).cut.system_time).unwrap();
     let regions = replaced_regions(&fixture.units, REPLACEMENT).await.unwrap();
     assert_eq!(regions, carried.followed_by(source.clone()).unwrap());
 
@@ -341,7 +341,7 @@ async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
 #[tokio::test]
 async fn an_import_takes_over_the_statements_that_its_image_carries() {
     let fixture = fixture().await;
-    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5)).unwrap();
+    let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5), Timestamp(5)).unwrap();
     let told = DestroyedRegion {
         source_cell: "first".into(), loss: Uuid::from_u128(3), replacement_cell: "source".into(), statement: "Closed.".into(),
         carried_from: None,
@@ -351,7 +351,7 @@ async fn an_import_takes_over_the_statements_that_its_image_carries() {
     fixture.bear(birth(&image), &intent()).await.unwrap();
     let held = region_destruction(&fixture.units, &earlier).await.unwrap().expect("the statement came with the image");
     assert_eq!(held.statement().destroyed(), &told.carried_to("partner"));
-    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time).unwrap();
+    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time, point(&image).cut.system_time).unwrap();
     assert!(region_destruction(&fixture.units, &source).await.unwrap().is_none(), "nobody spoke of the source itself");
 }
 

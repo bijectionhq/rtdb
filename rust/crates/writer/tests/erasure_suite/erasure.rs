@@ -4912,7 +4912,7 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     // is re-recorded into the inherited family before anything is sealed under it, as `ImportedHistory::bear` records it.
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10)).unwrap();
+    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
     let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
     lineage_secrets::inherit_birth(store, CHILD, FOUNDER, &region).await.unwrap();
     assert_eq!(lineage_secrets::family_root(store, CHILD).await.unwrap(), Some(FOUNDER));
@@ -4944,7 +4944,7 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
     let families = erasure.families();
     let store = cell.store.as_ref();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10)).unwrap();
+    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
     let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
     for import in [CHILD, SIBLING] {
         cell.create(import).await;
@@ -4955,6 +4955,44 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
         let ended = cell.end(import).await;
         Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
         assert_eq!(families.holds(FOUNDER).await.unwrap(), kept, "{import}");
+    }
+}
+
+/// Unrun. A family has two databases in the lost region. The first import is dropped before the second one arrives, and the
+/// adopted key waits for it until the images have ended.
+#[tokio::test]
+async fn the_adopted_lineage_key_waits_for_a_sibling_that_can_still_be_imported() {
+    use rtdb_keys::keyrings::{Key32, LineageKey};
+    use rtdb_lineage::lineage_secrets;
+    const FOUNDER: Uuid = Uuid::from_u128(0xf0);
+
+    for arrives in [false, true] {
+        let cell = Cell::new();
+        cell.set_keeper_interval(10, 10);
+        let erasure = cell.erasure();
+        let families = erasure.families();
+        let store = cell.store.as_ref();
+        families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
+        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(1_000)).unwrap();
+        let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+        let import = async |database: Uuid| {
+            cell.create(database).await;
+            lineage_secrets::forget_birth(store, database).await.unwrap();
+            lineage_secrets::inherit_birth(store, database, FOUNDER, &region).await.unwrap();
+        };
+        import(CHILD).await;
+        let ended = cell.end(CHILD).await;
+        let dispose = async || Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1)))
+            .dispose(&cell.key_retirement, &cell.logs.observer(CHILD), ended).await.unwrap();
+        dispose().await;
+        assert!(families.holds(FOUNDER).await.unwrap(), "an image of the family can still be imported");
+        assert!(lineage_secrets::has_birth(store, CHILD).await.unwrap(), "a later pass finds the key by the birth record");
+
+        if arrives { import(SIBLING).await; }
+        cell.set_keeper_interval(1_000, 1_000);
+        dispose().await;
+        assert_eq!(families.holds(FOUNDER).await.unwrap(), arrives, "the key stays exactly for the sibling that came");
+        assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap());
     }
 }
 

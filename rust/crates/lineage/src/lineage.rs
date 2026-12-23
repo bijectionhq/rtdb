@@ -2698,7 +2698,7 @@ mod tests {
         assert!(exists(&store, successor).await.unwrap(), "a later child writes the register again, without the birth");
         refused(&store).await;
 
-        let region = ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17)).unwrap();
+        let region = ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
         let region = ReplacedRegions::default().followed_by(region).unwrap();
         inherit_birth(&store, replacement, abroad, &region).await.unwrap();
         let replacing = Descent::folded(Vec::new(), Some(Uuid::from_u128(6)));
