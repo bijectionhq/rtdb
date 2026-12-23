@@ -1305,6 +1305,9 @@ entity SealedSnapshotRead {
 -- What a selection is told of an event is a function of what a reader of every row is told of it, at the same position, unless the event replaced an expired or an erased image (`RTDB.Read.FeedTold.a_selection_narrows_the_whole_page`).
 -- Pages in a row, also where one ends within a commit, give each put and each delete between the cursor and the last page that writes or replaces an image which the selection admits (`RTDB.Read.FeedAdmits`).
 -- Where an erase took an image of such an event before the page was served, the marker of the erase stands for it. The only other exception is a feed that ends: an expired cursor, an erase, a drop or a restore.
+-- No erase ends the feed of a reader who reads every row, on a page of rows or ranges of a table without samples: it shows him each one (`RTDB.Read.FeedAdmits.no_erase_ends_the_feed_of_a_whole_reader`).
+-- An erase can end a feed whose reader never held the row: of a reader of labels where the batch names one of his labels for another row or its labels are not held, of a keyed lane where no address of the lane names the row, and of samples, whose erase names the table alone.
+-- The filter of a selection is not asked there, because the erase leaves no image to ask it of.
 -- A page leaves out a file, a cold run or a page of a file only by a stored bound that no wanted row meets, and never for its date (`RTDB.Read.FeedSources`).
 -- A page of every row shows no expired image, but a selection that held it gets a delete, so there the stored event decides and not the page.
 -- An event over valid time is told exactly if it changes something for the interest at one of the instants that it covers.
