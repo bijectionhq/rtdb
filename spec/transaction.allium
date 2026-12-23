@@ -1914,7 +1914,8 @@ rule JudgeTypedGuards {
     -- a guard over its authorized address and valid slice, filtered or not: the image can no longer show whether the
     -- filter selected it.
     -- Both typed hosts decide whether a redacted address falls in a guard's selection by one rule: its place, its key
-    -- where the predicate pins ids, and its valid slice. An erase at an address outside that selection never changes the
+    -- where the predicate pins ids, and its valid slice. A predicate pins an id that it names, and the one id that lies from
+    -- a bound on and below that bound followed by a zero byte. An erase at an address outside that selection never changes the
     -- guard's verdict. A key that names no place is evidence of nothing, so it falls in every selection that pins no key
     -- (N13, typed filter ErasedAddresses::admits).
     -- An erase another family member issued, not ordered on this history, refuses unavailable evidence for a guard

@@ -543,6 +543,7 @@ entity TypedRead {
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- A version written after the cut costs the window nothing: the pages that begin after the cut are left out, and among versions of the cut's own time the position decides.
     -- Identities with no surviving version count toward the window's work.
+    -- The ids from a bound on and below that bound followed by a zero byte are one id, and a read of them is a point read.
     -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
     -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
     -- Duplicate positions share the lookup and each retained copy counts toward admission.

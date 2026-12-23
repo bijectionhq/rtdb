@@ -490,12 +490,27 @@ impl Filter {
         }
     }
 
-    /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership:
-    /// a row outside them never matches (`meaning::a_selected_row_has_a_named_id`), so a judge reads only these rows.
+    /// The one id that `terms` leave together: from an id on, and below that id followed by a zero byte. No other id lies
+    /// between the two in the order of ids.
+    pub(crate) fn only_id(terms: &[Self]) -> Option<&[u8]> {
+        terms.iter().find_map(|term| {
+            let Self::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(id) } = term else { return None };
+            let end = crate::key_walk::after_row(id);
+            terms.iter().any(|term| {
+                matches!(term, Self::Compare { column: Column::Id, op: Compare::Lt, value: Value::Id(below) } if *below == end)
+            }).then_some(id.as_slice())
+        })
+    }
+
+    /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership, or bounds
+    /// it to [one id](Self::only_id): a row outside them never matches (`meaning::a_selected_row_has_a_named_id`), so a
+    /// judge reads only these rows.
     pub fn pinned_ids(&self) -> Option<BTreeSet<Vec<u8>>> {
         let pinned = |term: &Filter| meaning::named_ids(term).map(|ids| ids.into_iter().cloned().collect::<BTreeSet<_>>());
         match self {
-            Self::And(terms) => terms.iter().filter_map(pinned).reduce(|left, right| left.intersection(&right).cloned().collect()),
+            Self::And(terms) => terms.iter().filter_map(pinned)
+                .chain(Self::only_id(terms).map(|id| BTreeSet::from([id.to_vec()])))
+                .reduce(|left, right| left.intersection(&right).cloned().collect()),
             other => pinned(other),
         }
     }
@@ -720,10 +735,11 @@ impl Predicate {
         ErasedAddresses { predicate: self, pinned }
     }
 
-    /// Borrow the id of a direct equality without constructing a singleton set.
+    /// Borrow the id of a direct equality, or of the two bounds that say the same, without constructing a singleton set.
     pub fn point_id(&self) -> Option<&[u8]> {
         match &self.filter {
             Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) }) => Some(id),
+            Some(Filter::And(terms)) if terms.len() == 2 => Filter::only_id(terms),
             _ => None,
         }
     }
@@ -1082,6 +1098,15 @@ mod tests {
         ]);
         assert_eq!(filter.pinned_ids(), Some(BTreeSet::from([b"b".to_vec()])));
         assert_eq!(Filter::Or(vec![n(Compare::Eq, 1)]).pinned_ids(), None);
+
+        let bounds = |least: &[u8], end: &[u8]| Filter::And(vec![
+            Filter::Compare { column: Column::Id, op: Compare::Ge, value: id(least) },
+            Filter::Compare { column: Column::Id, op: Compare::Lt, value: id(end) },
+        ]);
+        assert_eq!(bounds(b"b", b"b\0").pinned_ids(), Some(BTreeSet::from([b"b".to_vec()])));
+        for end in [b"b".as_slice(), b"b\x01", b"b\0\0", b"c", b"a\0"] {
+            assert_eq!(bounds(b"b", end).pinned_ids(), None, "{end:?}");
+        }
     }
 }
 

@@ -145,7 +145,7 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
             Filter::Compare { .. } | Filter::In { .. } => term.pinned_ids(),
             _ => None,
         }
-    })?;
+    }).or_else(|| Filter::only_id(terms).map(|id| BTreeSet::from([id.to_vec()])))?;
     Some(predicate.places.iter().flat_map(|place| {
         ids.iter().map(move |id| (place.clone(), id.clone()))
     }).collect())
@@ -4255,6 +4255,11 @@ mod point_keys_tests {
         assert_eq!(point_keys(&query, true), None);
         query.predicate.families.clear();
         query.predicate.filter = Some(Filter::Or(vec![term.clone()]));
+        assert_eq!(point_keys(&query, true), None);
+        let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: TypedValue::Id(id.to_vec()) };
+        query.predicate.filter = Some(Filter::And(vec![bound(Compare::Lt, b"x\0"), bound(Compare::Ge, b"x")]));
+        assert_eq!(point_keys(&query, true), Some([b"a", b"b"].map(|place| (place.to_vec(), b"x".to_vec())).to_vec()));
+        query.predicate.filter = Some(Filter::And(vec![bound(Compare::Lt, b"y"), bound(Compare::Ge, b"x")]));
         assert_eq!(point_keys(&query, true), None);
         query.predicate.filter = Some(Filter::In { column: Column::Id, values: vec![TypedValue::Id(vec![1]); 4097] });
         assert_eq!(point_keys(&query, true), None);
