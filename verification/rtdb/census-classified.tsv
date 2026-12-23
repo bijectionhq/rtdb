@@ -425,7 +425,6 @@ rust/crates/cell/src/databases.rs	reader_database	shell	passes the id to the ope
 rust/crates/cell/src/databases.rs	worker_peers	shell	resolve_workers decides at the time of the wall clock; open callees: resolve_workers (cell-membership/src/membership.rs), wall_millis (cell-records/src/timing.rs)
 rust/crates/cell/src/databases.rs	workers	shell	names the node of each worker peer
 rust/crates/cell/src/databases.rs	writer_database	shell	passes the id to the opener
-rust/crates/cell/src/decide.rs	check_window	shell	check_history_window and the policy's check decide; open callees: check_history_window (this file)
 rust/crates/cell/src/decide.rs	log_evidence	shell	names the same keepers and statement for the log
 rust/crates/cell/src/disposal.rs	statement	shell	reads one record and takes its statement; open callees: destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
 rust/crates/cell/src/erasure_bridge.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)

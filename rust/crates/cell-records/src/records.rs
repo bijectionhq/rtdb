@@ -11,6 +11,7 @@ use logkeeper_contract::effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
+use rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
@@ -46,6 +47,7 @@ mod fork;
 pub mod fork_step;
 mod founder_authority;
 pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
+mod history_window;
 mod domain_media;
 mod keeper_release;
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
@@ -407,12 +409,12 @@ impl ControlFamily {
     }
 }
 
-/// Per-pool cap and default on database history windows, replacing `Tier` (Pass C §3.1, T6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The history windows that a pool lets a database have, and the one of a new database that names none (Pass C §3.1, T6).
+/// Each is at least the longest horizon of a retry key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryPolicy {
-    pub default_window: Duration,
-    pub max_window: Duration,
+    default_window: Duration,
+    max_window: Duration,
 }
 
 impl Default for HistoryPolicy {
@@ -426,22 +428,27 @@ impl Default for HistoryPolicy {
 
 impl HistoryPolicy {
     pub fn new(default_window: Duration, max_window: Duration) -> Result<Self> {
-        if default_window.is_zero() || max_window.is_zero() || default_window > max_window
-            || max_window > rtdb_history::history_pin::MAX_HISTORY_WINDOW
-        {
+        let most = rtdb_history::history_pin::MAX_HISTORY_WINDOW;
+        if !history_window::bounds_admitted(
+            DEFAULT_MAX_RETRY_WINDOW.as_nanos(), most.as_nanos(), default_window.as_nanos(), max_window.as_nanos(),
+        ) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
         }
         Ok(Self { default_window, max_window })
     }
 
-    /// Validates an explicitly requested history window against this pool's policy.
+    pub fn max_window(&self) -> Duration { self.max_window }
+
+    /// Refuses a requested history window outside this pool's policy. A database that already keeps a shorter window than
+    /// the policy admits goes on with it: only setting one is refused.
     pub fn check(&self, window: Duration) -> Result<()> {
-        if window.is_zero() || window > self.max_window {
+        if !history_window::window_admitted(
+            DEFAULT_MAX_RETRY_WINDOW.as_nanos(), self.max_window.as_nanos(), window.as_nanos(),
+        ) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
-                    "History window {} s is outside pool policy (1..={} s)",
-                    window.as_secs(),
-                    self.max_window.as_secs()
-                )));
+                "A history window is at least {} s, the longest horizon of a retry key, and at most {} s in this pool; {:?} was asked",
+                DEFAULT_MAX_RETRY_WINDOW.as_secs(), self.max_window.as_secs(), window,
+            )));
         }
         Ok(())
     }

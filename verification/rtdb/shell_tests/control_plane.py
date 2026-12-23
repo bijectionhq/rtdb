@@ -4968,8 +4968,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the predicate job completes from the exact retained terminal root",
              "decision.expected.position == through", ("decision.expected.position >= through",)),
             ("the serving tier caps a hold before ordering the end",
-             "if evidence.retain_for > self.policy.max_window.as_secs() {",
-             ("if false {", "if evidence.retain_for >= self.policy.max_window.as_secs() {")),
+             "if evidence.retain_for > self.policy.max_window().as_secs() {",
+             ("if false {", "if evidence.retain_for >= self.policy.max_window().as_secs() {")),
         ):
             self.check_rejected_replacements("terminal-disposal", law, original, changes)
 

@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
-use rtdb_cell_records::records::HistoryPolicy;
 use logkeeper_contract::{
     DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -549,28 +548,6 @@ pub fn not_lost(name: &str, db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
         "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database. {LOSS_MAY_BE_FINISHED}",
     ))
-}
-
-// -------------------------------------------------------------------------------------------------
-// History window (O7)
-
-/// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
-/// [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`]. A name's tier may cap it lower ([`check_window`]).
-pub fn check_history_window(window: Duration) -> Result<()> {
-    if window.is_zero() || window > rtdb_history::history_pin::MAX_HISTORY_WINDOW {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
-            "A database's history window is more than 0 and at most {} s; {} s was asked",
-            rtdb_history::history_pin::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
-        )));
-    }
-    Ok(())
-}
-
-/// A history window within `policy`'s cap (Pass C §3.1, T6). Refused `rtdb.multi/history-window`
-/// at admission and again by the node that applies it.
-pub fn check_window(policy: HistoryPolicy, window: Duration) -> Result<()> {
-    check_history_window(window)?;
-    policy.check(window)
 }
 
 #[cfg(test)]

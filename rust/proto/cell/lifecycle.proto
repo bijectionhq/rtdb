@@ -68,7 +68,7 @@ message CreateRequest {
   // Under a grant over one database it has the form of AttachRequest.name.
   string name = 1;
   bytes retry_key = 2;
-  // The history window fixed at birth. Absent selects the default window.
+  // The history window fixed at birth, at least one hour. Absent selects the default window.
   optional uint64 window_micros = 3;
   reserved 4;
   reserved "source";

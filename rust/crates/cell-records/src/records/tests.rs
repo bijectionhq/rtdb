@@ -191,6 +191,29 @@ fn history_policy_enforces_pool_cap_and_default() {
 }
 
 #[test]
+fn a_window_shorter_than_the_longest_retry_horizon_is_refused() {
+    let hour = rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
+    let short = hour - Duration::from_nanos(1);
+    let policy = HistoryPolicy::default();
+    policy.check(hour).unwrap();
+    for refused in [policy.check(short), policy.asked(Some(short)).map(drop), policy.resolve(Some(short)).map(drop)] {
+        assert_eq!(refused.unwrap_err().code, rtdb_fold_persisted::errors::HISTORY_WINDOW);
+    }
+    assert!(HistoryPolicy::new(short, 24 * hour).is_err());
+    assert!(HistoryPolicy::new(short, short).is_err());
+    HistoryPolicy::new(hour, hour).unwrap();
+}
+
+#[test]
+fn a_policy_admits_no_window_that_storage_does_not_keep() {
+    let most = rtdb_history::history_pin::MAX_HISTORY_WINDOW;
+    let policy = HistoryPolicy::default();
+    policy.check(most).unwrap();
+    assert_eq!(policy.check(most + Duration::from_secs(1)).unwrap_err().code, rtdb_fold_persisted::errors::HISTORY_WINDOW);
+    assert!(HistoryPolicy::new(most, most + Duration::from_secs(1)).is_err());
+}
+
+#[test]
 fn a_fork_that_asks_for_no_window_takes_no_default() {
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     assert_eq!(policy.asked(None).unwrap(), None);

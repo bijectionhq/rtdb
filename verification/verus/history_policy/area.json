@@ -1,0 +1,50 @@
+{
+  "summary": "The history window of a database is never set below the longest horizon of a retry key, nor above what its pool or storage keeps. So the window of a database that was set under a policy never cuts the horizon of a key.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::history_window::window_admitted": "rust/crates/cell-records/src/records/history_window.rs",
+    "proof::history_window::bounds_admitted": "rust/crates/cell-records/src/records/history_window.rs",
+    "proof::laws::a_window_that_was_set_cuts_no_horizon": "verification/verus/history_policy/laws.rs"
+  },
+  "controls": {
+    "a_short_window_is_set": {
+      "defect": "A window of ten minutes is set, and every key with a longer horizon is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/history_window.rs",
+          "find": "-> bool {\n    shortest <= window && window <= longest\n}\n\n/// Whether a pool",
+          "replace": "-> bool {\n    0 < window && window <= longest\n}\n\n/// Whether a pool"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/history_window.rs",
+          "function": "window_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_passes_storage": {
+      "defect": "A pool admits a window that storage does not keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/history_window.rs",
+          "find": "window_admitted(shortest, longest, default) && longest <= most",
+          "replace": "window_admitted(shortest, longest, default)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/history_window.rs",
+          "function": "bounds_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

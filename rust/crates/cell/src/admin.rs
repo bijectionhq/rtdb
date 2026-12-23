@@ -48,7 +48,8 @@ pub enum Request {
         lost_keepers: Option<LostKeepers>,
     },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
-    /// `window_secs` defaults to the parent's window. One that is asked for is at most the pool's `HistoryPolicy::max_window`.
+    /// `window_secs` defaults to the parent's window. One that is asked for is at least one hour and at most the pool's
+    /// `HistoryPolicy::max_window`.
     Fork {
         parent: String,
         child: String,
@@ -113,7 +114,7 @@ pub enum Request {
     },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
-    /// Keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the pool's
+    /// Keep `name`'s superseded versions for `window_secs` of system time: at least one hour and at most the pool's
     /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
     EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },

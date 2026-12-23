@@ -318,16 +318,6 @@ fn a_loss_continues_only_a_durable_point_at_its_hot_frontier() {
 }
 
 #[test]
-fn a_window_is_within_the_history_policy_cap() {
-    let restricted = HistoryPolicy::new(Duration::from_secs(86_400), Duration::from_secs(86_400)).unwrap();
-    let default_policy = HistoryPolicy::default();
-    assert!(check_history_window(Duration::ZERO).is_err());
-    assert!(check_window(restricted, Duration::from_secs(2 * 86_400)).is_err());
-    assert!(check_window(default_policy, Duration::from_secs(2 * 86_400)).is_ok());
-    assert_eq!(restricted.resolve(None).expect("default"), restricted.default_window);
-}
-
-#[test]
 fn a_loss_end_carries_its_evidence_and_continuation() {
     let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, None, &RootBasis::Empty).unwrap();
     let Next::End(Ending::Lost { successor: Some(_), durable: None, .. }) = lost(&evidence(), continued) else { panic!("a continued loss") };

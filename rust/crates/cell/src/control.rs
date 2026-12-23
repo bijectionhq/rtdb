@@ -37,7 +37,7 @@ use act_sends::{ActSends, Next};
 use repeat_ask::{AskNext, Heard, next_ask};
 
 use crate::admin::{Reply, Request};
-use crate::decide::{LossEvidence, check_window};
+use crate::decide::LossEvidence;
 use rtdb_cell_records::extension::unsupported;
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -976,7 +976,7 @@ impl ControlPlane {
             Request::Create { name, pool, statement, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
-                asked_window(self.desk.policy(), window_secs)?;
+                self.desk.policy().asked(window_secs.map(Duration::from_secs))?;
                 let (now, key) = self.receipt_key(operator).await?;
                 let audience = operator.audience(tenant_grants)?;
                 explicit_ceilings.require_within(&audience)?;
@@ -1065,7 +1065,7 @@ impl ControlPlane {
             Request::Fork { parent, child, as_of_micros, valid_time_micros: _, window_secs } => {
                 let parent_name = DatabaseName::parse(&parent)?;
                 let child_name = DatabaseName::parse(&child)?;
-                asked_window(self.desk.policy(), window_secs)?;
+                self.desk.policy().asked(window_secs.map(Duration::from_secs))?;
                 let Some((pool, parent_db)) = self.bound(&parent).await? else { return Ok(Reply::Gone) };
                 let cut_position = match as_of_micros {
                     Some(ts) => match self
@@ -1218,7 +1218,7 @@ impl ControlPlane {
             Request::SetHistoryWindow { name, window_secs } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let window = Duration::from_secs(window_secs);
-                check_window(self.desk.policy(), window)?;
+                self.desk.policy().check(window)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
@@ -1385,14 +1385,6 @@ fn require_founder_id(founder: Db) -> Result<()> {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
     }
     Ok(())
-}
-
-/// Refuses a create's or fork's window past `policy`'s cap, before any route is written.
-fn asked_window(policy: HistoryPolicy, window_secs: Option<u64>) -> Result<()> {
-    match window_secs {
-        Some(secs) => check_window(policy, Duration::from_secs(secs)),
-        None => Ok(()),
-    }
 }
 
 fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {
@@ -1702,8 +1694,8 @@ mod tests {
     #[test]
     fn default_history_policy_matches_storage() {
         let policy = HistoryPolicy::default();
-        assert_eq!(policy.max_window, rtdb_history::history_pin::MAX_HISTORY_WINDOW);
-        assert_eq!(policy.default_window, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+        assert_eq!(policy.max_window(), rtdb_history::history_pin::MAX_HISTORY_WINDOW);
+        assert_eq!(policy.resolve(None).unwrap(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
     }
 
     #[test]
@@ -1715,31 +1707,6 @@ mod tests {
         assert_eq!(standard.resolve(None).unwrap(), 7 * day);
         assert_eq!(standard.resolve(Some(35 * day)).unwrap(), 35 * day);
         assert_eq!(one_day.resolve(Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-    }
-
-    #[test]
-    fn window_past_policy_cap_is_refused_at_control() {
-        let day = 86_400;
-        let one_day = HistoryPolicy::new(Duration::from_secs(day), Duration::from_secs(day)).unwrap();
-        let standard = HistoryPolicy::default();
-        assert!(asked_window(one_day, None).is_ok());
-        assert!(asked_window(one_day, Some(day)).is_ok());
-        assert_eq!(asked_window(one_day, Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert!(asked_window(standard, Some(35 * day)).is_ok());
-        assert_eq!(check_window(one_day, Duration::from_secs(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert!(check_window(standard, Duration::from_secs(35 * day)).is_ok());
-    }
-
-    #[test]
-    fn a_history_window_is_bounded() {
-        use crate::decide::check_history_window;
-        assert!(check_history_window(Duration::from_secs(1)).is_ok());
-        assert!(check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).is_ok());
-        assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code.name, "rtdb.multi/history-window");
-        assert_eq!(
-            check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code.name,
-            "rtdb.multi/history-window"
-        );
     }
 }
 

@@ -191,6 +191,14 @@ The reason and the status code stay the same.
 The refusal is final for this handle, and it never leaves an outcome open.
 On `Changes` it refuses the one interest that presented the handle (`InterestRefused` with its id); the feed and the other interests go on.
 
+=== A history window is at least one hour
+
+`set_history_window` and `window_secs` of a create or a fork took any time above zero.
+A retry key may name a horizon of up to one hour, but none longer than the history window, so with a window of ten minutes every write with a horizon of 30 minutes was refused.
+A window below one hour is now refused `rtdb.multi/history-window`, and `CreateRequest.window_micros` follows the same rule.
+
+* A database that already keeps a shorter window opens and goes on with it, and a fork of it that names no window inherits it. Set a longer one with `set_history_window`.
+
 === A refusal that can be cured is told apart from a malformed request
 
 Some refusals of a well-formed request were sent as a bare `invalid_request`.

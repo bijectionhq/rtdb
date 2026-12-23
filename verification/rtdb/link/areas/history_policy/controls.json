@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_short_window_is_set",
+    "file": "rust/crates/cell-records/src/records/history_window.rs",
+    "find": "-> bool {\n    shortest <= window && window <= longest\n}\n\n// lean-link",
+    "replace": "-> bool {\n    0 < window && window <= longest\n}\n\n// lean-link",
+    "theorem": "link_within"
+  },
+  {
+    "name": "a_pool_passes_storage",
+    "file": "rust/crates/cell-records/src/records/history_window.rs",
+    "find": "within(shortest, longest, default) && longest <= most\n}\n\n}",
+    "replace": "within(shortest, longest, default)\n}\n\n}",
+    "theorem": "link_holds"
+  }
+]

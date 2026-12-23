@@ -1809,6 +1809,8 @@ rule ForkStatesItsAudience {
 rule ForkKeepsItsParentsWindow {
     -- Every fork, the copy that a restore keeps and the successor of a declared loss keep the history window of their source.
     -- Only an order that names a window sets another one, within the pool's history policy.
+    -- The policy admits at least one hour, the longest horizon of a retry key, so no window that is set refuses a horizon that another database takes.
+    -- A database that already keeps a shorter window opens and goes on with it, and a fork that names none inherits it.
     -- A new database that names none takes the default of the pool, and a fork never does.
     when: ForkBorn(source, child, asked_window)
     requires: asked_window = null or within_history_policy(asked_window)

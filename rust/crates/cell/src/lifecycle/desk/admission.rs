@@ -429,10 +429,10 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE, "Terminal-seal evidence names another database").into());
                 }
                 evidence.validate_split()?;
-                if evidence.retain_for > self.policy.max_window.as_secs() {
+                if evidence.retain_for > self.policy.max_window().as_secs() {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, format!(
                             "This history policy allows a terminal retention hold of at most {} seconds",
-                            self.policy.max_window.as_secs()
+                            self.policy.max_window().as_secs()
                         )).into());
                 }
                 LifecycleAct::SealTerminal { db: *db, evidence: evidence.clone() }

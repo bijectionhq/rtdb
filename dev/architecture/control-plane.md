@@ -100,6 +100,8 @@ Attach refuses `rtdb.multi/fork-audience` when the audience and ceilings it woul
 A one-phase fork, a restore's kept fork, a declared loss's successor and a regional replacement keep their source's statement, and the certified image carries it beside the birth access.
 A fork keeps its parent's history window, and so do the copy that a restore keeps and the successor of a declared loss: the birth reads the window with the parent's image.
 Only an order that names a window sets another one, and `HistoryPolicy` bounds it.
+The lower bound is one hour, `DEFAULT_MAX_RETRY_WINDOW`: a shorter window would refuse retry keys with a longer horizon (`KeyWindowTooLong`), which every other database takes.
+It binds only an order that sets a window. A database that already keeps a shorter one opens and goes on with it.
 The default of the policy is for a new database that names none.
 No operation changes the audience or the statement of an existing database, and a destroyed database's id is never born again (`RTDB.Cell.FixedAudience`).
 A refused fork answers `rtdb.multi/fork-id-spent` (`ForkIdSpent`) once no fork can exist under its child id any more, and every retry answers the same.
