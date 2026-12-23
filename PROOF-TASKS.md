@@ -7,11 +7,14 @@ Codex agents implement the proofs; Claude lanes write source, specs and tests on
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
-**Search before proving.** Bijection keeps one index of the Lean theorems and Verus contracts of all three repositories.
+**Read the shared lemmas first.** `python3 verification/rtdb/proof_index.py --lemmas [WORD ...]` lists the one proved copy of each fact about sequences, bytes, order and arithmetic that several proofs use.
+When a second proof needs a local lemma, move it into a file of `LEMMAS` there and call it from both.
+
+**Then search.** Bijection keeps one index of the Lean theorems and Verus contracts of all three repositories.
 From a current Bijection worktree, run `python3 verification/inventory/lemmas.py find '|- _ <= max _ _' --repo rtdb` for a conclusion, or `lemmas.py same '(a b : Nat) : a + b = b + a'` for a whole statement.
 Leave out `--repo` to search all three. The index covers `origin/main` as it was last built, and a hit does not show that the theorem checks.
 After a Lean or Verus upgrade, `migrate.py log LOG --root PATH` repairs the sites that a log names, where `PATH` is this checkout.
-Neither tool has been run yet. [Usage and limits](https://github.com/bijectionhq/bijection/blob/main/verification/inventory/README.md)
+`lemmas.py` built its index over the three repositories on 2026-12-23; `migrate.py` has not been run. [Usage and limits](https://github.com/bijectionhq/bijection/blob/main/verification/inventory/README.md)
 
 **Formal results on 2026-12-21.** The following runs cover the named
 models and mounted code. Earlier notes about pending execution describe
