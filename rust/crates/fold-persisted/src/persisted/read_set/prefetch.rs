@@ -117,8 +117,11 @@ pub async fn prefetch_from(
                 set.clearance_seeds.insert((table.clone(), range.clone()), section);
             }
             ReadKey::Count { table, range } => {
+                // A count gives no history that a caller could judge, so it is of the table that the cut defines alone.
+                let shown = Reader::new(head, storage, at, Arc::clone(&reader.memory))?
+                    .from_valid(valid_from).showing_from(head.shown_from(table, at));
                 let mut counted = Counted::default();
-                set.counts.insert((table.clone(), range.clone()), reader.count(table, range, &mut counted).await?);
+                set.counts.insert((table.clone(), range.clone()), shown.count(table, range, &mut counted).await?);
                 set.counted.insert((table.clone(), range.clone()), counted);
             }
             ReadKey::Receipt { anchor, namespace, key } => {

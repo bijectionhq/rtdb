@@ -10,7 +10,7 @@ use rtdb_session::{ServingScope, node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, labels::{LabelScope, Visibility}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::Result, id::{EntityId, TableRef}, labels::{LabelScope, Visibility}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -130,6 +130,41 @@ async fn a_compacted_row_with_a_bounded_valid_time_is_read_by_every_path_until_i
     placed.put("rtdb", "tick", vec![document(40, "t")]).await;
     for (name, rows) in names.into_iter().zip([0, 1, 1, 0, 0]) {
         assert_eq!(shown(&placed, name, &[1]).await, [rows; 4], "{name} once its valid time ended");
+    }
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_constraint_counts_no_row_of_a_dropped_table() {
+    let placed = Placed::start(services()).await;
+    let declare = |name: &str, change| CatalogEffect::Declare { table: table(name), change };
+    let columns = || Declaration::Schema(StructFields::from([("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8))]));
+    let capacity = |name: &str| [
+        declare(name, Declaration::Index(IndexDefinition { name: "one_v".into(), column: "v".into(), additional_columns: Vec::new() })),
+        declare(name, Declaration::Constraint { name: "at_most_one".into(), range: Some(Range {
+            table: table(name), index: "one_v".into(), lower: None, upper: None, valid_at: None, n: 1 }) }),
+    ];
+    let put = |name: &str, id: i64| Effects::from(RowEffect::Put { table: table(name), rows: vec![placed::row(document(id, "a"), None)], if_absent: false });
+    let mut key = 1;
+    for (flushed, one_commit) in [(false, false), (true, false), (false, true), (true, true)] {
+        let name = format!("seats_{flushed}_{one_commit}");
+        let mut commit = async |effects: Effects| {
+            key += 1;
+            write(&placed, key, Vec::new(), effects).await
+        };
+        for effect in [declare(&name, columns())].into_iter().chain(capacity(&name)) {
+            assert!(matches!(commit(effect.into()).await, Outcome::Then));
+        }
+        assert!(matches!(commit(put(&name, 1)).await, Outcome::Then));
+        if flushed { placed.flush("rtdb").await; }
+        let again = [declare(&name, Declaration::Drop), declare(&name, columns())].into_iter().chain(capacity(&name));
+        if one_commit {
+            assert!(matches!(commit(again.collect::<Vec<_>>().into()).await, Outcome::Then));
+        } else {
+            for effect in again { assert!(matches!(commit(effect.into()).await, Outcome::Then)); }
+        }
+        assert!(matches!(commit(put(&name, 2)).await, Outcome::Then), "the row of the dropped table takes no seat of {name}");
+        assert!(matches!(commit(put(&name, 3)).await, Outcome::Refused { .. }), "the row of the new table takes the seat of {name}");
     }
     placed.stop().await;
 }

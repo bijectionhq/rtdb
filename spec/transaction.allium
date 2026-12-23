@@ -496,6 +496,7 @@ rule CommitTransaction {
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
 -- A declared single-column ordered index admits values of its ordered scalar family on creation and write.
 -- An unbounded index count includes a row exactly when every key component is present and non-null.
+-- A count of a constraint or a guard includes no row written before the newest drop of its table (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).
 -- Byte bounds require a single binary or text key.
 -- An index claim conservatively covers the table when byte bounds cannot delimit the key.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
