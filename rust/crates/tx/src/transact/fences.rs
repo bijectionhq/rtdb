@@ -14,6 +14,8 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, Kind, Result as TxResult},
 };
 
+use super::fence_premise::{FencePremise, fence_premise};
+
 pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
 
 impl FenceGate {
@@ -75,16 +77,15 @@ pub(super) fn prepare_fence_edits(
     for operation in edits.operations() {
         let ledger = operation.ledger();
         let tag = head.fence_floors().enrollment(namespace, ledger);
-        let enrolling = tag.is_none() || operation.issuer().zip(tag)
-            .is_some_and(|(issued, tag)| issued.store_epoch != tag.store_epoch);
-        let sealed_retry = matches!(operation, FenceWrite::Raise { key, issued_under: None, .. }
+        let sealed = matches!(operation, FenceWrite::Raise { key, .. }
             if head.fence_floors().get(FenceId { namespace, key: *key }).is_some_and(|state| state.value == FenceValue::Sealed));
-        if operation.issuer().is_none() && (!enrolling || sealed_retry) {
-            continue;
-        }
-        if operation.issuer().is_none() {
-            return Err(authority_refusal(FenceAuthorityRefusal::MissingIssuer));
-        }
+        let enrolling = match fence_premise(
+            operation.issuer().map(|issuer| issuer.store_epoch), tag.map(|tag| tag.store_epoch), sealed,
+        ) {
+            FencePremise::Held => continue,
+            FencePremise::MissingIssuer => return Err(authority_refusal(FenceAuthorityRefusal::MissingIssuer)),
+            FencePremise::Register { enrolling } => enrolling,
+        };
         let authority = authority.ok_or_else(registers_unavailable)?;
         if enrolling && !authority.enrolled.contains(&ledger) {
             return Err(registers_unavailable());

@@ -49,6 +49,7 @@ pub use adapter_resolve::{
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod cut_step;
+mod fence_premise;
 mod fences;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod failed_guards;
