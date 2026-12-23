@@ -645,12 +645,12 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     let expiry = rtdb_writer::due::DuePurpose::RowExpiry { at_micros: 10 };
     let expiry_key = expiry.key();
     let cover = DueSet::from_iter([expiry]);
-    let applied = records.apply_due_report(&pool, db, ReportPosition::cover(2), cover).await.unwrap();
+    let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::cover(2), cover).await.unwrap();
     let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
     assert_eq!(record.position, ReportPosition::cover(2));
 
     let exact = DueSet::empty();
-    let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, rtdb_value::coord::Lsn(5)), exact).await.unwrap();
+    let applied = records.apply_due_report(&Cell::new("c"), &pool, db, ReportPosition::sealed(2, rtdb_value::coord::Lsn(5)), exact).await.unwrap();
     let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
     assert_eq!(superseded, vec![expiry_key]);
 

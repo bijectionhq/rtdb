@@ -55,8 +55,12 @@ impl ControlRecords {
     /// Bounded CAS application of a per-database due report record (T11a-P, T11a-I).
     /// Returns the winning applied transition (or `Ignored`), or `Contended` if the CAS budget
     /// exhausted.
+    ///
+    /// The disposal of `db` records its end and then deletes the row. So a report that finds no row asks for that end after
+    /// its write, and takes the row back if there is one.
     pub async fn apply_due_report(
         &self,
+        cell: &Cell,
         pool: &Pool,
         db: Db,
         position: ReportPosition,
@@ -65,8 +69,10 @@ impl ControlRecords {
         let key = self.due_report_key(pool, db)?;
         let reg = self.due_reports();
         let mut last_superseded = Vec::new();
+        let mut created = false;
         let outcome = reg
             .update(&key, DEFAULT_CAS_BUDGET, |current| {
+                created = current.is_none();
                 let stored = current.map(|rec| (rec.position, &rec.set));
                 match DueSet::apply_report(stored, position, set.clone()) {
                     ReportApplied::Ignored => Ok(UpdateAction::Noop),
@@ -77,6 +83,10 @@ impl ControlRecords {
                 }
             })
             .await?;
+        if created && matches!(outcome, UpdateOutcome::Applied(_)) && self.ended(cell, db).await?.is_some() {
+            self.forget_due_report(pool, db).await?;
+            return Ok(ApplyReportOutcome::Ignored);
+        }
         match outcome {
             UpdateOutcome::Applied(tagged) => Ok(ApplyReportOutcome::Applied {
                 record: tagged.value,
@@ -85,5 +95,10 @@ impl ControlRecords {
             UpdateOutcome::Unchanged(_) => Ok(ApplyReportOutcome::Ignored),
             UpdateOutcome::Contended => Ok(ApplyReportOutcome::Contended),
         }
+    }
+
+    /// The end of `db` is recorded first, so that a later report takes back the row it creates.
+    pub async fn forget_due_report(&self, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(self.due_report_key(pool, db)?.as_str()).await
     }
 }

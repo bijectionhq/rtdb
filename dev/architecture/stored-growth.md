@@ -25,7 +25,6 @@ The question behind each row is this: a database runs for years at one or two co
 | Tombstones of punctured keys, in the key service | Each publication and each log segment | A key that is gone must stay gone in both regions | One small row each |
 | Releases, `collection/keeper-release`, for staging that was given up | Each abandoned or discarded publication | It goes below the history floor and after the receipt retention, whichever is later | One small row each |
 | Member records, `register/member` | Each node process that crashed | A clean stop withdraws the row, and a crash leaves it. The census of members reads every row. | One row each |
-| Due reports, `register/due-report` | Each pair of a pool and a database that was served there | No disposal and no move deletes it. It says which report is newer, so a deletion has to rule out a late one first. | One small row each |
 | Recovery images, with `witness/barrier`, `witness/manifest`, `witness/tenure`, `witness/parked` and `witness/part` | Each recovery pass, and each awake database in it | Nothing deletes an image, and the recovery bucket denies deletion | A full copy of each awake database in each pass |
 
 What follows are the bounds that somebody has to decide:
@@ -103,7 +102,7 @@ What follows are the bounds that somebody has to decide:
 | `register/membership-view` | deleted | Checkpoint of the membership | 64 changes | `retire_membership`, below the published summary |
 | `register/membership-summary` | overwritten | Head of the membership | One per pool | Never |
 | `register/member-account` | overwritten | Account that issues certificates of members | One per cell account | Never |
-| `register/due-report` | stays | What a database last reported as due | One per pool and database, written again with each report | Never, see above |
+| `register/due-report` | deleted | What a database last reported as due | One per pool and database, written again with each report | At disposal, in its last pool and in each former pool that a name of it leads to. A move leaves the row until then. |
 | `register/due-time` | deleted | Dues by time | Reported due | The due runner, once the report has moved past it |
 | `register/due-shards` | overwritten | Division of the dues | One per pool | Never |
 | `register/due-item` | deleted | A due that is being worked on | Fired due | The due runner, once the due is done |

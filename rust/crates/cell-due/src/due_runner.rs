@@ -454,7 +454,7 @@ pub(crate) async fn report_due(
             _ => {}
         }
     }
-    registers.control_records().apply_due_report(pool, db, position, set).await
+    registers.control_records().apply_due_report(cell, pool, db, position, set).await
 }
 
 /// Arms `after`, a follow-up the erase of `issuer` owes, for `asker`, the database that the caller acts for.
@@ -954,7 +954,7 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let owned = set.clone();
         Box::pin(async move {
-            match self.registers.control_records().apply_due_report(&self.pool, Db(database), position, owned).await? {
+            match self.registers.control_records().apply_due_report(&self.cell, &self.pool, Db(database), position, owned).await? {
                 ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
                 ApplyReportOutcome::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
             }

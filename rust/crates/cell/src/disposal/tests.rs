@@ -192,6 +192,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         objects.create(&key, vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
+        let report = (rtdb_writer::due::ReportPosition::cover(1), rtdb_writer::due::DueSet::empty());
+        registers.control_records().apply_due_report(&cell, location, db, report.0, report.1).await.unwrap();
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         let binding = ForkPublication {
@@ -295,6 +297,17 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 }
                 assert!(!has_family(&keys(&store).await, family, &db_str), "the recovery left {family:?}");
             }
+            rtdb_cell_records::records::ControlFamily::DueReport => {
+                assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
+                assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
+                for location in [&former, &pool] {
+                    let late = registers.control_records().apply_due_report(
+                        &cell, location, db, rtdb_writer::due::ReportPosition::cover(9), rtdb_writer::due::DueSet::empty(),
+                    ).await.unwrap();
+                    assert!(matches!(late, rtdb_cell_records::records::ApplyReportOutcome::Ignored));
+                }
+                assert!(!has_family(&keys(&store).await, family, &db_str), "a late report brought {family:?} back");
+            }
             rtdb_cell_records::records::ControlFamily::DueTimeIndex => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
@@ -321,7 +334,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::ControlMembers
             | rtdb_cell_records::records::ControlFamily::MembershipHistory(_)
             | rtdb_cell_records::records::ControlFamily::MembershipSummary
-            | rtdb_cell_records::records::ControlFamily::DueReport
             | rtdb_cell_records::records::ControlFamily::DueBuckets
             | rtdb_cell_records::records::ControlFamily::FiredRowDues
             | rtdb_cell_records::records::ControlFamily::Receipt

@@ -794,7 +794,7 @@ impl RegisterDisposer<'_> {
                 }
                 self.dispose_name(cell, &bound_pool, db, name).await?;
                 records.end_fork_attach(cell, &bound_pool, db).await?;
-                self.forget_disposed_timers(&bound_pool, db).await?;
+                self.forget_disposed_dues(&bound_pool, db).await?;
                 let reg_key = rtdb_cell_records::records::ControlFamily::NameIndex.key(
                     cell.as_str(),
                     &[&db.to_string(), bound_pool.as_str(), name],
@@ -842,7 +842,7 @@ impl RegisterDisposer<'_> {
             }
             records.end_fork_attach(cell, &reserved_pool, db).await?;
         }
-        self.forget_disposed_timers(pool, db).await?;
+        self.forget_disposed_dues(pool, db).await?;
         records.end_fork_attach(cell, pool, db).await?;
         records.forget_named(cell, db).await?;
         self.0.directory().shared().terminals().forget_decision(cell, db).await
@@ -879,14 +879,14 @@ impl RegisterDisposer<'_> {
         }))
     }
 
-    async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
+    async fn forget_disposed_dues(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.0.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
             if marker.db() == Some(db) && !marker.kind.outlives_disposal() {
                 timers.clear_disposed(&marker).await?;
             }
         }
-        Ok(())
+        self.0.control_records().forget_due_report(pool, db).await
     }
 
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
