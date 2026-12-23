@@ -507,6 +507,7 @@ rule ImageDigestHidesItsObject {
 -- The release of the lost database flags every living relative, older forks included, with the erases that the ledger still describes and with the range that nobody can name.
 -- An entry of the ledger that is damaged for good keeps no file: its erase is named by its position and by what still opens, and the damage raises an incident of its own.
 -- If what still opens cannot be read for now, no record is stored and the next pass reads the entry again.
+-- The alert of a lost erase is raised before its record is stored, because the stored record ends the review. A pass that stops between the two raises it again.
 -- The incident of a lost erase is raised only if an erase is known to be lost: the ledger names one above the mark, or the End knew of a masking record above both the mark and the surviving point.
 -- A loss is sealed only with a successor that continues it, because nothing else would ever release what the lost database stored.
 -- A disposal, and the release of a declared loss, first close the database to new readers in the lineage register that admits its forks. From then on no fork edge opens, and a child links only while its own edge is open there. Only after that do they read who else reads.

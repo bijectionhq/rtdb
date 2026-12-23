@@ -307,6 +307,36 @@ fn collector(cell: &Fixture) -> crate::Collector {
     crate::Collector::over(&cell.erasure, cell.keeper_time(Uuid::from_u128(1)))
 }
 
+/// Finds two roots of the deadline index that it cannot open, and leaves nothing.
+struct DamagedDeadlineRoots;
+
+#[async_trait::async_trait]
+impl crate::DeadlineCopies for DamagedDeadlineRoots {
+    async fn clear_ended(
+        &self, _: &str, _: Uuid, _: Option<&rtdb_log::DatabaseLog>,
+        _: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
+    ) -> rtdb_value::error::Result<rtdb_log::deadline::ReviewedCopies> {
+        Ok(rtdb_log::deadline::ReviewedCopies {
+            left: rtdb_log::deadline::EndedCopies::Cleared, damaged: ["roots/one".to_owned(), "roots/two".to_owned()].into(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_damaged_root_of_the_deadline_index_holds_no_review_and_each_is_told_to_an_operator() {
+    use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
+    use rtdb_log::deadline::{CopyBasis, EndedCopies, KeptHistory};
+    use rtdb_value::coord::Version;
+
+    let (cell, _store) = fixture();
+    let erasure = cell.erasure.clone().with_deadline_copies(Some(Arc::new(DamagedDeadlineRoots)));
+    let places = ErasedPlaces::unrecorded(LineageKeys::derive(&[7; 32]).unwrap());
+    let kept = KeptHistory { oldest: Version(1), erased: Version(1) };
+    let left = erasure.clear_ended_deadlines("cell", DATABASE, None, CopyBasis::Kept(kept, &places)).await.unwrap();
+    assert_eq!(left, EndedCopies::Cleared);
+    assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), 2);
+}
+
 struct RecoveryBucket {
     objects: keyhome::MemoryKeyBucket,
     refuse_writes: std::sync::atomic::AtomicBool,

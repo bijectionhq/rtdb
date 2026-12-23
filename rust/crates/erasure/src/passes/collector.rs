@@ -129,8 +129,9 @@ impl Collector {
             let Some(Finding::Incident(incident)) = finding.filter(|_| admission.database() == database) else {
                 return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE, "The admitted unread range has no incident"));
             };
+            // The alert goes first. A stored record admits the disposal, so a pass that stops between the two repeats the alert.
+            super::erasure::ErasureIncident::DisposedUnread { incident: incident.clone() }.raise(self.storage.incidents());
             incident.record(self.storage.store().as_ref()).await?;
-            super::erasure::ErasureIncident::DisposedUnread { incident }.raise(self.storage.incidents());
             // Destroying anything takes a second look at everything, with the incident read back from the store.
             (verdict, finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         }

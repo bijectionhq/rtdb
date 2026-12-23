@@ -3751,6 +3751,30 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     assert_eq!(mark.erase(), None, "the mark claims no erase that nobody published");
 }
 
+/// A stored record ends the review of a lost erase. So a pass that cannot store it has raised the alert already.
+#[tokio::test]
+async fn an_operator_is_told_of_a_lost_erase_before_its_record_is_stored() {
+    use rtdb_erasure::{DropOrder, incidents::OWED_ERASE_TOTAL};
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+    use rtdb_lineage::lineage::owed_erase::OwedErase;
+    use rtdb_unit_store::passthrough::{Passthrough, Register};
+
+    let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
+    let (store, storage) = (cell.store.as_ref(), cell.erasure());
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    cell.logs.replace_keepers(2_000);
+    let flag = Passthrough::register_entry(Register::Lineage, &format!("{}/owed-erases/{}", CHILD.simple(), DATABASE.simple())).unwrap();
+    store.create(flag.key(), bytes::Bytes::from_static(b"damaged")).await.unwrap();
+
+    let publisher = OpenerPublisher(&cell.storage);
+    let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
+    collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
+    assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(_)));
+    assert_eq!(cell.incidents.count(OWED_ERASE_TOTAL), 1);
+}
+
 /// While one pass publishes, another pass publishes first and closes the mark, and then the log goes. What the first pass
 /// reads after that is a refusal over a lost range, which on its own means a lost erase.
 struct RacedPublisher<'a> {

@@ -137,13 +137,14 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
         refusal: "declared-loss".into(), relatives,
     };
     if OwedErase::of(store, database).await?.is_some_and(|stored| stored == incident) { return Ok(true); }
-    incident.record(store).await?;
     let settled = erased_through.unwrap_or(0).max(lost.durable().unwrap_or(0));
+    // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
     if incident.named.is_empty() && lost.last_masking() <= settled {
         tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
     } else {
-        ErasureIncident::OwedErase { incident }.raise(storage.incidents());
+        ErasureIncident::OwedErase { incident: incident.clone() }.raise(storage.incidents());
     }
+    incident.record(store).await?;
     Ok(true)
 }
 
@@ -215,8 +216,9 @@ impl Collector {
                 named: named_erases(&self.storage, database, erased_through.unwrap_or(0).max(rooted)).await?,
                 relatives: living.clone(),
             };
+            // The alert goes first. A stored record closes the mark, so a pass that stops between the two repeats the alert.
+            ErasureIncident::OwedErase { incident: incident.clone() }.raise(self.storage.incidents());
             incident.record(store).await?;
-            ErasureIncident::OwedErase { incident }.raise(self.storage.incidents());
             family = relatives(store, &records, database).await?;
             facts.readers = known(&family);
             facts.recorded = flagged(store, database, end, &family).await?;
