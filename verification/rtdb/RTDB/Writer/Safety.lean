@@ -249,15 +249,10 @@ theorem emitted_claim_is_fresh (s : State) (event : Event) (epoch : Nat) (guard 
     have opened : nextEpoch s.seen = some epoch := by simp_all
     exact ⟨claim_fresh opened, by simp_all⟩
 
-private theorem recovered_seen (s : State) (own epoch head asked : Nat) (linearizable : Bool) :
-    s.seen ≤ (recovered s own epoch head asked linearizable).1.seen := by
-  unfold recovered
-  (repeat' split) <;> exact Nat.le_max_left _ _
-
 theorem seen_monotone (s : State) (event : Event) : s.seen ≤ (step s event).1.seen := by
-  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq, recovered_seen]
+  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq]
   all_goals repeat' first | (solve | simp_all [ready_eq] <;> omega) | split
-  all_goals exact Nat.le_of_lt (claim_fresh (by assumption))
+  all_goals first | exact Nat.le_max_left _ _ | exact Nat.le_of_lt (claim_fresh (by assumption))
 
 theorem definite_or_unknown (basis last head : Nat) (mine : Bool) :
     afterUnavailable basis last head none mine = .unknown :=
