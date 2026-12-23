@@ -2107,7 +2107,7 @@ class HistoryShellTests(ShellCase):
             ("everything a head can open includes its cold archive",
              "self.held_archive().collect()", "Vec::new()"),
             ("the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)",
-             "any(|slot| slot.scalars.masked > 0) }", "any(|slot| slot.scalars.masked > 1) }"),
+             "any(|slot| slot.scalars.counts.masked > 0) }", "any(|slot| slot.scalars.counts.masked > 1) }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

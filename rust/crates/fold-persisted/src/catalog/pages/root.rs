@@ -430,7 +430,7 @@ impl BoundedCatalog {
                         page.require_masks(&slot.masks)?;
                         walk.leaf_walk = Some(TableFileWalk {
                             table, leaves: page.leaves.into_iter(), masks: slot.masks,
-                            masked: 0, expected_masked: slot.scalars.masked,
+                            masked: 0, expected_masked: slot.scalars.counts.masked,
                         });
                         continue;
                     }
@@ -497,7 +497,7 @@ impl BoundedCatalog {
             let masks = localized(&body.masks)?;
             slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves)))?;
             slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
-            slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), cat: body.cat.clone(), leaves, masks }));
+            slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), counts: body.counts, cat: body.cat.clone(), leaves, masks }));
         }
         if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
             root.schema_page.page = Some(root.rename(page.digest)?);

@@ -342,6 +342,36 @@ async fn publish_view_taints_a_resident_file_at_the_erase_cut_before_new_pages()
     }
 }
 
+#[tokio::test]
+async fn a_table_whose_top_page_miscounts_its_leaves_does_not_load() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), PageCache::new(MemoryBudget::new(0)));
+    let catalog = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let written = catalog.write_delta(&empty, Lsn(2))?;
+    let edits: [(u64, fn(&mut tables::TopTable)); 3] = [(3, |_| {}), (4, |table| table.l0 += 1), (5, |table| table.retiring += 1)];
+    let shared = PageCache::new(MemoryBudget::new(1 << 20));
+    for (at, edit) in edits {
+        let mut delta = written.clone();
+        let (name, bytes) = delta.pages.last_mut().unwrap();
+        let mut top = decode_top(bytes)?;
+        edit(&mut top.tables[0]);
+        *bytes = encode_top(&top)?;
+        *name = root_name(database_id(), Lsn(at));
+        delta.top = sha256(bytes);
+        let root = ObjectRef { name: *name, digest: delta.top };
+        for (key, bytes) in delta.objects()? { put_unit(&store, &key, bytes).await; }
+        let reopened = BoundedCatalog::install(root, Arc::clone(&store), names.clone(), Arc::clone(&shared), &crate::BaseHead).await?;
+        let loaded = reopened.tries(&table()).await;
+        if at == 3 {
+            assert_eq!(loaded?.files().len(), 1);
+        } else {
+            assert_eq!(loaded.err().unwrap().code, crate::errors::CORRUPT_PAGE);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_refusing() {
     let budget = MemoryBudget::new(10);
@@ -350,7 +380,7 @@ fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_re
         let page = output(seq);
         read::CacheKey::new(PageRef { name: page.name, digest: page.digest }, [0; 32], &crate::BaseHead)
     };
-    let body = || Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     cache.insert_table(page(1), &body(), 4);
     assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
 
@@ -373,7 +403,7 @@ fn a_cached_page_leaves_at_its_age_however_often_it_is_used() {
     let output = output(1);
     let key = read::CacheKey::new(PageRef { name: output.name, digest: output.digest }, [0; 32], &crate::BaseHead);
     let insert = || cache.insert_table(
-        key, &Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() }), 4,
+        key, &Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() }), 4,
     );
     insert();
     cache.turn_over();
@@ -393,7 +423,7 @@ fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let original = read::CacheKey::new(page, [1; 32], &crate::BaseHead);
     let other_lineage = read::CacheKey::new(page, [2; 32], &crate::BaseHead);
     let other_digest = read::CacheKey::new(PageRef { digest: [9; 32], ..page }, [1; 32], &crate::BaseHead);
-    let make_body = || Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let make_body = || Arc::new(TableBody { objects: OrdMap::new(), counts: Default::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     let body = make_body();
     cache.insert_table(original, &body, 1);
 

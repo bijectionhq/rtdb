@@ -74,7 +74,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
       ],
       "require": {
-        "the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)": "pub\\s*fn\\s*holds_masked_files\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.slots\\.values\\(\\)\\.any\\(\\|slot\\|\\s*slot\\.scalars\\.masked\\s*>\\s*0\\)\\s*\\}"
+        "the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)": "pub\\s*fn\\s*holds_masked_files\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.slots\\.values\\(\\)\\.any\\(\\|slot\\|\\s*slot\\.scalars\\.counts\\.masked\\s*>\\s*0\\)\\s*\\}"
       }
     },
     {

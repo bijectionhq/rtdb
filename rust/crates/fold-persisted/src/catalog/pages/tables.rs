@@ -12,18 +12,30 @@ use super::{
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
 
+/// What the top page says of a table's leaves, so that no leaf is loaded to answer it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct LeafCounts {
+    l0: u32,
+    retiring: u64,
+    /// How many live files the table reads masked (SHARD-v2 R60 P1 §5): zero at N = 1, and zero again once
+    /// materialization rewrote every one.
+    pub(super) masked: u64,
+}
+
+impl LeafCounts {
+    fn of(cat: &TableCat) -> Self {
+        Self { l0: cat.l0_count(), retiring: cat.retiring() as u64, masked: cat.masked_files() as u64 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Scalars {
     pub(super) flushed: Version,
     pub(super) last_erase: Option<Version>,
     pub(super) floor: Version,
     pub(super) retired: Option<TableRetirement>,
-    pub(super) l0: u32,
-    pub(super) retiring: u64,
+    pub(super) counts: LeafCounts,
     pub(super) pruned_through: Option<Timestamp>,
-    /// How many live files the table reads masked (SHARD-v2 R60 P1 §5): zero at N = 1, and zero again once
-    /// materialization rewrote every one.
-    pub(super) masked: u64,
 }
 
 /// A table's resident leaves: the fold state, the page each leaf is stored as, and the mask page of each leaf that masks
@@ -31,6 +43,7 @@ pub(super) struct Scalars {
 #[derive(Debug)]
 pub(super) struct TableBody {
     pub(super) cat: TableCat,
+    pub(super) counts: LeafCounts,
     /// Occurrences across live descriptors. Only the first and last change reachability.
     pub(super) objects: OrdMap<ObjectName, usize>,
     pub(super) leaves: OrdMap<Vec<u8>, PageRef>,
@@ -73,7 +86,7 @@ impl TableBody {
                 }
             }
         }
-        Self { cat, objects, leaves, masks }
+        Self { counts: LeafCounts::of(&cat), cat, objects, leaves, masks }
     }
 }
 
@@ -133,7 +146,7 @@ impl TopTables {
             let scalars = Scalars {
                 flushed: Version(wire.flushed), last_erase: wire.last_erase.map(Version),
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
-                l0: wire.l0, retiring: wire.retiring, pruned_through: None, masked: 0,
+                counts: LeafCounts { l0: wire.l0, retiring: wire.retiring, masked: 0 }, pruned_through: None,
             };
             Ok((table, TableSlot { scalars, page: wire.page, masks: Arc::default(), body: None }))
         }).collect::<Result<_>>()?;
@@ -147,7 +160,7 @@ impl TopTables {
             flushed: slot.scalars.flushed.0,
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
             retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
-            l0: slot.scalars.l0, retiring: slot.scalars.retiring,
+            l0: slot.scalars.counts.l0, retiring: slot.scalars.counts.retiring,
             page: slot.page,
         })).collect()
     }
@@ -247,6 +260,7 @@ impl TopTables {
             slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
             slot.body = Some(Arc::new(TableBody {
                 objects: body.objects.clone(),
+                counts: body.counts,
                 cat: body.cat.clone(),
                 leaves,
                 masks,
@@ -259,7 +273,7 @@ impl TopTables {
         let Some(slot) = self.slots.get(table) else { return ResidentTable::Absent; };
         if let Some(body) = slot.body.as_ref().or_else(|| self.prepared.get(table)) { return ResidentTable::Hit(Arc::clone(body)); }
         match cache.table(&store.cache_key(slot.page)).filter(|body| {
-            body.cat.masked_files() as u64 == slot.scalars.masked
+            body.counts == slot.scalars.counts
                 && body.masks.iter().map(|(prefix, page)| (prefix, page.edge())).eq(slot.masks.iter().map(|(prefix, page)| (prefix, *page)))
         }) {
             Some(body) => ResidentTable::Hit(body),
@@ -285,7 +299,7 @@ impl TopTables {
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
         if self.slots.contains_key(table) { return Ok(()); }
-        let body = TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
+        let body = TableBody { objects: OrdMap::new(), counts: LeafCounts::default(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
         let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)))?;
         self.slots.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
         Ok(())
@@ -335,13 +349,10 @@ impl TopTables {
         };
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
-        let scalars = Scalars {
-            flushed: cat.flushed, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
-            l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through,
-            masked: cat.masked_files() as u64,
-        };
         let references = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
         let body = Arc::new(TableBody::indexed(cat, leaves, masks, previous.as_deref()));
+        let TableCat { flushed, last_erase, floor, retired, .. } = body.cat;
+        let scalars = Scalars { flushed, last_erase, floor, retired, counts: body.counts, pruned_through };
         self.slots.insert(table.clone(), TableSlot { scalars, page, masks: references, body: Some(body) });
         Ok(())
     }
@@ -351,7 +362,6 @@ impl TopTables {
 struct PublicationBody {
     key: super::read::CacheKey,
     masks: Arc<BTreeMap<Vec<u8>, ObjectRef>>,
-    masked: u64,
     body: Arc<TableBody>,
 }
 
@@ -414,15 +424,15 @@ impl BoundedCatalog {
         self.tables.slots.values().all(|slot| slot.scalars.flushed <= frontier)
     }
 
-    pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
+    pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.counts.l0) }
 
     /// How many live files of `table` are read at fewer cells than their span (SHARD-v2 R60 P1 §5): the files materialization
     /// still has to rewrite. Read off the table's scalars, so no leaf is loaded; zero at N = 1.
-    pub fn masked_files(&self, table: &TableRef) -> u64 { self.tables.get(table).map_or(0, |slot| slot.scalars.masked) }
+    pub fn masked_files(&self, table: &TableRef) -> u64 { self.tables.get(table).map_or(0, |slot| slot.scalars.counts.masked) }
 
     /// Whether any live file of any table is read masked: what `ForkMaterialized` waits on beside the fork's caps
     /// (SHARD-v2 R60 P1 §5). Never at N = 1.
-    pub fn holds_masked_files(&self) -> bool { self.tables.slots.values().any(|slot| slot.scalars.masked > 0) }
+    pub fn holds_masked_files(&self) -> bool { self.tables.slots.values().any(|slot| slot.scalars.counts.masked > 0) }
 
     pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
         self.tables.get(table)?.scalars.retired
@@ -436,8 +446,7 @@ impl BoundedCatalog {
         let slot = self.tables.get(table)?;
         let body = slot.body.as_ref().or_else(|| self.tables.prepared.get(table))?;
         Some(PublicationBody {
-            key: self.store.cache_key(slot.page), masks: Arc::clone(&slot.masks),
-            masked: slot.scalars.masked, body: Arc::clone(body),
+            key: self.store.cache_key(slot.page), masks: Arc::clone(&slot.masks), body: Arc::clone(body),
         })
     }
 
@@ -467,7 +476,7 @@ impl BoundedCatalog {
                 ResidentTable::Absent | ResidentTable::Miss(_) => {
                     let held = pages.body.as_ref()?;
                     if held.key != self.store.cache_key(slot.page)
-                        || held.masked != slot.scalars.masked || held.masks != slot.masks
+                        || held.body.counts != slot.scalars.counts || held.masks != slot.masks
                     {
                         return None;
                     }
@@ -578,7 +587,7 @@ pub(super) struct TopTable {
     last_erase: Option<u64>,
     floor: u64,
     retired: Option<(u64, Timestamp)>,
-    l0: u32,
-    retiring: u64,
+    pub(super) l0: u32,
+    pub(super) retiring: u64,
     pub(super) page: PageRef,
 }
