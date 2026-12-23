@@ -34,9 +34,14 @@ impl Refused {
     /// No attempt was ever recorded, or the order is decided and did nothing.
     pub(crate) fn settled(reason: Reason) -> Self { Self { reason, known: Known::Settled } }
 
+    /// `reason` answers a question about the order, which changed nothing. A spent id is told of a fork that may have been born.
+    pub(crate) fn replayed(reason: Reason) -> Self {
+        if matches!(reason, Reason::ForkIdSpent(_)) { reason.into() } else { Self::settled(reason) }
+    }
+
     /// `reason` tells the refusal of the desk or of Control.
     pub(crate) fn of(reason: Reason, refused: &OrderRefused) -> Self {
-        if refused.is_unrecorded() { Self::settled(reason) } else { reason.into() }
+        if refused.is_without_effect() { Self::settled(reason) } else { reason.into() }
     }
 
     pub fn reason(&self) -> &Reason { &self.reason }
@@ -52,9 +57,10 @@ impl Refused {
     }
 }
 
-/// Whether `reason` is the decision that the order did nothing and never will. Every repeat gets it again.
+/// Whether `reason` is the decision that the order did nothing and never will. Every repeat gets it again. A spent fork id is
+/// none: it says that no fork exists under the id, and an earlier attempt may have borne the one that ended.
 fn ends_the_order(reason: &Reason) -> bool {
-    matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_) | Reason::ForkIdSpent(_))
+    matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_))
 }
 
 /// Whether `reason` says that the key was used, so that something was recorded under it.

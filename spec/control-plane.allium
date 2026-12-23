@@ -2269,6 +2269,11 @@ rule AttachPublishesAReservedFork {
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkNeverAdmitted, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
+    -- ForkNeverAdmitted does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
+    -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
+    -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
+    -- Where the fork ended after an attach had claimed it, a repeat hears the same reason with MAY_HAVE_APPLIED.
+    -- An attach that holds its name has no such bound. Control finishes it or the end of the fork does, and no answer before that is final.
     -- The caller whose key forked the child hears Forbidden when its grant does not cover the parent.
     -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
     -- A replay of a fork whose child was born and ended answers Gone with what its End says, and never that no fork was born: Dropped, Ended, or Lost with the successor (RTDB.Erase.ForkRefusal.a_child_that_was_born_is_never_told_as_never).
@@ -2343,11 +2348,11 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
     -- The refusal of a lifecycle order speaks of every attempt under its key. It is NOT_APPLIED only if RTDB knows that no attempt was ever recorded, or if the recorded decision is that the order did nothing.
     -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome, and no other pool can hold one.
-    -- Control also knows it for a birth that was never reserved, and for an attach of a child without a birth record and without a kept end.
+    -- Control also knows it for a birth that was never reserved.
     -- Every other refusal is MAY_HAVE_APPLIED with the same reason, also for a caller that lost its grant. A key conflict and an expired key never say that nothing applied.
     -- An order on a database that moved is never told as unrecorded, because its receipt can lie in the former pool.
     -- The order of an installation has a new receipt for every call, so its refusal is always MAY_HAVE_APPLIED.
-    -- Open: a fork that was born, ended and lost its receipt answers ForkIdSpent, which stays NOT_APPLIED because it is final for the id.
+    -- ForkIdSpent is final for the id and says nothing of the attempts. It is NOT_APPLIED only where no attempt was recorded, and a replay tells it as MAY_HAVE_APPLIED.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- It chooses only among the pools that the pool ceiling of the caller's chain covers. The chosen pool is always one of them.
     -- A ceiling may list closed and unknown pools. A ceiling of one pool gets exactly that pool.

@@ -7,6 +7,7 @@
 //! [`over_fork`] decides what a discard says of a fork that something else ended.
 //!
 //! [`attach_step`] decides what an attach may do with the fork, and [`attach_told`] tells a reader the same by it.
+//! [`attach_start`] adds whose fork it is, and [`never_attached`] says when a refused attach did nothing for certain.
 //!
 //! [`fork_audience`] decides whose audience says who hears of a fork.
 
@@ -81,6 +82,34 @@ pub enum AttachStep {
     Over,
     /// Its expiry or a discard took the fork.
     GivenUp,
+}
+
+/// What the reservation that an attach shows says of the child, by its receipt.
+#[derive(Clone, Copy)]
+pub enum Reservation {
+    /// It has no receipt, or one of another child.
+    Silent,
+    /// Its fork of the child has no outcome yet.
+    Open,
+    Forked,
+}
+
+/// Where an attach begins.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AttachStart {
+    /// It may claim the fork.
+    Claim,
+    /// The claim that stands decides.
+    Follow,
+    /// The fork ended, perhaps after an attach had published it.
+    Over,
+    /// The fork's expiry or a discard took it, so no attach ever published it and none will.
+    GivenUp,
+    /// The fork is not prepared yet. Its outcome or its expiry decides.
+    UnderWay,
+    /// The reservation holds no prepared fork of the child.
+    Never,
 }
 
 /// What stands under the head of a reserved fork.
@@ -219,6 +248,44 @@ pub open spec fn step(prior: Option<Phase>, next: Phase, keeps: bool) -> bool {
     }
 }
 
+/// An expiry or a discard only ever takes a fork that no attach published, and nothing follows it but the end of that discard.
+/// So a refusal over such a fork speaks of every attempt at its attach, also of one that is still under way.
+pub proof fn a_given_up_fork_was_never_attached(prior: Phase, next: Phase, keeps: bool)
+    requires step(Some(prior), next, keeps),
+    ensures
+        attach(Some(next)) is GivenUp ==> prior is Claimed || attach(Some(prior)) is GivenUp,
+        attach(Some(prior)) is GivenUp ==> attach(Some(next)) is GivenUp,
+{}
+
+pub open spec fn start(phase: Option<Phase>, own: bool, reservation: Reservation, recorded: bool) -> AttachStart {
+    let forked = reservation is Forked;
+    match attach(phase) {
+        AttachStep::GivenUp => if reservation is Silent { AttachStart::Never } else { AttachStart::GivenUp },
+        AttachStep::Over => if own || forked { AttachStart::Over } else { AttachStart::Never },
+        AttachStep::GoOn | AttachStep::Published => if own || forked { AttachStart::Follow } else { AttachStart::Never },
+        AttachStep::Claim => match reservation {
+            Reservation::Forked => if recorded { AttachStart::Claim } else { AttachStart::Over },
+            Reservation::Open => if recorded { AttachStart::UnderWay } else { AttachStart::Never },
+            Reservation::Silent => AttachStart::Never,
+        },
+    }
+}
+
+/// An attach is told that its fork ended only where that is recorded: in the disposition, or by a forked child whose birth
+/// record a disposal deleted. It claims only the prepared fork of its own reservation.
+pub proof fn an_end_is_told_only_where_it_is_recorded(phase: Option<Phase>, own: bool, reservation: Reservation, recorded: bool)
+    ensures
+        start(phase, own, reservation, recorded) is GivenUp ==> attach(phase) is GivenUp,
+        start(phase, own, reservation, recorded) is Over ==>
+            attach(phase) is Over || (reservation is Forked && !recorded),
+        start(phase, own, reservation, recorded) is Claim ==> phase is None && reservation is Forked && recorded,
+{}
+
+/// Of a child that the reservation did not fork, an attach hears one answer, whatever became of that child.
+pub proof fn another_ones_fork_is_told_as_none(phase: Option<Phase>, recorded: bool)
+    ensures start(phase, false, Reservation::Silent, recorded) is Never,
+{}
+
 /// The binding is written once: every later disposition holds it unchanged, and a fork that was given up never gets one.
 pub proof fn a_binding_is_written_once(prior: Phase, next: Phase, keeps: bool)
     requires step(Some(prior), next, keeps),
@@ -279,6 +346,28 @@ pub const fn attach_step(phase: Option<Phase>) -> AttachStep {
         Some(Phase::Ended) => AttachStep::Over,
         Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::GivenUp,
     }
+}
+
+/// Where an attach begins. `own`: the claim that stands is of the shown reservation. `recorded`: the child has a birth record,
+/// read after the disposition and the receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == start(phase, own, reservation, recorded)))]
+pub const fn attach_start(phase: Option<Phase>, own: bool, reservation: Reservation, recorded: bool) -> AttachStart {
+    match (attach_step(phase), reservation) {
+        (AttachStep::GivenUp, Reservation::Open | Reservation::Forked) => AttachStart::GivenUp,
+        (AttachStep::Over, Reservation::Forked) => AttachStart::Over,
+        (AttachStep::Over, _) if own => AttachStart::Over,
+        (AttachStep::GoOn | AttachStep::Published, Reservation::Forked) => AttachStart::Follow,
+        (AttachStep::GoOn | AttachStep::Published, _) if own => AttachStart::Follow,
+        (AttachStep::Claim, Reservation::Forked) => if recorded { AttachStart::Claim } else { AttachStart::Over },
+        (AttachStep::Claim, Reservation::Open) if recorded => AttachStart::UnderWay,
+        _ => AttachStart::Never,
+    }
+}
+
+/// Whether no attach of the fork ever took effect and none will, by the disposition that stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (attach(phase) is GivenUp)))]
+pub const fn never_attached(phase: Option<Phase>) -> bool {
+    matches!(attach_step(phase), AttachStep::GivenUp)
 }
 
 /// What a reader hears of the fork. The disposition was read before the head.

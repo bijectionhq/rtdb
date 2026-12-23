@@ -449,7 +449,7 @@ impl LifecycleDesk {
             Some(node) => ReceiptClaim::Placed(planned, node),
             None => ReceiptClaim::Ordinary(planned),
         };
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, claim, move |created_fresh, _| async move {
+        let refused = match self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, claim, move |created_fresh, _| async move {
             // The reservation of a placed create was asked before its receipt.
             if let LifecycleRequest::Create { founder: FounderProvision::Declare { id_chosen: true, .. }, planned, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
@@ -522,7 +522,24 @@ impl LifecycleDesk {
                 (Some(own), Err(taken)) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => self.dispatch(pool_ref, own, budget).await,
                 (_, claimed) => claimed,
             }
-        }).await.map_err(|refused| if claimed_before { refused.open() } else { refused })
+        }).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(refused) => refused,
+        };
+        Err(match &request {
+            LifecycleRequest::Attach { child, .. } if self.gave_up_attach(pool_ref, *child, &refused).await => {
+                OrderRefused::given_up(refused.into())
+            }
+            _ if claimed_before => refused.open(),
+            _ => refused,
+        })
+    }
+
+    /// Whether `refused` answers an attach of `child` that no attempt ever published or will: its expiry or a discard took the
+    /// fork, and that stays. A disposition that cannot be read leaves it open.
+    async fn gave_up_attach(&self, pool: &Pool, child: Db, refused: &Anomaly) -> bool {
+        refused.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED
+            && self.records.fork_disposition(pool, child).await.is_ok_and(|state| state.is_some_and(|state| state.value.never_attached()))
     }
 
     /// An attach has one receipt key for each fork reservation, and its fingerprint holds the name. If the name was taken, the

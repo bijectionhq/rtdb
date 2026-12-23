@@ -163,11 +163,11 @@ impl ControlLifecycleClient {
         self.ask_ranked(ControlRank::Lifecycle(key), request).await
     }
 
-    /// Asks for the birth or the attach of `database`. Only an answer that says so means that nothing was recorded under the key.
+    /// Asks for the birth or the attach of `database`. Only an answer that says so means that no attempt under the key took effect.
     async fn place(&self, database: Db, request: peer::Request) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         match self.ask(&database.to_string(), request).await? {
             Answer::Acted(outcome) => Ok(outcome),
-            Answer::RefusedUnrecorded(error) => Err(OrderRefused::unrecorded(error)),
+            Answer::RefusedUnrecorded(error) => Err(OrderRefused::given_up(error)),
             other => Err(unexpected_control_answer(&other).into()),
         }
     }

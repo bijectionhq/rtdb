@@ -5,7 +5,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 
 use super::*;
 use super::admission::ReceiptClaim;
-use rtdb_cell_records::records::fork_step::AttachStep;
+use rtdb_cell_records::records::fork_step::{AttachStart, AttachStep, Reservation};
 use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord};
 
 
@@ -323,8 +323,9 @@ impl LifecycleDesk {
 
     /// Claims `ForkDisposition::Claimed { binding }` for `child` after verifying that the
     /// `reservation_receipt` belongs to `caller`, has not expired, and admits attaching `child`. A child that this
-    /// reservation did not fork is refused as one that never was, whatever became of it. The claim records `placement`
-    /// before the attach changes anything. A retry that names another one follows the recorded one.
+    /// reservation did not fork is refused as one that never was, whatever became of it. One whose fork is not prepared yet is
+    /// refused as busy: its birth record stands behind its timer, so the fork is prepared or expires. The claim records
+    /// `placement` before the attach changes anything. A retry that names another one follows the recorded one.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn claim_attach(
         &self,
@@ -345,25 +346,35 @@ impl LifecycleDesk {
         let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience, declared))
             .transpose()?.map(|export| (export.source, export.birth_key.clone()));
         let claimed = self.records.fork_disposition(pool, child).await?.map(|existing| existing.value);
-        let forked = self.records.receipts().read(&self.records.receipt_key(pool, reservation_receipt)?).await?
-            .map(|tagged| tagged.value)
-            .filter(|record| record.planned == Some(child)
-                && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child)))
-            .and_then(|record| record.outcome);
-        let state = match claimed {
-            Some(state) if forked.is_some() || state.binding().is_some_and(|binding| binding.owner == *reservation_receipt) => state,
-            _ => {
+        let (held, forked) = match self.records.receipts().read(&self.records.receipt_key(pool, reservation_receipt)?).await?
+            .map(|tagged| tagged.value).filter(|record| record.planned == Some(child)).map(|record| record.outcome)
+        {
+            Some(None) => (Reservation::Open, None),
+            Some(Some(outcome)) if outcome.admits_fork(child) => (Reservation::Forked, Some(outcome)),
+            Some(Some(_)) | None => (Reservation::Silent, None),
+        };
+        let child_birth = match &claimed {
+            Some(_) => None,
+            None => self.records.named(&self.cell, child).await?.map(|birth| birth.value),
+        };
+        let start = rtdb_cell_records::records::attach_start(claimed.as_ref(), reservation_receipt, held, child_birth.is_some());
+        let state = match (start, claimed) {
+            (AttachStart::GivenUp, _) => return Err(fork_given_up()),
+            (AttachStart::Over, _) => return Err(fork_ended()),
+            (AttachStart::Follow, Some(state)) => state,
+            (start, _) => {
                 // Read after the receipt, which is deleted only once the watermark has passed its key.
                 let watermark = self.expired_through(pool).await?;
                 if reservation_receipt.issued_at_millis <= watermark {
                     return Err(rtdb_cell_records::errors::receipt_expired());
                 }
-                let Some(LifecycleOutcome::Forked { birth_bytes, .. }) = forked else {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
+                if start == AttachStart::UnderWay {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The fork is not prepared yet; retry"));
+                }
+                let (AttachStart::Claim, Some(LifecycleOutcome::Forked { birth_bytes, .. }), Some(child_birth)) = (start, forked, child_birth) else {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation holds no prepared fork of this child"));
                 };
                 self.require_fork_placement(pool, placement).await?;
-                let child_birth = self.records.named(&self.cell, child).await?.map(|birth| birth.value)
-                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let prepared = child_birth.fork_source
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let source = self.records.binding(&self.cell, prepared.parent).await?
@@ -426,7 +437,7 @@ impl LifecycleDesk {
         };
         match (state.attach_step(), state.binding()) {
             (AttachStep::Over, _) => Err(fork_ended()),
-            (AttachStep::GivenUp, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
+            (AttachStep::GivenUp, _) => Err(fork_given_up()),
             (AttachStep::Claim | AttachStep::GoOn | AttachStep::Published, Some(prior))
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
                     && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
@@ -554,7 +565,7 @@ impl LifecycleDesk {
                 ForkDisposition::Attaching { binding } => SelectedAttach::Open(binding),
                 ForkDisposition::Ended { .. } => SelectedAttach::Ended,
                 ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                    return Err(fork_given_up());
                 }
             });
         }
@@ -602,6 +613,10 @@ enum SelectedAttach {
     Open(ForkPublication),
     Published(LifecycleOutcome),
     Ended,
+}
+
+fn fork_given_up() -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")
 }
 
 fn fork_ended() -> Anomaly {

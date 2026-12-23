@@ -3,30 +3,33 @@
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 
-/// The refusal of an order. An [`Anomaly`] speaks of one attempt. This also says whether any attempt under the key can have
-/// taken effect. That stays open unless the process knows better, so every anomaly converts into an open refusal.
+/// The refusal of an order. An [`Anomaly`] speaks of one attempt. This also says whether any attempt under the key took
+/// effect or still can. That stays open unless the process knows better, so every anomaly converts into an open refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderRefused {
     error: Anomaly,
-    unrecorded: bool,
+    without_effect: bool,
 }
 
 impl OrderRefused {
     /// `error` refused an order, and nothing was ever recorded under its key. An error that leaves its own attempt open stays open.
     pub fn unrecorded(error: Anomaly) -> Self {
-        let unrecorded = error.effect() == OutcomeEffect::NotApplied;
-        Self { error, unrecorded }
+        let without_effect = error.effect() == OutcomeEffect::NotApplied;
+        Self { error, without_effect }
     }
 
-    /// Whether nothing was ever recorded under the key of the order.
-    pub fn is_unrecorded(&self) -> bool { self.unrecorded }
+    /// `error` refused an order whose object was given up before any attempt took effect, so none ever will.
+    pub fn given_up(error: Anomaly) -> Self { Self { error, without_effect: true } }
+
+    /// Whether no attempt under the key of the order took effect.
+    pub fn is_without_effect(&self) -> bool { self.without_effect }
 
     /// The same refusal, where an earlier attempt can have taken effect.
-    pub fn open(self) -> Self { Self { unrecorded: false, ..self } }
+    pub fn open(self) -> Self { Self { without_effect: false, ..self } }
 }
 
 impl From<Anomaly> for OrderRefused {
-    fn from(error: Anomaly) -> Self { Self { error, unrecorded: false } }
+    fn from(error: Anomaly) -> Self { Self { error, without_effect: false } }
 }
 
 impl From<OrderRefused> for Anomaly {

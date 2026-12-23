@@ -84,7 +84,7 @@ fn desk_refusal(refused: &OrderRefused) -> Refused { Refused::of(refusal(refused
 
 /// The refusal of a question about an order. The question changed nothing, and its answer is what the head and the receipts say.
 fn replay_refusal(error: &Anomaly) -> Refused {
-    if error.effect() == OutcomeEffect::NotApplied { Refused::settled(refusal(error)) } else { refusal(error).into() }
+    if error.effect() == OutcomeEffect::NotApplied { Refused::replayed(refusal(error)) } else { refusal(error).into() }
 }
 
 impl LifecycleApi {
@@ -509,7 +509,7 @@ impl LifecycleApi {
                         Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
                             let ours = capability.is_none() || recorded.is_some()
                                 || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await?;
-                            Err(Refused::settled(match end {
+                            Err(Refused::replayed(match end {
                                 end if ours => told_end(child, &end),
                                 // The birth that could not be read may name this parent, and a spent id is told for good.
                                 DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Reason::ForkIdSpent(Empty {}),

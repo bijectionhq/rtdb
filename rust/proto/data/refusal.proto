@@ -647,12 +647,20 @@ message Refusal {
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
+    // This reason, fork_discard_selected and fork_id_spent speak of what can still become of a fork. The effect speaks of the
+    // order: whether an attempt under its key took effect.
+    // fork_never_admitted: the retry key holds no prepared fork of this child, so there is nothing to attach. Only a Fork of the
+    // same caller under the same key can change that, one that is still under way or is sent again. A caller whose Fork was
+    // answered can take it as final. A child that another key forked is refused the same.
     Empty fork_never_admitted = 50;
     SplitChildRejected split_child_rejected = 51;
     // DEFINITE: no decision was recorded and no mutation applied. The
     // submission exceeds the advertised capabilities; the stream can continue.
     Empty append_envelope_exceeded = 52;
     Empty fork_attach_selected = 53;
+    // Final: the fork ended, by the expiry of its reservation, a discard, a drop or a loss, and no attach publishes it any more.
+    // On an Attach the effect is NOT_APPLIED if none ever did. MAY_HAVE_APPLIED means that an earlier attempt may have
+    // published the fork before it ended.
     Empty fork_discard_selected = 54;
     PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
     LimitExceeded limit_exceeded = 58;
@@ -789,10 +797,12 @@ message Refusal {
     // MAY_HAVE_APPLIED: the request names another receipt anchor than the key's. Nothing was looked up or decided at the
     // anchor it names.
     Empty retry_another_place = 163;
-    // NOT_APPLIED: no fork exists under the child id that the reply names in database_id, and none ever will, under this
-    // or any other retry key. Answered only once that is final, and every retry gets it again. Fork under another child id.
+    // Final: no fork exists under the child id that the reply names in database_id, and none ever will, under this
+    // or any other retry key. Every retry gets it again. Fork under another child id.
+    // MAY_HAVE_APPLIED where an earlier attempt may have borne the fork that ended. NOT_APPLIED only if RTDB knows that no
+    // attempt under the key took effect.
     // A replay of a fork that was born and ended answers gone, unless nothing ties the child to the parent that it names.
-    // There is nothing to discard. It differs from fork_never_admitted, which says nothing about the id.
+    // There is nothing to discard.
     Empty fork_id_spent = 164;
     // NOT_APPLIED: a declared loss gave up the restore of this retry key. It undid nothing and never will, and every repeat
     // under the key gets this answer. Order the restore again under a new key.
@@ -846,7 +856,8 @@ message Refusal {
   reserved "terminal_unsealed_fence_only";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
-  // Whether the refused call may have mutated durable state.
+  // Whether the refused call may have mutated durable state. On an order with a retry key it covers every attempt that was
+  // recorded before this answer. An attempt that is still under way can take effect after it, unless the reason is final.
   Effect effect = 57;
   // With report_work, admitted work before the refusal. Reads report in query
   // order. A Submit reports one entry with its submit counters. Present only

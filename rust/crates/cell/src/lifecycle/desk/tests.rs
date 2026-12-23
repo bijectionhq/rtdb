@@ -244,14 +244,74 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
     let (desk, records, attach) = prepared_fork(true).await;
     let (caller, order) = attach_order();
     let child = Db(Uuid::from_u128(2));
-    for _ in 0..2 {
-        assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code,
-            rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+    for first in [true, false] {
+        let refused = desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err();
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (rtdb_cell_records::errors::FORK_DISCARD_SELECTED, first),
+            "a repeat cannot know whether the fork was published before it ended");
         assert!(records.birth_pool(desk.cell(), child).await.unwrap().is_none());
     }
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "fork", Db(Uuid::from_u128(9))).await.unwrap();
 }
 
+
+#[tokio::test]
+async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
+    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_NEVER_ADMITTED};
+
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
+    records.reserve_create_name(desk.cell(), &Pool::new("destination"), "taken", Db(Uuid::from_u128(9))).await.unwrap();
+    desk.admit(&caller, &order, 1_001, attach("taken")).await.unwrap_err();
+    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
+    for _ in 0..2 {
+        let refused = desk.admit(&caller, &order, 1_002, attach("taken")).await.unwrap_err();
+        assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
+    }
+
+    let unknown = ReceiptKey { key: "attach-unknown".into(), ..order };
+    let refused = desk.admit(&caller, &unknown, 1_003, under("unknown", attach("fork"))).await.unwrap_err();
+    assert_eq!(refused.code, FORK_NEVER_ADMITTED, "another reservation hears nothing of the end");
+}
+
+#[tokio::test]
+async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_for_its_key() {
+    use rtdb_cell_records::errors::{FORK_BIRTH_PENDING, FORK_DISCARD_SELECTED};
+
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let (source, child) = (Pool::new("source"), Db(Uuid::from_u128(2)));
+    let reservation = ReceiptKey { key: "late".into(), ..order.clone() };
+    records.begin_receipt(&source, &reservation, &ReceiptRecord {
+        request_fingerprint: [0; 32], planned: Some(child), fork_expires_at: Some(9_000), drop_plan: None, loss_plan: None,
+        brought_by: None, outcome: None, issued_at_millis: reservation.issued_at_millis,
+    }).await.unwrap().unwrap();
+    let order = ReceiptKey { key: "attach-late".into(), ..order };
+    let ask = async || desk.admit(&caller, &order, 1_001, under("late", attach("fork"))).await.unwrap_err();
+
+    assert_eq!(ask().await.code, FORK_BIRTH_PENDING);
+    assert!(records.fork_disposition(&source, child).await.unwrap().is_none(), "nothing was claimed");
+    records.put_fork_disposition(&source, child, None, &ForkDisposition::Expired).await.unwrap();
+    let refused = ask().await;
+    assert_eq!((refused.code.clone(), refused.is_without_effect()), (FORK_DISCARD_SELECTED, true));
+}
+
+#[tokio::test]
+async fn an_attach_whose_forked_child_was_disposed_of_claims_nothing() {
+    let (desk, records, attach) = prepared_fork(false).await;
+    let (caller, order) = attach_order();
+    let child = Db(Uuid::from_u128(2));
+    records.forget_named(desk.cell(), child).await.unwrap();
+    assert_eq!(desk.admit(&caller, &order, 1_001, attach("fork")).await.unwrap_err().code, rtdb_cell_records::errors::FORK_DISCARD_SELECTED);
+    assert!(records.fork_disposition(&Pool::new("source"), child).await.unwrap().is_none());
+}
+
+/// `request` under the reservation `key`.
+fn under(key: &str, mut request: LifecycleRequest) -> LifecycleRequest {
+    let LifecycleRequest::Attach { reservation_receipt, .. } = &mut request else { panic!("no attach") };
+    reservation_receipt.key = key.into();
+    request
+}
 
 struct CountingDispatcher(AtomicUsize);
 #[async_trait]

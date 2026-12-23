@@ -1467,7 +1467,7 @@ mod tests {
 
         let none = ask(only(&[&relay]), &order, "orders").await.unwrap_err();
         assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));
-        assert!(none.is_unrecorded());
+        assert!(none.is_without_effect());
         assert!(!none.message.as_deref().unwrap_or_default().contains("pool-"), "the refusal names no pool");
         assert!(records.named(&harness.cell, db).await.unwrap().is_none());
 
@@ -1477,12 +1477,12 @@ mod tests {
         assert_eq!(reserved().await, a);
         let uncovered = ask(only(&[&b, &relay]), &order, "orders").await.unwrap_err();
         assert_eq!((uncovered.code.clone(), uncovered.effect()), (BIRTH_POOL_UNCOVERED, OutcomeEffect::MayHaveApplied));
-        assert!(!uncovered.is_unrecorded());
+        assert!(!uncovered.is_without_effect());
         assert!(!uncovered.message.as_deref().unwrap_or_default().contains("pool-"), "the refusal names no pool");
         assert_eq!(reserved().await, a, "a repeat chooses no other pool");
         // Another request hears of another birth, and nothing of a pool.
         let another = ask(only(&[&b, &relay]), &order, "billing").await.unwrap_err();
-        assert_eq!((another.code.clone(), another.is_unrecorded()), (CLAIMED_ID_TAKEN, false), "the key reserved this birth");
+        assert_eq!((another.code.clone(), another.is_without_effect()), (CLAIMED_ID_TAKEN, false), "the key reserved this birth");
 
         harness.dispatcher.births.store(true, Ordering::SeqCst);
         let born = ask(only(&[&a, &b, &relay]), &order, "orders").await.unwrap();
@@ -1522,19 +1522,19 @@ mod tests {
         };
         let ask = async |cover: PoolCeiling, relay: &Pool| attach(child, cover, relay).await;
 
-        // Without a record of the child, the end that its disposal keeps is all that tells of an attach that once applied.
+        // An unknown child and one that ended under another reservation get one answer.
         let gone = Db(Uuid::from_u128(3));
         let never = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((never.code.clone(), never.is_unrecorded()), (FORK_NEVER_ADMITTED, true));
+        assert_eq!((never.code.clone(), never.is_without_effect()), (FORK_NEVER_ADMITTED, false));
         let access = EndedAccess::of(gone, &a, &Default::default());
         let kept = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
         records.record_end(&harness.cell, gone, &EndedDatabase::of(gone, &kept, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
         let ended = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((ended.code.clone(), ended.is_unrecorded()), (FORK_NEVER_ADMITTED, false));
+        assert_eq!((ended.code.clone(), ended.is_without_effect()), (FORK_NEVER_ADMITTED, false));
 
         let none = ask(only(&[&b]), &b).await;
         assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));
-        assert!(none.is_unrecorded());
+        assert!(none.is_without_effect());
         assert!(records.fork_disposition(&a, child).await.unwrap().is_none());
 
         let claim = ForkDisposition::Claimed { binding: ForkPublication {

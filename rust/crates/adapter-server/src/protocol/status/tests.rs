@@ -457,7 +457,7 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
     assert_eq!(orders.len(), 12);
     for verb in orders {
         for reason in all_reasons() {
-            let decided = matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_) | Reason::ForkIdSpent(_));
+            let decided = matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_));
             let of_the_key = matches!(reason, Reason::KeyConflict(_) | Reason::KeyExpired(_));
             let lost = is_ambiguous_after_write_handoff(&reason);
             let told = |refused| Refusal::for_order(verb, refused);
@@ -469,6 +469,9 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
             assert_eq!((applied(&before), before.appended_nothing), (!decided, !decided), "{verb:?} {reason:?}");
             let settled = told(Refused::settled(reason.clone()));
             assert_eq!((applied(&settled), settled.appended_nothing), (of_the_key || lost, false), "{verb:?} {reason:?}");
+            let replayed = told(Refused::replayed(reason.clone()));
+            let spent = matches!(reason, Reason::ForkIdSpent(_));
+            assert_eq!(applied(&replayed), of_the_key || lost || spent, "{verb:?} {reason:?}");
         }
     }
 }

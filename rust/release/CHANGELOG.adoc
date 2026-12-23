@@ -60,6 +60,10 @@ An earlier node still tells it to every capability that names the id and the bir
 A `DiscardFork` of a fork whose reservation expired first, or that ended in another way, was refused as if it named a foreign fork.
 Now it says that the fork was never born (`BirthEndedUnborn`), how it ended (`Gone`), or, once its records are disposed of, that its id is spent (`ForkIdSpent`).
 
+An `Attach` of a fork that expired or was discarded answers `ForkDiscardSelected` with NOT_APPLIED, also on a repeat.
+`ForkIdSpent` and `ForkNeverAdmitted` can carry MAY_HAVE_APPLIED: the reason says what can still become of the fork, and the effect what the order may have done.
+Take `ForkDiscardSelected` and `ForkIdSpent` as final whatever the effect is.
+
 `Cell/ForkAttachable` (`cell.fork-attachable`) says whether a reserved fork can still be attached, to a capability that reads the fork, or its parent before the attach.
 `ATTACHABLE` is a snapshot and reserves nothing.
 Only attached, ended, expired and discarded are final.

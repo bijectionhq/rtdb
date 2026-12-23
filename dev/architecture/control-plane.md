@@ -108,6 +108,7 @@ A hosted caller gets that `Gone` only when the child's birth record, signed birt
 If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.
 `ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.
 When the parent opens no fork edge any more and no birth image of the child stands, the act fences that slot first, as the reservation timer does.
+It speaks of the id and not of the order, so its effect is `MAY_HAVE_APPLIED` unless no attempt under the key was recorded.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
 `ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or audience digest differs from the record.
@@ -910,6 +911,8 @@ The attach of a prepared fork has no route to be found by before it is published
 The claim `ForkPublication` names the placement, and `complete_attach` finishes the attach from the claim alone (`RTDB.System.Multi.ForkPlacement`).
 It takes the name first (`name_attach`): until then the attach is only `Claimed`, the fork's expiry ends it, and a name of another database or a draining preparation pool withdraws it.
 A withdrawn claim leaves no finished receipt, so the same reservation can ask again under another name (`free_attach_receipt`).
+`fork_step::attach_start` decides what an attach finds. A fork that its expiry or a discard took was never attached, so the refusal `ForkDiscardSelected` is `NOT_APPLIED` on every repeat.
+A fork that ended under an attach is told by the same reason, and a repeat leaves the effect open. A fork that is not prepared yet is told as unavailable until its timer decides.
 An attach that holds its name goes on in a draining pool, which does not retire before it ends.
 The fork's disposal, and a loss declared before the attach ended, first write `Ended` over it and then give up its pool and name (`end_fork_attach`).
 Every process reads the attach again after it reserved something for it, and gives that back if the attach is over.

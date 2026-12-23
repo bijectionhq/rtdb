@@ -1,5 +1,5 @@
 {
-  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. A reader is told that a fork can be attached by the decision that the attach itself follows, and a final answer stays final. The audience of the parent decides who hears of a fork only while the fork is closed and waits for its attach.",
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. A reader is told that a fork can be attached by the decision that the attach itself follows, and a final answer stays final. The audience of the parent decides who hears of a fork only while the fork is closed and waits for its attach. An attach hears that its fork ended only where that is recorded, one answer for every child that its reservation did not fork, and an effect of nothing only where no attach ever published the fork.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/fork.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
@@ -26,7 +26,12 @@
     "proof::production::a_reader_hears_what_an_attach_would_find": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_final_answer_stays_final": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::an_ended_head_is_a_final_answer": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::fork_audience": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::fork_audience": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::attach_start": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::never_attached": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::a_given_up_fork_was_never_attached": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::an_end_is_told_only_where_it_is_recorded": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::another_ones_fork_is_told_as_none": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
     "an_attach_goes_on_with_another_binding": {
@@ -280,6 +285,57 @@
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "function": "fork_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_claims_a_fork_that_is_not_prepared": {
+      "defect": "An attach claims a fork whose birth has not been answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(AttachStep::Claim, Reservation::Open) if recorded => AttachStart::UnderWay,",
+          "replace": "(AttachStep::Claim, Reservation::Open) if recorded => AttachStart::Claim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_fork_is_told_as_never_attached": {
+      "defect": "An attach is told to have done nothing after it published a fork that ended since.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "matches!(attach_step(phase), AttachStep::GivenUp)",
+          "replace": "matches!(attach_step(phase), AttachStep::GivenUp | AttachStep::Over)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "never_attached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stranger_hears_of_a_given_up_fork": {
+      "defect": "The attach of another caller hears that the fork was discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(AttachStep::GivenUp, Reservation::Open | Reservation::Forked) => AttachStart::GivenUp,",
+          "replace": "(AttachStep::GivenUp, _) => AttachStart::GivenUp,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_start",
           "category": "postcondition not satisfied"
         }
       ]

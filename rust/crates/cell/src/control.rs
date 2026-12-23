@@ -503,14 +503,6 @@ impl ControlPlane {
         }
     }
 
-    /// The refusal of an attach of `child`, for which `error` found no reservation. Disposal records the end of a database before
-    /// it deletes the birth record, so without either no attach was ever recorded.
-    async fn never_reserved(&self, child: Db, error: Anomaly) -> Result<OrderRefused> {
-        let (records, cell) = (self.desk.records(), self.desk.cell());
-        let known = records.named(cell, child).await?.is_some() || records.ended(cell, child).await?.is_some();
-        Ok(if known { error.into() } else { OrderRefused::unrecorded(error) })
-    }
-
     async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         use rtdb_cell_records::records::ForkDisposition;
@@ -519,12 +511,9 @@ impl ControlPlane {
         let (audience, copy, cover) = match request.audience {
             PlacedAttachAudience::Inherited { audience, proof } => {
                 let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
-                let judged = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await;
-                let cover = match judged {
-                    Err(error) if error.code == rtdb_cell_records::errors::FORK_NEVER_ADMITTED =>
-                        return Err(self.never_reserved(request.child, error).await?),
-                    judged => judged?,
-                };
+                // A child that the reservation did not fork leaves the effect open, also where the child is unknown. Another effect
+                // would tell that somebody else's child exists.
+                let cover = self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
                 (audience, None, cover)
             }
             PlacedAttachAudience::Fresh { audience, proof } => {
