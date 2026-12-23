@@ -338,6 +338,11 @@ async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result
     use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
 
     let mut pairs = Pairs::opened("many bindings".into(), BTreeSet::new()).await?;
+    // The 6,400 bindings need more than the pairs have. A state whose memory grew with their square would fill this too.
+    let Pairs { seats: BoundedSeats { author, follower, .. }, other, .. } = &mut pairs;
+    for state in [author, follower, other] {
+        *state = TransactState::new(state.head().clone(), rtdb_budget::memory::MemoryBudget::new(32 << 20));
+    }
     let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
     let mut ops = Vec::new();
     for carrier in 1..=200u8 {
