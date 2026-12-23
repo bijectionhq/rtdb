@@ -164,6 +164,19 @@ fn push_digit(out: &mut String, digit: u8) {
     proof! { ascii_push(old(out)@, code); }
 }
 
+/// The length of the text that [`append`] writes for `bytes`. A slice holds at most `isize::MAX` bytes, so twice its length
+/// always fits and the bound is never reached.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        2 * bytes@.len() <= usize::MAX ==> out == hex(bytes@).len(),
+        2 * bytes@.len() > usize::MAX ==> out == usize::MAX,
+))]
+pub fn text_len(bytes: &[u8]) -> usize {
+    #[cfg(verus_keep_ghost)]
+    proof! { width(bytes@); }
+    bytes.len().saturating_mul(2)
+}
+
 /// Append two lowercase digits for each byte, preserving the prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures
