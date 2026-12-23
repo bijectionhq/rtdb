@@ -3999,6 +3999,13 @@ verification/verus/stepped_line/laws.rs	-	verus	keep	r-w2-fold	A register along 
 verification/verus/stepped_line/laws.rs	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/proof.rs	-	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/proof.rs	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
+rust/crates/format/src/hll/register_step.rs	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/area.json	-	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/area.json	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/laws.rs	-	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/laws.rs	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/proof.rs	-	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
+verification/verus/sketch_registers/proof.rs	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/area.json	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/area.json	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active

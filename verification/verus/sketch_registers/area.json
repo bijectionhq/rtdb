@@ -1,0 +1,71 @@
+{
+  "summary": "The registers of a HyperLogLog sketch: a hash falls in one of the registers and gives a rank that the reader takes (place), a register only rises (raise), and the union of two sketches is the sketch of the values of both.",
+  "caller_sources": [
+    "rust/crates/format/src/hll.rs",
+    "rust/crates/format/src/catalog/entry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::register_step::a_union_is_the_sketch_of_both": "rust/crates/format/src/hll/register_step.rs",
+    "proof::register_step::unions_group": "rust/crates/format/src/hll/register_step.rs",
+    "proof::register_step::place": "rust/crates/format/src/hll/register_step.rs",
+    "proof::register_step::raise": "rust/crates/format/src/hll/register_step.rs",
+    "proof::register_step::is_register": "rust/crates/format/src/hll/register_step.rs",
+    "proof::laws::a_written_register_is_read": "verification/verus/sketch_registers/laws.rs"
+  },
+  "controls": {
+    "an_index_bit_counts_as_a_zero": {
+      "defect": "The rank counts the index bits as leading zeros, so every rank is too high.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "find": "(low.leading_zeros() + 1 - bits) as i32",
+          "replace": "(low.leading_zeros() + 1) as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_register_falls": {
+      "defect": "A register takes the lower of two ranks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "find": "    if held < rank { rank } else { held }\n}\n\n/// Whether",
+          "replace": "    if held < rank { held } else { rank }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_register_is_read": {
+      "defect": "A negative stored register is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "find": "    0 <= register && register <= MAX_RANK\n",
+          "replace": "    register <= MAX_RANK\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/register_step.rs",
+          "function": "is_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

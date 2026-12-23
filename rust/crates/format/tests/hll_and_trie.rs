@@ -1,6 +1,23 @@
 use rtdb_format::hll::Hll;
 
 #[test]
+fn an_estimate_stays_near_the_count_past_the_linear_range() {
+    for values in [100u64, 5_000, 100_000] {
+        let mut sketch = Hll::default();
+        for value in 0..values {
+            let mut mixed = value.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            sketch.insert_hash((mixed ^ (mixed >> 31)) as i32);
+        }
+        let estimate = sketch.estimate();
+        assert!((estimate / values as f64 - 1.0).abs() < 0.15, "{estimate} for {values}");
+    }
+    let full = Hll::from_bytes(33i32.to_be_bytes().repeat(1024)).unwrap();
+    assert!(full.estimate().is_finite() && full.estimate() > 4_294_967_296.0);
+}
+
+#[test]
 fn hll_registers_use_big_endian_maxima_and_null_free_cardinality() {
     let mut left = Hll::default();
     assert_eq!(left.estimate(), 0.0);

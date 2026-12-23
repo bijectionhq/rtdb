@@ -36,7 +36,7 @@ pub fn combine_hll_registers(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
     for (left, right) in left.chunks_exact(4).zip(right.chunks_exact(4)) {
         let left = i32::from_be_bytes(left.try_into().map_err(invalid_hll)?);
         let right = i32::from_be_bytes(right.try_into().map_err(invalid_hll)?);
-        combined.extend_from_slice(&left.max(right).to_be_bytes());
+        combined.extend_from_slice(&crate::hll::register_step::raise(left, right).to_be_bytes());
     }
     Ok(combined)
 }

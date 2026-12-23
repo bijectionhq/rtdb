@@ -7,7 +7,12 @@ use rtdb_columnar::ColumnPresence;
 use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
+pub(crate) mod register_step;
+
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
+
+/// How many hashes there are.
+const HASHES: f64 = 4_294_967_296.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hll { bytes: Vec<u8> }
@@ -27,7 +32,7 @@ impl Hll {
         }
         for register in bytes.chunks_exact(4) {
             let value = i32::from_be_bytes(register.try_into().map_err(invalid)?);
-            if !(0..=33).contains(&value) { return Err(invalid("HLL register is outside its hash-width range")); }
+            if !register_step::is_register(value) { return Err(invalid("HLL register is outside its hash-width range")); }
         }
         Ok(Self { bytes })
     }
@@ -38,16 +43,14 @@ impl Hll {
     pub fn insert_hash(&mut self, hash: i32) {
         let count = self.bytes.len() / 4;
         let bits = count.trailing_zeros();
-        let hash = hash as u32;
-        let index = ((hash >> (32 - bits)) as usize) & (count - 1);
-        let remainder = hash & ((1 << (32 - bits)) - 1);
-        let rank = (remainder.leading_zeros() + 1 - bits) as i32;
-        // The mask keeps the index below the number of registers.
-        if let Some(register) = self.bytes.as_chunks_mut::<4>().0.get_mut(index) {
-            *register = i32::from_be_bytes(*register).max(rank).to_be_bytes();
+        let (index, rank) = register_step::place(hash as u32, bits);
+        // The index is below `2^bits`, which is the number of registers.
+        if let Some(register) = self.bytes.as_chunks_mut::<4>().0.get_mut(index as usize) {
+            *register = register_step::raise(i32::from_be_bytes(*register), rank).to_be_bytes();
         }
     }
 
+    /// About how many distinct values the sketch saw: a finite number, zero for none.
     pub fn estimate(&self) -> f64 {
         let count = (self.bytes.len() / 4) as f64;
         let mut accumulator = 0.0;
@@ -62,12 +65,10 @@ impl Hll {
         if estimate <= 2.5 * count {
             return if zeros == 0 { estimate } else { count * (count / zeros as f64).ln() };
         }
-        // HyperLogLog.kt narrows 0xffffffff to a signed Int before this correction.
-        let largest_unsigned_int = -1.0;
-        if estimate > largest_unsigned_int / 30.0 {
-            return 4_294_967_296.0 * (1.0 - estimate / largest_unsigned_int).ln();
-        }
-        estimate
+        if estimate <= HASHES / 30.0 { return estimate; }
+        // Among so many values some share a hash. One hash counts as unseen, so that a full sketch stays finite.
+        let seen = (estimate / HASHES).min(1.0 - 1.0 / HASHES);
+        -HASHES * (1.0 - seen).ln()
     }
 
     pub fn combined(&self, other: &Self) -> Result<Self> { Self::from_bytes(combine_hll_registers(&self.bytes, &other.bytes)?) }
