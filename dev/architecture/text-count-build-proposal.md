@@ -3,6 +3,14 @@
 **This is a proposal. Nothing in it is built except the refusal of step 0.** It was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is an estimate.
 
+## The larger limit: the head holds the counts of every row
+
+`Sources` in `rtdb-text-epochs` keeps the counts of each row in the head, and each checkpoint writes them.
+100,000 rows with 100 different terms each are about 400 MiB in the memory of the writer and of each follower.
+Nothing on this page removes that. The build below removes the limit of one log record, and [its budget](#the-budget-of-the-head) only stops a build before the head is too large.
+To remove it, the counts of single rows have to leave the head and be read from the text sections, which is a larger design.
+Decide that one first, because it also decides what a batch of the build has to write.
+
 ## What fails today
 
 A text index needs counts for its ranks: documents, their length, and how often each term occurs.
@@ -18,13 +26,23 @@ A row with 100 different terms needs about 4 KiB of counts, and most of that is 
 About 1,000 such rows reach the first limit.
 An index that gets another name, because its analyzer changed, meets the same limits.
 
-**Two more findings from the same code:**
+**One more finding from the same code:** SQL rows that end by valid time read the whole table again each time one of them falls due (`needs_epoch_rows`).
+A table that grows past 64 MiB after its index was built therefore fails later. Step 3 repairs it.
 
-- **The head holds the counts of every row** (`Sources` in `rtdb-text-epochs`), and each checkpoint writes them.
-  100,000 such rows are about 400 MiB in the memory of the writer and of each follower.
-  The build below removes the limit of one record. It does not remove this one.
-- **SQL rows that end by valid time read the whole table again** each time one of them falls due (`needs_epoch_rows`).
-  A table that grows past 64 MiB after its index was built therefore fails later. Step 3 repairs it.
+### Why the writer cannot simply record no counts
+
+A head without counts for a place is allowed, and ranks are exact there. But no record can say so without a new stored form:
+
+- **A record without a `TextWriteUpdates` section already means "count the rows yourself".** Every follower then reads the rows and holds counts that the writer does not hold.
+  An empty section is refused by every reader.
+- **A section that leaves one place out means two things.** Typed replay skips that place, and SQL replay counts its rows.
+  A follower of an earlier build that has counted the place would keep those counts through the next record that skips it. Its ranks would be wrong without a sign, and a later `Seed` would stop its replay.
+- **Counting from the rows on both sides is not safe either.** A replay from an older root reads the rows under the erases that came later, so it counts fewer rows than the writer did.
+  The correction of such an erase is compared with the counts held (`check_source_erasure`), and the database would not open.
+  This is why a record carries the counts.
+
+It would also be slow: each write to such a place reads all its rows and counts them, only to find again that they do not fit, and above 64 MiB of rows it still fails.
+Step 1 needs one stored form as well, and it reads no rows. So it is the smallest step that ends the failed writes.
 
 ## The states of one index
 
@@ -96,7 +114,7 @@ A build that cannot go on stays in **building**: writes go on and ranks stay exa
 
 The build stops when the counts of all text indexes in a head pass a budget, proposed at 256 MiB, and says so.
 Without it, a build that works would end the writer by memory instead.
-Beyond it the counts of single rows have to leave the head and be read from the text sections. That is a larger design, and not part of this page.
+Beyond it the counts of single rows have to leave the head, as [the first section](#the-larger-limit-the-head-holds-the-counts-of-every-row) says.
 
 ## Steps
 
