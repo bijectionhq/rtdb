@@ -77,7 +77,7 @@ impl DueRunner {
         let mut desk = ShardDesk {
             runner: self, timers: self.registers.timers(), family, subscription, review_range, seen, standby,
             director: &lease._director, deadlines: BTreeMap::new(), batch: VecDeque::new(), cursor: None,
-            continuations: Default::default(), listed: BTreeSet::new(), fire_after, announcement_after,
+            continuations: Default::default(), listed: BTreeSet::new(), learned: false, fire_after, announcement_after,
         };
         let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };
         let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
@@ -153,6 +153,8 @@ struct ShardDesk<'a> {
     continuations: rtdb_blob::object::ListingCursors,
     /// What the open listing showed, and what was armed since it began.
     listed: BTreeSet<String>,
+    /// Whether this tenure read for what time its first row dues were armed.
+    learned: bool,
     fire_after: &'a mut String,
     announcement_after: &'a mut String,
 }
@@ -277,6 +279,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 }
                 self.leave_listing();
                 self.watch_first();
+                self.learn_deadlines().await;
                 TenureNews::Closed { empty: self.deadlines.is_empty(), retry: self.next_review() }
             }
         }
@@ -294,6 +297,18 @@ impl ShardDesk<'_> {
         // The cache is in the order of time.
         let first = self.batch.iter().filter(row).chain(self.deadlines.values().find(row)).map(|work| work.marker.at).min();
         self.runner.late.first(&self.family.shard, first);
+    }
+
+    /// Once in a tenure, after its first listing: what fails later, this worker hears itself. An item waits for its next
+    /// attempt for one escalation ceiling at most, so a later one was never tried.
+    async fn learn_deadlines(&mut self) {
+        if std::mem::replace(&mut self.learned, true) { return; }
+        let until = self.now().saturating_add(millis(self.runner.config.escalation_ceiling));
+        let fired_now = self.standby.as_ref().map(|child| child.key.as_str());
+        let rows: Vec<_> = self.deadlines.iter().take_while(|(_, work)| work.marker.at <= until)
+            .filter(|(key, work)| late::is_row_due(&work.marker) && Some(key.as_str()) != fired_now)
+            .map(|(_, work)| work.marker.clone()).take(late::READ_AT_MOST).collect();
+        self.runner.learn_deadlines(&self.family.shard, &rows).await;
     }
 
     fn ranks_first(&self, now: Millis) -> bool {

@@ -27,6 +27,9 @@ const HEARD_WITHIN: Millis = 600_000;
 /// From when on a late row due is logged, and how often again.
 const LOGGED_AFTER: Millis = 600_000;
 const LOGGED_AGAIN: Millis = 3_600_000;
+/// Of how many dues a new worker of a shard reads the deadlines, and for how long.
+pub(super) const READ_AT_MOST: usize = 64;
+pub(super) const READ_WITHIN: Duration = Duration::from_secs(2);
 
 /// What a scrape answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,6 +166,15 @@ impl RowDueWatch {
             let database = marker.db().map(|db| db.to_string()).unwrap_or_default();
             tracing::warn!(database, table, kind = marker.kind.as_str(), minutes = age / 60_000, waits, code, "A row due is past its time and did not fire");
         }
+    }
+
+    /// The queue holds the due of `marker` for `deadline`, and under a later time, since an attempt before this worker did not
+    /// end it. What this node heard of it itself stays.
+    pub(super) fn found(&self, marker: &DueMarker, deadline: Millis, shard: &DueBucket, waits: bool, again: Millis) {
+        if !is_row_due(marker) || deadline >= marker.at { return; }
+        self.watched.lock().standing.entry(item(marker)).or_insert_with(|| Standing {
+            deadline, shard: shard.clone(), waits, until: again.saturating_add(HEARD_WITHIN), logged: None,
+        });
     }
 
     /// `owns`: whether the node still takes the dues of a shard.

@@ -430,6 +430,7 @@ A pool watch whose task failed ended without a reason. It is now refused as unav
 `rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.
 `RtdbRowDuesLate` and `RtdbDueShardsIdle` alert on them.
 No series names a database; the log line does, with the table.
+A deadline that failed keeps its age when its node restarts or another node takes its shard over.
 
 === An idle transaction or cursor of the C ABI lets erased rows go
 

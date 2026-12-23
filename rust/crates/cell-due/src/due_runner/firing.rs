@@ -283,7 +283,29 @@ impl DueRunner {
         Ok(())
     }
 
-    /// Asks the keepers for their time now and then while row dues are fired, so that the node can say how late they are.
+    /// Reads for what time the first row dues of `shard` were armed. Its earlier worker may have been another node, or this
+    /// one before a restart, and an item that it could not fire is indexed under the time of its next attempt.
+    pub(super) async fn learn_deadlines(&self, shard: &DueBucket, rows: &[DueMarker]) {
+        let ceiling = millis(self.config.escalation_ceiling);
+        let timers = self.registers.timers();
+        let learn = async {
+            for marker in rows {
+                match timers.marker_body(marker).await {
+                    Ok(Some(body)) => self.late.found(marker, body.deadline(), shard, body.waits(), marker.at.saturating_add(ceiling)),
+                    Ok(None) => {}
+                    Err(error) => tracing::debug!(code = %error.code.name, "Could not read for what time a row due was armed"),
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            () = learn => {}
+            () = self.monotonic.sleep(late::READ_WITHIN) => {}
+        }
+        if let Some(first) = rows.first() { self.confirm_time(first).await; }
+    }
+
+    /// Asks the keepers for their time now and then while row dues are fired or a worker finds some, so that the node can say how late they are.
     async fn confirm_time(&self, fired: &DueMarker) {
         if !late::is_row_due(fired) || !self.late.asks() { return; }
         tokio::select! {

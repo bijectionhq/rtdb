@@ -453,6 +453,12 @@ impl MarkerBody {
     pub(crate) fn name(&self) -> Option<&str> { self.name.as_deref() }
 
     pub(crate) fn failing_since(&self) -> Option<Millis> { self.failing_since }
+
+    /// The time that the item was armed for, which no claim or back-off moves.
+    pub(crate) fn deadline(&self) -> Millis { self.deadline }
+
+    /// Whether the item only waits: no act of it runs or failed.
+    pub(crate) fn waits(&self) -> bool { self.failures == 0 && self.claim.is_none() }
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the

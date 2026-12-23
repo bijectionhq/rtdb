@@ -2132,6 +2132,45 @@ async fn a_row_due_that_did_not_fire_is_as_late_as_the_time_that_the_keepers_con
     assert_eq!(runner.row_dues().late, Some(late::LateRowDues::default()), "it fired");
 }
 
+/// The first runner stands for the node before its restart, and the second one shares nothing with it but the queue.
+#[tokio::test]
+async fn a_worker_that_takes_a_shard_over_counts_a_failed_row_due_from_the_time_it_was_armed_for() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, before) = runner(exec.clone());
+    let (pool, db) = (Pool::new("p"), Db(Uuid::from_u128(82)));
+    let row = hold_timer(3_600_000_000, 83);
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+    let restarted = || DueRunner::new(DueRunnerParts {
+        cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"),
+        monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
+        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
+        registers: registers.clone(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
+    });
+    let hour = 3_600_000..3_660_000;
+
+    *exec.head.lock() = HeadFireState::Suspended;
+    let left = fired_once(&registers, &before, &marker).await;
+    assert!(left.at > marker.at, "the queue holds the due under a later time");
+    let after = restarted();
+    after.learn_deadlines(&left.prefix(), std::slice::from_ref(&left)).await;
+    let late = after.row_dues().late.unwrap();
+    assert!(hour.contains(&late.oldest_waiting_age_millis) && late.oldest_age_millis == 0, "it waits: {late:?}");
+
+    *exec.head.lock() = HeadFireState::Cold;
+    *exec.unplaced.lock() = true;
+    let left = fired_once(&registers, &before, &left).await;
+    let after = restarted();
+    after.learn_deadlines(&left.prefix(), std::slice::from_ref(&left)).await;
+    let late = after.row_dues().late.unwrap();
+    assert!(hour.contains(&late.oldest_age_millis) && late.oldest_waiting_age_millis == 0, "it failed: {late:?}");
+
+    *exec.unplaced.lock() = false;
+    let work = registers.timers().due(&pool, &left.prefix(), Millis::MAX, 64).await.unwrap().into_iter().find(|work| work.marker == left).unwrap();
+    after.fire_work(&work, false).await.unwrap();
+    assert_eq!(after.row_dues().late, Some(late::LateRowDues::default()), "it fired");
+}
+
 #[test]
 fn a_shard_counts_as_idle_while_nothing_works_on_it_and_its_first_row_due_counts_as_late() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
