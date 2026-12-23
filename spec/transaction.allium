@@ -1239,6 +1239,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A COMMIT of a failed transaction is refused rtdb.session/tx-failed, and it ends the transaction as a ROLLBACK does.
 -- SHOW latest_submitted_tx names the decision of the last transaction that the session sent, also where the client did not ask to wait for it.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
+-- A session keeps the rights of its authenticated principal. SET ROLE name, and a role or session_authorization setting other than none or default, are refused Unsupported on every front end, because a client that gives rights up must not go on with all of them.
 -- A typed settings message that names a typed setting among its user settings, or carries a clock or a timeout that is no valid instant or duration, is refused whole.
 -- Changing a session's selected database requires an idle transaction and admits the new attachment before replacing the settings.
 -- An autonomous write with an explicit target retains that target's admitted attachment for the write and leaves the session's database selected.

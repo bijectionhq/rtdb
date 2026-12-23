@@ -92,7 +92,8 @@ Queries from all clients and SQL `PREPARE` bodies use ordinary SQL preparation.
 Startup `options` accepts escaped values and the `-c name=value` and `--name=value` forms. The server reports the resulting public session settings.
 The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
-`SET ROLE` follows the pinned no-response visitor.
+`SET ROLE NONE` follows the pinned no-response visitor.
+`SET ROLE name`, and the settings `role` and `session_authorization` in `SET` or in the startup options, are refused with `0A000`: a session keeps the rights of the principal that it authenticated as.
 BackendKeyData sends a random secret for the session, and a CancelRequest that does not state it is ignored.
 Upstream sends zero and checks nothing, so anyone who can connect can cancel any query; RTDB differs here on purpose.
 `maximum_connections` counts authenticated sessions. Connections still starting up, and CancelRequests, use `pending_connections` once every session is taken.

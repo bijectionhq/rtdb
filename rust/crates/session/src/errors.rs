@@ -131,6 +131,10 @@ pub const INVALID_READ_FLOOR: Code = Code::new(
     "rtdb.session/invalid-read-floor",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const IDENTITY_SETTING: Code = Code::new(
+    "rtdb.session/identity-setting",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const INVALID_SETTING_VALUE: Code = Code::new(
     "rtdb.session/invalid-setting-value",
     Kind::Incorrect(IncorrectKind::Invalid),

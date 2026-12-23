@@ -235,6 +235,8 @@ fn control_names_follow_the_reference_identifier_rule() {
         assert_eq!(parse(source), ControlStatement::Show { name: name.into() }, "{source}");
     }
     assert_eq!(parse("SET ROLE NONE"), ControlStatement::SetRole);
+    let refused = parse_control("SET ROLE reader", &PrepareOptions::default()).unwrap_err();
+    assert_eq!(refused.code, rtdb_sql::errors::SQL_UNSUPPORTED);
     assert!(matches!(parse("SET AWAIT_TOKEN = 'x'"), ControlStatement::SetAwaitToken(_)));
 }
 

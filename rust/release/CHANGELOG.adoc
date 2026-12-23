@@ -363,6 +363,13 @@ The server checks the snapshot of a transaction every 10 seconds so that an eras
 It does now, and a transaction ends early only if an erase that its snapshot misses runs out, or if no check answers for 30 seconds.
 A statement that runs at that moment is cancelled (`57014`).
 
+=== `SET ROLE` to another role is refused
+
+`SET ROLE name` used to be accepted and changed nothing, so an application that gives up rights for a request went on with all the rights of its connection.
+It is now refused with `rtdb.sql/sql-unsupported` (`0A000`), and the settings `role` and `session_authorization` with `rtdb.session/identity-setting`.
+`SET ROLE NONE` is still accepted.
+Connect as the principal that has the rights you want.
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

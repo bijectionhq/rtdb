@@ -273,7 +273,11 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
                 ast::AccessMode::ReadWrite => AccessMode::ReadWrite,
             })))
         }
-        ast::ControlStatement::SetRole { .. } => Ok(ControlStatement::SetRole),
+        ast::ControlStatement::SetRole { role: None, .. } => Ok(ControlStatement::SetRole),
+        // Accepted without a change of rights, it would show a client that gives rights up more than it asked for.
+        ast::ControlStatement::SetRole { role: Some(_), .. } => Err(crate::bind::unsupported(
+            "SET ROLE cannot change the rights of a session: connect as the principal that has the rights you want",
+        )),
         ast::ControlStatement::Commit { mode, .. } => Ok(ControlStatement::Commit(mode.map(|m| match m {
             ast::CommitMode::Sync => ControlCommitMode::Sync,
             ast::CommitMode::Async => ControlCommitMode::Async,

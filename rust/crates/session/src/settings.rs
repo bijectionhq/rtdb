@@ -112,6 +112,7 @@ impl SessionSettings {
             ("statement_timeout", Some(value)) => Ok(self.with_statement_timeout(parse_statement_timeout(value)?)),
             ("statement_timeout", None) => Ok(self.with_statement_timeout(initial.statement_timeout)),
             (name, Some(value)) => {
+                refuse_identity(name, value)?;
                 let mut next = self;
                 next.user_gucs.insert(name.to_owned(), value.to_owned());
                 Ok(next)
@@ -175,6 +176,7 @@ impl SessionSettings {
         if let Some(name) = TYPED.iter().find(|name| wire.user_gucs.contains_key(**name)) {
             return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
         }
+        for (name, value) in &wire.user_gucs { refuse_identity(name, value)?; }
         next.user_gucs.extend(wire.user_gucs);
         Ok(next)
     }
@@ -214,6 +216,15 @@ impl HeldSettings {
 /// Weak identity of a session's settings; stops matching as soon as any setting is replaced.
 #[derive(Clone)]
 pub struct SessionSettingsHandle(pub(crate) Weak<HeldSettings>);
+
+/// Refuses a setting that asks for the rights of someone else. Kept as a user setting it would change nothing, and a client
+/// that gives rights up would go on with all of them.
+fn refuse_identity(name: &str, value: &str) -> Result<()> {
+    let identity = ["role", "session_authorization"].iter().any(|setting| name.eq_ignore_ascii_case(setting));
+    if !identity || ["none", "default"].iter().any(|own| value.trim().eq_ignore_ascii_case(own)) { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::IDENTITY_SETTING, format!(
+        "\"{name}\" cannot change the rights of a session: connect as the principal that has the rights you want")))
+}
 
 /// Parses a `search_path` value: comma-separated schema names, each trimmed and unquoted.
 fn parse_search_path(value: &str) -> Result<Vec<String>> {
@@ -266,6 +277,18 @@ mod tests {
 
     fn initial() -> SessionSettings {
         SessionSettings::new("app", "UTC", Some(Duration::from_secs(30))).unwrap()
+    }
+
+    #[test]
+    fn a_setting_never_pretends_to_change_the_rights_of_a_session() {
+        let initial = SessionSettings::new("rtdb", "UTC", None).unwrap();
+        for name in ["role", "ROLE", "session_authorization"] {
+            assert_eq!(initial.clone().set(name, Some("reader"), &initial).unwrap_err().code, crate::errors::IDENTITY_SETTING);
+            initial.clone().set(name, Some("none"), &initial).unwrap();
+            initial.clone().set(name, None, &initial).unwrap();
+            let wire = rtdb_wire::session::v1::Settings { user_gucs: [(name.to_owned(), "reader".to_owned())].into(), ..Default::default() };
+            assert_eq!(initial.applying_wire(wire, None).unwrap_err().code, crate::errors::IDENTITY_SETTING);
+        }
     }
 
     #[test]
