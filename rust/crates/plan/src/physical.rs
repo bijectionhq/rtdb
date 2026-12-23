@@ -82,7 +82,7 @@ impl WindowInputOrder {
         let mut keys = Vec::with_capacity(width);
         for (index, &id) in columns.iter().enumerate() {
             let position = input.schema().position(id)?;
-            let layout = WindowKeyLayout::bind(&input.schema().fields()[position].data_type)?;
+            let layout = WindowKeyLayout::bind(&input.schema().fields().get(position)?.data_type)?;
             if index < partition_by.len() && matches!(layout, WindowKeyLayout::F32 | WindowKeyLayout::F64) {
                 return None;
             }
@@ -97,8 +97,8 @@ impl WindowInputOrder {
                 PhysicalOperator::Sort { order_by: provided }
                 | PhysicalOperator::SortLimit { order_by: provided, offset: None, fetch: None } => {
                     let prefix = provided.get(..width)?;
-                    for (index, (provided, id)) in prefix.iter().zip(columns).enumerate() {
-                        let provided = match (&provided.expr, keys[index].1) {
+                    for ((provided, id), &(_, layout)) in prefix.iter().zip(columns).zip(&keys) {
+                        let provided = match (&provided.expr, layout) {
                             // SQL's signed-zero order refines the window comparator's float peers.
                             (Expr::Call { dispatch, args, .. }, WindowKeyLayout::F32 | WindowKeyLayout::F64)
                                 if dispatch.scalar_id() == ScalarId::FloatSortKey => {
@@ -109,7 +109,7 @@ impl WindowInputOrder {
                         };
                         if provided != id { return None; }
                     }
-                    if !prefix[partition_by.len()..].iter().zip(order_by).all(|(provided, required)| {
+                    if !prefix.get(partition_by.len()..)?.iter().zip(order_by).all(|(provided, required)| {
                         provided.descending == required.descending && provided.nulls_first == required.nulls_first
                     }) {
                         return None;
@@ -142,7 +142,7 @@ impl WindowNumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let float = match rtdb_columnar::nonnull(&schema.fields()[position].data_type) {
+        let float = match rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) {
             LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
             LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
             _ => return None,
@@ -214,7 +214,8 @@ fn replayable(mut input: &PhysicalNode) -> bool {
             | PhysicalOperator::Project { expressions }
             | PhysicalOperator::Extend { expressions }
                 if expressions.iter().all(NamedExpr::is_positional) => {
-                input = &input.children()[0];
+                let Some(child) = input.children().first() else { return false; };
+                input = child;
             }
             PhysicalOperator::Scan { scan, source, .. } => {
                 return source.is_stored()
@@ -358,6 +359,7 @@ impl PhysicalNode {
         })
     }
 
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "Every caller gives the lowered form of each of the relation's own inputs, so their number fits its kind.")]
     pub(crate) fn with_inputs(
         relation: Arc<Relation>, mut children: Vec<Arc<Self>>, select: &impl Fn(&Scan) -> ScanPath,
         evidence: Option<JoinPlanEvidence>,
@@ -398,6 +400,7 @@ impl PhysicalNode {
         }
     }
 
+    #[allow(clippy::unreachable, reason = "Only `with_inputs` builds a node, and it gives each kind of relation its own shape.")]
     pub fn operator(&self) -> PhysicalOperator<'_> {
         use PhysicalOperator as Op;
 

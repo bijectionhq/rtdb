@@ -80,9 +80,9 @@ impl Expr {
             }
             _ => false,
         };
-        if indexed {
-            let Self::Call { args: mut series, .. } = args.remove(0) else { unreachable!() };
-            series.append(&mut args);
+        if indexed && let Some(Self::Call { args: series, .. }) = args.first_mut() {
+            let mut series = std::mem::take(series);
+            series.extend(args.drain(1..));
             args = series;
             id = match id {
                 ScalarId::Cardinality => ScalarId::IntegerSeriesCardinality,
@@ -93,7 +93,8 @@ impl Expr {
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => {
                 if id == ScalarId::Round && result_type != LogicalType::Null
-                    && let Some(target) = Self::decimal_round_target(&args, &arg_types[0])?
+                    && let Some(source) = arg_types.first()
+                    && let Some(target) = Self::decimal_round_target(&args, source)?
                 {
                     return Self::cast(args.remove(0), target);
                 }
@@ -119,17 +120,17 @@ impl Expr {
                     result_type
                 };
                 if id == ScalarId::Extract {
-                    let [Self::Literal(Value::Utf8(field)), _] = args.as_slice() else {
+                    let ([Self::Literal(Value::Utf8(field)), _], [_, source]) = (args.as_slice(), arg_types.as_slice()) else {
                         return Err(Anomaly::from_code(crate::errors::TYPE_ERROR, "EXTRACT requires a field name literal"));
                     };
                     if field != &field.to_ascii_uppercase() {
                         return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD, "EXTRACT field names must be uppercase"));
                     }
-                    if field == "EPOCH" && arg_types[1].legs().iter().any(|ty| {
+                    if field == "EPOCH" && source.legs().iter().any(|ty| {
                         matches!(ty, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli))
                     }) {
                         return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FIELD,
-                            format!("EXTRACT {field} is unsupported for {:?}", arg_types[1])));
+                            format!("EXTRACT {field} is unsupported for {source:?}")));
                     }
                     if !matches!(field.as_str(), "EPOCH" | "NANOSECOND" | "NANOSECONDS") {
                         return Self::cast(
@@ -320,9 +321,9 @@ impl Expr {
                 LogicalType::join_all(&results)
             }
             Self::Binary { op, left, right } => {
-                let types = [left.data_type_with(builtins), right.data_type_with(builtins)];
-                let result = arithmetic_type_with(builtins, *op, &types[0], &types[1]);
-                if types.iter().any(LogicalType::nullable) { result.maybe() } else { result }
+                let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
+                let result = arithmetic_type_with(builtins, *op, &left, &right);
+                if left.nullable() || right.nullable() { result.maybe() } else { result }
             }
             Self::Case { branches, otherwise } | Self::SimpleCase { branches, otherwise, .. } => {
                 let types: Vec<_> = branches.iter().map(|(_, value)| value.data_type_with(builtins)).chain([otherwise.data_type_with(builtins)]).collect();
@@ -421,6 +422,7 @@ impl Expr {
     }
 
     /// Visits this expression and its subexpressions in pre-order, without recursing on the stack.
+    #[allow(clippy::indexing_slicing, reason = "`len` counts the filled slots and never passes `INLINE`. This runs for every node of an expression.")]
     pub fn visit(&self, f: &mut impl FnMut(&Self)) {
         const INLINE: usize = 16;
         let mut stack: [Option<&Self>; INLINE] = [None; INLINE];
@@ -643,10 +645,10 @@ fn validate_equality_expression_with(expr: &Expr, builtins: &BuiltinTypes) -> Re
                 }
             }
             Expr::Call { dispatch, args, .. }
-                if matches!(dispatch.scalar_id(), ScalarId::NullEq | ScalarId::DistinctFrom | ScalarId::Nullif)
-                    && args.len() == 2 =>
+                if matches!(dispatch.scalar_id(), ScalarId::NullEq | ScalarId::DistinctFrom | ScalarId::Nullif) =>
             {
-                if let Err(e) = rtdb_lang::validate_equality_types(&args[0].data_type_with(builtins), &args[1].data_type_with(builtins)) { failure = Some(e); }
+                if let [left, right] = args.as_slice()
+                    && let Err(e) = rtdb_lang::validate_equality_types(&left.data_type_with(builtins), &right.data_type_with(builtins)) { failure = Some(e); }
             }
             _ => (),
         }
@@ -659,9 +661,9 @@ fn validate_equality_expression_with(expr: &Expr, builtins: &BuiltinTypes) -> Re
 
 /// Extracts the analyzer named by a search function call, defaulting to [`rtdb_text::Analyzer::Simple`].
 pub fn call_analyzer(id: ScalarId, args: &[Expr]) -> Result<rtdb_text::Analyzer> {
-    match rtdb_lang::analyzer_index(id, args.len()).map(|index| &args[index]) {
+    match rtdb_lang::analyzer_index(id, args.len()).map(|index| args.get(index)) {
         None => Ok(rtdb_text::Analyzer::Simple),
-        Some(Expr::Literal(Value::Utf8(analyzer))) => rtdb_text::Analyzer::require(analyzer),
+        Some(Some(Expr::Literal(Value::Utf8(analyzer)))) => rtdb_text::Analyzer::require(analyzer),
         Some(_) => Err(Anomaly::from_code(crate::errors::TYPE_ERROR, format!("The analyzer argument to `{}` must be a string literal", id.canonical_name()))),
     }
 }

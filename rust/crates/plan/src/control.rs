@@ -90,7 +90,7 @@ impl<E> ControlStatement<E> {
             Self::SetSessionCharacteristics(access) => ControlStatement::SetSessionCharacteristics(access),
             Self::SetTimeZone(value) => ControlStatement::SetTimeZone(map(value)?),
             Self::SetClockTime(value) => ControlStatement::SetClockTime(
-                map_control_value(Some(value), map_clock)?.expect("clock value is present"),
+                map_control_value(value, map_clock)?,
             ),
             Self::SetAwaitToken(value) => ControlStatement::SetAwaitToken(map(value)?),
             Self::SetParameter { name, value } => ControlStatement::SetParameter { name, value: map(value)? },
@@ -115,13 +115,14 @@ impl<E> TransactionOptions<E> {
     fn try_map_expressions<T>(
         self, mut bind: impl FnMut(E) -> Result<T>, bind_clock: impl FnOnce(E) -> Result<ControlValue<T>>,
     ) -> Result<TransactionOptions<T>> {
-        let mut map = |value| map_control_value(value, |expression| bind(expression).map(ControlValue::Expression));
+        let mut map = |value: Option<ControlValue<E>>| value
+            .map(|value| map_control_value(value, |expression| bind(expression).map(ControlValue::Expression))).transpose();
         let timezone = map(self.timezone)?;
         let access = match self.access {
             Some(ControlAccessOptions::ReadOnly(options)) => Some(ControlAccessOptions::ReadOnly(ReadOnlyOptions {
                 snapshot_token: map(options.snapshot_token)?,
                 snapshot_time: map(options.snapshot_time)?,
-                clock_time: map_control_value(options.clock_time, bind_clock)?,
+                clock_time: options.clock_time.map(|value| map_control_value(value, bind_clock)).transpose()?,
                 await_token: map(options.await_token)?,
             })),
             Some(ControlAccessOptions::ReadWrite(options)) => Some(ControlAccessOptions::ReadWrite(ReadWriteOptions {
@@ -136,13 +137,13 @@ impl<E> TransactionOptions<E> {
 }
 
 fn map_control_value<E, T>(
-    value: Option<ControlValue<E>>, map: impl FnOnce(E) -> Result<ControlValue<T>>,
-) -> Result<Option<ControlValue<T>>> {
-    value.map(|value| match value {
+    value: ControlValue<E>, map: impl FnOnce(E) -> Result<ControlValue<T>>,
+) -> Result<ControlValue<T>> {
+    match value {
         ControlValue::Default => Ok(ControlValue::Default),
         ControlValue::TimestampLiteral(text) => Ok(ControlValue::TimestampLiteral(text)),
         ControlValue::Expression(expression) => map(expression),
-    }).transpose()
+    }
 }
 
 impl ControlStatement {

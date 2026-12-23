@@ -43,7 +43,8 @@ impl ExplainPlan {
             let descriptor = describe(physical, work)?;
             let mut rows = WorkRows::new(work);
             descriptor.rows(0, &mut rows)?;
-            let explanation = LogicalType::join_all(&rows.rows.iter().map(|row| row[2].logical_type()).collect::<Vec<_>>());
+            let explanation = LogicalType::join_all(&rows.rows.iter()
+                .map(|row| row.get(2).map(Value::logical_type).ok_or_else(size_error)).collect::<Result<Vec<_>>>()?);
             let schema = Schema::new(vec![("depth", LogicalType::Scalar(ScalarType::Utf8)), ("op", LogicalType::Scalar(ScalarType::Keyword)), ("explain", explanation)]
                 .into_iter().enumerate().map(|(index, (name, data_type))| Field { id: ColumnId(index as u32), name: name.into(), data_type, qualifier: None, qualified_only: false, unnamed: false }).collect())?;
             let retained_bytes = rows.rows.iter().try_fold(4096usize, |bytes, row| row.iter().try_fold(bytes, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)))?;
@@ -179,7 +180,7 @@ impl<'work> WorkRows<'work> {
             if retained_bytes > target { return Err(invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds its allocation bound")); }
             Arc::get_mut(reservation).ok_or_else(region_error)?.shrink_to(target)?;
         }
-        let reservation = match self.work.state.replace(WorkState::Published) { WorkState::Building { reservation, .. } => reservation, WorkState::Published => unreachable!() };
+        let WorkState::Building { reservation, .. } = self.work.state.replace(WorkState::Published) else { return Err(region_error()); };
         let plan = ExplainPlan { schema, rows: Arc::new(self.rows), retained_bytes, _reservation: reservation };
         Ok(Arc::new(plan))
     }
@@ -268,32 +269,36 @@ impl PieceSink for FillSink<'_> {
 fn unsigned(sink: &mut impl PieceSink, mut value: u64) -> Result<()> {
     let mut digits = [0u8; 20];
     let mut index = digits.len();
-    loop { index -= 1; digits[index] = b'0' + (value % 10) as u8; value /= 10; if value == 0 { break; } }
-    sink.append(&digits[index..])
+    for digit in digits.iter_mut().rev() { index -= 1; *digit = b'0' + (value % 10) as u8; value /= 10; if value == 0 { break; } }
+    sink.append(digits.get(index..).ok_or_else(size_error)?)
 }
 fn hex(sink: &mut impl PieceSink, value: u32, width: usize) -> Result<()> {
-    if width > 8 { return Err(size_error()); }
+    let skipped = 8usize.checked_sub(width).ok_or_else(size_error)?;
     let mut digits = [b'0'; 8];
-    for (index, digit) in digits.iter_mut().enumerate() { *digit = b"0123456789abcdef"[((value >> ((7 - index) * 4)) & 15) as usize]; }
-    sink.append(&digits[8 - width..])
+    for (index, digit) in digits.iter_mut().enumerate() {
+        let nibble = ((value >> ((7 - index) * 4)) & 15) as u8;
+        *digit = if nibble < 10 { b'0' + nibble } else { b'a' + nibble - 10 };
+    }
+    sink.append(digits.get(skipped..).ok_or_else(size_error)?)
 }
 fn json_text(sink: &mut impl PieceSink, value: &str) -> Result<()> {
     sink.append(b"\"")?;
+    let plain = |from: usize, to: usize| value.as_bytes().get(from..to).ok_or_else(size_error);
     let mut start = 0;
     for (index, byte) in value.bytes().enumerate() {
         let escaped: Option<&[u8]> = match byte { b'"' => Some(b"\\\""), b'\\' => Some(b"\\\\"), b'\n' => Some(b"\\n"), b'\r' => Some(b"\\r"), b'\t' => Some(b"\\t"), 8 => Some(b"\\b"), 12 => Some(b"\\f"), _ => None };
         if let Some(escaped) = escaped {
-            sink.append(&value.as_bytes()[start..index])?;
+            sink.append(plain(start, index)?)?;
             sink.append(escaped)?;
             start = index + 1;
         } else if byte < 32 {
-            sink.append(&value.as_bytes()[start..index])?;
+            sink.append(plain(start, index)?)?;
             sink.append(b"\\u00")?;
             hex(sink, u32::from(byte), 2)?;
             start = index + 1;
         }
     }
-    sink.append(&value.as_bytes()[start..])?;
+    sink.append(plain(start, value.len())?)?;
     sink.append(b"\"")
 }
 fn write_pieces(pieces: &[RenderPiece<'_, '_>], sink: &mut impl PieceSink) -> Result<()> {
@@ -532,7 +537,7 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
         }
         Op::Join { kind: JoinKind::Cross, .. } => work.null(),
         Op::Join { condition, evidence, .. } => {
-            let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
+            let [left, right] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A join has two inputs")); };
             let mut fields = WorkMap::new(work);
             fields.insert("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)?;
             if let Some(evidence) = evidence {
@@ -586,10 +591,13 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             fields.insert("order-by", text(order)?)?;
             fields.insert("window-functions", work.list(windows)?)?;
             if let Some(input_order) = input_order {
-                let input = physical.children().first().expect("a window has one input");
+                let input = physical.children().first()
+                    .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window has one input"))?;
                 let mut keys = ScratchVec::new(work);
                 for &(position, _) in &input_order.keys {
-                    keys.push(column(input.schema().fields()[position].id, &input_columns, work)?)?;
+                    let key = input.schema().fields().get(position)
+                        .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window's input order names a column that its input lacks"))?;
+                    keys.push(column(key.id, &input_columns, work)?)?;
                 }
                 fields.insert("input-order", strings(work, keys)?)?;
             }
@@ -625,7 +633,7 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             fields.finish()?
         }
         Op::Mark { arguments, condition, comparison, .. } if arguments.is_empty() => {
-            let [input, dependent] = physical.children() else { unreachable!("a mark has two inputs") };
+            let [input, dependent] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A mark has two inputs")); };
             let comparison = expression(comparison)?;
             let condition = join_conditions(condition.as_ref(), input.schema(), dependent.schema(), &input_columns, work)?;
             map(work, [
@@ -677,10 +685,8 @@ fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'wo
             let fraction = match fraction {
                 crate::PercentileFraction::Integer(value) => work.pieces(&[RenderPiece::I64(*value)])?,
                 crate::PercentileFraction::Literal(value) => {
-                    let value = Value::F64(*value);
-                    let _reservation = work.memory.reserve(value.text_allocation_bound()?)?;
-                    let Value::F64(value) = value else { unreachable!() };
-                    let text = rtdb_value::float_text::java_f64_text(value);
+                    let _reservation = work.memory.reserve(Value::F64(*value).text_allocation_bound()?)?;
+                    let text = rtdb_value::float_text::java_f64_text(*value);
                     work.copy_text(&text)?
                 }
                 crate::PercentileFraction::Parameter { index } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)])?,
@@ -880,14 +886,15 @@ fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<Wor
             },
             RenderFrame::ListView { view, index, first, close } => {
                 if index < view.len() {
+                    let missing = || invalid(crate::errors::EXPLAIN_LITERAL, "A list literal lacks one of its own elements");
                     if !first { sink.append(&[RenderPiece::Text(" ")])?; }
                     frames.push(RenderFrame::ListView { view, index: index + 1, first: false, close })?;
                     if view.is_float() {
-                        render_float(view.typed_float(index).expect("float cell"), &mut sink)?;
+                        render_float(view.typed_float(index).ok_or_else(missing)?, &mut sink)?;
                     } else if let ListView::Values(items) = view {
-                        frames.push(RenderFrame::Literal(&items[index]))?;
+                        frames.push(RenderFrame::Literal(items.get(index).ok_or_else(missing)?))?;
                     } else {
-                        let cell = view.get(index).expect("list cell");
+                        let cell = view.get(index).ok_or_else(missing)?;
                         render_scalar(cell.as_ref(), &mut sink)?;
                     }
                 } else {
@@ -924,14 +931,12 @@ fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<Wor
 fn render_float(value: rtdb_value::list_value::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
     use rtdb_value::list_value::FloatComponent;
     const FLOAT_SAMPLE: Value = Value::F64(0.0);
-    if let FloatComponent::Null = value {
-        return sink.append(&[RenderPiece::Text("nil")]);
-    }
-    let _reservation = sink.work.memory.reserve(FLOAT_SAMPLE.text_allocation_bound()?)?;
-    let text = match value {
-        FloatComponent::F32(value) => rtdb_value::float_text::java_f32_text(value),
-        FloatComponent::F64(value) => rtdb_value::float_text::java_f64_text(value),
-        FloatComponent::Null => unreachable!("null renders without scratch"),
+    let work = sink.work;
+    let scratch = || -> Result<Arc<MemoryReservation>> { work.memory.reserve(FLOAT_SAMPLE.text_allocation_bound()?) };
+    let (_reservation, text) = match value {
+        FloatComponent::Null => return sink.append(&[RenderPiece::Text("nil")]),
+        FloatComponent::F32(value) => (scratch()?, rtdb_value::float_text::java_f32_text(value)),
+        FloatComponent::F64(value) => (scratch()?, rtdb_value::float_text::java_f64_text(value)),
     };
     sink.append(&[RenderPiece::Text(&text)])
 }

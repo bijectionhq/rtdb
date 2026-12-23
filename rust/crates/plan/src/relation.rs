@@ -189,7 +189,8 @@ impl ApplyKind {
                         let document = LogicalType::Struct(dependent.fields().iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
                         if self == Self::PullMany { LogicalType::list(document).maybe() } else { document.maybe() }
                     }
-                    _ => unreachable!(),
+                    Self::Inner | Self::Left | Self::LeftUnnest | Self::Single | Self::Semi | Self::Anti =>
+                        return Err(invalid("Relational apply cannot declare a scalar output")),
                 };
                 input.concat(&Schema::new(vec![output])?)
             }

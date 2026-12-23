@@ -148,6 +148,7 @@ impl SystemRelationSpec {
             .ok_or_else(system_catalog_size)
     }
 
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "The field list is a literal of this file, never input. A wrong one is a fault of the build that no caller can handle.")]
     pub fn columns(&self) -> StructFields<LogicalType> {
         let mut fields: Vec<(String, LogicalType)> = self
             .fields
@@ -243,6 +244,7 @@ impl SystemCatalog {
         Some(self.spec(id))
     }
 
+    #[allow(clippy::expect_used, reason = "`system_relations!` makes the ids and the entries from one list, so every id has its entry.")]
     pub fn spec(&self, id: SystemRelationId) -> &'static SystemRelationSpec {
         self.entries
             .iter()
@@ -533,7 +535,7 @@ impl Schema {
         }
         if fields.len() <= 16 {
             for (index, field) in fields.iter().enumerate() {
-                if fields[..index].iter().any(|prior| prior.id == field.id) {
+                if fields.iter().take(index).any(|prior| prior.id == field.id) {
                     return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0)));
                 }
                 field.data_type.validate()?;

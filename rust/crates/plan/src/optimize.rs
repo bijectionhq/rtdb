@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
 use crate::join_push;
@@ -217,9 +217,9 @@ fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&E
     let (right_rows, right_column) = literal_i64_keys(right, right_key)?;
     let mut matches = 0;
     for row in left_rows {
-        if let Expr::Literal(Value::I64(key)) = &row[left_column] {
+        if let Some(Expr::Literal(Value::I64(key))) = row.get(left_column) {
             matches += right_rows.iter().filter(|row|
-                matches!(&row[right_column], Expr::Literal(Value::I64(other)) if other == key)).count() as u64;
+                matches!(row.get(right_column), Some(Expr::Literal(Value::I64(other))) if other == key)).count() as u64;
         }
     }
     Some(matches)
@@ -654,7 +654,9 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
                 let mut left = Arc::clone(left);
                 let mut right = Arc::clone(right);
                 for atom in std::iter::once(predicate).chain(derived) {
-                    let Some((id, _)) = constant_equality(&atom) else { unreachable!() };
+                    let Some((id, _)) = constant_equality(&atom) else {
+                        return Err(Anomaly::from_code(crate::errors::INVALID_RELATION, "A selection derived from a join condition compares no constant"));
+                    };
                     if left.schema().get(id).is_some() { left = select(left, atom)?; }
                     else if right.schema().get(id).is_some() { right = select(right, atom)?; }
                 }
@@ -871,13 +873,14 @@ fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
     }
 }
 
-fn balanced_disjunction(clauses: &mut Vec<Expr>) -> Expr {
-    fn build(clauses: &mut std::vec::Drain<'_, Expr>, count: usize) -> Expr {
-        if count == 1 {
-            return clauses.next().expect("count matches drained clauses");
+/// `None` where there is no clause.
+fn balanced_disjunction(clauses: &mut Vec<Expr>) -> Option<Expr> {
+    fn build(clauses: &mut std::vec::Drain<'_, Expr>, count: usize) -> Option<Expr> {
+        if count <= 1 {
+            return clauses.next();
         }
-        let left = build(clauses, count / 2);
-        Expr::binary(BinaryOp::Or, left, build(clauses, count - count / 2))
+        let left = build(clauses, count / 2)?;
+        Some(Expr::binary(BinaryOp::Or, left, build(clauses, count - count / 2)?))
     }
     let count = clauses.len();
     build(&mut clauses.drain(..), count)
@@ -932,7 +935,7 @@ fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, comparison: &E
             value.clone(),
         ));
     }
-    Some(balanced_disjunction(&mut equalities))
+    balanced_disjunction(&mut equalities)
 }
 
 /// Prunes a join's inputs to the columns its parent and condition read; the outermost of a run of inner and cross joins
@@ -978,7 +981,7 @@ impl JoinTree for Arc<PhysicalNode> {
     }
 
     fn build(relation: Relation, children: Vec<Self>, evidence: Option<JoinPlanEvidence>) -> Self {
-        PhysicalNode::with_inputs(Arc::new(relation), children, &|_| unreachable!("join ordering does not build scans"), evidence)
+        PhysicalNode::with_inputs(Arc::new(relation), children, &|scan| ScanPath::planned(&scan.access), evidence)
     }
 }
 
@@ -1039,7 +1042,10 @@ fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableSta
     fn flatten<T: JoinTree>(relation: &T, leaves: &mut Vec<T>, conditions: &mut Vec<Expr>) {
         stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.logical().node() {
             RelationNode::Join { condition, .. } if reorderable_join(relation.logical()) => {
-                let (left, right) = relation.join_inputs().expect("a join has two inputs");
+                let Some((left, right)) = relation.join_inputs() else {
+                    leaves.push(relation.clone());
+                    return;
+                };
                 flatten(left, leaves, conditions);
                 flatten(right, leaves, conditions);
                 let mut remaining: Vec<Expr> = condition.iter().cloned().collect();
@@ -1097,7 +1103,7 @@ fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableSta
                 let equality = classes.as_ref()?.connection(plan.plan.logical().schema(), candidate.plan.logical().schema())?;
                 Some((index, Some(equality)))
             }) else { break; };
-            let candidate = remaining.remove(index).expect("candidate index is in range");
+            let Some(candidate) = remaining.remove(index) else { break; };
             let joined = planned.union(&ids(&candidate.plan)).copied().collect::<BTreeSet<_>>();
             let (used, kept): (Vec<_>, Vec<_>) = conditions.into_iter().partition(|(columns, _)| !columns.is_empty() && columns.is_subset(&joined));
             conditions = kept;
@@ -1106,7 +1112,7 @@ fn reorder_by<T: JoinTree>(relation: T, mut statistics: Option<&mut dyn TableSta
         }
         groups.push(plan);
     }
-    let last = groups.pop().expect("a join has relations");
+    let Some(last) = groups.pop() else { return Ok(relation); };
     let mut groups = groups.into_iter();
     let crossed = match groups.next() {
         Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, &mut statistics))?),

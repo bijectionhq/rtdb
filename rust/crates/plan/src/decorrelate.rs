@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use super::{Ids, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
@@ -395,7 +395,7 @@ fn singleton_outer_join(
         _ => matching,
     };
     let joined = Arc::new(Relation::join(probe, base, JoinKind::Left, Some(condition))?);
-    let inner = joined.schema().get(inner.id).expect("Joined schema includes the dependent ordinal");
+    let inner = joined_field(&joined, inner.id)?;
     let order = vec![ascending(&outer), ascending(inner)];
     restore(Arc::new(joined.sort(order)?), schema)
 }
@@ -437,7 +437,7 @@ fn keyed_collection(
     let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: base, groups, aggregates: vec![aggregate.clone()] })?);
     let numbered = Arc::new(Arc::clone(input).with_ordinality(outer.clone(), OrdinalityScope::Relation)?);
     let joined = Arc::new(Relation::join(numbered, grouped, JoinKind::Left, Some(Expr::binary(BinaryOp::Eq, capture, group.expression())))?);
-    let collected = joined.schema().get(aggregate.field.id).expect("Joined schema includes the collection").expression();
+    let collected = joined_field(&joined, aggregate.field.id)?.expression();
     let collected = if vector {
         let empty = Expr::cast_target(Expr::List(Vec::new()), CastTarget::fixed(list_type));
         Expr::Case { branches: vec![(Expr::unary(UnaryOp::IsNull, collected.clone()), empty)], otherwise: Box::new(collected) }
@@ -513,7 +513,7 @@ fn ungrouped_aggregate(
         let matched = hidden(ids.next()?, "_dep_countable", LogicalType::Scalar(ScalarType::Bool));
         let marked = Arc::new(base.extend(vec![NamedExpr { field: matched.clone(), expr: Expr::Literal(Value::Bool(true)) }])?);
         let joined = Arc::new(Relation::join(numbered, marked, JoinKind::Left, conjunction(conditions))?);
-        let matched_expr = joined.schema().get(matched.id).expect("joined schema holds _dep_countable").expression();
+        let matched_expr = joined_field(&joined, matched.id)?.expression();
         let unmatched = Expr::unary(UnaryOp::IsNull, matched_expr.clone());
         let rows = if lifted.computed.is_empty() { joined } else {
             let computed = lifted.computed.into_iter().map(|named| NamedExpr {
@@ -861,10 +861,20 @@ fn column_table(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &
     }
 }
 
+/// The first conjunct that tests `mark`, by its place, and whether it negates the mark.
+fn mark_test(conjuncts: &[Expr], mark: ColumnId) -> Option<(usize, bool)> {
+    conjuncts.iter().enumerate().find_map(|(position, conjunct)| Some((position, tests_mark(conjunct, mark)?)))
+}
+
+fn joined_field(joined: &Relation, id: ColumnId) -> Result<&Field> {
+    joined.schema().get(id).ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_RELATION,
+        format!("A join lost column {} of its input", id.0)))
+}
+
 fn filtered_left_unnest(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
     let Some((list, element, ordinality, _)) = filtered_left_unnest_source(input, dependent, correlation.arguments)
         else { return Ok(None); };
-    let RelationNode::Filter { input: filtered, predicate } = dependent.node() else { unreachable!(); };
+    let RelationNode::Filter { input: filtered, predicate } = dependent.node() else { return Ok(None); };
     match unnest_input(input) {
         Some(UnnestInput::PlainLiterals) if !matches!(filtered.node(), RelationNode::Filter { .. })
             && plain_unnest_list(&list.data_type) && total_outer_predicate(predicate, correlation) => {
@@ -1177,9 +1187,8 @@ fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> 
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
             if let Some(output) = output && movable(&dependent)
-                && let Some(position) = kept.iter().position(|conjunct| tests_mark(conjunct, output.id).is_some())
+                && let Some((position, negated)) = mark_test(&kept, output.id)
             {
-                let negated = tests_mark(&kept[position], output.id) == Some(true);
                 let correlation = Correlation { arguments: arguments.as_slice() };
                 let attempt = match kind {
                     ApplyKind::Exists => exists_join(&outer, &dependent, &correlation, output, negated),
@@ -1202,9 +1211,8 @@ fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> 
             let marked = decorrelate_mark(outer, dependent, arguments, condition.as_ref(), comparison, output, input.schema())?;
             if let RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } = marked.node()
                 && arguments.is_empty()
-                && let Some(position) = kept.iter().position(|conjunct| tests_mark(conjunct, output.id).is_some())
+                && let Some((position, negated)) = mark_test(&kept, output.id)
             {
-                let negated = tests_mark(&kept[position], output.id) == Some(true);
                 if let Some(joined) = select_mark_to_join(outer, dependent, condition.as_ref(), comparison, output, negated)? {
                     kept.remove(position);
                     return finish(joined, kept);
