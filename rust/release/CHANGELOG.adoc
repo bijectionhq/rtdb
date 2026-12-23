@@ -758,6 +758,20 @@ A configured account without that right on any database now also gets `Unauthori
 `LogicalCensus`, `RetainedFloor` and `RestorableFloors` judge this right first as well.
 A caller without it that sends a malformed id now gets a reply with `Unauthorized` instead of the status `INVALID_ARGUMENT`.
 
+=== Footprint reads ask the audience
+
+`RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` now answer a capability only for databases that name its stable key in their audience.
+Until now `ReadFootprint` on the whole cell read them for the databases of every tenant.
+A refused caller gets `Unauthorized` with `outside_footprint_audience` set, and the same for a database that does not exist.
+In a `RetainedFootprint` or `LogicalCensus` page only the entry of that database is refused, so check every entry before you add up a page.
+
+Before the upgrade, choose one way for each client that meters databases:
+
+* Name its stable key in the audience of the databases when they are born.
+* For a client of the operator that reads every tenant, register an own grant root and list it in the engine settings of every node: `censusClientRoots: [metering]`.
+On AWS the engine settings are those of `node_configuration_secret`.
+Processes of an earlier release refuse a document with this field, so add it with the image and not before.
+
 === Required features on Cell calls
 
 A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.

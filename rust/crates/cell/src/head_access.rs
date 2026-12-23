@@ -878,17 +878,17 @@ impl HeadAccess {
         Ok(Ok(()))
     }
 
-    /// Reopens the source departure and current verified destination for a caller whom the birth admits and whose grant
+    /// Reopens the source departure and current verified destination for a caller whom the birth `admits` and whose grant
     /// `covers` the route's pool and the birth key. Anybody else gets `None`, before the head is read.
     pub async fn moved_from(
-        &self, source_pool: &str, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        &self, source_pool: &str, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool,
         covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<Option<rtdb_cell_records::records::RouteRecord>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let source = Pool::new(source_pool);
         let Some(named) = records.binding(&self.cell, db).await? else { return Ok(None); };
-        if !named.access.admits(member) { return Ok(None); }
+        if named.access.is_hidden() || !admits(&named.access) { return Ok(None); }
         if !records.has_move_from(&self.cell, &source, db).await? {
             return Ok(None);
         }

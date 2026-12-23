@@ -2803,12 +2803,16 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_moved_refusal.clone())));
     }
+    let outside_audience = proto::Refusal::new(
+        Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() }),
+        crate::protocol::RefusalEffect::NotApplied,
+    );
     for principal in [&uncovered_by_db, &uncovered_by_feed] {
         let backend = route.bind(Arc::clone(principal), None);
         let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
-        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
         let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
-        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal.clone())));
+        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience.clone())));
     }
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
     // not cover it learns nothing.
@@ -2823,9 +2827,76 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(born_moved_refusal)));
     let uncovered_backend = route.bind(uncovered_by_db, None);
     let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_audience.clone())));
     let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.into_parts().0;
-    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal)));
+    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(outside_audience)));
+}
+
+#[tokio::test]
+async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_root_of_the_chain() {
+    use proto::{logical_census_entry::Outcome as CensusOutcome, retained_footprint_entry::Outcome as FootprintOutcome};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let outside = Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() });
+    let refusal = proto::Refusal::new(outside.clone(), crate::protocol::RefusalEffect::NotApplied);
+    let of = |key: u8| Some(TenantAccess::restricted(TenantSelectors::try_from(BTreeSet::from([TenantSelector::CapabilityKey {
+        cell: CellName::try_from("cell".to_owned()).unwrap(), key_digest: [key; 32],
+    }])).unwrap(), Default::default()));
+    for assigned in [false, true] {
+        let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let history = rtdb_unit_store::memory::writer_for(Uuid::from_u128(91));
+        let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
+            seal_history: Some(rtdb_cell_records::seal_history::SealHistory::new(history, "domain".into())),
+            census_client_roots: assigned.then(|| RootId::try_from("routes".to_owned()).unwrap()).into_iter().collect(),
+            ..Default::default()
+        });
+        let own = fixture.bind_with_birth_access("own", 91, of(7)).await;
+        let foreign = fixture.bind_with_birth_access("foreign", 92, of(8)).await;
+        let absent = Db(Uuid::from_u128(93));
+        for db in [own, foreign] {
+            let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(
+                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+                rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
+            ).unwrap();
+            fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
+        }
+        let issue = route_feed_chains(&fixture, store).await;
+        let database = |db: Db| Coverage::Database {
+            id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
+        };
+        let expected_head_version = std::num::NonZeroU64::new(fixture.log.head(&address(own)).await.unwrap().unwrap().version.0).unwrap();
+        for (asked, coverage, answers) in [
+            (own, Coverage::Cell, true),
+            (own, database(own), true),
+            (foreign, Coverage::Cell, assigned),
+            (foreign, database(foreign), assigned),
+            (absent, Coverage::Cell, false),
+            (absent, database(absent), false),
+            (foreign, database(own), false),
+        ] {
+            let bound = fixture.heads.clone().bind(issue(coverage, RightSet::only(Right::Read).with(Right::ReadFootprint)), None);
+            let id = DatabaseId(asked.0.into_bytes());
+            let footprints = bound.retained_footprint(vec![footprint_query(asked), footprint_query(own)]).await.into_parts().0;
+            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version }]).await.into_parts().0;
+            assert_eq!(footprints.len(), 2, "a refused database has its own entry");
+            assert_eq!(matches!(footprints[0].outcome, Some(FootprintOutcome::Footprint(_))), answers, "{asked:?}");
+            assert_eq!(matches!(censuses[0].outcome, Some(CensusOutcome::Census(_))), answers, "{asked:?}");
+            assert_eq!([
+                footprints[0].outcome == Some(FootprintOutcome::Refusal(refusal.clone())),
+                censuses[0].outcome == Some(CensusOutcome::Refusal(refusal.clone())),
+                bound.retained_floor(id).await.err().as_ref() == Some(&outside),
+                bound.restorable_floors(id).await.err().as_ref() == Some(&outside),
+            ], [!answers; 4], "{asked:?}");
+            if asked == foreign {
+                let feed = bound.floors_sealer(&query(asked).database_id).await.map(drop);
+                assert_eq!(feed, Err(outside.clone()), "a change feed asks the audience of a census client too");
+                let head = bound.heads(DecodedHeadsRequest::unchallenged(vec![id.into()])).await.into_parts().0.remove(0).head;
+                assert!(matches!(head, Some(Kind::Refusal(_))), "a census client reads no head");
+            }
+        }
+    }
 }
 
 #[tokio::test]

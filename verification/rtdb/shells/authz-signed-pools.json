@@ -18,7 +18,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
       "require": {
-        "route and departure lookups require the resolved pool in the signed ceiling": "(?s)pub async fn database_route\\(.*?access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers\\(capability, db, now\\)\\).*?access\\.moved_from\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\), db, self\\.principal\\.tenant_member\\(\\), covers\\(capability, db, now\\),.*?fn covers\\(.*?Ok\\(capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\) && reads\\(capability, db, birth_key, now\\)\\?\\)"
+        "route and departure lookups require the resolved pool in the signed ceiling": "(?s)pub async fn database_route\\(.*?access\\.route\\(db, \\|access\\| access\\.admits\\(member\\), \\|_\\| Ok\\(true\\), covers\\(capability, db, now\\)\\).*?access\\.moved_from\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\), db, \\|access\\| access\\.admits\\(self\\.principal\\.tenant_member\\(\\)\\), covers\\(capability, db, now\\),.*?fn covers\\(.*?Ok\\(capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\) && reads\\(capability, db, birth_key, now\\)\\?\\)"
       }
     }
   ]

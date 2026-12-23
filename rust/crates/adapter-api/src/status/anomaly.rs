@@ -338,6 +338,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
                 root_version: root.map(|root| root.version),
                 current_root_version: root.and_then(|root| root.current_version),
                 root_pool: root.and_then(|root| root.pool).map(str::to_owned),
+                outside_footprint_audience: false,
             })
         }
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the

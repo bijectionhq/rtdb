@@ -224,6 +224,9 @@ pub struct NodeConfiguration {
     pub default_erasure: DefaultErasureSettings,
     pub key_vaults: KeyVaultSettings,
     pub skipped_databases: BTreeSet<String>,
+    /// The operator roots under which a chain reads footprints, censuses and floors outside the audience of a database
+    /// (`censusClientRoots`). None by default.
+    pub census_client_roots: BTreeSet<rtdb_domain::names::RootId>,
     pub node_id: String,
     pub join_build_rows: i64,
     /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
@@ -307,7 +310,7 @@ impl NodeConfiguration {
                 remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
-                read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
+                read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), census_client_roots: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
                 analytical: AnalyticalSettings::default(),
@@ -333,12 +336,14 @@ impl NodeConfiguration {
                 Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
                 None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
+            let census_client_roots = fields.sequence("censusClientRoots")?.unwrap_or_default().iter()
+                .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?)).collect::<Result<_>>()?;
             let config = Self { playground: false, pgwire, grpc,
                 installation_admin,
                 adapter_lifecycle: None,
                 adapter_heads: None,
                 cell_trust: None,
-                remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
+                remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, census_client_roots, node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
                 analytical,

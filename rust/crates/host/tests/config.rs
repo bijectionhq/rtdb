@@ -229,6 +229,15 @@ fn installation_administration_grants_require_explicit_principals() {
     assert!(decode("installationCreatePrincipals: [123]").is_err());
 }
 
+#[test]
+fn no_root_is_a_census_client_unless_the_configuration_names_it() {
+    assert!(decode("").unwrap().census_client_roots.is_empty());
+    let named = decode("censusClientRoots: [metering]").unwrap().census_client_roots;
+    assert_eq!(named.iter().map(|root| root.as_str()).collect::<Vec<_>>(), ["metering"]);
+    assert!(decode("censusClientRoots: metering").is_err());
+    assert!(decode("censusClientRoots: ['two words']").is_err());
+}
+
 const DOMAIN_STORAGE: &str = "domainStorage:
   collectionInterval: PT5M
   jobInterval: PT10S

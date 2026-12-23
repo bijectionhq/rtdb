@@ -4,7 +4,8 @@ use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
-use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
+use rtdb_database::serving::AttachmentAccess;
+use rtdb_trust::{capability::{AccessTarget, LabelCoverage, RootRef}, rights::Right};
 
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
@@ -32,6 +33,20 @@ impl FootprintGrant<'_> {
             }
         }
     }
+}
+
+/// Whose databases one read may name.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// Only those that name the caller in their audience.
+    Audience,
+    /// Also the others, for a chain under a root that the configuration of this process names as a census client.
+    CensusClient,
+}
+
+/// What a caller with the right to footprints hears of a database outside its reach, and of one that does not exist.
+fn outside_reach() -> Reason {
+    Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() })
 }
 
 impl BoundHeads {
@@ -81,19 +96,33 @@ impl BoundHeads {
         Ok(FootprintGrant::Capability { capability, watch })
     }
 
-    async fn footprint_access(&self, database: uuid::Uuid, grant: FootprintGrant<'_>) -> Reply<Binding> {
+    /// The reach of the four footprint reads under `grant`. The caller can neither state nor widen it.
+    fn footprint_reach(&self, grant: FootprintGrant<'_>) -> Reach {
+        match grant {
+            FootprintGrant::Capability { capability, .. } => match capability.root() {
+                RootRef::Operator(root) if self.heads.census_client_roots.contains(root) => Reach::CensusClient,
+                RootRef::Operator(_) | RootRef::PoolSigner { .. } => Reach::Audience,
+            },
+            FootprintGrant::Configured(_) => Reach::Audience,
+        }
+    }
+
+    async fn footprint_access(&self, database: uuid::Uuid, grant: FootprintGrant<'_>, reach: Reach) -> Reply<Binding> {
         let node = &self.heads;
-        let unauthorized = || Reason::Unauthorized(Default::default());
         if let FootprintGrant::Capability { capability, watch } = grant {
             let pool = capability.pool().as_str();
             let covers = |_: &Pool, birth_key: &[u8]| {
                 let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
                 Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
             };
+            let admits = |access: &AttachmentAccess| match reach {
+                Reach::Audience => access.admits(self.principal.tenant_member()),
+                Reach::CensusClient => true,
+            };
             // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
             // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
             // generation (round 28 G3: the route says where a database lives).
-            match node.access.footprint_binding(database, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
+            match node.access.footprint_binding(database, admits, covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {
                 Ok(binding) if binding.pool.as_str() == pool => Ok(binding.into()),
                 Ok(binding) => {
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
@@ -102,9 +131,9 @@ impl BoundHeads {
                     Err(crate::cell::heads::moved(binding.pool, binding.route_generation))
                 }
                 Err(_) => {
-                    let Some(route) = node.access.moved_from(pool, database, self.principal.tenant_member(), covers)
+                    let Some(route) = node.access.moved_from(pool, database, admits, covers)
                         .await.map_err(|_| Reason::Unavailable(Empty {}))? else {
-                        return Err(unauthorized());
+                        return Err(outside_reach());
                     };
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: route.pool.clone(), generation: route.generation,
@@ -115,7 +144,7 @@ impl BoundHeads {
         } else {
             node.access.binding(database, self.principal.tenant_member(), |name| {
                 authorize_whole_name(&self.principal, name, Right::ReadFootprint)
-            }).await.map_err(|error| refusal(&error))?.map_err(|_| unauthorized())
+            }).await.map_err(|error| refusal(&error))?.map_err(|_| outside_reach())
         }
     }
 
@@ -123,7 +152,7 @@ impl BoundHeads {
         &self, database: DatabaseId, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<(proto::RetainedFootprint, AnswerRelease)> {
         let grant = *grant.as_ref().map_err(Clone::clone)?;
-        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
+        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.as_ref()).await;
@@ -154,7 +183,7 @@ impl BoundHeads {
     /// pool signer of a capability's pool (wave 46 R2).
     pub(super) async fn incarnation_floors(&self, database: DatabaseId) -> Reply<(proto::RestorableFloors, AnswerRelease)> {
         let grant = self.footprint_grant()?;
-        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
+        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant, self.footprint_reach(grant)).await?;
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let read = self.heads.floors_at(pool, *database, &database_id).await;
@@ -165,17 +194,18 @@ impl BoundHeads {
     }
 
     /// Re-admits one interest authority after observing the floors, returning its signer and release together.
+    /// A change feed asks the audience of every caller, a census client included.
     pub async fn floors_sealer(&self, database_id: &Bytes) -> Reply<(FloorsSealer, AnswerRelease)> {
         let grant = self.footprint_grant()?;
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.footprint_access(database, grant).await?;
+        let binding = self.footprint_access(database, grant, Reach::Audience).await?;
         let release = grant.release(&binding)?;
         Ok((FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?, release))
     }
 
     pub(super) async fn retained_history_floor(&self, database: DatabaseId) -> Reply<(proto::RetainedFloor, AnswerRelease)> {
         let grant = self.footprint_grant()?;
-        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
+        let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant, self.footprint_reach(grant)).await?;
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
@@ -212,7 +242,7 @@ impl BoundHeads {
         use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
-        let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant).await?;
+        let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.as_ref()).await;
@@ -285,7 +315,7 @@ impl NodeHeads {
     /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.floors_at(binding.pool.as_str(), database, database_id).await
     }
@@ -294,7 +324,7 @@ impl NodeHeads {
     /// The feed checks its own interests before delivery.
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let binding = self.access.footprint_binding(database, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
+        let binding = self.access.footprint_binding(database, |_| true, |_, _| Ok(true)).await.map_err(|error| refusal(&error))?
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.retained_floor_at(binding.pool.as_str(), database, database_id).await
     }

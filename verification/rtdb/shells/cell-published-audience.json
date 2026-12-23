@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/cell/src/head_access.rs"],
       "require": {
-        "a move disclosure checks tenant membership before reading departure evidence": "pub async fn moved_from\\([\\s\\S]+?let Some\\(named\\) = records\\.binding\\(&self\\.cell, db\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*if !named\\.access\\.admits\\(member\\) \\{ return Ok\\(None\\); \\}\\s*if !records\\.has_move_from[\\s\\S]+?if !covers\\(&route\\.value\\.pool, [^;{}]+\\)\\? \\{ return Ok\\(None\\); \\}\\s*let log = self\\.logs\\.of"
+        "a move disclosure checks tenant membership before reading departure evidence": "pub async fn moved_from\\([\\s\\S]+?let Some\\(named\\) = records\\.binding\\(&self\\.cell, db\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*if named\\.access\\.is_hidden\\(\\) \\|\\| !admits\\(&named\\.access\\) \\{ return Ok\\(None\\); \\}\\s*if !records\\.has_move_from[\\s\\S]+?if !covers\\(&route\\.value\\.pool, [^;{}]+\\)\\? \\{ return Ok\\(None\\); \\}\\s*let log = self\\.logs\\.of"
       }
     }
   ]

@@ -116,7 +116,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::KeyMissing(Empty {}),
         Reason::Unavailable(Empty {}),
         Reason::Unauthorized(refusal::Unauthorized {
-            root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
+            root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false,
         }),
         Reason::HistoryTruncated(Cut::default()),
         Reason::Unindexed(Empty {}),
@@ -341,7 +341,7 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
     let status = status_from_external(status, RefusalEffect::NotApplied);
     assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
-        root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
+        root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false,
     })));
 }
 

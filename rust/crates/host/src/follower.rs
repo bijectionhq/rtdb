@@ -174,6 +174,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         pool_watch: Some(PoolWatch::new(
             pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
         )),
+        census_client_roots: configuration.census_client_roots.clone(),
         ..Default::default()
     });
     configuration = configuration.with_adapter_heads(Arc::clone(&heads)).with_cloudwatch(cloudwatch);

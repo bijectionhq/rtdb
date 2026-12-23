@@ -2198,7 +2198,7 @@ rule RouteIsTheAuthorityForAPool {
     -- A refusal is Gone only when the record of the database or of its name says that it is absent, ended or destroyed.
     -- Any other missing thing is named for what it is: a table, a receipt, a retired position, an incomplete history, an unreachable object or an invalid request.
     -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.
-    -- A capability's footprint or census read of a covered database bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
+    -- A capability's footprint or census read of a covered database whose audience the caller is in, or of any covered database under a census client root, bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
     -- The route read (`Cell.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
     when: RouteGenerationObserved(db, generation)
     requires: generation <= db.route_generation

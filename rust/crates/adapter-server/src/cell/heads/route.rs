@@ -3,7 +3,7 @@
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
@@ -26,6 +26,7 @@ use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
+use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
 use super::basis_bytes;
@@ -63,6 +64,7 @@ pub struct NodeHeads {
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: Option<rtdb_cell_membership::pool_envelope::PoolEnvelopeSource>,
     incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
+    census_client_roots: BTreeSet<RootId>,
 
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
@@ -90,6 +92,7 @@ impl NodeHeads {
             footprint_inventory: collaborators.footprint_inventory,
             pool_envelope: collaborators.pool_envelope,
             incidents: collaborators.incidents,
+            census_client_roots: collaborators.census_client_roots,
             frame_facts,
         })
     }
@@ -582,7 +585,7 @@ impl BoundHeads {
             if admits_here(watch.confirm_interval(&self.heads, &self.principal, db).await).map_err(|error| refusal(&error))? {
                 (db, watch.serving_pool().to_owned())
             } else if let Some(route) = self.heads.access.moved_from(
-                capability.pool().as_str(), db, self.principal.tenant_member(), covers(capability, db, now),
+                capability.pool().as_str(), db, |access| access.admits(self.principal.tenant_member()), covers(capability, db, now),
             ).await.map_err(|error| refusal(&error))? {
                 self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
                     pool: route.pool.clone(), generation: route.generation,

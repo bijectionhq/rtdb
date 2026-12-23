@@ -141,7 +141,7 @@ class ProtocolsShellTests(ShellCase):
              "let key = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;",
              "let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;"),
             ("a move disclosure checks tenant membership before reading departure evidence",
-             "if !named.access.admits(member) { return Ok(None); }",
+             "if named.access.is_hidden() || !admits(&named.access) { return Ok(None); }",
              "if named.access.is_hidden() { return Ok(None); }"),
             ("a move disclosure checks tenant membership before reading departure evidence",
              "if !covers(&route.value.pool, &rtdb_log::feed_key::at_birth(&named.birth.feed_key, database))? { return Ok(None); }", ""),

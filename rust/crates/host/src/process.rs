@@ -984,6 +984,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     footprint_inventory: Some(footprint_inventory),
                     pool_envelope: Some(pool_envelope),
                     incidents: Some(incidents),
+                    census_client_roots: configuration.census_client_roots.clone(),
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));
                 configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
@@ -1524,6 +1525,7 @@ async fn stateless_analytical_node(
                         pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
                     )),
                     incidents: Some(incidents),
+                    census_client_roots: configuration.census_client_roots.clone(),
                     ..Default::default()
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));

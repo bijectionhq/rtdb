@@ -54,6 +54,11 @@ message Refusal {
     optional uint64 current_root_version = 3;
     // Present for a pool signer and identifies the pool named by the rejected chain.
     optional string root_pool = 4;
+    // Set when a caller that holds the right to footprints is refused one database by RetainedFootprint, LogicalCensus,
+    // RetainedFloor or RestorableFloors. The caller must be in the audience of the database, and its authority must cover
+    // the database whole. A chain under a root that the pool's configuration names in censusClientRoots needs no place in
+    // the audience. The refusal is the same for a database that does not exist, so it never tells that one does.
+    bool outside_footprint_audience = 5;
   }
 
   message VectorUncalibrated {

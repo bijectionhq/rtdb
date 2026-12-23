@@ -224,7 +224,8 @@ impl Subscriber {
                 self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
             let born_here = |_: &rtdb_cell_records::records::Pool, birth_key: &[u8]| Ok(birth_key == self.interval.start);
-            match node.access.moved_from(watch.serving_pool(), self.database, self.principal.tenant_member(), born_here).await {
+            let admits = |access: &rtdb_database::serving::AttachmentAccess| access.admits(self.principal.tenant_member());
+            match node.access.moved_from(watch.serving_pool(), self.database, admits, born_here).await {
                 Ok(Some(route)) => {
                     self.ended = true;
                     self.emit(Event::Rescoped(proto::SubscriptionRescoped {

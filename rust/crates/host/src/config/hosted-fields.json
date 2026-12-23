@@ -18,6 +18,7 @@
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},
+  "censusClientRoots": [true],
   "compactor": {"threads": true},
   "defaultCheckpointRestoreDirectory": true,
   "defaultTz": true,

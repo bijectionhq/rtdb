@@ -430,6 +430,15 @@ message HeadQuery {
 // A footprint capability or permission to read the database's head admits
 // the call. It never wakes, attaches, or resumes a database.
 //
+// The caller must also be in the audience of each database it names. Only a
+// chain under a root that the pool's configuration lists in censusClientRoots
+// needs no place there. LogicalCensus, RetainedFloor and RestorableFloors ask
+// the same. A database outside the audience is refused with
+// Unauthorized{outside_footprint_audience}, as one that does not exist is.
+// RetainedFootprint and LogicalCensus never leave such a database out: each
+// named id has its entry in request order, so a sum over the answered entries is
+// partial exactly when some entry holds a refusal.
+//
 // Whether the caller may read footprints at all is judged before the ids are.
 // A request that names no database asks only that. It is answered with an
 // empty RetainedFootprints if the caller holds the right, and with a refusal of

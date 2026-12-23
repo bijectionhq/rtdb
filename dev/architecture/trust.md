@@ -237,7 +237,7 @@ Fork access includes attaching or discarding a prepared fork.
 Pool retirement and drainage require cell resource coverage and a ceiling that admits the target pool, with explicit `retire-pool` and Recover for an assigned leaf.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
 A footprint census client can use an assigned leaf with `Coverage::Cell`, only `ReadFootprint` and access Read.
-It reads `RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` for every database of every pool without a root of its own.
+It reads `RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` in every pool, for the databases that name its stable key in their audience ([Footprint reads](#footprint-reads)).
 After the read, `authorize_footprint` checks whole-label coverage and the exact database birth in the admitting pool at the current root observation.
 Consuming its permit releases one footprint answer under both proof deadlines, as described in [Answer release authority](read.md#answer-release-authority).
 
@@ -245,6 +245,34 @@ The [v3 wire vectors](../../rust/crates/trust/testdata/capability-v3.json) give 
 Both name cell `cell`, root version 1 and a database whose ID and birth key are 16 bytes of value 4.
 The assignment root uses the Ed25519 seed made of 32 bytes of value 7, and the threshold root uses the seeds of value 1 and 2.
 In both cases the delegate uses the seed of value 3, and the leaf names the 32-byte subject digest of value 9.
+
+## Footprint reads
+
+`RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` ask the audience of each database, as every read of its rows does.
+A `Coverage::Cell` grant alone therefore tells nothing about a database of another tenant.
+
+An operator who meters every tenant registers an own root for it (`rtdb grant-root register`) and lists the root id in the engine settings of every process that serves the pool:
+
+```yaml
+censusClientRoots: [metering]
+```
+
+A chain under a listed root reads these four projections of every database that its grant covers.
+`BoundHeads::footprint_reach` decides it from the root that the admitted chain verified under, so no field of the chain can claim it.
+The list is empty by default, a document without the field starts normally, and a pool signer's chain never counts.
+The exception ends there: row reads, heads and the floors of a change feed ask the audience of a census client too.
+Do not list `assignment` for the sake of one client: every leaf below that root with `ReadFootprint` would read every tenant.
+
+A caller with the right to footprints is refused `Unauthorized { outside_footprint_audience }` for a database outside its audience, for one that its grant does not cover and for one that does not exist.
+`RetainedFootprint` and `LogicalCensus` answer one entry for each named database, in request order, so a refused database is told and no partial sum passes for the whole.
+
+## Whole-cell route grants
+
+`RouteChanges` and `RouteSnapshot` ask no audience, because a router has to know every id.
+Read on the whole cell is their only proof.
+Such a grant reveals the id of every database of every tenant in the cell, the pool of each one, when it was claimed, moved or ended, how many there are, and which pools are closed.
+It reveals no name and no row, and `Coverage::Database` or a key interval never reaches it.
+It belongs to a router that the operator runs, never to a tenant.
 
 ## Grant-root administration
 

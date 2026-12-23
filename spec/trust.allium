@@ -482,7 +482,11 @@ rule RetirePoolCapabilityRequiresItsOwnRight {
 }
 
 rule FootprintOnlyLeafReadsOnlyFootprints {
-    -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint, logical census, retained floor and restorable floors of every database in every pool of the cell.
+    -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint, logical census, retained floor and restorable floors of the databases that name its stable key in their audience, in every pool of the cell.
+    -- A chain under an operator root that the configuration of the serving process lists as a census client reads these four projections of every database that its grant covers, whatever the audience. No root is listed by default, and nothing that the chain states or narrows makes it such a client.
+    -- The exception covers no other read: the floors that a change feed delivers ask the audience of a census client too.
+    -- A database outside the audience, one that the grant does not cover whole and one that does not exist get the same refusal, which says that the caller needs a place in the audience.
+    -- A page answers one entry for each named database in request order, so a refused database is told and no partial sum passes for the whole.
     -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
     -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
     -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current roots and covers all labels.
