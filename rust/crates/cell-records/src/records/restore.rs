@@ -1,7 +1,7 @@
 //! Evidence retained by a completed restore.
 
 use super::*;
-use super::restore_step::{Frozen, Ground, Refusal, Stand, admit_restore};
+use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
 use crate::standing::{Service, Standing, SuspensionParty};
 use rtdb_value::coord::{Lsn, TerminalCut, Version};
 
@@ -59,6 +59,11 @@ pub enum RestoreBasis {
 }
 
 impl RestoreStatement {
+    /// Whether an order with this decision, refused with `refusal`, is given up under its key.
+    pub fn refused_for_good(&self, keeps_undone: bool, refusal: RestoreRefusal) -> bool {
+        refused_for_good(matches!(self.basis, RestoreBasis::NoneStands { .. }), keeps_undone, refusal)
+    }
+
     /// Admits the order over the head that `current` wrote, its `standing` and its `last_commit`, or refuses it before anything
     /// is undone. `sender` sent the order. A refusal leaves a suspension as it is.
     pub fn admit(

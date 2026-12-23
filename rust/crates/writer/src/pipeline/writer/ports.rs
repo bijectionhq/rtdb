@@ -136,6 +136,7 @@ pub(super) enum WriterControl {
     },
     SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
     GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_contract::LossEvidence, reply: Reply<bool> },
+    GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
@@ -596,6 +597,10 @@ impl WriterControl {
             }
             Self::GiveUpLostRestore { log, evidence, reply } => {
                 let result = db.forks().give_up_lost_restore(&log, &evidence).await;
+                finish(db, status, reply, result);
+            }
+            Self::GiveUpRefusedRestore { log, retry, reply } => {
+                let result = db.forks().give_up_refused_restore(&log, retry).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCold { log, time, expected, reply } => {
@@ -1407,6 +1412,12 @@ impl WriterHandle {
     pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: logkeeper_contract::LossEvidence) -> Result<bool> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::GiveUpLostRestore { log, evidence, reply }).await
+    }
+
+    /// Gives up the restore `retry`, which was refused for good ([`Forks::give_up_refused_restore`]).
+    pub async fn give_up_refused_restore(&self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::GiveUpRefusedRestore { log, retry, reply }).await
     }
 
     pub async fn restore_cold(

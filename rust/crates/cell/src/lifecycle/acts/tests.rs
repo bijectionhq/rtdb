@@ -55,6 +55,10 @@ struct Trace {
     drop_evidence: Mutex<Option<DropEvidence>>,
     loss_evidence: Mutex<Option<LossOrder>>,
     surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
+    /// The restores that were refused for good.
+    given_up: Mutex<Vec<[u8; 32]>>,
+    /// Refuses the next restore as its cut is read.
+    refuse_restore: Mutex<Option<Anomaly>>,
     restore_marker_lsn: Mutex<Option<u64>>,
     restore_frontier: Mutex<Option<Version>>,
     epoch: Mutex<u64>,
@@ -160,6 +164,11 @@ impl HeadAuthority for Trace {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, "the evidence names other keepers"));
         }
         *self.pending_restore.lock() = false;
+        Ok(true)
+    }
+
+    async fn give_up_refused_restore(&self, _db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.given_up.lock().push(retry_digest);
         Ok(true)
     }
 
@@ -328,6 +337,7 @@ impl HeadAuthority for Trace {
                 self.events.lock().push(format!("end:v{}", state.0));
             }
             SealOp::Restore { expected_version, target_position, admitted, .. } => {
+                if let Some(refused) = self.refuse_restore.lock().take() { return Err(refused); }
                 assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                 let restored = state.2.after_restore(*self.epoch.lock())?;
                 assert_eq!(restored.is_some(), admitted.ends_suspension());
@@ -1381,6 +1391,36 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
             assert!(trace.events.lock().is_empty());
             assert_eq!(trace.standing.lock().2, frozen);
         }
+    }
+
+    // Only a refusal that no repeat can escape is recorded, and never one that can pass.
+    let elsewhere = || super::RestoreOrder {
+        statement: RestoreStatement { restored: kept, ..order(6).statement }, ..order(6)
+    };
+    let stamped = || super::RestoreOrder { custody_edep: Some(9), ..order(10) };
+    let keeping = || super::RestoreOrder { keep_as: Some((name("orders-before"), kept)), ..order(99) };
+    let operators = || restore_to(db, 99, 1);
+    let serving = Standing::default();
+    let frozen = suspended(3, b"looked");
+    for (standing, asked, seal, ends) in [
+        (&frozen, order(99), None, true),
+        (&frozen, stamped(), None, true),
+        (&frozen, elsewhere(), None, true),
+        (&frozen, order(6), Some(rtdb_writer::errors::CUT_UNSEALABLE), true),
+        (&frozen, order(6), Some(rtdb_fold_persisted::errors::CUT_RETIRED), true),
+        (&frozen, order(6), Some(rtdb_writer::errors::RESTORE_CUT), true),
+        (&frozen, order(6), Some(rtdb_writer::errors::SEAL_UNAVAILABLE), false),
+        (&frozen, order(6), Some(UNAVAILABLE), false),
+        (&frozen, order(6), Some(rtdb_log::errors::HEAD_MOVED), false),
+        (&frozen, keeping(), None, false),
+        (&serving, order(6), None, false),
+        (&serving, operators(), None, false),
+    ] {
+        let (trace, acts) = started(standing.clone()).await;
+        *trace.refuse_restore.lock() = seal.map(|code| Anomaly::from_code(code, "refused as the cut is read"));
+        let refused = acts.restore(db, asked).await.unwrap_err();
+        assert_eq!(*trace.given_up.lock(), if ends { vec![[1; 32]] } else { Vec::new() }, "{refused:?}");
+        assert_eq!(*trace.standing.lock(), (4, 10, standing.clone()));
     }
 
     let (trace, acts) = started(suspended(3, b"looked")).await;

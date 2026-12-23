@@ -8375,6 +8375,47 @@ async fn a_restore_that_was_given_up_is_never_finished_from_its_record() {
     for keepers_lost in [false, true] { given_up_restore_goes_back(keepers_lost).await; }
 }
 
+/// A refused restore is given up under its key while the head stays parked. An attempt of the same order that still runs shows
+/// nothing, and another key restores. A restore that hides the head is left to whoever settles it.
+#[tokio::test]
+async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attempt() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+
+    let cell = Cell::new();
+    let (log, mut writer, kept) = restorable(&cell).await;
+    let mut awake = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(!awake.forks().give_up_refused_restore(&log, [7; 32]).await.unwrap(), "the head is not parked");
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let observed = log.observe_head().await.unwrap();
+    let scope = |retry_digest| RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest, kept_database: None,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let mut running = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let to = running.fork_history().resolve_restore_time(&log, &observed, kept).await.unwrap();
+    for _ in 0..2 {
+        let mut judge = cell.storage.reader_state(DATABASE).await.unwrap();
+        assert!(judge.forks().give_up_refused_restore(&log, [7; 32]).await.unwrap(), "a repeat stores the same word");
+        assert_eq!(judge.fork_history().recorded_restore([7; 32]).await.unwrap_err().code, crate::errors::RESTORE_GIVEN_UP);
+    }
+    running.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
+    assert_eq!(log.head().await.unwrap(), base, "the running attempt undid nothing");
+
+    cell.faults.fail_next_write("/restores/");
+    let mut pending = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    pending.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None, None).await.unwrap_err();
+    assert!(!later.forks().give_up_refused_restore(&log, [9; 32]).await.unwrap(), "its record may be committed");
+    let mut finisher = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(finisher.forks().settle_standing_restore(&log, None).await.unwrap().is_some(), "the other key restores");
+    let mut last = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert_eq!(last.forks().give_up_refused_restore(&log, [9; 32]).await.unwrap_err().code, crate::errors::RESTORE_EVIDENCE);
+}
+
 async fn given_up_restore_goes_back(keepers_lost: bool) {
     use rtdb_history::lineage::restore::RestoreScopeChange;
 

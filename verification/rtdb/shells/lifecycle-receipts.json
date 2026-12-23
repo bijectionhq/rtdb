@@ -280,7 +280,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "a restore is judged with its sender under the turn": "let admitted = statement\\.admit\\(&ServingScope \\{[\\s\\S]*?\\}, &current, last_commit, &sender\\)\\?;"
+        "a restore is judged with its sender under the turn": "let admitted = statement\\.admit\\(&ServingScope \\{[\\s\\S]*?\\}, &current, last_commit, &sender\\)\\.map_err\\(RefusedRestore::judged\\)\\?;"
       }
     },
     {

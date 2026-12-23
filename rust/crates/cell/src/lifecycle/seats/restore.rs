@@ -140,6 +140,12 @@ impl Seats {
         self.databases.reader_database(DatabaseId::from(db.0)).await?.give_up_lost_restore(&log, evidence).await
     }
 
+    /// Gives up the restore `retry_digest` of `db`, which was refused for good, under the caller's turn. `false` when the head
+    /// is hidden or not parked, and nothing is written then.
+    pub async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.databases.reader_database(DatabaseId::from(db.0)).await?.give_up_refused_restore(&self.log(db), retry_digest).await
+    }
+
     /// The head a restore would replace. While a restore is pending that head is its parked base, which a reader may see
     /// and nobody may write.
     pub async fn restore_basis(&self, db: Db) -> Result<HeadView> {

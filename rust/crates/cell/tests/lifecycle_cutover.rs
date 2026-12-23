@@ -65,6 +65,8 @@ struct FakeHeads {
     signed_sources: Mutex<BTreeMap<Db, Option<Db>>>,
     loss_predecessors: Mutex<BTreeMap<Db, Db>>,
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
+    /// Restores that were refused for good.
+    given_up_restores: Mutex<BTreeSet<(Db, [u8; 32])>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
     /// Holds the next seat at its write of the head: the first signal says that it is there, the second lets it go on.
@@ -117,6 +119,10 @@ impl HeadAuthority for FakeHeads {
         Ok(())
     }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
+    async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool> {
+        self.given_up_restores.lock().insert((db, retry_digest));
+        Ok(true)
+    }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let heads = self.heads.lock();
         let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();
@@ -354,6 +360,10 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
+        if self.given_up_restores.lock().contains(&(db, retry_digest)) {
+            // A node's answer reaches Control with the code of its kind.
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_GIVEN_UP.kind.code(), "The restore was given up"));
+        }
         Ok(self.restores.lock().get(&(db, retry_digest)).cloned())
     }
 
@@ -1225,6 +1235,60 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     let again = ReceiptKey { key: "rest-again".into(), ..named_key };
     let late = desk.admit(&caller, &again, 4_040, named).await.unwrap_err();
     assert_eq!(late.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "another order for the same cut is not answered from the first");
+}
+
+/// The first answer of a refused restore can be lost. A repeat then hears for certain that nothing was undone, as long as its
+/// key lives and not only after it, and the suspension stands for another order.
+#[tokio::test]
+async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() {
+    let (records, heads, _, _, desk) = harness();
+    let db = Db(Uuid::from_u128(403));
+    records.create_named(&Cell::new("c1"), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    let id = SuspensionId { database_id: db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
+    heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+    let order = |position, named: &[u8]| LifecycleRequest::Restore {
+        custody_edep: None,
+        name: Some(DatabaseName::parse("orders").unwrap()),
+        pool: Pool::new("p1"),
+        db,
+        target: TerminalCut { position, time_micros: None },
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoneStands {
+            writer_epoch: 1, retry_key: named.to_vec(), fence: TerminalCut { position: 5, time_micros: None },
+        } },
+        sender: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+        keep_as: None,
+        history_window: None,
+    };
+    let key = |key: &str| ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: key.into() };
+
+    let first = desk.admit(&caller, &key("past"), 4_000, order(9, b"s")).await.unwrap_err();
+    assert_eq!((first.code.clone(), first.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+    for now in [4_001, 5_000] {
+        let again = desk.admit(&caller, &key("past"), now, order(9, b"s")).await.unwrap_err();
+        let given_up = rtdb_writer::errors::RESTORE_GIVEN_UP.kind;
+        assert!(again.is(&given_up));
+        assert!(desk.replay_restore(&caller, &key("past"), &order(9, b"s")).await.unwrap_err().is(&given_up));
+    }
+
+    // The process stopped after it took the key and before it recorded a refusal. The repeat records it and keeps the cause.
+    let stopped = desk.admit(&caller, &key("stopped"), 4_000, order(9, b"s")).await.unwrap_err();
+    assert!(stopped.is_without_effect());
+    heads.given_up_restores.lock().clear();
+    let repeat = desk.admit(&caller, &key("stopped"), 4_001, order(9, b"s")).await.unwrap_err();
+    assert_eq!((repeat.code.clone(), repeat.is_without_effect()), (rtdb_cell_records::errors::RESTORE_TARGET, true));
+
+    // Another suspension stands than the order names. That refusal is not recorded, and a repeat stays open.
+    let before = heads.given_up_restores.lock().len();
+    desk.admit(&caller, &key("other"), 4_000, order(2, b"later")).await.unwrap_err();
+    let other = desk.admit(&caller, &key("other"), 4_001, order(2, b"later")).await.unwrap_err();
+    assert!(!other.is_without_effect());
+    assert_eq!(heads.given_up_restores.lock().len(), before);
+
+    assert!(heads.heads.lock()[&db].3.is_suspended());
+    desk.admit(&caller, &key("good"), 4_002, order(2, b"s")).await.unwrap();
+    assert!(!heads.heads.lock()[&db].3.is_suspended());
 }
 
 #[tokio::test]

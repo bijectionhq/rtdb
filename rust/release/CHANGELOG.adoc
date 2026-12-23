@@ -64,6 +64,10 @@ An `Attach` of a fork that expired or was discarded answers `ForkDiscardSelected
 `ForkIdSpent` and `ForkNeverAdmitted` can carry MAY_HAVE_APPLIED: the reason says what can still become of the fork, and the effect what the order may have done.
 Take `ForkDiscardSelected` and `ForkIdSpent` as final whatever the effect is.
 
+A `Restore` under a suspension that is refused for good answers `RestoreGivenUp` with NOT_APPLIED on every repeat.
+The first refusal keeps its own reason.
+A new restore needs a new key.
+
 `Cell/ForkAttachable` (`cell.fork-attachable`) says whether a reserved fork can still be attached, to a capability that reads the fork, or its parent before the attach.
 `ATTACHABLE` is a snapshot and reserves nothing.
 Only attached, ended, expired and discarded are final.

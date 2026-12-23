@@ -73,7 +73,7 @@ pub use rebuildable::Rebuildable;
 mod restore;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod restore_step;
-pub use restore_step::{AdmittedRestore, SuspensionOrder};
+pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod pool_kek;

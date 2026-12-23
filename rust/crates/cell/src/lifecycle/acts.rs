@@ -368,6 +368,10 @@ pub trait HeadAuthority: Send + Sync {
     /// keepers, under the caller's turn. The head returns to the state before the restore. `false` when that segment is not
     /// lost, so that [`Self::settle_standing_restore`] can end the restore.
     async fn give_up_lost_restore(&self, db: Db, evidence: &LossEvidence) -> Result<bool>;
+    /// Records that the restore `retry_digest` of the parked `db` was refused for good, under the caller's turn. From then on
+    /// [`Self::recorded_restore`] refuses it as given up, and no attempt of it shows a restored head. `false` when nothing was
+    /// recorded.
+    async fn give_up_refused_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<bool>;
     /// The version, position and `Standing` of the parked head under a committed restore that nobody can finish: an erase ledger
     /// that every writer of `db` reads lost an entry, the restore's receipt is proven unreadable, or `lost` shows that a stamp
     /// lost its keepers. Only a Drop may go on from it. It writes nothing.

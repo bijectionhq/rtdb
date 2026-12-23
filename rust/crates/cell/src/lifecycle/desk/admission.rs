@@ -5,7 +5,7 @@ use super::*;
 use crate::lifecycle::placed_caller::Placed;
 use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
-use rtdb_value::error::{ForbiddenKind, Kind, OutcomeEffect};
+use rtdb_value::error::{ConflictKind, ForbiddenKind, Kind, OutcomeEffect};
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
@@ -305,7 +305,7 @@ impl LifecycleDesk {
         if let LifecycleRequest::Restore { db, target, statement, sender, keep_as, history_window, custody_edep, .. } = &request {
             let retry_digest = request.restore_digest(receipt_key)?;
             let window = self.policy.asked(*history_window)?;
-            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, ReceiptClaim::Ordinary(planned),
+            let refused = match self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, home, ReceiptClaim::Ordinary(planned),
                 |_, selected| async move {
                     let keep_as = match (keep_as, selected) {
                         (None, None) => None,
@@ -323,7 +323,11 @@ impl LifecycleDesk {
                         retry_digest,
                     }, budget).await
                 },
-            ).await;
+            ).await {
+                Ok(outcome) => return Ok(outcome),
+                Err(refused) => refused,
+            };
+            return Err(self.refused_restore(pool_ref, *db, retry_digest, planned, refused, budget).await);
         }
 
         if let LifecycleRequest::Drop { name, db, record, scope, lost, .. } = &request {
@@ -535,10 +539,31 @@ impl LifecycleDesk {
         })
     }
 
+    /// What `refused` says of every attempt of the restore `retry_digest`. A first attempt can have borne `kept`, the fork of
+    /// the head that it did not undo, so it is without effect only if nothing was born. A repeat is without effect once the
+    /// database keeps the word that the restore was given up, because no attempt shows a restored head after it.
+    async fn refused_restore(
+        &self, pool: &Pool, db: Db, retry_digest: [u8; 32], kept: Option<Db>, refused: OrderRefused, budget: &DispatchBudget,
+    ) -> OrderRefused {
+        if refused.is_without_effect() {
+            let unborn = match kept {
+                None => true,
+                Some(child) => matches!(self.records.named(&self.cell, child).await, Ok(None)),
+            };
+            return if unborn { refused } else { refused.open() };
+        }
+        if refused.effect() != OutcomeEffect::NotApplied || refused.is(&Kind::Conflict(ConflictKind::RestoreGivenUp)) { return refused; }
+        match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, budget).await {
+            // Another node's answer keeps the kind of its error and not the name.
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::RestoreGivenUp)) => OrderRefused::given_up(refused.into()),
+            _ => refused,
+        }
+    }
+
     /// Whether `refused` answers an attach of `child` that no attempt ever published or will: its expiry or a discard took the
     /// fork, and that stays. A disposition that cannot be read leaves it open.
     async fn gave_up_attach(&self, pool: &Pool, child: Db, refused: &Anomaly) -> bool {
-        refused.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED
+        refused.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected))
             && self.records.fork_disposition(pool, child).await.is_ok_and(|state| state.is_some_and(|state| state.value.never_attached()))
     }
 

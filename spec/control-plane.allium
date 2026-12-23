@@ -2148,7 +2148,11 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
     -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something and Control freezes one for a rebuild, and no hosted restore lifts either or undoes commits under it. The configured operator restores under any suspension that it names.
-    -- A restore that a declared loss gave up undid nothing and never will. Every repeat under its key is refused RestoreGivenUp, and only an order under a new key restores.
+    -- A restore that was given up undid nothing and never will. Every repeat under its key is refused RestoreGivenUp, and only an order under a new key restores.
+    -- A declared loss gives a restore up, and so does a refusal that no repeat can escape (restore_step::refused_for_good): the order names a suspension, and its decision is about another database, its target lies past the head or is the head that it would stamp, or the history has no such cut.
+    -- The word is stored under the key before the refusal is answered, in the place of the receipt, which is written once. So an attempt that still runs shows no restored head after it.
+    -- A first refusal keeps its own reason. A repeat that finds the word is refused RestoreGivenUp, and both are NOT_APPLIED.
+    -- A refusal that can pass is not recorded, nor one of an order that keeps the undone head, which can have borne that fork. A repeat of those leaves the effect open.
     -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.

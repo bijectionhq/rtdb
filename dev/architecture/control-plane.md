@@ -1173,6 +1173,9 @@ It is a superset of the heads' pending fired slots, never a subset, ordered arou
 A parked restore arms its timers, its reaction conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
 A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
 Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
+A restore under a suspension that is refused for good is given up in the same way: its target lies past the head or is the head that it would stamp, the history has no such cut, or its hold decision is about another database (`restore_step::refused_for_good`).
+The node stores the word in the place of the receipt before it answers, so a repeat after a crash or a lost reply hears that nothing was undone, and an attempt that still runs shows nothing.
+A refusal that can pass is not stored, nor one of an order that keeps the undone head.
 What the restore undid is withdrawn after that. A restore that stops in between leaves timers whose fire finds no slot, and fired entries, which the pool's list may show beyond what the heads hold.
 The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
 A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.

@@ -822,34 +822,53 @@ impl Forks<'_> {
             rtdb_log::HiddenRestore::Unproven { refusal, .. } => return Err(log_anomaly(refusal)),
             rtdb_log::HiddenRestore::Lost(lost) => lost,
         };
-        if self.database.seat.phase.writer().is_some() {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
-        }
-        self.database.check_quarantine(log).await?;
-        self.open_restore_base(log, &lost.base).await?;
-        let epoch = AppendAuthority::succeeding(&lost.base).ok_or_else(invalid_restore)?;
-        let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        let options = &self.database.options;
-        let word = GivenUpRestore { database: *log.database().as_bytes(), retry: lost.retry };
-        // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
-        let stored = receipt_seals::record_restore(
-            publication.store.as_ref(), &options.domain, options.database, &lost.retry, word.encode()?,
-        ).await;
-        if let Err(error) = stored {
-            let found = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &lost.retry).await?;
-            return Err(match found {
-                Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
-                    "The restore that hides the head has its receipt in the bucket, so it is decided and no declared loss gives it \
-                     up. A rewind is finished from that receipt without its keepers. A stamp still needs them"),
-                _ => error,
-            });
-        }
-        publication.keys.publish().await?;
+        self.store_given_up(log, &lost.base, lost.retry).await?;
         let segment = lost.segment.id;
         lost.release().await?;
         tracing::warn!(database = %log.database(), segment = %format_args!("{:032x}", segment.0),
             "A declared loss gave up a pending restore whose own segment lost its keepers; the database is as it was before that restore");
         Ok(true)
+    }
+
+    /// Gives up the restore `retry`, which was refused for good and hides no head. Every repeat then answers
+    /// [`crate::errors::RESTORE_GIVEN_UP`]. The word takes the place of the receipt, which is written once and before a restored
+    /// head is shown. So an attempt that still runs under the same key shows nothing, and whoever settles its mark returns the
+    /// head to its base. An attempt that stored its receipt first keeps it, and this call fails.
+    ///
+    /// `false` where a restore hides the head, where the head is not parked, or without scoped heads. Nothing is written then.
+    pub async fn give_up_refused_restore(&mut self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
+        if log.scoped_heads.is_none() || log.standing_retry().await?.is_some() { return Ok(false); }
+        let base = log.head().await.map_err(log_anomaly)?;
+        if !matches!(base.value, Head::Cold(_)) { return Ok(false); }
+        self.store_given_up(log, &base, retry).await?;
+        Ok(true)
+    }
+
+    /// Stores the word that `retry` was given up where its receipt would stand. `base` is the parked head it would replace.
+    async fn store_given_up(&mut self, log: &DatabaseLog, base: &Versioned<Head>, retry: [u8; 32]) -> Result<()> {
+        if self.database.seat.phase.writer().is_some() {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
+        }
+        self.database.check_quarantine(log).await?;
+        self.open_restore_base(log, base).await?;
+        let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
+        let publication = self.database.flush_read().publications_under(epoch)?.publication();
+        let options = &self.database.options;
+        let word = GivenUpRestore { database: *log.database().as_bytes(), retry };
+        // A repeat writes the same bytes, which the store accepts, and so publishes what an interrupted call left out.
+        let stored = receipt_seals::record_restore(
+            publication.store.as_ref(), &options.domain, options.database, &retry, word.encode()?,
+        ).await;
+        if let Err(error) = stored {
+            let found = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?;
+            return Err(match found {
+                Some(receipt) if !receipt.starts_with(GIVEN_UP_FORMAT) => Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                    "The restore has its receipt in the bucket, so it is decided and nobody gives it up. \
+                     A rewind is finished from that receipt without its keepers. A stamp still needs them"),
+                _ => error,
+            });
+        }
+        publication.keys.publish().await
     }
 
     async fn finish_committed_restore(
@@ -1830,8 +1849,9 @@ const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
 
 const GIVEN_UP_FORMAT: &[u8] = b"RTDB-RESTORE-GIVEN-UP\x01";
 
-/// What stands in place of a restore's receipt once a declared loss gave the restore up. It names no segment: a writer of the
-/// restore that still runs can reserve another one after this word, and a later call must be able to give that one up too.
+/// What stands in place of a restore's receipt once a declared loss or a final refusal gave the restore up. It names no
+/// segment: a writer of the restore that still runs can reserve another one after this word, and a later call must be able to
+/// give that one up too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct GivenUpRestore {
     pub(super) database: [u8; 16],
@@ -1857,7 +1877,7 @@ impl GivenUpRestore {
 /// What the key of a restore holds. It is written once.
 enum StoredReceipt {
     Saved(SavedRestore),
-    /// A declared loss gave the restore up.
+    /// A declared loss or a final refusal gave the restore up.
     GivenUp,
 }
 
@@ -1938,7 +1958,7 @@ impl HiddenReceipt {
 
 fn given_up_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_GIVEN_UP,
-        "This restore was given up in a declared loss of its log segment and undid nothing. The database is as it was before it. \
+        "This restore was refused for good, or given up in a declared loss of its log segment. It undid nothing and never will. \
          A new restore needs a new key")
 }
 
@@ -2004,9 +2024,9 @@ impl RecordedRestore {
     ///
     /// A later restore to its cut or below drops it from the head's list, and that still says that it was shown. A receipt is
     /// written only once the record is committed and its segment is fenced over it ([`attempt::Landed`]), so no later fence
-    /// finds the segment empty. A declared loss gives a restore up only by writing its own word under the same key, which is
-    /// written once ([`Forks::give_up_lost_restore`]). So no restore with a receipt was given up, and the later restore could
-    /// begin only after this one was shown.
+    /// finds the segment empty. A restore is given up only by a word under the same key, which is written once
+    /// ([`Forks::give_up_lost_restore`], [`Forks::give_up_refused_restore`]). So no restore with a receipt was given up,
+    /// and the later restore could begin only after this one was shown.
     fn shown_by(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<bool> {
         use rtdb_log::scoped_head::RestoreShown;
 
@@ -2368,7 +2388,7 @@ impl ForkHistory<'_> {
         Ok((time, proof))
     }
 
-    /// The restore that `retry` recorded. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
+    /// The restore that `retry` recorded. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`].
     pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
         Ok(self.saved_restore(retry).await?.and_then(SavedRestore::into_rewind))
     }
@@ -2381,7 +2401,7 @@ impl ForkHistory<'_> {
         )).transpose()
     }
 
-    /// The receipt of `retry`. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
+    /// The receipt of `retry`. One that was given up answers [`crate::errors::RESTORE_GIVEN_UP`].
     async fn saved_restore(&self, retry: [u8; 32]) -> Result<Option<SavedRestore>> {
         match self.stored_receipt(retry).await? {
             Some(StoredReceipt::Saved(saved)) => Ok(Some(saved)),

@@ -2,6 +2,7 @@
 
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_value::error::{ConflictKind, Kind};
 
 use super::*;
 use super::admission::ReceiptClaim;
@@ -487,7 +488,7 @@ impl LifecycleDesk {
             ).await {
                 Ok(LifecycleOutcome::PoolMoved { .. }) => {}
                 Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted")),
-                Err(error) if error.code == rtdb_cell_records::errors::FORK_DISCARD_SELECTED => {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected)) => {
                     // The source ended the quarantined fork. A retry answers the same until the fork's disposal.
                     self.records.release_fork_placement(&self.cell, child, binding.name.as_deref()).await?;
                     return Err(error);

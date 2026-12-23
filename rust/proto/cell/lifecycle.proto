@@ -476,7 +476,8 @@ message KeepUndone {
 // A caller that presents a capability restores under the suspension of any such caller, and not only under its own. The
 // freeze of the operator or of Control is refused Suspended and stands, and so is one on which an ordered Drop or a fence
 // rebuild relies. The configured operator restores under any.
-// A restore that a declared loss of keepers gave up is refused RestoreGivenUp on every repeat. It undid nothing and never
+// A restore that was refused for good, or that a declared loss of keepers gave up, is refused RestoreGivenUp with NOT_APPLIED
+// on every repeat. It undid nothing and never
 // will, so the caller orders again under a new key.
 // A restore that undoes commits ends the suspension in the write that shows the restored head, and retires every epoch
 // through the one it replaces. A restore to the head undoes nothing and leaves the suspension for a Resume.
