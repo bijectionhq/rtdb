@@ -713,6 +713,65 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_claimed_write_that_moves_to_an_earlier_time_sees_the_row_that_begins_between_the_two() {
+        use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, time::Interval};
+        use crate::{transact::Guard, valid_time::ValidTime};
+
+        struct Read(ClaimEvidence);
+        impl ClaimVerifier for Read {
+            fn verify(&self, _: &Claim) -> Result<ClaimEvidence> { Ok(self.0.clone()) }
+        }
+
+        let (_store, buffers, memory, mut state) = setup();
+        let frame = |position, predecessor, at| Frame::at(Version(position))
+            .granted(crate::transact::GrantedTime { predecessor, request: crate::system_time::TimeReq::Observed(at), lead: None })
+            .with_census_moment(Timestamp(at)).with_witnessed_lower(Timestamp(at));
+        let mut later = put_doc(1, 1);
+        let [RowEffect::Put { rows, .. }] = later.then.rows.as_mut_slice() else { panic!("a put") };
+        rows[0].valid = Some(ValidTime::Literal(Interval::new(Timestamp(25), Timestamp::MAX).unwrap()));
+        let first = DecisionContext::for_write(frame(1, None, 10), Timestamp(10), WriteContext::new(&[], &NoClaims, None));
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(later)), first).await.unwrap()
+        else { panic!("the write appends") };
+        state.apply(1, prepared.into_record()).unwrap();
+
+        let table = TableRef::new("public", "docs");
+        let iid = state.head().snapshot().row_iid(&table, &EntityId::Integer(1), None).unwrap();
+        let claims = Read(ClaimEvidence {
+            basis: state.cut().basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table, iid, standing: true }]),
+            binding: Default::default(), live_at: None, valid_at: Some(Timestamp(30)),
+        });
+        let mut request = put_doc(3, 3);
+        request.guards.push(Guard::Unchanged(Claim::from_bytes(vec![1])));
+        let context = DecisionContext::for_write(frame(2, Some(Timestamp(10)), 40), Timestamp(40), WriteContext::new(&[], &claims, None));
+        let mut admission = Admission::read(&memory).unwrap();
+        let keys = read_keys(state.head(), &Request::Write(Box::new(request.clone())), None).unwrap();
+        let mut reads = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await.unwrap();
+        let mut appends = Vec::new();
+        while appends.len() < 2 {
+            match dispatch_request(state.head(), &memory, &reads, &Request::Write(Box::new(request.clone())), context).unwrap() {
+                Dispatched::NeedReads(more) =>
+                    reads.merge(prefetch(state.head(), &buffers, &more, state.cut(), &mut admission).await.unwrap()).unwrap(),
+                Dispatched::Decided(append) =>
+                    appends.push(append.into_rebindable(&request, state.head(), &reads).unwrap().expect("a plain put can move")),
+                _ => panic!("the row that began at 25 stood at 30 and stands at 40"),
+            }
+        }
+        let other = DecisionContext::for_write(frame(2, Some(Timestamp(10)), 20), Timestamp(20), WriteContext::new(&[], &NoClaims, None));
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(2, 2))), other).await.unwrap()
+        else { panic!("the write appends") };
+        state.apply(2, prepared.into_record()).unwrap();
+
+        let (head, tx_basis) = (state.cut(), state.head().snapshot().tx_basis());
+        let mut moved = Vec::new();
+        for (append, at) in appends.into_iter().zip([21, 26]) {
+            moved.push(append.rebind_order(
+                &request, true, &reads, frame(3, Some(Timestamp(20)), at), Timestamp(at), head, &state.head().meta, tx_basis, &claims, &memory,
+            ).unwrap().is_some());
+        }
+        assert_eq!(moved, [false, true]);
+    }
+
     /// A follower holds no configuration (its state keeps the default bound): it replays the deadline the leader's record
     /// stated and holds the same ledger entry.
     #[tokio::test]

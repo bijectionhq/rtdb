@@ -81,6 +81,18 @@ proof fn a_claim_over_a_reduced_read_sees_every_change(claim: Judged, history: S
     }
 }
 
+/// A decision held the claim at its time `claim.now` and moves to `now`, before or after it. If the span between the two
+/// times is quiet as well, the claim holds at `now` as if it were judged there first. `position` and `time` are the cut that
+/// the decision was made over.
+proof fn a_claim_that_moves_with_its_decision_holds_at_the_new_time(claim: Judged, position: u64, time: i64, now: i64, version: Seen)
+    requires
+        stands(claim, version),
+        stands(Judged { position, time, live_at: claim.now, valid_at: claim.now, now }, version),
+    ensures
+        stands(Judged { now, ..claim }, version),
+{
+}
+
 /// A claim judged once and judged again later misses no boundary: the two spans together are the whole span.
 proof fn spans_compose(start: i64, split: i64, end: i64, lower: i64, upper: i64)
     requires start <= split <= end,

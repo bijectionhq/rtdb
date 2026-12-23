@@ -446,6 +446,7 @@ rule AttachClaimGuard {
     -- For SQL, a later version in the claimed footprint invalidates the claim even when the version has the claimed cut's system time.
     -- A database-wide SQL claim covers tables introduced by writes as well as declared tables.
     -- A row whose valid time or lifetime begins or ends between the instant the statement judged it at and the commit invalidates the claim, whichever of the two instants is later.
+    -- A write that moves to another position holds its claims again over the span between the two commit times, also where the new one is earlier.
     -- A row claim of a SQL statement that reads only what stands at its cut is judged on what changed in the row since the cut and on what stood there.
     -- A row claim of a statement that may ask for ended versions is judged on every version of the row.
     -- After a restore a claim from a cut that the restore kept is judged on the restored rows: a kept commit after the cut invalidates it, and a commit that the restore undid does not.

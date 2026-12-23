@@ -908,9 +908,11 @@ impl RebindableAppend {
                     return Ok(None);
                 }
                 if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
+                    // The decision held each claim at its own time, which may lie after the new one.
+                    let held_at = tx.receipt.system_time.0;
                     let judged = crate::claim_step::Judged {
                         position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
-                        live_at: snapshot_cut.system_time.0, valid_at: snapshot_cut.system_time.0, now: cut.system_time.0,
+                        live_at: held_at, valid_at: held_at, now: cut.system_time.0,
                     };
                     for guard in &request.guards {
                         let Guard::Unchanged(token) = guard else { continue };

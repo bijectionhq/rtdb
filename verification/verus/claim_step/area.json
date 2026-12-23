@@ -1,7 +1,8 @@
 {
-  "summary": "The two time rules of a session's claim (Lean RTDB.Writer.SessionClaim). crosses_boundary says whether a version's valid time begins or ends after the first instant and no later than the second; without such a boundary the version is valid at both instants or at neither, and two adjacent spans together miss none. written_after places a version after the claim's cut by its log position, and by its system time where it has no position. unchanged asks both rules and the lifetime of each version of a history, so a claim that holds reads the same rows at the commit. An erase need not write a version: erase_after says for each way in which the head shows an erase whether it can have come after the cut, and entry_after says it for a ledger entry. The reduced read rests on both: a claim judged on what stood at its cut and what came since shows the same rows at the commit, for every history.",
+  "summary": "The two time rules of a session's claim (Lean RTDB.Writer.SessionClaim). crosses_boundary says whether a version's valid time begins or ends after the first instant and no later than the second; without such a boundary the version is valid at both instants or at neither, and two adjacent spans together miss none. written_after places a version after the claim's cut by its log position, and by its system time where it has no position. unchanged asks both rules and the lifetime of each version of a history, so a claim that holds reads the same rows at the commit. An erase need not write a version: erase_after says for each way in which the head shows an erase whether it can have come after the cut, and entry_after says it for a ledger entry. The reduced read rests on both: a claim judged on what stood at its cut and what came since shows the same rows at the commit, for every history. A decision that moves to another commit time asks only about the span between the two times.",
   "caller_sources": [
     "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/transact/state.rs",
     "rust/crates/tx/src/record_effect.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
@@ -19,7 +20,8 @@
     "proof::laws::a_claim_that_holds_reads_the_same_rows": "verification/verus/claim_step/laws.rs",
     "proof::claim_step::entry_after": "rust/crates/tx/src/claim_step.rs",
     "proof::claim_step::erase_after": "rust/crates/tx/src/claim_step.rs",
-    "proof::laws::a_claim_over_a_reduced_read_sees_every_change": "verification/verus/claim_step/laws.rs"
+    "proof::laws::a_claim_over_a_reduced_read_sees_every_change": "verification/verus/claim_step/laws.rs",
+    "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
     "a_version_that_ends_in_the_span_is_missed": {
