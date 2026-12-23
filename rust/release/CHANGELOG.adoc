@@ -437,6 +437,8 @@ Rows:
 * A null inside a list or struct groups with a null at the same place, and `IS DISTINCT FROM` answers true or false for such values.
 * `ORDER BY ... LIMIT` over an ordered index could stop early, or miss a keyword equal to a text and unsigned values above the signed range.
 * An `EXISTS` over a query with a `LIMIT` tests only the rows that the limit keeps.
+* A correlated subquery that groups by a column of mixed texts, keywords, binary values or UUIDs and compares that column with `<`, `<=`, `>` or `>=` keeps each row by its own comparison.
+It could keep or drop a whole group by the comparison of one of its rows.
 * A scalar subquery in a join is refused whenever it gives a second row.
 * A correlated subquery computes nothing over rows that its `WHERE` leaves out, so `10 / v` beside `v <> 0` no longer fails.
 * URIs sort by their normal form, and `MIN`, `MAX`, `<` and `>` take them.

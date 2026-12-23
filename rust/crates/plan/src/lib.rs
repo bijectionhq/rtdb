@@ -42,6 +42,7 @@ pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 mod apply_push;
 mod decorrelate;
 mod equal_columns;
+mod group_filter;
 mod join_push;
 mod optimize;
 pub mod pushdown;

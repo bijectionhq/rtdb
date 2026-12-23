@@ -1,0 +1,50 @@
+{
+  "summary": "A correlated filter moves above a grouping only where every value of a group gives it one answer: equality always, an order where equal values hold one place in it, and any other expression where equal values are identical.",
+  "caller_sources": [
+    "rust/crates/plan/src/decorrelate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::group_filter::answers_alike": "rust/crates/plan/src/group_filter.rs",
+    "proof::laws::a_group_is_kept_whole": "verification/verus/group_filter/laws.rs",
+    "proof::laws::a_refused_filter_can_split_a_group": "verification/verus/group_filter/laws.rs"
+  },
+  "controls": {
+    "an_order_splits_text_and_keywords": {
+      "defect": "A filter `<` on a column of texts and keywords moves above the grouping and drops half of a group.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/group_filter.rs",
+          "find": "        Kinds::Mixed => matches!(reading, Reading::Equality),",
+          "replace": "        Kinds::Mixed => matches!(reading, Reading::Equality | Reading::Order),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/group_filter.rs",
+          "function": "answers_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_splits_the_zeros": {
+      "defect": "A filter on 1 / x moves above a grouping that puts 0.0 and -0.0 together.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/group_filter.rs",
+          "find": "        Kinds::OneOrder => matches!(reading, Reading::Equality | Reading::Order),",
+          "replace": "        Kinds::OneOrder => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/group_filter.rs",
+          "function": "answers_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

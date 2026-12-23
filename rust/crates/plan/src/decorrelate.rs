@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, apply_push, join_push, row_need::{self, Needed}, with_children};
+use super::{Ids, apply_push, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed}, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
@@ -1505,27 +1505,41 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
     })
 }
 
-/// Whether `filter` answers alike for any two values that a group puts together, such as 0.0 and -0.0 or one instant in
-/// two time zones. A comparison and a null test do. Any other expression, such as a cast to text, can tell them apart.
+/// Whether `filter` answers alike for any two values that a group puts together ([`answers_alike`]).
 fn respects_groups(filter: &Expr) -> bool {
-    let varied = |expression: &Expr| usize::from(matches!(expression, Expr::Column { data_type, .. } if !equal_is_identical(data_type)));
-    let (mut read, mut compared) = (0, 0);
+    // A column that is not alike to every expression needs one around it that reads no more than its equality or order.
+    let settled = |expression: &Expr, reading: Reading| match expression {
+        Expr::Column { data_type, .. } => {
+            let kinds = kinds(data_type);
+            usize::from(!answers_alike(Reading::Value, kinds) && answers_alike(reading, kinds))
+        }
+        _ => 0,
+    };
+    let (mut open, mut closed) = (0, 0);
     filter.visit(&mut |expression| {
-        read += varied(expression);
-        compared += match expression {
-            Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq
-                | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => varied(left.as_ref()) + varied(right.as_ref()),
-            Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull, expr } => varied(expr.as_ref()),
+        open += usize::from(matches!(expression, Expr::Column { data_type, .. } if !answers_alike(Reading::Value, kinds(data_type))));
+        closed += match expression {
+            Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } =>
+                settled(left.as_ref(), Reading::Equality) + settled(right.as_ref(), Reading::Equality),
+            Expr::Binary { op: BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
+                settled(left.as_ref(), Reading::Order) + settled(right.as_ref(), Reading::Order),
+            Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull, expr } => settled(expr.as_ref(), Reading::Equality),
             _ => 0,
         };
     });
-    read == compared
+    open == closed
 }
 
-/// Whether two equal values of the type are the same value to every expression.
-fn equal_is_identical(data_type: &LogicalType) -> bool {
-    matches!(plain_type(data_type), LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16
-        | ScalarType::I32 | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::Uuid | ScalarType::DateDay))
+/// How equal values of the type can differ. Numbers of every type share one order.
+fn kinds(data_type: &LogicalType) -> Kinds {
+    match plain_type(data_type) {
+        LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
+            | ScalarType::Utf8 | ScalarType::Binary | ScalarType::Uuid | ScalarType::DateDay) => Kinds::Identical,
+        LogicalType::Scalar(_) => Kinds::OneOrder,
+        ty if ty.all_legs_match(|leg| matches!(leg, LogicalType::Null)
+            || matches!(leg, LogicalType::Scalar(scalar) if rtdb_lang::is_numeric_scalar(scalar))) => Kinds::OneOrder,
+        _ => Kinds::Mixed,
+    }
 }
 
 /// Whether `predicate` would push below an uncorrelated `Unnest` in `relation` whose staged list expression can fail
@@ -1554,7 +1568,7 @@ fn infallible(expression: &Expr) -> bool {
         Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } => infallible(expr),
         Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } => {
             let (first, second) = (left.data_type(), right.data_type());
-            equal_is_identical(&first) && plain_type(&first) == plain_type(&second) && infallible(left) && infallible(right)
+            matches!(kinds(&first), Kinds::Identical) && plain_type(&first) == plain_type(&second) && infallible(left) && infallible(right)
         }
         _ => false,
     }

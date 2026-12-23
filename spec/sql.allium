@@ -196,6 +196,8 @@
 -- A derived predicate leaves the original comparisons in place and does not cross a null-preserving outer join boundary.
 -- An EXISTS whose query selects over a limit tests the rows that the limit keeps, so the limit stays beneath the selection.
 -- A correlated selection moves above a grouping on its columns only when it answers alike for the values that a group puts together.
+-- Equality and a null test do, and so does an order on numbers or on a column of one scalar type.
+-- An order on a column that mixes text, keywords, binary values or UUIDs does not, because two values of one kind compare as unsigned bytes and two of different kinds as signed bytes.
 -- An outer slice may fuse with an unfetched sort through a chain of positional projections and renames when at most one offset is present.
 -- Each output copies an input column in the requested position, including repeated columns and zero-width rows.
 -- A computed expression can observe a skipped row or fail on it, so it blocks this rewrite even when immutable.

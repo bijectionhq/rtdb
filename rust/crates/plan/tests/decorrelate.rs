@@ -315,6 +315,30 @@ fn a_selection_that_can_tell_the_values_of_a_group_apart_stays_beneath_the_group
 }
 
 #[test]
+fn an_order_on_texts_and_keywords_stays_beneath_the_grouping() {
+    let scalar = |scalar| LogicalType::Scalar(scalar);
+    let names = LogicalType::from_legs([scalar(ScalarType::Utf8), scalar(ScalarType::Keyword)]);
+    let numbers = LogicalType::from_legs([scalar(ScalarType::I64), scalar(ScalarType::F64)]);
+    let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+    let keyword = Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name("é")));
+    for (data_type, rows, bound, op, kept) in [
+        (names.clone(), vec![vec![text("é")], vec![keyword.clone()]], text("a"), BinaryOp::Lt, 1),
+        (names, vec![vec![text("é")], vec![keyword]], text("é"), BinaryOp::Eq, 0),
+        (numbers, vec![vec![literal(1)], vec![Expr::Literal(Value::F64(1.0))]], literal(2), BinaryOp::Lt, 0),
+    ] {
+        let name = typed(80, "name", data_type.clone());
+        let wanted = typed(81, "wanted", bound.data_type());
+        let rows = Arc::new(Relation::new(Schema::new(vec![name.clone()]).unwrap(), RelationNode::Values { rows }).unwrap());
+        let input = Arc::new(Relation::new(Schema::new(vec![wanted.clone()]).unwrap(), RelationNode::Values { rows: vec![vec![bound]] }).unwrap());
+        let groups = vec![NamedExpr { field: typed(82, "name_group", data_type), expr: name.expression() }];
+        let dependent = grouped(select(rows, Expr::binary(op, name.expression(), parameter(0, &wanted))), groups,
+            vec![counted(per_customer(), AggregateFunction::CountStar, None, None)]);
+        let prepared = prepare(apply(&input, dependent, vec![(0, wanted.expression())], ApplyKind::Inner, None)).unwrap();
+        assert_eq!(applies(&prepared), kept, "{prepared:?}");
+    }
+}
+
+#[test]
 fn a_correlated_selection_beneath_an_unnest_moves_above_it() {
     let prepared = prepare(apply(&customers(), customer_tags(true, true), by_customer(), ApplyKind::Left, None)).unwrap();
     assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");
