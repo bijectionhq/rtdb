@@ -286,6 +286,8 @@ class ControlPlaneShellTests(ShellCase):
             ('hold-close-due', "H.19 G10 a Busy restore re-arms the standing hold issuer's due",
              'dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing), issuer).await',
              ('Ok::<(), rtdb_value::error::Anomaly>(())',)),
+            ('hold-close-due', "a hold stores the timer that ends it before it opens its fence",
+             'dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;', ('',)),
             ('hold-close-due', "H.2.5 the pool fires the due at the issuer's Home",
              'ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,',
              ('ScopeJobDue::HoldFenceClose(_) => Ok(FireOutcome::Done),',)),

@@ -1089,6 +1089,8 @@ invariant ReplacedRegionIsOutstanding {
 -- Every mask publication gates all units in a Publishing instance until the writer settles strict-descendant streams, publishes the mask and verifies the mark (HG6).
 -- A committed hold's Granted{v} instance becomes Publishing{v} by one CAS before its mask publishes, by its coordinator or by its issuer's due, and a refused or void one is removed by its full identity.
 -- The same request can resume at the same writer epoch.
+-- The issuer stores the timer of that due before it adds the instance, so an issuer that stops is woken without a request.
+-- An issuer that no writer can open, such as a quarantined one, leaves its instance standing until an operator clears the quarantine or the issuer ends and its masking mark is closed.
 -- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.
 
 -- Capture scans retained primary history under each version's retained table generation and source visibility rule.

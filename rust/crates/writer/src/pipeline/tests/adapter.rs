@@ -9880,6 +9880,38 @@ async fn no_client_names_the_mark_of_a_preparation() {
     assert!(stored_rows(&writer).await.is_empty());
 }
 
+/// Unrun. A writer that dies while its hold stands leaves a timer that wakes the issuer. Without the timer no hold is taken.
+#[tokio::test]
+async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
+    use crate::due::{DueKey, HoldFenceClose, ScopeJobDue};
+    use rtdb_lineage::lineage::hold_fence::SlotRecord;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    assert!(matches!(
+        submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![put_unit(b"held", b"row", UNIT)])).await.adapter,
+        Some(Evidence::Applied { .. }),
+    ));
+    let timers = Arc::new(DueItems::default());
+    writer.options.due_reporter = Some(timers.clone());
+    let family = writer.family_lineage();
+    let hold = adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [UNIT.to_vec()].into(), permit: [1; 32], requested_at: None,
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+    });
+    let hold = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![hold]));
+
+    timers.failing.store(true, Ordering::SeqCst);
+    assert!(writer.prepare_family_hold(&hold).await.is_err());
+    assert!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.is_empty());
+
+    timers.failing.store(false, Ordering::SeqCst);
+    assert!(writer.prepare_family_hold(&hold).await.unwrap().is_some());
+    assert_eq!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.len(), 1);
+    assert!(timers.has(DATABASE, &DueKey::ScopeJob(ScopeJobDue::HoldFenceClose(HoldFenceClose(DATABASE)))));
+}
+
 /// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its
 /// capture is never refused; the post-create scan or the birth's own ancestry covers it.
 #[tokio::test]

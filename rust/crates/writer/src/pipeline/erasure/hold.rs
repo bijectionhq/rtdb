@@ -262,6 +262,12 @@ impl WriterCore {
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
         let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
+        // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
+        // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
+        if let Some(dues) = &self.options.due_reporter {
+            let issuer = self.options.database;
+            dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;
+        }
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
         // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).
         let instance = match fence

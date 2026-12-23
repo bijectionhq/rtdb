@@ -5,6 +5,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
+        "a hold stores the timer that ends it before it opens its fence": "async fn prepare_hold\\([\\s\\S]*?dues\\.arm_hold_fence_close\\(crate::due::HoldFenceClose\\(issuer\\), issuer\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\s+)*let instance = match fence\\s*\\.open_hold\\(",
         "H.19 G10 a Busy restore re-arms the standing hold issuer's due": "Ok\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\s*\\}\\)\\s*=>\\s*\\{\\s*if let Some\\(dues\\) = &self\\.options\\.due_reporter\\s*&& let Err\\(error\\) = dues\\.arm_hold_fence_close\\(crate::due::HoldFenceClose\\(standing\\), issuer\\)\\.await"
       }
     },
