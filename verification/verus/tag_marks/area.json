@@ -1,0 +1,72 @@
+{
+  "summary": "The marks of a page or a query are the union of its tags' marks, a lawful join, so a page and a query that name a tag in common always meet and the page is never skipped.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tag_marks::union_is_lawful": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::a_mark_is_set": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::tag_mark": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::joined": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::marks_of": "rust/crates/format/src/tag_marks.rs",
+    "proof::tag_marks::meet": "rust/crates/format/src/tag_marks.rs",
+    "proof::laws::a_shared_tag_is_never_missed": "verification/verus/tag_marks/laws.rs"
+  },
+  "controls": {
+    "a_new_mark_replaces_the_rest": {
+      "defect": "A tag's mark takes the place of the marks before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "find": "{ held | more }",
+          "replace": "{ more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_sets_meet_only_when_equal": {
+      "defect": "Two sets meet only where they are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "find": "{ held & asked != 0 }",
+          "replace": "{ held == asked && held != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_names_the_next_mark": {
+      "defect": "A tag sets the mark after its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "find": "    1u64 << ((tag[0] & 63) as u64)\n",
+          "replace": "    2u64 << ((tag[0] & 63) as u64)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "function": "tag_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

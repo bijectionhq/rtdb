@@ -20,6 +20,7 @@ use crate::{
     batch::EventBatch,
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
     field,
+    tag_marks::{Tag as Stem, joined, marks_of, meet, tag_mark},
 };
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
@@ -62,7 +63,7 @@ pub fn derive_zone_map_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
 /// Uses a domain-separated SHA-256 keyed by the erasure-puncturable `zone_map_salt`,
 /// so raw label plaintext is never exposed and cryptographic erasure destroys linkability.
 pub fn label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
-    1u64 << (label_stem(zone_map_salt, label)[0] & 63)
+    tag_mark(&label_stem(zone_map_salt, label))
 }
 
 fn label_stem(zone_map_salt: &[u8; 32], label: &[u8]) -> Stem {
@@ -81,7 +82,7 @@ where
 {
     labels
         .into_iter()
-        .fold(0u64, |acc, label| acc | label_bit(zone_map_salt, label.as_ref()))
+        .fold(0, |marks, label| joined(marks, label_bit(zone_map_salt, label.as_ref())))
 }
 
 /// Maps an exact interned label or unit slot (`0..64`) to its bit position in a 64-bit bitset.
@@ -95,15 +96,14 @@ pub fn unit_bit(zone_map_salt: &[u8; 32], unit_digest: &[u8; 32]) -> u64 {
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-unit/v1\0");
     hash.update(zone_map_salt);
     hash.update(unit_digest);
-    let digest = hash.finalize();
-    1u64 << (digest[0] & 63)
+    tag_mark(&hash.finalize().into())
 }
 
 /// Computes the 64-bit union mask for an iterator of erasure-unit 32-byte digests.
 pub fn unit_mask<'a>(zone_map_salt: &[u8; 32], unit_digests: impl IntoIterator<Item = &'a [u8; 32]>) -> u64 {
     unit_digests
         .into_iter()
-        .fold(0u64, |acc, unit| acc | unit_bit(zone_map_salt, unit))
+        .fold(0, |marks, unit| joined(marks, unit_bit(zone_map_salt, unit)))
 }
 
 /// Computes the salted 128-bit commitment tag for a single common erasure unit on a page.
@@ -383,7 +383,7 @@ impl ZoneMapQuery {
             };
             let mut bloom = 0;
             let tags = labels.iter().map(|label| label_stem(salt, label))
-                .inspect(|tag| bloom |= 1u64 << (tag[0] & 63));
+                .inspect(|tag| bloom = joined(bloom, tag_mark(tag)));
             let clause = Some(index.compile(tags));
             CompiledClearance { domain: *domain, bloom, clause }
         });
@@ -465,7 +465,7 @@ impl CompiledZoneMapQuery {
             && let Some(tag) = zm.single_unit_salted_tag
         {
             let bloom_may_hit = (zm.flags & FLAG_EXACT_UNIT_BITSET) != 0
-                || (zm.erasure_unit_bloom & self.closed_unit_bloom) != 0;
+                || meet(zm.erasure_unit_bloom, self.closed_unit_bloom);
             if bloom_may_hit && self.closed_unit_tags.contains(&tag) {
                 return ZoneMapDecision::SkipAllErased;
             }
@@ -475,7 +475,7 @@ impl CompiledZoneMapQuery {
                 && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
                 && match (index, &clearance.clause) {
                     (Some((lattice, page)), Some(clause)) => !lattice.intersects(page, clause),
-                    _ => (zm.label_bloom_or_bitset & clearance.bloom) == 0,
+                    _ => !meet(zm.label_bloom_or_bitset, clearance.bloom),
                 }
             {
                 return ZoneMapDecision::SkipLabelClearance;
@@ -642,7 +642,7 @@ impl PageZoneMap {
             return true;
         }
         let query_mask = unit_mask(zone_map_salt, units.iter());
-        (self.erasure_unit_bloom & query_mask) != 0
+        meet(self.erasure_unit_bloom, query_mask)
     }
 
     #[inline]
@@ -697,7 +697,7 @@ impl PageZoneMap {
         // 3. IFC label/place clearance bitset intersection.
         if let Some(clearance_mask) = filter.clearance_mask {
             if (self.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
-                && (self.label_bloom_or_bitset & clearance_mask) == 0
+                && !meet(self.label_bloom_or_bitset, clearance_mask)
             {
                 return ZoneMapDecision::SkipLabelClearance;
             }
@@ -737,12 +737,15 @@ impl PageZoneMap {
 
     /// Decodes one fixed-width [`PAGE_ZONE_MAP_LEN`]-byte zone map entry.
     pub fn decode(slice: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<Self> {
-        let label_bloom_or_bitset = u64::from_le_bytes(slice[0..8].try_into().expect("8 bytes"));
-        let erasure_unit_bloom = u64::from_le_bytes(slice[8..16].try_into().expect("8 bytes"));
-        let raw_epoch = u64::from_le_bytes(slice[16..24].try_into().expect("8 bytes"));
-        let min_valid_from = i64::from_le_bytes(slice[24..32].try_into().expect("8 bytes"));
-        let max_valid_to = i64::from_le_bytes(slice[32..40].try_into().expect("8 bytes"));
-        let flags = slice[40];
+        let truncated = || invalid("Truncated PageZoneMap");
+        let mut input = slice.as_slice();
+        let label_bloom_or_bitset = field::u64_le(&mut input).ok_or_else(truncated)?;
+        let erasure_unit_bloom = field::u64_le(&mut input).ok_or_else(truncated)?;
+        let raw_epoch = field::u64_le(&mut input).ok_or_else(truncated)?;
+        let min_valid_from = field::array(&mut input).map(i64::from_le_bytes).ok_or_else(truncated)?;
+        let max_valid_to = field::array(&mut input).map(i64::from_le_bytes).ok_or_else(truncated)?;
+        let [flags] = field::array(&mut input).ok_or_else(truncated)?;
+        let tag = field::array(&mut input).ok_or_else(truncated)?;
         if (flags & !KNOWN_FLAGS) != 0 {
             return Err(invalid("Unknown PageZoneMap flags"));
         }
@@ -751,11 +754,7 @@ impl PageZoneMap {
             return Err(invalid("PageZoneMap valid-time bounds are inverted"));
         }
         let all_erased_before_epoch = ((flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0).then_some(raw_epoch);
-        let single_unit_salted_tag = if (flags & FLAG_SINGLE_UNIT_TAG) != 0 {
-            Some(slice[41..57].try_into().expect("16 bytes"))
-        } else {
-            None
-        };
+        let single_unit_salted_tag = ((flags & FLAG_SINGLE_UNIT_TAG) != 0).then_some(tag);
         Ok(Self {
             label_bloom_or_bitset,
             erasure_unit_bloom,
@@ -806,8 +805,6 @@ pub struct IndexedZoneMaps {
     pub(crate) maps: PageDirectoryZoneMaps,
     pub(crate) lattice: CompiledLabelLattice,
 }
-
-type Stem = [u8; 32];
 
 /// Directory-local tag identities are full salted digests of opaque label bytes.
 /// A colon in an RTDB label has no special meaning.
@@ -901,9 +898,10 @@ impl CompiledLabelLattice {
             }
             Ok(())
         }
+        fn truncated() -> Anomaly { invalid("Truncated label lattice") }
         let count = summaries.len();
         fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-            field::take(rest, n).ok_or_else(|| invalid("Truncated label lattice"))
+            field::take(rest, n).ok_or_else(truncated)
         }
         fn tags(rest: &mut &[u8], n: usize) -> Result<Vec<Stem>> {
             let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;
@@ -919,7 +917,7 @@ impl CompiledLabelLattice {
                 let stems = tags(rest, usize::from(width))?;
                 let mut pages = Vec::with_capacity(count);
                 for summary in summaries {
-                    let bits = u128::from_le_bytes(take(rest, 16)?.try_into().expect("mask width"));
+                    let bits = field::array(rest).map(u128::from_le_bytes).ok_or_else(truncated)?;
                     if bits.checked_shr(u32::from(width)).unwrap_or(0) != 0 {
                         return Err(invalid("Unknown label slot"));
                     }
@@ -927,7 +925,7 @@ impl CompiledLabelLattice {
                     let mut bloom = 0;
                     while slots != 0 {
                         let tag = stems[slots.trailing_zeros() as usize];
-                        bloom |= 1u64 << (tag[0] & 63);
+                        bloom = joined(bloom, tag_mark(&tag));
                         slots &= slots - 1;
                     }
                     check(summary, bloom)?;
@@ -938,9 +936,9 @@ impl CompiledLabelLattice {
             129 => {
                 let mut pages = Vec::with_capacity(count);
                 for summary in summaries {
-                    let n = u32::from_le_bytes(take(rest, 4)?.try_into().expect("count width"));
+                    let n = field::u32_le(rest).ok_or_else(truncated)?;
                     let labels = tags(rest, n as usize)?;
-                    check(summary, labels.iter().fold(0, |bits, tag| bits | (1u64 << (tag[0] & 63))))?;
+                    check(summary, marks_of(&labels))?;
                     pages.push(labels);
                 }
                 Ok(Self::Overflow(pages))
@@ -1040,7 +1038,7 @@ impl PageZoneMapBuilder {
             // A delete names its units for an erasure scan. It never makes the page skippable for a closed unit: a skip
             // would drop the delete and uncover what it removed.
             if let StoredOperation::Delete(units) = &event.operation {
-                for unit in units.iter() { self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &UnitDigest::of(unit).0); }
+                for unit in units.iter() { self.mark_unit(&UnitDigest::of(unit).0); }
             }
             self.has_unlabeled_or_control = true;
             self.all_rows_unit_bound = false;
@@ -1071,7 +1069,7 @@ impl PageZoneMapBuilder {
             for item in list.iter() {
                 if let Value::Binary(bytes) | Value::FixedSizeBinary(bytes) = item.as_ref() {
                     let digest = UnitDigest::of(bytes).0;
-                    self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &digest);
+                    self.mark_unit(&digest);
                     row_units.insert(digest);
                 }
             }
@@ -1115,7 +1113,7 @@ impl PageZoneMapBuilder {
 
         if header.op != EventOp::Put {
             for unit in event.delete_units().into_iter().flat_map(encoded_units) {
-                self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &UnitDigest::of(unit).0);
+                self.mark_unit(&UnitDigest::of(unit).0);
             }
             self.has_unlabeled_or_control = true;
             self.all_rows_unit_bound = false;
@@ -1144,17 +1142,21 @@ impl PageZoneMapBuilder {
 
         let mut row_units = BTreeSet::<[u8; 32]>::new();
         for unit in units {
-            self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &unit.0);
+            self.mark_unit(&unit.0);
             row_units.insert(unit.0);
         }
         self.record_row_units(row_units);
+    }
+
+    fn mark_unit(&mut self, digest: &[u8; 32]) {
+        self.erasure_unit_bloom = joined(self.erasure_unit_bloom, unit_bit(&self.zone_map_salt, digest));
     }
 
     fn record_label(&mut self, label_bytes: Option<&[u8]>) {
         match label_bytes {
             Some(bytes) if !bytes.is_empty() => {
                 let stem = label_stem(&self.zone_map_salt, bytes);
-                self.label_bloom_or_bitset |= 1u64 << (stem[0] & 63);
+                self.label_bloom_or_bitset = joined(self.label_bloom_or_bitset, tag_mark(&stem));
                 self.labels.insert(stem);
             }
             _ => {
