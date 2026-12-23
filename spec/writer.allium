@@ -1804,6 +1804,9 @@ entity CensusFencedAppend {
 -- No table was ever stored with the pair, so a record or a snapshot that carries it is refused as corrupt when it is read, as any definition that validate refuses is.
 -- A record that defines or drops a table, or fixes a placement class, advances catalog, and every epoch of the domain the defined or dropped table declares.
 -- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, a write of legal hold storage, or a delete, erase or malformed put of the unit binding or lineage attachment tables.
+-- A lineage mask advances erasure once whether its record corrects text statistics or not, so every fold of one log reaches the same epoch.
+-- A root that an earlier build wrote over a mask with such corrections holds an erasure epoch that is lower by one for each, and later masks and erases advance it from there.
+-- No reader compares the two, because only a database with ancestors holds a lineage mask, and it neither checks nor observes an erasure epoch.
 -- Creating a live unit binding or lineage attachment row does not advance erasure.
 -- A record that puts, deletes or erases a row of a table declaring a whole domain advances that domain.
 -- In a partitioned domain it advances the bucket of the row's key and the bucket of each partition column's value in the image a put writes: 64-bit FNV-1a over a tagged encoding, modulo 64 (rtdb_value::domain::DomainBucket).

@@ -519,6 +519,9 @@ impl DbHead {
         index.text_epochs.retire_unbacked();
         index.decided_through.decide(decision);
         index.erasure.record_lineage_masks(decision, erases);
+        if !erases.is_empty() {
+            index.structural_epochs.advance(decision, super::StructuralMask::ERASURE_ONLY);
+        }
         Ok(next)
     }
 
@@ -1223,6 +1226,9 @@ mod tests {
         let reflected = head.with_corrected_lineage_mask(Version(20), &erases, evidence)?;
         assert_eq!(reflected.head(), head.head());
         assert_eq!(reflected.applied_erase_mask([9; 16]), Some(7));
+        let epochs = |head: &DbHead| head.index.structural_epochs().clone();
+        assert_eq!(epochs(&reflected).erasure, epochs(&head).erasure + 1);
+        assert_eq!(epochs(&reflected), epochs(&head.record_lineage_masks(Version(20), &erases)), "a mask advances the same with evidence and without");
         let reopened = DbHead::restore(&reflected.snapshots()?, &inventory)?;
         assert!(reopened.text_epochs(&key, b"rewound").is_none());
         let stats = |at, place: &[u8]| reopened.text_epochs(&key, place).unwrap().statistics(at, &[]).unwrap().1;
