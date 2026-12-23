@@ -133,6 +133,8 @@ impl RootFetch for FakeRoots {
 #[derive(Default)]
 pub struct FakeStorage {
     roots: Arc<FakeRoots>,
+    marks: OnceLock<rtdb_log::terminal_register::Registers>,
+    incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     domain: OnceLock<Arc<TestDatabases>>,
 }
 
@@ -141,6 +143,20 @@ impl FakeStorage {
     pub fn unit_store(&self) -> Arc<rtdb_unit_store::unit_store::UnitStore> {
         Arc::clone(self.databases().opener.store())
     }
+
+    fn marks(&self) -> &rtdb_log::terminal_register::Registers {
+        self.marks.get_or_init(rtdb_log::terminal_register::Registers::in_memory)
+    }
+
+    /// Marks an erase of `db` at `at` that its ledger does not hold, as if the entry had been lost.
+    pub async fn lose_erase_entry(&self, db: Db, at: u64) {
+        let marks = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(self.marks().objects());
+        marks.open_masking_mark("test", db).await.unwrap();
+        marks.advance_masking_mark("test", db, at, None, 1).await.unwrap();
+    }
+
+    /// The incidents that the domain's databases recorded since the last call.
+    pub fn incidents(&self) -> Vec<rtdb_observe::Incident> { self.incidents.take() }
 
     /// The domain's passes, as the node's due work builds them.
     pub fn erasure(&self) -> rtdb_erasure::ErasureStorage {
@@ -184,7 +200,7 @@ impl FakeStorage {
             let (keys, key_retirement) =
                 LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
             let domain = StorageDomain::new("test").unwrap();
-            let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+            let incidents: Arc<dyn rtdb_observe::IncidentSink> = self.incidents.clone();
             let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
                 ByReachability::new(key_retirement),
                 rtdb_cell::erasure_bridge::CollectionParts {
@@ -203,7 +219,7 @@ impl FakeStorage {
                 },
             ));
             let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-                rtdb_log::terminal_register::Registers::in_memory(),
+                self.marks().clone(),
                 domain.as_str().to_owned(),
                 Arc::clone(units.keys().clock()),
             );

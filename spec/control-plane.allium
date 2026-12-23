@@ -271,6 +271,7 @@
 -- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
 -- Every refused open is an incident that names the database, the reason and, where a record was refused, the position of that record: when it begins, and again after each 30 minutes in which it is tried. An open that succeeds ends it.
 --- A roll that is refused after it took the writer down is a refused open too, and needs no later wake to be told.
+--- The pool then opens the next writer by itself, with growing waits while that is refused, unless the database is parked, ended, moved, suspended or quarantined or another node writes it.
 --- A reason that the build does not list is told with its own code.
 --- A refusal that passes by itself, because a head moves, something is busy or something does not answer, is told once the node has opened no writer for five minutes since the first refusal.
 --- The refusals of one database on one node are one series over all wakes and reasons, until this node writes it or nobody tries for two hours.
@@ -2128,7 +2129,9 @@ rule ResumeDatabaseWithCas {
     -- A pending Resume whose caller left is finished by the next wake of the database, by its next due, and by the next Suspend, Resume, Restore or Drop before it reads the head.
     -- No act leaves a database that no act can end.
     -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend or Drop. The suspension stands again, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
-    -- A withdrawn Resume can be ordered again. A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
+    -- Any failure to finish it withdraws it, also one that may pass, because the Suspend or the Drop came after the Resume.
+    -- A withdrawn Resume leaves no result: its receipt stays open, and no answer says that the database was resumed. A repeat of the order is a new try, which lifts the same suspension if that still stands. It is answered Gone under a later suspension and after the end of the database.
+    -- A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
     -- A Resume whose writer is seated is completed without opening that writer, and a Drop then ends the Hot head.
     -- The expiry of the original order's key does not matter for that, because the head holds the whole order.
     -- An order under another key gets the finished Resume as its receipt, under its own key, if it names the same suspension and the same cut and its party could have ended that suspension. It changes nothing.

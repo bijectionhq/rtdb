@@ -315,11 +315,32 @@ impl Seats {
     /// returns under the same grant and in the same tenure: the register keeps the writer epoch across a self-seal, and
     /// the fresh seat takes it from the head. A lost roll releases the writer and never tries again in place. `reopening` is
     /// called once the roll will tear the writer down, and what it returns goes to the caller with the fresh writer, which
-    /// holds it until that writer serves. A refusal that leaves `db` without its writer is told as a refused open.
+    /// holds it until that writer serves. A refusal that leaves `db` without its writer is told as a refused open,
+    /// and the pool opens the next writer.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let rolled = self.roll_held(db, reopening).await;
         self.report_rolled(db, &rolled);
+        if rolled.is_err() && self.held(db).is_none() { self.arm_next_writer(db).await; }
         rolled
+    }
+
+    /// Arms the due that seats a writer of `db` again, so that the pool tries on, and tells a refusal that lasts, also when
+    /// nobody asks for `db`. The due judges the head once more as it fires: it keeps a writer that opened meanwhile, and ends
+    /// where none is owed. So a head that cannot be read now arms it too. The roll was refused already, so a due that cannot be
+    /// armed is only logged.
+    async fn arm_next_writer(&self, db: Db) {
+        if matches!(self.owed_here(db).await, Ok(false)) { return; }
+        let due = [rtdb_cell_due::database_dues::DatabaseDue::now(&self.pool, db, DueKind::Awake, self.node.as_str())];
+        if let Err(error) = self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
+                "A roll lost its writer and the due for the next one is not armed; the next request seats it");
+        }
+    }
+
+    async fn owed_here(&self, db: Db) -> Result<bool> {
+        let Some((_, place)) = self.locate(db).await? else { return Ok(false) };
+        let Some(observed) = self.observe(db).await? else { return Ok(false) };
+        Ok(owes_writer(&place, &Standing::read_live(&self.log(db), &observed.head).await?))
     }
 
     async fn roll_held(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
@@ -426,6 +447,12 @@ impl Seats {
     }
 }
 
+/// Whether this node owes the database a writer: its `Hot` head names this node, and it is to be served. A parked, moved or
+/// ended one, one of another node's writer, and one that is suspended or quarantined get none.
+fn owes_writer(place: &Place, standing: &Standing) -> bool {
+    matches!((place, standing), (Place::Here, Standing::Live { service: Service::Serving { .. }, quarantine: None, .. }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +460,35 @@ mod tests {
     use uuid::Uuid;
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
     use super::super::movement::tests::TestDatabases;
+
+    #[test]
+    fn a_lost_writer_is_owed_only_where_this_node_still_serves_the_database() {
+        use rtdb_cell_records::standing::{Quarantine, SuspensionParty};
+
+        let cut = SuspensionCut { head_version: 5, head_position: 9, time_micros: None, frame_digest: None };
+        let marked = Quarantine { evidence_digest: [1; 32], verified_through: None };
+        let suspended = Standing::Live {
+            service: Service::Suspended {
+                identity: SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner") },
+                fence: cut, cut, verified_through: 9, non_erase_at: None, retired_through: 0, fence_sealed: None, relied_on: false,
+            },
+            quarantine: None,
+            retired_move: None,
+        };
+        let quarantined = match Standing::default() {
+            Standing::Live { service, retired_move, .. } => Standing::Live { service, quarantine: Some(marked), retired_move },
+            Standing::Ended(_) => unreachable!(),
+        };
+        let serving = Standing::default();
+        assert!(owes_writer(&Place::Here, &serving));
+        for standing in [&suspended, &quarantined] { assert!(!owes_writer(&Place::Here, standing)); }
+        for place in [
+            Place::Writer([7; 32]), Place::Ended { moved: None }, Place::Ended { moved: Some(Pool::new("other")) },
+            Place::Parked { version: HeadVersion(5), root: Bytes::new() },
+        ] {
+            assert!(!owes_writer(&place, &serving), "{place:?}");
+        }
+    }
 
     /// No writer opens over a lost entry. A parked head stays parked, where a Suspend and a Drop need no writer, and a Hot head
     /// keeps its epoch. A Drop of the Hot head installs one empty segment and no writer.

@@ -588,6 +588,121 @@ async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head()
     });
 }
 
+/// The erase ledger loses an entry after a Resume was selected and before its writer is seated. No node opens a writer then.
+/// A Suspend gives the suspension back at the epoch that stood, and a Drop ends the database, before or after that Suspend.
+#[tokio::test]
+async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
+    use rtdb_cell::lifecycle::acts::WakeBasis;
+    use rtdb_cell_records::standing::{ResumeOrder, ResumeTarget, Service, Standing, SuspensionId, SuspensionParty};
+    use rtdb_value::coord::TerminalCut;
+
+    for suspends_first in [false, true] {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let p = pool("p");
+        let logs = ScopedLogs::new();
+        let heads = logs.refusing_heads();
+        let x = logs.node_with_registers(&registers, &storage, vec![p.clone()], "x", key(1), heads.clone());
+        let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
+        let db = created(&registers, &x, "n").await;
+        let before = x.seats.observe(db).await.unwrap().unwrap();
+        let identity = SuspensionId {
+            database_id: db.0, writer_epoch: before.writer_epoch.0, retry_key: vec![7; 16], began_by: SuspensionParty::caller("owner"),
+        };
+        x.acts.suspend(db, identity.clone()).await.unwrap();
+        let suspended = x.acts.heads().head_view(db).await.unwrap().unwrap();
+        let target = ResumeTarget { writer_epoch: identity.writer_epoch, retry_key: identity.retry_key.clone(), by: SuspensionParty::caller("owner") };
+        let cut = TerminalCut { position: suspended.position, time_micros: suspended.time_micros };
+        let order = ResumeOrder {
+            key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [1; 32], retry_key: vec![1; 16],
+        };
+
+        heads.refuse_reads_after_next_write();
+        x.acts.resume(db, &target, cut, order.clone()).await.unwrap_err();
+        assert!(heads.refuses_reads(), "the selection is written");
+        let selected = y.acts.heads().head_view(db).await.unwrap().unwrap();
+        assert!(selected.standing.is_resuming());
+        storage.lose_erase_entry(db, 5).await;
+
+        let refused = y.acts.resume(db, &target, cut, order).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+        y.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err();
+        assert_eq!(y.acts.heads().head_view(db).await.unwrap().unwrap(), selected, "neither withdraws the Resume nor seats a writer");
+
+        if suspends_first {
+            y.acts.suspend(db, identity.clone()).await.expect("the suspension stands again");
+            let held = y.acts.heads().head_view(db).await.unwrap().unwrap();
+            assert!(matches!(&held.standing, Standing::Live {
+                service: Service::Suspended { identity: stands, .. }, quarantine: None, ..
+            } if *stands == identity));
+            assert_eq!((held.position, held.writer_epoch), (suspended.position, suspended.writer_epoch), "nobody wrote under the Resume");
+            y.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err();
+        }
+        let name = DatabaseName::parse("n").unwrap();
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let outcome = y.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("a Drop ends it");
+        assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
+        assert!(matches!(head(&y.log, db).await.value, Head::End { .. }));
+        assert!(y.seats.held(db).is_none(), "no writer opened on the way");
+    }
+}
+
+/// A fenced writer is taken down for a fresh one, which the lost entry of an erase ledger refuses. Nobody asks for the
+/// database after that.
+#[tokio::test]
+async fn a_roll_that_loses_its_writer_is_told_and_tried_again_though_nobody_asks() {
+    use rtdb_cell::lifecycle::seats::{Rolled, no_reopening, refused_open::OPEN_REFUSED_TOTAL};
+    use rtdb_cell_due::due_queue::DueKind;
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+    let segment = head(&x.log, db).await.value.segment().expect("a Hot head names a segment").clone();
+    x.log.database(db.0).maintenance.fence(&segment).await.expect("a fence of the writer's segment");
+    storage.lose_erase_entry(db, 5).await;
+    let awake = async || {
+        let armed = registers.timers().markers_of(&p, &db.to_string()).await.unwrap();
+        armed.into_iter().any(|marker| marker.kind == DueKind::Awake)
+    };
+    assert!(!awake().await);
+    storage.incidents();
+
+    let refused = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            match x.acts.roll(db, no_reopening()).await {
+                Err(refused) => return refused,
+                Ok(Rolled::Kept) => tokio::time::sleep(Duration::from_millis(50)).await,
+                Ok(_) => panic!("no writer opens over the lost entry"),
+            }
+        }
+    }).await.expect("the writer sees the fence");
+    assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+    assert!(x.seats.held(db).is_none());
+    assert!(storage.incidents().iter().any(|told| told.kind == OPEN_REFUSED_TOTAL && told.database == Some(db.0.to_string())));
+    assert!(awake().await, "the pool tries again by itself");
+    assert!(x.due_runner.fire_purpose(db, &DuePurpose::Awake { at_micros: 0 }).await.is_err(), "a refused try is a failure, so it backs off");
+}
+
+/// The due of a lost writer wakes with [`WakeBasis::Reevaluate`](rtdb_cell::lifecycle::acts::WakeBasis). It finds the writer
+/// that a request opened first.
+#[tokio::test]
+async fn the_due_of_a_lost_writer_keeps_one_that_opened_meanwhile() {
+    use rtdb_cell::lifecycle::acts::WakeBasis;
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let x = ScopedLogs::new().node(&registers, &storage, vec![pool("p")], "x", key(1));
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+    let (seat, before) = (x.seats.held(db).unwrap(), head(&x.log, db).await.version);
+    assert_eq!(x.acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await.unwrap(), Outcome::Writing { db });
+    assert!(Arc::ptr_eq(&seat, &x.seats.held(db).unwrap()));
+    assert_eq!(head(&x.log, db).await.version, before, "no second open");
+}
+
 /// The keepers stop hearing an idle writer long before its node is gone. At the last versions a drop on another node leaves
 /// that writer its park, and the same drop on its own node ends with the parked root.
 #[tokio::test]

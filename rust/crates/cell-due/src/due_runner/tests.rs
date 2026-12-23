@@ -887,6 +887,30 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     assert_eq!(registers.timers().invitation(&after[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
 }
 
+/// A roll that lost its writer armed it. While every open is refused the tries grow apart, and the first writer ends it.
+#[tokio::test]
+async fn the_due_of_a_lost_writer_backs_off_while_its_open_is_refused_and_ends_with_a_writer() {
+    let exec = Arc::new(MockExecutor::default());
+    *exec.outcome.lock() = FireOutcome::Failed { error: "refused".into() };
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let db = Db(Uuid::from_u128(96));
+    let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Awake, db);
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
+    let now = || rtdb_cell_records::timing::wall_millis(rtdb_effects::system::wall().as_ref());
+    let mut waits = Vec::new();
+    for _ in 0..4 {
+        let before = now();
+        marker = fired_once(&registers, &runner, &marker).await;
+        waits.push(marker.at - before);
+    }
+    assert!(waits[0] > 0 && waits[3] >= 4 * waits[0], "{waits:?}");
+    *exec.outcome.lock() = FireOutcome::Done;
+    let work = registers.timers().due(&pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().pop().unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
     let exec = Arc::new(MockExecutor::default());

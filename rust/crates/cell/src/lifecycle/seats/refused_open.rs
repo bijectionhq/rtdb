@@ -307,6 +307,15 @@ mod tests {
     }
 
     #[test]
+    fn a_passing_refusal_of_a_roll_is_told_by_the_tries_of_its_due_alone() {
+        let (opens, now) = start();
+        let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);
+        assert!(opens.rolling(DB, &Err(silent.clone()), false, now).is_none(), "it may pass");
+        assert!(opens.opening(DB, &silent, now.saturating_add(MINUTE * 2)).is_none());
+        assert!(opens.opening(DB, &silent, now.saturating_add(PASSES_WITHIN)).is_some(), "the time counts from the roll");
+    }
+
+    #[test]
     fn tries_that_lie_far_apart_are_no_lasting_refusal() {
         let (opens, now) = start();
         let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);

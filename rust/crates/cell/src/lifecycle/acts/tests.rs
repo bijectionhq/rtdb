@@ -984,6 +984,9 @@ async fn a_resume_that_no_writer_can_finish_is_withdrawn_by_a_suspend_and_a_drop
     let dropped = acts.drop_database(db, &name("orders"), record, DropScope::Ordinary, None).await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
     assert!(trace.standing.lock().2.is_ended());
+    *trace.lost_erase_entry.lock() = false;
+    let repeated = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.unwrap_err();
+    assert!(repeated.is_gone(), "the withdrawn order is never told that it resumed the database: {repeated}");
 }
 
 /// The caller of a Resume leaves while the seat is written. The Resume ends without it, and a drain waits for that end.
