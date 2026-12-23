@@ -1,7 +1,7 @@
 """Run exactly the Lean, Verus and Link proofs that this branch can affect.
 
-The changed files are those that differ from the merge base with origin/main, in commits, in the
-working tree and untracked. A Lean module is selected when it or a module it reaches changed, a Verus
+The changed files are those that differ from the merge base with --base, in commits, in the working
+tree and untracked. A Lean module is selected when it or a module it reaches changed, a Verus
 area when a file it mounts or registers changed, and a Link area when its Rust, its proofs or a Lean
 module they reach changed. A changed tool pin selects every proof of that tool. A changed runner
 selects no proof and names its self-test.
@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 
-from gate import ERRORS, HERE, ROOT, changed_paths, guarded, tool_environment
+from gate import ERRORS, HERE, ROOT, changed_paths, git, guarded, tool_environment
 from proof_cache import affected_lean_sources, cached_lean_build, lean_closure, record_lean_pass
 from run_area import affected_areas, manifests
 
@@ -88,12 +88,15 @@ def link_areas(changed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", default="origin/main", help="compare with the merge base of this revision (default: origin/main)")
     parser.add_argument("--list", action="store_true", help="print the selected proofs and run nothing")
     parser.add_argument("--no-cache", action="store_true", help="run every selected proof and record none")
     parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
     args = parser.parse_args()
 
-    changed = changed_paths(None)
+    changed = changed_paths(git("merge-base", args.base, "HEAD").strip()) | set(
+        git("ls-files", "--others", "--exclude-standard").splitlines()
+    )
     selftests = sorted({RUNNERS[path] for path in changed & RUNNERS.keys()})
     proofs = changed - RUNNERS.keys()
     lean = lean_modules(proofs)
