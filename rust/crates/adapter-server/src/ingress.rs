@@ -191,17 +191,26 @@ impl RoutedIngress {
     async fn forward_changes(
         &self, request: http::Request<Body>, upstream: PoolChannel, report_deadline: bool,
     ) -> http::Response<Body> {
-        use crate::protocol::{decode::data::CheckedRequestCodec, proto};
+        use crate::protocol::{change_feed::pin_asked, decode::data::CheckedRequestCodec, proto, status::{FeedPin, feed_open_status, feed_status}};
+        use futures::StreamExt as _;
         let monotonic = Arc::clone(self.effects.monotonic());
         let wall = Arc::clone(self.effects.wall());
         let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
             let (metadata, _, commands) = request.into_parts();
             let (forwarded, mut failed) = forwarded_commands(commands);
+            let asks = Arc::new(AtomicBool::new(false));
+            let asked = Arc::clone(&asks);
+            let forwarded = forwarded.inspect(move |command| {
+                if pin_asked(command) == FeedPin::Asked {
+                    asked.store(true, Ordering::SeqCst);
+                }
+            });
+            let pin = move || if asks.load(Ordering::SeqCst) { FeedPin::Asked } else { FeedPin::Unasked };
             let mut client = rtdb_adapter_api::DataClient::new(upstream.channel)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
             let anchor = RelayAnchor::sample(&monotonic);
-            let response = client.changes(request).await?;
+            let response = client.changes(request).await.map_err(|error| feed_open_status(pin(), error))?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
             metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
             let stream = async_stream::try_stream! {
@@ -212,7 +221,8 @@ impl RoutedIngress {
                     Err(error)?;
                 }
             };
-            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline);
+            let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, report_deadline)
+                .map(move |reply| reply.map_err(|error| feed_status(pin(), error)));
             Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
         };
         crate::dispatch::grpc(CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))

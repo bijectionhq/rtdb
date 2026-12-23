@@ -6,6 +6,23 @@ use crate::protocol::{
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
 #[test]
+fn only_a_feed_that_asked_for_a_pin_ends_unsettled() {
+    use refusal::{Effect, Reason};
+
+    let lost = || rtdb_adapter_api::status::invalid_request_status("the feed ended");
+    for (pin, expected) in [(FeedPin::Unasked, Effect::NotApplied), (FeedPin::Asked, Effect::MayHaveApplied), (FeedPin::Held, Effect::MayHaveApplied)] {
+        let status = feed_status(pin, lost());
+        assert_eq!((status.code(), status.message()), (tonic::Code::InvalidArgument, "the feed ended"));
+        let refusal = decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect(), expected);
+        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))));
+        assert_eq!(decode_status_refusal(&feed_open_status(pin, lost())).unwrap().effect(), Effect::NotApplied);
+    }
+    let bare = decode_status_refusal(&feed_open_status(FeedPin::Asked, Status::unavailable("lost"))).unwrap();
+    assert_eq!(bare.effect(), Effect::MayHaveApplied);
+}
+
+#[test]
 fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
     use std::collections::BTreeSet;
 

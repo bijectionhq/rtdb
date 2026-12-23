@@ -9,6 +9,8 @@
 //!   have applied;
 //! - a mutating verb refused after hand-off with a reason that leaves the backend's outcome unknown.
 //!
+//! Changes reads, but an open that enrols a cursor pin changes state, so [`FeedPin`] decides the effect of what ends a feed.
+//!
 //! `verification/verus/refusal_effect` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -31,4 +33,27 @@ pub(crate) fn may_have_applied(
         return keyed_write;
     }
     mutating && unknown_outcome
+}
+
+/// The cursor pin that an open of Changes asks its writer for. The verb reads, but an open that enrols a pin changes state.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum FeedPin {
+    Unasked,
+    /// The writer may have enrolled the pin.
+    Asked,
+    /// The writer granted the pin.
+    Held,
+}
+
+/// Whether a refusal that ends a change feed may have applied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match pin { FeedPin::Unasked => false, FeedPin::Asked => unknown_outcome, FeedPin::Held => true },
+))]
+pub(crate) fn feed_may_have_applied(pin: FeedPin, unknown_outcome: bool) -> bool {
+    match pin {
+        FeedPin::Unasked => false,
+        FeedPin::Asked => unknown_outcome,
+        FeedPin::Held => true,
+    }
 }

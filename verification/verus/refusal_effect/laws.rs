@@ -1,7 +1,7 @@
 // What a refusal may claim about its attempts (RTDB `Core.PinSettlement`: the register frees a request's
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // MAY_HAVE_APPLIED exactly when `may_have_applied` holds.
-use crate::effect::may_have_applied;
+use crate::effect::{feed_may_have_applied, may_have_applied, FeedPin};
 use crate::table::{is_keyed_write, is_mutating, work_of, Verb};
 use vstd::prelude::*;
 
@@ -56,6 +56,25 @@ pub fn a_lost_change_is_never_settled(verb: Verb)
 {
     let effect = may_have_applied(false, is_keyed_write(verb), is_mutating(verb), true, true);
     assert(effect);
+}
+
+/// A feed never denies a pin that its writer granted.
+pub fn a_held_pin_is_never_denied(unknown: bool) {
+    let effect = feed_may_have_applied(FeedPin::Held, unknown);
+    assert(effect);
+}
+
+/// An open of Changes that enrols a pin answers a refused enrolment as PinFeed does.
+pub fn an_enrolment_answers_as_pin_feed(unknown: bool) {
+    let feed = feed_may_have_applied(FeedPin::Asked, unknown);
+    let pin_feed = may_have_applied(false, is_keyed_write(Verb::PinFeed), is_mutating(Verb::PinFeed), true, unknown);
+    assert(feed == pin_feed);
+}
+
+/// An open that enrols no pin is a read.
+pub fn a_feed_without_a_pin_is_a_read(unknown: bool) {
+    let effect = feed_may_have_applied(FeedPin::Unasked, unknown);
+    assert(!effect);
 }
 
 }

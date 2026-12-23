@@ -1,5 +1,5 @@
 {
-  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb.",
+  "summary": "A refusal answers MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -23,7 +23,11 @@
     "proof::table::is_mutating": "rust/crates/adapter-server/src/protocol/verb/table.rs",
     "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::before_handoff_only_a_keyed_write_is_open": "verification/verus/refusal_effect/laws.rs",
-    "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs"
+    "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs",
+    "proof::effect::feed_may_have_applied": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::laws::a_held_pin_is_never_denied": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::an_enrolment_answers_as_pin_feed": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_feed_without_a_pin_is_a_read": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
     "keyed_write_settled_before_handoff": {
@@ -127,6 +131,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
           "function": "is_mutating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_pin_is_denied": {
+      "defect": "A feed that holds a cursor pin ends with NOT_APPLIED.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "        FeedPin::Held => true,\n    }\n}",
+          "replace": "        FeedPin::Held => unknown_outcome,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "feed_may_have_applied",
           "category": "postcondition not satisfied"
         }
       ]

@@ -54,11 +54,11 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedP
 use crate::verbs;
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
-    change_feed::FeedFrame,
+    change_feed::{FeedFrame, pin_asked},
     release::{UnaryAnswer, released_reply},
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
+        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
         RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
@@ -1831,6 +1831,7 @@ impl DataService {
         };
         let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
+        let pin = pin_asked(&first);
         if let Some(id) = open.pin_id {
             crate::protocol::database::admit(bound, &open.database.0)
                 .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
@@ -1852,7 +1853,7 @@ impl DataService {
                 yield reply;
             }
         });
-        Ok(Response::new(replies))
+        Ok(Response::new(replies.map(move |reply| reply.map_err(|error| feed_status(pin, error))).boxed()))
     }
 
     /// The witness a feed served here carries: none unless the caller routes its answers, else a fresh keeper round of
@@ -1874,10 +1875,11 @@ impl DataService {
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
-        let effect = relay_effect(Verb::Changes);
+        let pin = pin_asked(&first);
+        let effect = feed_effect(pin, &Reason::Unavailable(proto::Empty {}));
         let (rest, mut failed) = forwarded_commands(commands);
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
-        let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, effect)?;
+        let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let anchor = RelayAnchor::sample(&self.0.monotonic);
         let mut replies = relayed_reply(run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.changes(request), effect).await, effect)?.into_inner();
@@ -1891,8 +1893,9 @@ impl DataService {
                 Err(status_from_external(error, effect))?;
             }
         };
-        Ok(Response::new(relayed_feed(Box::pin(replies), session, anchor,
-            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed)))
+        let released = relayed_feed(Box::pin(replies), session, anchor,
+            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed);
+        Ok(Response::new(released.map(move |reply| reply.map_err(|error| feed_status(pin, error))).boxed()))
     }
 
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.

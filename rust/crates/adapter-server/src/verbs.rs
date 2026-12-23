@@ -41,12 +41,12 @@ use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriterBinding,
-    change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
+    change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
     proto,
     status::{
-        RefusalVerbExt as _, attach_read_evidence, internal_status, limit_exceeded_status, status_after_handoff,
+        FeedPin, RefusalVerbExt as _, attach_read_evidence, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
     watch::{MAX_WATCH_COMMAND_BYTES, WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -382,7 +382,7 @@ pub fn change_feed<P: ChangeFeedPort>(
     }
     let database_id = to_wire(open.database);
     let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome), relay_witness: None };
-    let refused = |reason| Reply::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true));
+    let refused = |pin, reason| Reply::Refusal(feed_refusal(pin, reason));
     let ended = |id, refusal| Reply::Ended(proto::InterestEnded {
         id, refusal: Some(refusal),
     });
@@ -394,7 +394,7 @@ pub fn change_feed<P: ChangeFeedPort>(
     });
     async_stream::try_stream! {
         if let Err(rebound) = admit(bound, &open.database.0) {
-            yield FeedFrame::Control(reply(refused(rebound)));
+            yield FeedFrame::Control(reply(refused(FeedPin::Unasked, rebound)));
             return;
         }
         let starting = open.starting.clone();
@@ -407,7 +407,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 account: match open.cursor_account.as_ref().map(|account| port.cursor_account(account)).transpose() {
                     Ok(account) => account,
                     Err(reason) => {
-                        yield FeedFrame::Control(reply(refused(reason)));
+                        yield FeedFrame::Control(reply(refused(FeedPin::Unasked, reason)));
                         return;
                     }
                 },
@@ -424,7 +424,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     Some(grant)
                 }
                 Err(reason) => {
-                    yield FeedFrame::Control(reply(refused(reason)));
+                    yield FeedFrame::Control(reply(refused(FeedPin::Asked, reason)));
                     return;
                 }
             }
@@ -432,8 +432,10 @@ pub fn change_feed<P: ChangeFeedPort>(
             None
         };
         let feed_reply = reply.clone();
+        let pin = if grant.is_some() { FeedPin::Held } else { FeedPin::Unasked };
         let mut feed: BoxStream<'_, Result<FeedFrame, Status>> = async_stream::try_stream! {
         let reply = feed_reply;
+        let refused = |reason| refused(pin, reason);
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = starting.position;
@@ -713,7 +715,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Err(reason) => {
-                        yield FeedFrame::Control(reply(Reply::Refusal(changes_read_refusal(reason, &open.work))));
+                        yield FeedFrame::Control(reply(Reply::Refusal(feed_read_refusal(pin, reason, &open.work))));
                         break;
                     }
                 },

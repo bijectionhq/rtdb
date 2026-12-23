@@ -1610,6 +1610,25 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
 }
 
 #[tokio::test]
+async fn a_refusal_that_ends_a_feed_denies_no_pin_that_the_feed_holds() {
+    use proto::{changes_reply::Outcome, refusal::Effect};
+
+    for (cursor_pin_id, expected) in [(None, Effect::NotApplied), (Some(23), Effect::MayHaveApplied)] {
+        let mut backend = FeedBackend::at(9);
+        backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }));
+        let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id, ..feed_open(5) }, 1 << 20);
+        if cursor_pin_id.is_some() {
+            assert!(matches!(next_outcome(&mut replies).await, Outcome::CursorPinned(_)));
+        }
+        register(&commands, 1, at_home());
+        assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+        let Outcome::Refusal(refusal) = next_outcome(&mut replies).await else { panic!("the page is refused") };
+        assert_eq!(refusal.effect(), expected);
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::CursorExpired(_))));
+    }
+}
+
+#[tokio::test]
 async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     use proto::changes_reply::Outcome;
 

@@ -1698,6 +1698,12 @@ entity TypedChangeFeed {
     -- No advance leaves without an admitting interest or after a required seal fails.
     -- Multiple collection advances between observations can coalesce into the newest boundary.
     -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
+    -- An open with cursor_pin_id changes state, and an open without it is a read whose refusals are NOT_APPLIED.
+    -- A refused enrollment answers MAY_HAVE_APPLIED exactly when its reason leaves the outcome unknown, as PinFeed does.
+    -- After the grant, every refusal or status that ends the feed answers MAY_HAVE_APPLIED, because the pin exists.
+    -- A status that ends a pinned feed before its enrollment is answered also says MAY_HAVE_APPLIED, here and through every relay.
+    -- A refusal of one interest or authority speaks of a read and stays NOT_APPLIED.
+    -- A reader that lost the outcome opens again with the same cursor_pin_id: enrollment is idempotent for one principal, id, account and cursor.
     -- ChangesOpen.cursor_account requires cursor_pin_id and a nonempty holder, scoped as PinFeedRequest.account.
     -- The writer charges enrollment against that account before the read class and preserves its terms on acknowledgement and reopen.
     -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.

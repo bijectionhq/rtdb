@@ -151,6 +151,7 @@ message ChangesOpen {
   // Enables partial commit pages. Omit for complete commit groups.
   ChangePageOptions event_pages = 8;
   // Enroll this cursor under a caller-chosen id scoped to the opener's principal. Requires Write as Hold does.
+  // A feed that ends with MAY_HAVE_APPLIED can hold the pin. Open again with the same id to learn its state.
   optional uint64 cursor_pin_id = 9;
   // Scoped exactly as PinFeedRequest.account. Requires cursor_pin_id.
   // Omission on reopen preserves the live enrollment's terms.

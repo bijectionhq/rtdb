@@ -13,7 +13,7 @@ use super::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
     ports::{Outcome, RowChangeResponse},
     proto,
-    status::{RefusalVerbExt as _, attach_read_evidence},
+    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, feed_effect},
 };
 
 /// These feed envelopes include positions and evidence for the entire database.
@@ -98,6 +98,20 @@ pub fn changes_read_refusal(
         }
     }
     refusal
+}
+
+/// [`changes_read_refusal`] of a refusal that ends the feed, which speaks for the feed's cursor pin too.
+pub(crate) fn feed_read_refusal(pin: FeedPin, reason: proto::refusal::Reason, report: &ReadReport) -> proto::Refusal {
+    let effect = proto::refusal::Effect::from(feed_effect(pin, &reason)).into();
+    proto::Refusal { effect, ..changes_read_refusal(reason, report) }
+}
+
+/// The cursor pin that `command` asks the writer for.
+pub(crate) fn pin_asked(command: &proto::ChangesCommand) -> FeedPin {
+    match &command.command {
+        Some(proto::changes_command::Command::Open(open)) if open.cursor_pin_id.is_some() => FeedPin::Asked,
+        _ => FeedPin::Unasked,
+    }
 }
 
 /// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one

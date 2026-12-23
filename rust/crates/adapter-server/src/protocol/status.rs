@@ -28,6 +28,7 @@ pub use rtdb_adapter_api::status::reason_for_anomaly;
 use rtdb_adapter_api::status::busy_refusal;
 
 mod effect;
+pub(crate) use effect::FeedPin;
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {
@@ -59,6 +60,27 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
     } else {
         RefusalEffect::NotApplied
     }
+}
+
+/// The refusal that ends a change feed. An open that enrols no cursor pin is a read.
+pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
+    let effect = feed_effect(pin, &reason);
+    Refusal::new(reason, effect)
+}
+
+pub(crate) fn feed_effect(pin: FeedPin, reason: &Reason) -> RefusalEffect {
+    if effect::feed_may_have_applied(pin, outcome_unknown(reason)) { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
+}
+
+/// The status that ends a change feed after its open reached the writer. It does not say what became of a pin that the
+/// open asked for, so it never claims that the pin is not held.
+pub(crate) fn feed_status(pin: FeedPin, error: Status) -> Status {
+    if effect::feed_may_have_applied(pin, true) { unsettled_write_status(error) } else { error }
+}
+
+/// The status of an open that the next hop refused. That hop knows what it did, so its typed refusal stands.
+pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
+    if effect::feed_may_have_applied(pin, true) { status_from_external(error, RefusalEffect::MayHaveApplied) } else { error }
 }
 
 /// Whether `reason` leaves unknown what a mutating backend did with the attempt. Every reason is listed, so a new one
