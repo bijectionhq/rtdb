@@ -2,7 +2,6 @@
   "summary": "One pass at a time over work that falls due: a report during a pass starts one more after it, and nothing starts after a stop. The law of the actor loop (contract.rs) carries the count of running passes through every run of `rtdb_effects::actor::drive`.",
   "caller_sources": [
     "rust/crates/effects/src/actor.rs",
-    "rust/crates/cell-due/src/due_runner.rs",
     "rust/crates/cell/src/agent.rs"
   ],
   "flags": [

@@ -373,7 +373,7 @@ mod drop_record_tests {
     }
 
     #[tokio::test]
-    async fn drop_expiry_marker_matches_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
+    async fn an_expiry_marker_matches_the_collection_deadline_and_rebuilds_from_the_durable_shard_index() {
         let space = RegisterStore::in_memory().space().clone();
         let registers = DueStore::new(space.clone());
         let pool = Pool::new("p");
@@ -381,7 +381,7 @@ mod drop_record_tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
-        let expiry = rtdb_cell_due::due_runner::drop_expiry_marker(&pool, db, &record);
+        let expiry = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), rtdb_cell_due::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();

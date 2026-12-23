@@ -1,4 +1,4 @@
-//! Node-scoped `DueRunner` Active Object (Pass C §1.5, §2, §3.3, T11, T11a-I, T16, T34, T39a,
+//! Node-scoped `DueRunner` Active Object (Pass C §1.5, §2, §3.3, T11, T11a-I, T16, T34,
 //! cross-pass X7-o/c/w/k/r/r', X12/X12'/X12''/X12'''/X12''''/X12-o, and binding Amendment 7).
 //!
 //! One [`DueRunner`] per node owns:
@@ -27,7 +27,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::{self, BoxFuture}, stream};
 use parking_lot::Mutex;
-use rtdb_effects::actor::{drive, run_passes};
+use rtdb_effects::actor::drive;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
@@ -72,21 +72,6 @@ pub fn drop_deadline_retained_through(record: &rtdb_cell_records::records::DropR
 
 pub fn drop_expiry_at(record: &rtdb_cell_records::records::DropRecord) -> rtdb_store::register::Millis {
     drop_deadline_retained_through(record).div_euclid(1_000).saturating_add(1)
-}
-
-/// The `dispose` marker that collects `db`'s `dropped/<pool>/<db>` record once its legal erasure
-/// deadline and lifecycle retry window have elapsed.
-pub fn drop_expiry_marker(
-    pool: &Pool,
-    db: Db,
-    record: &rtdb_cell_records::records::DropRecord,
-) -> crate::due_queue::DueMarker {
-    crate::due_queue::DueMarker::of_db(pool.clone(), drop_expiry_at(record), crate::due_queue::DueKind::Dispose, db)
-}
-
-/// The immediate `dispose` marker of `db` once a drop's `End` is sealed.
-pub fn disposal_marker(pool: &Pool, db: Db) -> crate::due_queue::DueMarker {
-    crate::due_queue::DueMarker::of_db(pool.clone(), 0, crate::due_queue::DueKind::Dispose, db)
 }
 
 /// The shortest wait the writer tick schedules, so failing chores never spin.
@@ -342,8 +327,6 @@ pub trait DueExecutor: Send + Sync {
     /// Where the dues that follow `db` run.
     async fn due_place(&self, db: Db) -> Result<DuePlace>;
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
-    async fn park_if_idle(&self, db: Db) -> Result<()>;
-    async fn reseat(&self, db: Db) -> Result<()>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
     async fn convert_reaction_firings(
@@ -492,13 +475,6 @@ async fn arm_scope_job(
     registers.arm_database_dues(cell, asker, Some(pool), &[due]).await.map(drop)
 }
 
-/// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
-#[derive(Default)]
-struct InMemoryItems {
-    idle_parks: BTreeMap<Db, Instant>,
-    reseats: BTreeSet<Db>,
-}
-
 /// What a [`DueRunner`] is built from.
 pub struct DueRunnerParts {
     pub cell: Cell,
@@ -529,8 +505,6 @@ pub struct DueRunner {
     capacity: Arc<Semaphore>,
     promotions: Arc<Semaphore>,
     saturation: Arc<Notify>,
-    in_memory: Mutex<InMemoryItems>,
-    notice: Arc<Notify>,
     failures: TimerFailureCounters,
 }
 
@@ -769,8 +743,6 @@ impl DueRunner {
             capacity: Arc::clone(&WORKERS),
             promotions: Arc::clone(&PROMOTIONS),
             saturation: Arc::clone(&SATURATION),
-            in_memory: Mutex::new(InMemoryItems::default()),
-            notice: Arc::new(Notify::new()),
             failures: TimerFailureCounters::default(),
         }
     }
@@ -782,23 +754,6 @@ impl DueRunner {
 
     fn records(&self) -> ControlRecords { self.registers.control_records() }
 
-    /// Schedules an in-memory, non-persisted idle-park deadline for `db` (T18).
-    pub fn schedule_idle_park(&self, db: Db, at: Instant) {
-        self.in_memory.lock().idle_parks.insert(db, at);
-        self.notice.notify_one();
-    }
-
-    pub fn cancel_idle_park(&self, db: Db) {
-        self.in_memory.lock().idle_parks.remove(&db);
-    }
-
-    /// Arms an in-memory `Reseat` item when the pool format minimum rises above a seated writer's
-    /// `format_ceiling` (T39a).
-    pub fn schedule_reseat(&self, db: Db) {
-        self.in_memory.lock().reseats.insert(db);
-        self.notice.notify_one();
-    }
-
     /// Applies an incoming report through [`report_due`]: invitations first, then the record CAS.
     pub async fn apply_report(
         &self,
@@ -809,61 +764,15 @@ impl DueRunner {
         report_due(&self.registers, &self.cell, &self.pool, self.node.as_str(), db, position, set).await
     }
 
-    /// Drains due in-memory `Reseat` and idle-park items once.
-    pub async fn run_in_memory_due(&self, now: Instant) -> Result<()> {
-        let (reseats, parks) = {
-            let mut mem = self.in_memory.lock();
-            let reseats: Vec<Db> = std::mem::take(&mut mem.reseats).into_iter().collect();
-            let due_parks: Vec<Db> = mem
-                .idle_parks
-                .iter()
-                .filter_map(|(&db, &at)| (at <= now).then_some(db))
-                .collect();
-            for db in &due_parks {
-                mem.idle_parks.remove(db);
-            }
-            (reseats, due_parks)
-        };
-        for db in reseats {
-            let _ = self.executor.reseat(db).await;
-        }
-        for db in parks {
-            let _ = self.executor.park_if_idle(db).await;
-        }
-        Ok(())
-    }
-
-    /// Active Object event loop selecting over the next in-memory due instant, report notices, due-queue topology
-    /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
-    /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
+    /// Active Object event loop selecting over due-queue topology changes, the shard review instant and cancellation
+    /// (Pass C §1.5, §3.3). It fires no shard it does not own: each owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         let director = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return,
             permit = owned_permit(&self.director) => Arc::new(permit),
         };
-        futures::join!(self.direct(&cancellation, Arc::clone(&director)), self.run_local(&cancellation));
-    }
-
-    async fn run_local(&self, cancellation: &CancellationToken) {
-        let due = stream::unfold((), |()| async move {
-            let next_idle = self.in_memory.lock().idle_parks.values().copied().min();
-            tokio::select! {
-                biased;
-                _ = async {
-                    match next_idle {
-                        Some(deadline) => tokio::time::sleep_until(deadline).await,
-                        None => std::future::pending::<()>().await,
-                    }
-                } => (),
-                _ = self.notice.notified() => (),
-            }
-            Some(((), ()))
-        });
-        run_passes(due, cancellation.cancelled(), || async move {
-            let now = Instant::from_std(self.monotonic.now().into_std());
-            let _ = self.run_in_memory_due(now).await;
-        }).await;
+        self.direct(&cancellation, director).await;
     }
 
     async fn direct(

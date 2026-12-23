@@ -1,6 +1,6 @@
 //! Node-side [`DueExecutor`] bridging [`DueRunner`](rtdb_cell_due::due_runner::DueRunner) to [`LifecycleActs`],
 //! [`PoolLog`], [`DueStore`], and node-level
-//! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
+//! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, X7-r', X12, Amendment 7).
 
 use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
 use uuid::Uuid;
 
 use rtdb_cell_due::due_runner::{
@@ -34,7 +34,6 @@ use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
-use crate::residency::TenancyState;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
 mod segment_fence;
@@ -832,34 +831,6 @@ impl NodeDueExecutor {
         })
     }
 
-    async fn park_if_held(&self, db: Db) -> Result<bool> {
-        let held = self
-            .acts
-            .residency()
-            .get(db)
-            .is_some_and(|tenancy| matches!(tenancy.state(), TenancyState::Held(_)));
-        if !held {
-            return Ok(false);
-        }
-        match self.acts.park(db).await {
-            Ok(_) => Ok(true),
-            Err(error)
-                if error.is(&Kind::Conflict(ConflictKind::HeadMoved))
-                    || error.is_not_here()
-                    || error.is(&Kind::Conflict(ConflictKind::StandingState))
-                    || error.is(&Kind::NotFound(NotFoundKind::NoHead)) =>
-            {
-                self.acts.release_unserved(db).await;
-                let _ = self.acts.release_stale(db, &DispatchBudget::standard(self.log.monotonic())).await;
-                Ok(false)
-            }
-            Err(error) => {
-                self.acts.release_unserved(db).await;
-                Err(error)
-            }
-        }
-    }
-
     /// Fires `after`, a follow-up the erase of `issuer` owes (SHARD-v2 R52, R53), at the writer of the owner that owes
     /// it: a follow-up whose owner's witness is recorded is done without waking anything; else the issuer's writer, which
     /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
@@ -1020,24 +991,6 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn head_state(&self, db: Db) -> Result<HeadFireState> {
         self.classify_head(db).await
-    }
-
-    async fn park_if_idle(&self, db: Db) -> Result<()> {
-        let _ = self.park_if_held(db).await?;
-        Ok(())
-    }
-
-    async fn reseat(&self, db: Db) -> Result<()> {
-        let serving_held = self.acts.residency().get(db).is_some_and(|tenancy| {
-            matches!(tenancy.state(), TenancyState::Held(seated) if !seated.transient_erase())
-        });
-        if !serving_held {
-            return Ok(());
-        }
-        if self.park_if_held(db).await? {
-            let _ = self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await?;
-        }
-        Ok(())
     }
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {

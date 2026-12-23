@@ -10,7 +10,6 @@ struct MockExecutor {
     /// The pool that holds the head, where that is not the runner's.
     elsewhere: Mutex<Option<Pool>>,
     row_fires: Mutex<Vec<rtdb_row_deadlines::TimerId>>,
-    reseats: Mutex<Vec<Db>>,
     purposes: Mutex<Vec<Db>>,
     fired: Mutex<Vec<DuePurpose>>,
     disposals: Mutex<Vec<DueMarker>>,
@@ -27,7 +26,6 @@ impl Default for MockExecutor {
             move_fenced: Mutex::new(false),
             elsewhere: Mutex::new(None),
             row_fires: Mutex::new(Vec::new()),
-            reseats: Mutex::new(Vec::new()),
             purposes: Mutex::new(Vec::new()),
             fired: Mutex::new(Vec::new()),
             disposals: Mutex::new(Vec::new()),
@@ -75,8 +73,6 @@ impl DueExecutor for MockExecutor {
         Ok(if *self.move_fenced.lock() { DuePlace::Held } else { DuePlace::Here })
     }
     async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
-    async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
-    async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
     async fn maintain(&self, db: Db, _work: &MaintenanceWork) -> Result<FireOutcome> {
         self.purposes.lock().push(db);
         if let Some(peer) = &self.peer {
@@ -487,15 +483,15 @@ fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cancellation_precedes_ready_review_and_park() {
-    let (_, runner) = runner(Arc::new(MockExecutor::default()));
-    let runner = Arc::new(runner);
-    let db = Db(Uuid::from_u128(1));
-    runner.schedule_idle_park(db, Instant::from_std(runner.monotonic.now().into_std()));
+async fn cancellation_precedes_a_ready_review() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, Db(Uuid::from_u128(1)));
+    registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let stop = CancellationToken::new();
     stop.cancel();
-    runner.clone().run(stop).await;
-    assert!(runner.in_memory.lock().idle_parks.contains_key(&db));
+    Arc::new(runner).run(stop).await;
+    assert!(exec.purposes.lock().is_empty());
 }
 
 #[test]
