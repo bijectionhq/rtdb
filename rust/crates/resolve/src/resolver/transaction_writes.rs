@@ -1,8 +1,8 @@
 use rtdb_columnar::EntityIdRef;
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::StoredEvent;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_value::{error::{Anomaly, Result}, time::Interval, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::TransactionKey, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, position::TransactionKey, value::Value};
 use rtdb_value::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};
@@ -32,47 +32,6 @@ impl<'a> TransactionWrites<'a> {
         self.context.check_cancelled()?;
         check_writer_table(&table)?;
         self.buffer.append(table, event)
-    }
-
-    /// Stages one bounded page of source deletes under this transaction's system time.
-    /// The ID iterator must produce the same identities when retried.
-    /// A delete by id alone of a table placed by another column names no locality value and is refused
-    /// [`crate::errors::PLACEMENT_LOCALITY`], as the transaction buffer refuses it.
-    pub(super) fn append_arrow_deletes<'b>(
-        &mut self, table: &TableRef, ids: impl ExactSizeIterator<Item = Result<EntityIdRef<'b>>> + Clone,
-    ) -> Result<()> {
-        let rows = self.row_iids(table);
-        let iids = ids.map(move |id| id.and_then(|id| document_iid(&rows, id, |_| Ok(None))));
-        if iids.len() == 0 { return Ok(()); }
-        let system_from = self.tx_key().system_time;
-        let mut checked_rows = 0;
-        if let Ok(valid_time) = Interval::new(system_from, Timestamp::MAX)
-            && check_writer_table(table).is_ok()
-        {
-            let iids = iids.clone().map(|iid| {
-                let iid = iid?;
-                self.context.check_cancelled()?;
-                checked_rows += 1;
-                Ok(iid)
-            });
-            let batch = rtdb_format::batch::owned_delete_batch(iids, system_from, valid_time, &self.context.memory);
-            if batch.and_then(|batch| self.buffer.append_batch(table, batch)).is_ok() {
-                return Ok(());
-            }
-        }
-        // Batch admission leaves positions untouched on failure. Keep the cancellation checks
-        // the prefix already passed so a later cancelled row cannot mask an earlier append error.
-        for (row, iid) in iids.enumerate() {
-            let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
-                iid: iid?, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?,
-                operation: StoredOperation::DELETE, recency: None };
-            if row < checked_rows {
-                self.buffer.append_to(table, event)?;
-            } else {
-                self.append(table.clone(), event)?;
-            }
-        }
-        Ok(())
     }
 
     pub(super) fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> { check_table(&table)?; self.buffer.declare_table(table, columns) }

@@ -225,8 +225,7 @@ pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use rtdb_columnar::EntityIdRef;
-    use rtdb_value::{id::Iid, position::TxId, time::EventOp};
+    use rtdb_value::{id::Iid, position::TxId};
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 
@@ -363,60 +362,6 @@ mod tests {
         assert_eq!(ids.len(), 3, "{rows:?}");
         assert_eq!(query_rows(&tx, "SELECT v, w FROM docs WHERE _id = 1").await?, [vec![Value::I64(1), Value::I64(3)]],
             "the patch merges onto the inserted document");
-        Ok(())
-    }
-
-    #[test]
-    fn source_delete_pages_keep_the_valid_prefix_and_first_row_error() -> Result<()> {
-        let memory = MemoryBudget::new(256 << 10);
-        let context = ResolveContext {
-            database: "xtdb".into(),
-            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            side_indexes: Default::default(), cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            execution_observer: None, tracer: None,
-        };
-        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
-        let table = TableRef::new("public", "items");
-        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
-        let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
-        tx.writes.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;
-
-        let bad_page = (64u8..67).map(|id| {
-            if id == 65 { Err(Anomaly::invalid_entity_id("Invalid source ID")) }
-            else { Ok(EntityIdRef::Uuid([id; 16])) }
-        });
-        let hold = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 1024)?;
-        let error = tx.writes.append_arrow_deletes(&table, bad_page.clone()).unwrap_err();
-        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
-        drop(hold);
-        let error = tx.writes.append_arrow_deletes(&table, bad_page).unwrap_err();
-        assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
-        assert_eq!(error.code.name, "rtdb.value/invalid-id");
-
-        let owned = TableRef::new("rtdb_owned_v1", "items");
-        let error = tx.writes.append_arrow_deletes(&owned, std::iter::once(Ok(EntityIdRef::Uuid([65; 16])))).unwrap_err();
-        assert_eq!(error.code.name, "rtdb.tx/forbidden-table");
-
-        let cancelling_page = (65u8..68).map(|id| {
-            if id == 66 { context.cancellation.cancel(); }
-            Ok(EntityIdRef::Uuid([id; 16]))
-        });
-        let error = tx.writes.append_arrow_deletes(&table, cancelling_page).unwrap_err();
-        assert_eq!(error.code.name, "rtdb.resolve/transaction-cancelled");
-
-        let writes = tx.writes.buffer.stage()?;
-        let events = writes.tables()[&table].batch().unwrap();
-        assert_eq!(events.len(), 66);
-        for id in 0..66u8 {
-            let event = events.header(usize::from(id))?;
-            assert_eq!(event.position.unwrap().ordinal, u64::from(id));
-            assert_eq!(event.iid, EntityIdRef::Uuid([id; 16]).iid_in(&rtdb_keys::memory::lineage_keys().table(&table)));
-            assert_eq!(event.op, EventOp::Delete);
-            assert_eq!(event.valid_time, Interval::new(key.system_time, Timestamp::MAX)?);
-        }
         Ok(())
     }
 }

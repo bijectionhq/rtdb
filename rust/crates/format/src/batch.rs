@@ -914,20 +914,6 @@ pub fn owned_tombstone_batch(
     }, system_time, delete_intervals, memory)
 }
 
-pub fn owned_delete_batch(
-    iids: impl ExactSizeIterator<Item = Result<Iid>>, system_time: Timestamp, valid_time: Interval,
-    memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
-    let rows = iids.len();
-    build_tombstone_batch(rows, || {
-        let mut column = FixedSizeBinaryBuilder::with_capacity(rows, 16);
-        for iid in iids {
-            column.append_value(iid?.0).map_err(invalid)?;
-        }
-        Ok(column.finish())
-    }, system_time, Some(std::iter::repeat_n(valid_time, rows).map(Ok)), memory)
-}
-
 fn build_tombstone_batch(
     rows: usize, build_iids: impl FnOnce() -> Result<FixedSizeBinaryArray>, system_time: Timestamp,
     delete_intervals: Option<impl ExactSizeIterator<Item = Result<Interval>>>, memory: &Arc<MemoryBudget>,
