@@ -469,6 +469,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "timeline_new_answers_true": {
+      "defect": "`new` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "pub fn new() -> Self { Self { covered: ValidCoverage::new(), erased: false } }",
+          "replace": "pub fn new() -> Self { Self { covered: ValidCoverage::new(), erased: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

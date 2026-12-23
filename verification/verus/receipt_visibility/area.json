@@ -2865,6 +2865,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "split_forgets_some_answer_outcome_erasure_adapter": {
+      "defect": "`split` answers `None` in place of `Some(Answer { outcome, erasure, adapter, cancelled_deadlines })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "Some(Answer { outcome, erasure, adapter, cancelled_deadlines })",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_forgets_some": {
+      "defect": "`evidence` answers `None` in place of `Some(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + submessage::bytes(66, submessage::bytes(tag, body.contents()))); }\n    Some(())",
+          "replace": "proof! { assert(out@ =~= old(out)@ + submessage::bytes(66, submessage::bytes(tag, body.contents()))); }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_append_forgets_some_out": {
+      "defect": "`append` answers `None` in place of `Some(out)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "find": "Some(out)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer_writer.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_split_forgets_some_origin_answer": {
+      "defect": "`split` answers `None` in place of `Some((origin, answer))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "proof! { prefix_parts(origin.stamp(), answer@); }\n        Some((origin, answer))",
+          "replace": "proof! { prefix_parts(origin.stamp(), answer@); }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -275,6 +275,40 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "stagedbatch_installable_always_none": {
+      "defect": "`installable` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { self.judged.installable() }",
+          "replace": "pub fn installable(&self) -> Option<&Arc<StagedWrite>> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "function": "installable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judged_stage_answers_false": {
+      "defect": "`stage` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "Ok((record, rows, rest)) => Ok((Self { record, rows, own: true }, rest)),",
+          "replace": "Ok((record, rows, rest)) => Ok((Self { record, rows, own: false }, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "seat_ack_off_the_credential": {
       "defect": "The acknowledgement reads an epoch other than the one the occupant's credential names, so an Ack step is not the seat machine's.",
       "mutate": [{

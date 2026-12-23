@@ -3729,6 +3729,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "standing_opened_forgets_some_visited_cut": {
+      "defect": "`opened` answers `None` in place of `Some(Self { visited, cut, #[cfg(verus_keep_ghost)] image_cut, #[cfg(verus_keep_ghost)] taken, })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "Some(Self {\n            visited,\n            cut,\n            #[cfg(verus_keep_ghost)]\n            image_cut,\n            #[cfg(verus_keep_ghost)]\n            taken,\n        })",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_replayed_always_none": {
+      "defect": "`replayed` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.replayed(applied, floor, covered)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_covered_always_none": {
+      "defect": "`covered` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "self.covered\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -46,6 +46,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "room_at_moves_the_bound_of_level_deepest": {
+      "defect": "`at` compares `level <= DEEPEST` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "find": "if level <= DEEPEST { Some(Self { left: DEEPEST - level }) } else { None }",
+          "replace": "if level < DEEPEST { Some(Self { left: DEEPEST - level }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
