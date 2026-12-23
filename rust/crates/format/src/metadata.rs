@@ -1,3 +1,4 @@
+mod element_place;
 pub mod iid_path;
 
 use rtdb_value::ordered::StructFields;
@@ -182,13 +183,9 @@ impl LeafStatistics<'_> {
     /// distance, so a column whose last child stands elsewhere answers nothing.
     pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
         let (position, column) = self.placed_root(name)?;
-        let child = match (column.child_index("list"), column.child_index("set")) {
-            (Some(child), None) | (None, Some(child)) => child,
-            _ => return None,
-        };
-        let local = |place: i32| usize::try_from(place).ok()?.checked_sub(self.base_offset());
-        if local(column.last_child()?)?.checked_add(1) != Some(position) { return None; }
-        self.column_at(local(child)?)
+        self.column_at(element_place::element_place(
+            position, self.base_offset(), column.last_child()?, column.child_index("list"), column.child_index("set"),
+        )?)
     }
 
     /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer

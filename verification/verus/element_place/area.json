@@ -1,0 +1,69 @@
+{
+  "summary": "The element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column, so a file whose places are moved never answers with another column's summary.",
+  "caller_sources": [
+    "rust/crates/format/src/metadata.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::element_place::within_leaf": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::element_place": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::laws::a_right_place_is_found": "verification/verus/element_place/laws.rs",
+    "proof::laws::a_moved_place_answers_nothing": "verification/verus/element_place/laws.rs",
+    "proof::laws::two_kinds_answer_nothing": "verification/verus/element_place/laws.rs"
+  },
+  "controls": {
+    "a_moved_place_is_followed": {
+      "defect": "A place is followed in a file whose places are moved, so another column's summary lets a read skip a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "        Some(last) if last + 1 == position => ",
+          "replace": "        Some(_) => "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "element_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_leaf_counts_from_the_file": {
+      "defect": "A place is taken as a place of the leaf although it counts from the start of the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "else { Some(place - base) }",
+          "replace": "else { Some(place) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "within_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_of_two_kinds_answers": {
+      "defect": "The lists of a column answer for its sets.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "        (Some(child), None) => child,\n",
+          "replace": "        (Some(child), _) => child,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "function": "element_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
