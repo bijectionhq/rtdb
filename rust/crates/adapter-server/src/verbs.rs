@@ -11,6 +11,7 @@ use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
+use crate::protocol::read_step::{PageCut, ReadCut, may_leave};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
@@ -187,8 +188,7 @@ where
         let query_count = request.query_count;
         let expected_database = request.database;
         let strict_scan = request.strict_scan();
-        let read_at = request.at;
-        let expected_at = read_at.exact();
+        let asked = ReadCut::from(request.at);
         let require_cut_evidence = request.cut_evidence;
         let work = request.work.clone();
         let report_work = work.enabled();
@@ -228,10 +228,10 @@ where
             let evidence = page.evidence.as_ref();
             let speculative = page.speculative.as_ref().map(typed_wire::SpeculativeReadHeader::try_from).transpose()
                 .map_err(|_| internal_status("invalid speculative read header", RefusalEffect::NotApplied))?;
-            if speculative.is_some() != (read_at == typed_wire::ReadAt::Speculative)
-                || speculative.is_some_and(|header| header.position != cut.position || evidence.is_some())
-            {
-                Err(internal_status("adapter read answered at the wrong speculative cut", RefusalEffect::NotApplied))?;
+            if !may_leave(asked, PageCut {
+                position: cut.position, speculative: speculative.map(|header| header.position), proven: evidence.is_some(),
+            }) {
+                Err(internal_status("adapter read answered at another cut than its request asks", RefusalEffect::NotApplied))?;
             }
             fields::read_provenance(cut, evidence, require_cut_evidence)?;
             if strict_scan && evidence.and_then(|evidence| evidence.certificate.as_ref())
@@ -246,7 +246,6 @@ where
                 (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
             });
             if cut.database_id.as_ref() != bound.0
-                || expected_at.is_some_and(|position| position != cut.position)
                 || admitted.4 != speculative
                 || &admitted.0 != cut
                 || admitted.1.as_ref() != evidence

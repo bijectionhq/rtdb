@@ -2626,6 +2626,13 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     assert!(data::read_page(&describe_page, 1, true).is_err());
 }
 
+fn held_page(position: u64) -> proto::ReadPage {
+    let (register_version, register_digest) = ungrouped_register();
+    proto::ReadPage {
+        cut: Some(cut(position)), complete: true, register_version, register_digest, edep_evidence: no_custody(position), ..Default::default()
+    }
+}
+
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
     proto::ReadCutEvidence {
         frame: None,
@@ -2659,6 +2666,45 @@ fn adapter_held_read_checks_its_cut_evidence() {
     assert!(fields::read_provenance(&cut, None, false).is_ok());
     let genesis = proto::ReadCutEvidence { frame: None, anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
     assert!(fields::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
+}
+
+#[tokio::test]
+async fn a_page_leaves_only_at_the_cut_that_its_read_asks() {
+    use rtdb_adapter_api::typed::ReadAt;
+
+    let head = |position| proto::SpeculativeReadHeader {
+        generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(
+            rtdb_value::coord::SpeculativeGeneration { incarnation: [7; 16], generation: 4 },
+        )),
+        position,
+    };
+    for (asked, speculative, leaves) in [
+        (ReadAt::Head, None, true),
+        (ReadAt::Head, Some(8), false),
+        (ReadAt::Exact(8), Some(8), false),
+        (ReadAt::Exact(7), None, false),
+        (ReadAt::AtLeast(8), Some(8), false),
+        (ReadAt::AtLeast(7), None, true),
+        (ReadAt::AtLeast(9), None, false),
+        (ReadAt::Speculative, Some(8), true),
+        (ReadAt::Speculative, Some(7), false),
+        (ReadAt::Speculative, None, false),
+    ] {
+        let page = proto::ReadPage { speculative: speculative.map(head), ..held_page(8) };
+        let request = proto::ReadRequest {
+            database_id: Some(Bytes::from_static(&DATABASE)), selector: asked.to_wire(), ..Default::default()
+        };
+        let evidence = matches!(asked, ReadAt::Exact(_));
+        let reader = move |request: DecodedRead| async move {
+            assert_eq!(request.cut_evidence, evidence);
+            Ok(stream::iter([Ok(page)]).boxed() as ReadStream)
+        };
+        let answered = read_with(reader, request).next().await.unwrap();
+        assert_eq!(answered.is_ok(), leaves, "{asked:?} {speculative:?}");
+        if let Err(status) = answered {
+            assert_eq!(status.message(), "adapter read answered at another cut than its request asks");
+        }
+    }
 }
 
 #[tokio::test]

@@ -1851,6 +1851,8 @@ entity PoolRead {
     -- It shows the database, the writer and that the cut was committed.
     -- That the rows are the true and complete contents at the cut stays the serving node's word.
     -- A bounded follower read carries no signed cut, and a speculative read that asks for one is refused.
+    -- Only a read that asks for the speculative head is answered from it, and each of its pages names that head.
+    -- A page that names a speculative head for another read, or that lies below the min cut or off the exact position of its read, is refused as Internal and never leaves.
     -- A certified typed read with queries binds the original wire queries, including their logical place and membership selections, to the cut and to one ordered query binding list.
     -- Each binding names the selected table and every membership registry with its catalog OID, and the keyed windows that cover the query.
     -- Membership discovery and place families use complete keyed coverage.

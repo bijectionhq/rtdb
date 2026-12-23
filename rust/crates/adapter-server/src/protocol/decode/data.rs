@@ -18,6 +18,7 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
+use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, audit_admits, judge};
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status};
 use rtdb_adapter_api::data::v1 as proto;
 
@@ -555,6 +556,38 @@ pub struct DecodedRead {
     pub record_answers: bool,
 }
 
+impl From<ReadAt> for ReadCut {
+    fn from(at: ReadAt) -> Self {
+        match at {
+            ReadAt::Head => Self::Head,
+            ReadAt::Exact(position) => Self::Exact(position),
+            ReadAt::AtLeast(position) => Self::AtLeast(position),
+            ReadAt::Speculative => Self::Speculative,
+        }
+    }
+}
+
+impl From<typed_wire::planning::PlanSelector> for ReadCut {
+    fn from(at: typed_wire::planning::PlanSelector) -> Self {
+        use typed_wire::planning::PlanSelector;
+        match at {
+            PlanSelector::Head => Self::Head,
+            PlanSelector::Exact(position) => Self::Exact(position),
+            PlanSelector::AtLeast(position) => Self::AtLeast(position),
+        }
+    }
+}
+
+fn read_fault(fault: ReadFault) -> Status {
+    invalid_request_status(match fault {
+        ReadFault::ScanNeedsOneCommittedQuery => "a strict scan requires one committed query",
+        ReadFault::AuditOfSpeculation => "an audited read forbids speculative reads",
+        ReadFault::AuditOfStagedRows => "an audited read forbids staged overlays",
+        ReadFault::SpeculationProvesNothing => "a speculative read carries no cut evidence, staged edits or retained section cursor",
+        ReadFault::EpochsOfSpeculation => "an epoch expectation requires a committed read",
+    })
+}
+
 impl DecodedRead {
     pub fn records_all_place_series(&self) -> bool {
         self.record_answers && self.queries.as_ref().is_ok_and(|queries| {
@@ -609,33 +642,21 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         require_pair(redeems_count, Bound::Needs, request.record_answers,
             "count contributor redemption is a transactional read and records answers")?;
         let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
-        require_pair(strict_scan, Bound::Needs, query_count == 1 && at != ReadAt::Speculative,
-            "a strict scan requires one committed query")?;
-        let has_staged = request.queries.iter().any(|query| {
-            query.staged.is_some()
-                || component_staged(query)
-        });
-        if request.require_audit_proof {
-            require(
-                at != ReadAt::Speculative,
-                "an audited read forbids speculative reads",
-            )?;
-            require(
-                !has_staged,
-                "an audited read forbids staged overlays",
-            )?;
-        }
-        if at == ReadAt::Speculative {
-            require(!request.require_cut_evidence && !request.require_audit_proof && request.signed_cut.is_none()
-                && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
-                    && !component_staged(query)
-                    && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_) | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
-                "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
-        }
-        let cut_evidence = strict_scan || at.exact().is_some() || request.require_audit_proof || request.require_cut_evidence;
+        let cut_evidence = judge(at.into(), ReadAsks {
+            one_query: query_count == 1,
+            strict_scan,
+            audited: request.require_audit_proof,
+            cut_evidence: request.require_cut_evidence,
+            signed_cut: request.signed_cut.is_some(),
+            staged: request.queries.iter().any(stages),
+            resumed: request.queries.iter().any(|query| query.section_after.is_some()),
+            complete: request.queries.iter().any(|query| matches!(query.shape,
+                Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
+                    | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
+            epochs: request.expect_epochs.is_some(),
+        }).map_err(read_fault)?;
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
-        require_pair(epochs.is_some(), Bound::Excludes, at == ReadAt::Speculative, "an epoch expectation requires a committed read")?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
         Ok(Self {
             name: request.database.clone(),
@@ -815,13 +836,8 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
             }
         }
-        if request.require_audit_proof {
-            let has_staged = request.queries.iter().any(|query| {
-                query.staged.is_some()
-                    || component_staged(query)
-            });
-            require(!has_staged, "an audited sealed read forbids staged overlays").map_err(Malformed)?;
-        }
+        require(audit_admits(request.require_audit_proof, request.queries.iter().any(stages)),
+            "an audited sealed read forbids staged overlays").map_err(Malformed)?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive").map_err(Malformed)?;
         let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
         Ok(Self {
@@ -998,9 +1014,9 @@ pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
-/// Whether a query's fusion components or spatial or nearest join right side carry staged edits.
-fn component_staged(query: &proto::Query) -> bool {
-    match &query.shape {
+/// Whether the query, a component of its fusion or the right side of its spatial or nearest join reads over staged edits.
+fn stages(query: &proto::Query) -> bool {
+    query.staged.is_some() || match &query.shape {
         Some(proto::query::Shape::Fuse(fuse)) => fuse.components.iter().any(|component| component.staged.is_some()),
         Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
         Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),

@@ -87,6 +87,7 @@ use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
+use crate::protocol::read_step::{ReadSeat, read_seat};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
 
@@ -1316,12 +1317,10 @@ impl DataService {
         }
         request.work = report.clone();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
-        let speculative = request.at == ReadAt::Speculative;
-        let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
-        let writer_only = speculative || request.describes || request.records_all_place_series();
-        let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
-        let (reading, held) = if writer_only {
-            match self.at_writer_for(&admitted, &request.name, request.writer_epoch, speculative).await? {
+        let seat = read_seat(request.at.into(), request.writer_epoch.is_some(), request.describes || request.records_all_place_series());
+        let eligible = seat == ReadSeat::Certified;
+        let (reading, held) = if seat == ReadSeat::Writer {
+            match self.at_writer_for(&admitted, &request.name, request.writer_epoch, request.at == ReadAt::Speculative).await? {
                 Placed::Here(reading, held) => (reading, held),
                 Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone(), deadline).await,
             }
@@ -1535,8 +1534,7 @@ impl DataService {
         let _charged = charge(admitted.memory(), wire_bytes, 32)?;
         let decoded = DecodedPlanJoinOrder::try_from(&body)?;
         let read_index = peer_plan_read_index(admitted.origin().relayed, &request_metadata, &decoded)?;
-        let scoped_exact = decoded.writer_epoch.is_some() && decoded.at.exact().is_some();
-        let eligible = decoded.at == PlanSelector::Head || scoped_exact;
+        let eligible = read_seat(decoded.at.into(), decoded.writer_epoch.is_some(), false) == ReadSeat::Certified;
         let (call, _held) = if let Some(index) = read_index {
             self.certified_plan_reader(&admitted, &decoded, index).await?
         } else if eligible

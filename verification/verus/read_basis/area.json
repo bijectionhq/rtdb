@@ -1,0 +1,112 @@
+{
+  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs.rs",
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-server/src/data/service.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_step::audit_admits": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::judge": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::read_seat": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::read_step::may_leave": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::laws::no_reader_gets_speculation_unasked": "verification/verus/read_basis/laws.rs",
+    "proof::laws::a_speculative_page_says_so": "verification/verus/read_basis/laws.rs",
+    "proof::laws::no_page_lies_below_its_cut": "verification/verus/read_basis/laws.rs",
+    "proof::laws::an_audit_is_of_committed_rows": "verification/verus/read_basis/laws.rs",
+    "proof::laws::a_speculative_read_promises_no_evidence": "verification/verus/read_basis/laws.rs",
+    "proof::laws::an_audit_never_covers_staged_rows": "verification/verus/read_basis/laws.rs",
+    "proof::laws::only_the_writer_answers_a_speculative_read": "verification/verus/read_basis/laws.rs",
+    "proof::laws::a_head_read_is_never_bounded": "verification/verus/read_basis/laws.rs"
+  },
+  "controls": {
+    "a_head_read_gets_speculation": {
+      "defect": "A read of the head gets a page of the speculative head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "        (_, Some(_)) => false,\n        (ReadCut::Head, None) => true,",
+          "replace": "        (ReadCut::Head, _) => true,\n        (_, Some(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_min_cut_is_not_kept": {
+      "defect": "A page below the min cut of its read leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "(ReadCut::AtLeast(position), None) => page.position >= position,",
+          "replace": "(ReadCut::AtLeast(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_speculative_read_is_audited": {
+      "defect": "A speculative read is audited.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "    if asks.audited && speculative {\n        return Err(ReadFault::AuditOfSpeculation);\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_speculative_read_counts_everything": {
+      "defect": "A speculative read answers for every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "asks.resumed || asks.complete) {",
+          "replace": "asks.resumed) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_follower_answers_an_exact_read_as_the_writer": {
+      "defect": "An exact read that names no epoch asks the writer for a certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "        ReadCut::Exact(_) => if at_epoch { ReadSeat::Certified } else { ReadSeat::Bounded },",
+          "replace": "        ReadCut::Exact(_) => ReadSeat::Certified,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "read_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
