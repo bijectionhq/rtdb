@@ -128,6 +128,14 @@ Transit JSON and MessagePack accept multiple top-level documents, resetting the 
 Transit COPY commits one batch when no transaction is open.
 Arrow file and stream COPY preserve record-batch boundaries and commit one transaction per batch outside an explicit transaction.
 Inside an explicit transaction, all batches remain buffered until the user's commit or rollback.
+
+An Arrow COPY outside a transaction is therefore not atomic: when a batch fails, the batches before it stay committed.
+Such a failure after the first committed batch reports SQLSTATE 40003, because part of the input is written.
+To load an input as a whole or not at all, send `BEGIN`, the COPY and `COMMIT`.
+The transaction is one log record, of at most 64 MiB before compression and just under 4 MiB as stored; a larger one is refused and writes nothing.
+For a larger load, give each document a stable `_id` and send the whole input again after a failure: a document that was already written is then written again with the same values.
+A Transit COPY is always one transaction, so the same limit holds for its whole input.
+
 Keyword document keys use the source normalization, including `:xt/id` to `_id`; the literal string `xt/id` remains a different key.
 
 Frame, parameter, environment, prepared-registration, portal-descriptor, decoded-row, and encoded-value owners retain memory reservations.

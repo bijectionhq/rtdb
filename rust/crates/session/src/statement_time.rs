@@ -62,32 +62,44 @@ fn timed_out() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_value::error::OutcomeEffect;
 
     use super::*;
 
-    fn time(limit: Option<Duration>) -> (StatementTime, CancellationToken) {
-        let work = CancellationToken::new();
-        (StatementTime::start(limit, rtdb_effects::system::monotonic(), work.clone()), work)
+    const LIMIT: Duration = Duration::from_secs(5);
+
+    /// Runs `test` on a clock that moves only while everything waits.
+    fn on_virtual_time<F: Future<Output = ()>>(test: impl FnOnce(Arc<dyn Monotonic>) -> F) {
+        let host = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(host.effects().monotonic());
+        host.block_on(test(monotonic));
     }
 
-    #[tokio::test]
-    async fn a_step_past_the_time_is_cancelled_and_still_gives_its_own_end() {
-        let (limited, work) = time(Some(Duration::from_millis(5)));
-        let step = async { work.cancelled().await; "settled" };
-        assert_eq!(limited.run(step).await, ("settled", true));
-        assert_eq!(limited.check().unwrap_err().code, crate::errors::STATEMENT_TIMEOUT);
-        let (late, work) = (limited.clone(), work.clone());
-        assert_eq!(late.run(async { work.is_cancelled() }).await, (true, true), "a later step of the statement starts cancelled");
+    #[test]
+    fn a_step_past_the_time_is_cancelled_and_still_gives_its_own_end() {
+        on_virtual_time(|monotonic| async move {
+            let (start, work) = (monotonic.now(), CancellationToken::new());
+            let limited = StatementTime::start(Some(LIMIT), Arc::clone(&monotonic), work.clone());
+            assert_eq!(limited.run(async { work.cancelled().await; "settled" }).await, ("settled", true));
+            let ended = monotonic.now();
+            assert!(ended >= start.saturating_add(LIMIT) && ended < start.saturating_add(LIMIT + Duration::from_secs(1)));
+            assert_eq!(limited.check().unwrap_err().code, crate::errors::STATEMENT_TIMEOUT);
+            assert_eq!(limited.run(async { work.is_cancelled() }).await, (true, true), "a later step of the statement starts cancelled");
+        });
     }
 
-    #[tokio::test]
-    async fn a_statement_without_a_limit_or_within_it_is_left_alone() {
-        for limit in [None, Some(Duration::from_secs(3600))] {
-            let (free, work) = time(limit);
-            assert_eq!(free.run(async { 7 }).await, (7, false));
-            assert!(free.check().is_ok() && !work.is_cancelled());
-        }
+    #[test]
+    fn a_statement_without_a_limit_or_within_it_is_left_alone() {
+        on_virtual_time(|monotonic| async move {
+            for limit in [None, Some(LIMIT)] {
+                let work = CancellationToken::new();
+                let free = StatementTime::start(limit, Arc::clone(&monotonic), work.clone());
+                let step = async { monotonic.sleep_until(monotonic.now().saturating_add(LIMIT / 2)).await; 7 };
+                assert_eq!(free.run(step).await, (7, false));
+                assert!(free.check().is_ok() && !work.is_cancelled());
+            }
+        });
     }
 
     #[test]

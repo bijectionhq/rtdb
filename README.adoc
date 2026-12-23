@@ -9,6 +9,7 @@ RTDB is an immutable, bitemporal SQL database written in Rust, built on Apache A
 * *SQL*: serves SQL over PostgreSQL wire protocol (pgwire) and Arrow Flight SQL.
 XTQL queries can be embedded in SQL.
 Pgwire accepts Transit JSON and MessagePack COPY input.
+An Arrow COPY outside a transaction commits each record batch by itself; link:rust/crates/pgwire/README.adoc[the pgwire documentation] says how to load atomically.
 * *Object-storage native*: stores columnar Arrow trie segments on S3, Azure Blob, Google Cloud Storage, on the local filesystem, or in memory.
 Hosted deployments use a consensus-backed log.
 

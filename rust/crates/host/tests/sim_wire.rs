@@ -1519,6 +1519,48 @@ impl SimGrpcServer {
 }
 
 #[test]
+fn the_time_of_a_copy_counts_from_its_start_to_the_end_of_its_input() {
+    let deterministic = DeterministicEffects::new(Seed(11), FaultPlan::empty()).unwrap();
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let server = SimPgServer::start(&effects, 4096).await;
+        let mut client = server.connect_duplex(
+            4096, 11, WireFaultProfile::clean(), WireFaultProfile::clean(), Arc::new(StreamStats::default()),
+        );
+        startup_handshake(&mut client).await.unwrap();
+        simple_query(&mut client, "SET statement_timeout = '60s'").await.unwrap();
+        for (id, wait, kept) in [(1, 30, true), (2, 61, false)] {
+            let copy = "COPY timed_docs FROM STDIN WITH (FORMAT 'transit-json')";
+            client.write_all(&encode_frame(b'Q', &cstring(copy))).await.unwrap();
+            client.flush().await.unwrap();
+            assert_eq!(recv_frame(&mut client).await.unwrap().unwrap().0, b'G');
+            client.write_all(&encode_frame(b'd', format!(r#"["^ ","_id",{id}]"#).as_bytes())).await.unwrap();
+            client.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            client.write_all(&encode_frame(b'c', &[])).await.unwrap();
+            client.flush().await.unwrap();
+            let mut refused = None;
+            loop {
+                let (tag, body) = recv_frame(&mut client).await.unwrap().unwrap();
+                match tag {
+                    b'E' => refused = Some(body),
+                    b'Z' => break,
+                    _ => {}
+                }
+            }
+            assert_eq!(refused.is_none(), kept, "a COPY whose input took {wait} s");
+            assert!(refused.is_none_or(|body| body.split(|&byte| byte == 0).any(|field| field == b"C57014")));
+        }
+        let frames = simple_query(&mut client, "SELECT _id FROM timed_docs").await.unwrap();
+        assert_eq!(decode_rows(&frames), [[Some("1".to_owned())]]);
+        client.write_all(&encode_terminate()).await.unwrap();
+        drop(client);
+        server.wait_connections_zero().await;
+        server.stop().await;
+    });
+}
+
+#[test]
 fn grpc_connect_redials_a_stream_closed_before_handshake() {
     let deterministic = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
     let effects = deterministic.effects();
