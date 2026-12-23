@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{
-    history::{CountedGroup, DomainAdvance, GroupCount, StructuralMask},
+    history::{CountedGroup, GroupCount, StructuralMask},
     meta::BranchTable,
     persisted::ReadKey,
 };
@@ -11,6 +11,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::{
     coord::TimedCut,
     domain::{DomainBucket, DomainDecl},
+    epochs::Entry,
     id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value,
 };
 
@@ -104,7 +105,7 @@ impl Effect {
                 EntityId::Binary(key) => Some((table, key)),
                 _ => None,
             },
-            Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
+            Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
             | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
@@ -159,41 +160,46 @@ impl Effect {
 pub fn structural_change<'d>(
     defines: &[(TableRef, BranchTable)], effects: &[Effect], domain_of: &dyn Fn(&TableRef) -> Option<&'d DomainDecl>,
 ) -> StructuralMask {
-    let key_bytes = |id: &EntityId| match id {
-        EntityId::Binary(key) => key.clone(),
-        id => id.handle_bytes(),
-    };
-    let mut mask = if defines.is_empty() { StructuralMask::default() } else { StructuralMask::CATALOG_ONLY };
-    for domain in defines.iter().filter_map(|(_, definition)| definition.domain.as_ref()) {
-        mask.add(&domain.name, DomainAdvance::all(domain.shape()));
+    let mut mask = StructuralMask::default();
+    for (_, definition) in defines {
+        mask.record(Entry::Defines, false, definition.domain.as_ref());
     }
     for effect in effects {
-        if matches!(effect, Effect::Place { .. }) {
-            mask = mask.union(&StructuralMask::CATALOG_ONLY);
-        }
-        if effect.records_erasure() {
-            mask = mask.union(&StructuralMask::ERASURE_ONLY);
-        }
-        let written = match effect {
-            Effect::Put { table, .. } => Some((table, effect.row_key().map(|(_, id)| id))),
-            Effect::EraseIid { table, id, .. } => Some((table, Some(id.clone()))),
-            effect => effect.row_key().map(|(table, id)| (table, Some(id))),
+        let (entry, row) = epoch_entry(effect);
+        let Some((table, id)) = row else {
+            mask.record(entry, false, None);
+            continue;
         };
-        let Some((table, id)) = written else { continue };
-        if gates_erasure(table, effect) {
-            mask = mask.union(&StructuralMask::ERASURE_ONLY);
-        }
-        let Some(domain) = domain_of(table) else { continue };
-        let advance = match &id {
-            Some(id) => domain.row_advance(&key_bytes(id), |column| match effect {
-                Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
-                _ => None,
-            }),
-            None => DomainAdvance::all(domain.shape()),
-        };
-        mask.add(&domain.name, advance);
+        let key = id.map_or_else(Vec::new, |id| match id {
+            EntityId::Binary(key) => key,
+            id => id.handle_bytes(),
+        });
+        mask.record_row(entry, gates_erasure(table, effect), domain_of(table), &key, |column| match effect {
+            Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
+            _ => None,
+        });
     }
     mask
+}
+
+/// What `effect` is to the structural epochs, with the table and the row that it names. Expired events that fold into a
+/// kept total change no row: each one had ended with its own time. The marker of a closed unit is the unit's closure, and
+/// so is a family's erase, whose reached rows the record names beside it.
+fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>) {
+    match effect {
+        Effect::Put { table, .. } if *table == marker_table() => (Entry::Closes, None),
+        Effect::Put { table, .. } => {
+            let id = effect.row_key().map(|(_, id)| id);
+            (if id.is_some() { Entry::Row } else { Entry::Unnamed }, Some((table, id)))
+        }
+        Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => (Entry::Row, Some((table, Some(id.clone())))),
+        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } =>
+            (Entry::Erases, Some((table, Some(id.clone())))),
+        Effect::Place { .. } => (Entry::Places, None),
+        Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => (Entry::Closes, None),
+        Effect::CountGroup { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. }
+        | Effect::LineageAttach(_) => (Entry::Keeps, None),
+    }
 }
 
 /// Whether `effect` on `table` writes legal hold storage or changes non-live state of the unit binding or lineage
@@ -293,6 +299,7 @@ pub(crate) fn event_after(event: &StoredEvent, cut: TimedCut) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_fold_persisted::history::DomainAdvance;
 
     #[test]
     fn a_family_resolution_closes_every_digest_it_names() {

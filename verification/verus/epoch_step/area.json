@@ -1,0 +1,79 @@
+{
+  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader.",
+  "caller_sources": [
+    "rust/crates/value/src/epochs.rs",
+    "rust/crates/tx/src/record_effect.rs",
+    "rust/crates/typed-memory/src/memory/epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::advance_step::holds": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::joined": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::beyond": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::single": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::row_buckets": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::moves_catalog": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::moves_erasure": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::domain_advance": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::next_epoch": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::laws::a_whole_domain_misses_no_row": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::a_put_reaches_its_key_and_its_values": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::a_closure_is_told": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::a_moved_epoch_differs": "verification/verus/epoch_step/laws.rs"
+  },
+  "controls": {
+    "an_erase_is_not_told_to_the_domain": {
+      "defect": "An erased row leaves its domain where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "        Entry::Places | Entry::Closes | Entry::Keeps => None,\n        Entry::Row | Entry::Erases =>",
+          "replace": "        Entry::Places | Entry::Closes | Entry::Keeps | Entry::Erases => None,\n        Entry::Row =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "domain_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_is_dropped": {
+      "defect": "The values that a put leaves do not advance their buckets.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "if let Some(bucket) = values[next] { buckets = joined(buckets, single(bucket)); }",
+          "replace": "if let Some(bucket) = values[next] { buckets = joined(buckets, single(key)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "row_buckets",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_closure_is_not_told": {
+      "defect": "A closed unit leaves the erasure epoch where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "        Entry::Erases | Entry::Closes => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Keeps => false,",
+          "replace": "        Entry::Erases => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Closes | Entry::Keeps => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "moves_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

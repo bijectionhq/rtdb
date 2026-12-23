@@ -1761,6 +1761,13 @@ entity CensusFencedAppend {
 -- A put whose image carries no readable row key names no bucket, so it advances every bucket of the domain, never none.
 -- A reader that depends on rows it read depends on their keys' buckets, and one that depends on the rows a value selects, including their absence, on that value's bucket; a collision only invalidates more.
 -- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
+-- If neither a whole domain nor erasure advanced between two cuts, no record between them changed a table that declares the domain, so every read of the table answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
+-- If erasure, the bucket of a value and the key bucket of every row returned for that value at a time stood still, the rows of that value at that time are the same (RTDB.Read.EpochSlice.slice_unchanged).
+-- A reader checks erasure beside the domain, because the closure of a unit hides rows that its record does not name.
+-- A put whose lifetime ends at or before its valid time begins leaves no image, so it advances the bucket of its key alone.
+-- The erase of one row, or of some of its versions, advances as a write of that row does, and erasure; expired events that fold into a kept total change no row and advance nothing.
+-- An erase of versions that a dropped table left advances the domain that the table declared in the persisted fold, and not in MemoryDatabase, which holds no rows of a dropped table; no table is there to be read, so either answer is sound.
+-- A fork child that resolves an ancestor's erase advances erasure and the domain of each row that it wrote itself under an erased unit; a row that the ancestor wrote is masked by the ancestor's erase and advances no domain of the child.
 -- Equal images written twice, label changes and A to B to A writes advance by committed record even when the final answer agrees.
 -- A record that writes only tables declaring no domain advances no domain.
 -- A record advances each epoch at most once, however many of its rows touch it.
@@ -1779,6 +1786,7 @@ entity CensusFencedAppend {
 -- For a supported checked coordinate in the same scope, preserving the hit decision for every expected epoch requires preserving the optional epoch at the cut (RTDB.Read.EpochView.substitute_iff).
 -- A miss for one expectation justifies neither reuse for another expectation nor substitution of its refusal reason.
 -- The epochs count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
+-- One rule says what an entry of a record advances, for the persisted fold and for MemoryDatabase (rtdb_value::epochs::StructuralMask::record_row; Verus and link area epoch_step).
 -- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
 -- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
 -- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.

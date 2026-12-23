@@ -36,7 +36,7 @@ def intrinsic : List (Coordinate × Nat) := [(.schema, 1), (.erased, 0)]
 
 def expected : List (Coordinate × Nat) := (.domain, 1) :: intrinsic
 
-/-- DomainDecl::row_advance for Whole advances once per writing record.
+/-- StructuralMask::record_row for a whole domain advances once per writing record.
 Schema and physical erasure stay fixed in this put-only projection.
 The checked projection is unavailable from saturation onward. -/
 def whole (suffix : List (Tx Int)) (head observed : Predecessor) (key : Coordinate) : Option Nat :=

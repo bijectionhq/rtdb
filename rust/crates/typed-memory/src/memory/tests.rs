@@ -9603,7 +9603,7 @@ mod structural_epochs {
     use super::*;
     use rtdb_value::{
         domain::{DomainBucket, DomainDecl, DomainName, PartitionValue},
-        epochs::{DomainExpectation, EpochChange, EpochExpectation, EpochRefusal, ObservedEpochs},
+        epochs::{DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralMask},
     };
 
     fn domain(name: &str, partition: Option<&[&str]>) -> DomainDecl {
@@ -9706,6 +9706,30 @@ mod structural_epochs {
     }
 
     #[test]
+    fn a_put_that_shows_at_no_time_advances_its_keys_bucket_alone() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![define("grants", Some(domain("grants", Some(&["body"]))))]);
+        let mask = |expires| {
+            let row = Row {
+                id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires,
+                columns: BTreeMap::from([("body".into(), Value::Utf8("alice".into()))]),
+            };
+            db.state.structural_change(&[Write::Put { table: TableName::new("app", "grants").unwrap(), row }], false).unwrap()
+        };
+        let (key, value) = (
+            DomainAdvance::bucket(DomainBucket::of_row(&rtdb_value::place::row_key(b"one", &[1]))),
+            DomainAdvance::bucket(DomainBucket::of_partition("body", PartitionValue::Utf8("alice")).unwrap()),
+        );
+        let of = |advances: &[DomainAdvance]| {
+            let mut mask = StructuralMask::default();
+            for advance in advances { mask.add(&DomainName::new("grants").unwrap(), *advance); }
+            mask
+        };
+        assert_eq!(mask(Some(11)), of(&[key, value]));
+        assert_eq!(mask(Some(10)), of(&[key]), "the persisted fold stores a deletion of the key and no image");
+    }
+
+    #[test]
     fn a_stale_expectation_applies_nothing_and_an_applied_submit_replays_past_it() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![define("rules", Some(domain("control", None))), define("notes", None)]);
@@ -9768,19 +9792,28 @@ mod structural_epochs {
         assert_eq!(db.structural_epochs().erasure, 0);
         apply(&mut db, 2, vec![erase_unit(b"fixture/unit")]);
         assert_eq!(db.structural_epochs().erasure, 1);
-        let held = db.state.structural_change(&Submit {
-            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
-            guards: Vec::new(), alternative: None, within: None, ops: Vec::new(),
-        }, &BatchOutcome::Writes {
-            branch: Branch::Primary,
-            writes: vec![Write::Delete {
-                table: binding::table(), key: rtdb_value::place::row_key(b"one", &[1]), valid: rtdb_typed::submit::DeleteValidTime::All,
-                units: BTreeSet::new(),
-            }],
-            bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
-            erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, fit_denials: Vec::new(),
-        }).unwrap();
+        let held = db.state.structural_change(&[Write::Delete {
+            table: binding::table(), key: rtdb_value::place::row_key(b"one", &[1]), valid: rtdb_typed::submit::DeleteValidTime::All,
+            units: BTreeSet::new(),
+        }], false).unwrap();
         assert_eq!(held, rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+    }
+
+    #[test]
+    fn a_member_that_resolves_a_familys_erase_advances_the_domains_of_the_rows_it_wrote() {
+        let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut parent, 1, vec![define("mine", Some(domain("mine", None))), define("theirs", Some(domain("theirs", None)))]);
+        apply(&mut parent, 2, vec![put_in("theirs", 1, "inherited")]);
+        let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
+        apply(&mut child, 3, vec![put_in("mine", 1, "own")]);
+        let before = observe(&child, None, &[("mine", None), ("theirs", None)]).domains;
+
+        apply(&mut parent, 4, vec![erase_unit(b"fixture/unit")]);
+        child.purge(Timestamp(5)).unwrap();
+
+        let after = observe(&child, None, &[("mine", None), ("theirs", None)]).domains;
+        assert_eq!(after[0], before[0].map(|epoch| epoch + 1), "its own row ends at a cut of its own");
+        assert_eq!(after[1], before[1], "the ancestor's row is masked by the ancestor's erase");
     }
 
     #[test]
@@ -9813,14 +9846,7 @@ mod structural_epochs {
         assert_eq!(observe(&db, None, &[("notes", None)]).domains[0], notes_before.map(|epoch| epoch + 1));
 
         // Legal holds, non-live binding writes, and actual erasures still advance erasure immediately.
-        let dummy_submit = Submit {
-            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
-            guards: Vec::new(), alternative: None, within: None, ops: Vec::new(),
-        };
-        let mask_for = |writes: Vec<Write>| db.state.structural_change(&dummy_submit, &BatchOutcome::Writes {
-            branch: Branch::Primary, writes, bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), rows_owed: 0, fit_denials: Vec::new(),
-        }).unwrap();
+        let mask_for = |writes: Vec<Write>| db.state.structural_change(&writes, false).unwrap();
 
         let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
         let live_row = binding_ref.live_row(unit, 2);

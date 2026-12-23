@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_put_of_a_partitioned_domain_forgets_its_key",
+    "file": "rust/crates/value/src/epochs/advance_step.rs",
+    "find": "        Entry::Row => !partitioned || keyed || valued,",
+    "replace": "        Entry::Row => !partitioned || valued,",
+    "theorem": "link_advances_domain"
+  }
+]

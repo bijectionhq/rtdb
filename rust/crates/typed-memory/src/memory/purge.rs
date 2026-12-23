@@ -581,6 +581,7 @@ impl MemoryDatabase {
             None
         };
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
+        let advance = self.state.purge_change(self.id, &units, &family.settled_closed_units(own));
         self.reflect_history(family)?;
         for key in pending {
             let erase = family.erases.get_mut(&key).expect("a pending erase exists");
@@ -592,6 +593,7 @@ impl MemoryDatabase {
             state.deadlines = staged.deadlines;
             state.reaction_progress = staged.reaction_progress;
         }
+        Arc::make_mut(&mut state.epochs).advance(&advance);
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
         state.apply_settlement(self.id, &settled, position, observed, &family.closed_units(own), &mut effects)?;

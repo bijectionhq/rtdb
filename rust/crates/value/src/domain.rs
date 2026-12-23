@@ -120,6 +120,8 @@ impl DomainBucket {
 
     pub fn index(self) -> usize { usize::from(self.0) }
 
+    pub fn number(self) -> u8 { self.0 }
+
     /// The bucket of the row whose key is `key`: 64-bit FNV-1a of `0x00 ‖ key`, modulo [`DOMAIN_BUCKETS`].
     pub fn of_row(key: &[u8]) -> Self { Self::hash([&[0u8][..], key]) }
 

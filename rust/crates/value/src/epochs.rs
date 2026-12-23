@@ -9,6 +9,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod advance_step;
+pub use advance_step::{DomainAdvance, Entry};
+use advance_step::{beyond, domain_advance, holds, joined, moves_catalog, moves_erasure, next_epoch, single};
+
 use crate::{
     cut_selection::{CutSelection, select_epoch},
     domain::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape},
@@ -52,27 +56,19 @@ impl DomainEpoch {
     /// advances the whole domain, so a mismatch can only invalidate more.
     fn advance(&mut self, advance: DomainAdvance) {
         match (self, advance) {
-            (Self::Whole(epoch), _) => *epoch = epoch.saturating_add(1),
-            (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: bits }) => {
-                for (index, bucket) in buckets.iter_mut().enumerate() {
-                    *bucket = bucket.saturating_add((bits >> index) & 1);
+            (Self::Whole(epoch), _) => *epoch = next_epoch(*epoch, true),
+            (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: moved }) => {
+                for (bucket, at) in buckets.iter_mut().zip(0u8..) {
+                    *bucket = next_epoch(*bucket, holds(moved, at));
                 }
             }
-            (Self::Partitioned(buckets), DomainAdvance::Whole) => buckets.iter_mut().for_each(|bucket| *bucket = bucket.saturating_add(1)),
+            (Self::Partitioned(buckets), DomainAdvance::Whole) => buckets.iter_mut().for_each(|bucket| *bucket = next_epoch(*bucket, true)),
         }
     }
 }
 
 #[allow(clippy::indexing_slicing, reason = "A `DomainBucket` is below `DOMAIN_BUCKETS` however it is made.")]
 fn epoch_of(buckets: &[u64; DOMAIN_BUCKETS], bucket: DomainBucket) -> u64 { buckets[bucket.index()] }
-
-/// How one change advances one domain: a whole domain by one, or the named buckets of a partitioned one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DomainAdvance {
-    Whole,
-    /// Bit i advances bucket i; [`DomainAdvance::EVERY_BUCKET`] advances them all.
-    Partitioned { buckets: u64 },
-}
 
 impl DomainAdvance {
     pub const EVERY_BUCKET: Self = Self::Partitioned { buckets: u64::MAX };
@@ -85,7 +81,7 @@ impl DomainAdvance {
         }
     }
 
-    pub fn bucket(bucket: DomainBucket) -> Self { Self::Partitioned { buckets: 1 << bucket.index() } }
+    pub fn bucket(bucket: DomainBucket) -> Self { Self::Partitioned { buckets: single(bucket.number()) } }
 
     pub fn shape(self) -> DomainShape {
         match self {
@@ -96,7 +92,7 @@ impl DomainAdvance {
 
     fn union(self, other: Self) -> Self {
         match (self, other) {
-            (Self::Partitioned { buckets: left }, Self::Partitioned { buckets: right }) => Self::Partitioned { buckets: left | right },
+            (Self::Partitioned { buckets: left }, Self::Partitioned { buckets: right }) => Self::Partitioned { buckets: joined(left, right) },
             // Shapes never differ for one domain; a whole advance covers every bucket.
             _ => if self.shape() == DomainShape::Whole { self } else { Self::EVERY_BUCKET },
         }
@@ -106,26 +102,12 @@ impl DomainAdvance {
     fn without(self, other: Self) -> Option<Self> {
         match (self, other) {
             (Self::Partitioned { buckets: left }, Self::Partitioned { buckets: right }) => {
-                let fresh = left & !right;
+                let fresh = beyond(left, right);
                 (fresh != 0).then_some(Self::Partitioned { buckets: fresh })
             }
             (_, Self::Whole) => None,
             (Self::Whole, Self::Partitioned { .. }) => Some(self),
         }
-    }
-}
-
-impl DomainDecl {
-    /// How one committed write of the row keyed `key` advances this domain: the whole of a whole domain, and of a
-    /// partitioned one the bucket of the key and of each partition column's value. `bucket_of` answers the bucket of a
-    /// column's value in the image a put writes, and `None` for a write that leaves no image.
-    pub fn row_advance(&self, key: &[u8], bucket_of: impl Fn(&str) -> Option<DomainBucket>) -> DomainAdvance {
-        if self.shape() == DomainShape::Whole {
-            return DomainAdvance::Whole;
-        }
-        let buckets = self.partition_columns().iter().filter_map(|column| bucket_of(column))
-            .fold(1 << DomainBucket::of_row(key).index(), |buckets: u64, bucket| buckets | 1 << bucket.index());
-        DomainAdvance::Partitioned { buckets }
     }
 }
 
@@ -157,8 +139,8 @@ impl StructuralEpochs {
 
     /// Advances every epoch `mask` names by one. A domain these epochs do not hold yet starts at zero.
     pub fn advance(&mut self, mask: &StructuralMask) {
-        self.catalog = self.catalog.saturating_add(u64::from(mask.catalog));
-        self.erasure = self.erasure.saturating_add(u64::from(mask.erasure));
+        self.catalog = next_epoch(self.catalog, mask.catalog);
+        self.erasure = next_epoch(self.erasure, mask.erasure);
         for (name, advance) in &mask.domains {
             self.domains.entry(name.clone()).or_insert_with(|| DomainEpoch::zero(advance.shape())).advance(*advance);
         }
@@ -269,6 +251,26 @@ impl StructuralMask {
             catalog: true,
             erasure: true,
             domains: epochs.domains.iter().map(|(name, epoch)| (name.clone(), DomainAdvance::all(epoch.shape()))).collect(),
+        }
+    }
+
+    /// Adds what one entry of a committed record advances. `gates` says that the rows of its table decide what an erase
+    /// reaches, and `domain` is what the table declares.
+    pub fn record(&mut self, entry: Entry, gates: bool, domain: Option<&DomainDecl>) { self.record_row(entry, gates, domain, &[], |_| None); }
+
+    /// [`StructuralMask::record`] for an entry that names the row keyed `key`. `bucket_of` answers the bucket of a partition
+    /// column's value in the image that a put leaves, and `None` where the entry leaves none.
+    pub fn record_row(
+        &mut self, entry: Entry, gates: bool, domain: Option<&DomainDecl>, key: &[u8], bucket_of: impl Fn(&str) -> Option<DomainBucket>,
+    ) {
+        self.catalog |= moves_catalog(entry);
+        self.erasure |= moves_erasure(entry, gates);
+        let Some(domain) = domain else { return };
+        let values = domain.partition_columns().iter().map(|column| bucket_of(column).map(DomainBucket::number)).collect::<Vec<_>>();
+        let partitioned = domain.shape() == DomainShape::Partitioned;
+        let key = if partitioned { DomainBucket::of_row(key).number() } else { 0 };
+        if let Some(advance) = domain_advance(entry, partitioned, key, &values) {
+            self.add(&domain.name, advance);
         }
     }
 

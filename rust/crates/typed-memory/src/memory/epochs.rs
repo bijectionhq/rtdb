@@ -1,14 +1,14 @@
 //! The structural epochs of the embedded engine (spec/writer.allium `StructuralEpochs`).
 //!
 //! Each retained state carries the epochs in force at its cut, so a read at any retained cut checks an expectation
-//! against that cut's own epochs. The values, their check and how a row write advances a domain are the persisted fold's
-//! (`rtdb_value::epochs`); this module derives a batch's advance from the writes the judge prepared.
+//! against that cut's own epochs. The values, their check and what an entry advances are the persisted fold's
+//! (`rtdb_value::epochs`); this module says which entries the writes of a batch and the purge of a family's erase are.
 
 use super::*;
 use rtdb_typed::erase::binding;
 use rtdb_value::{
     domain::{DomainBucket, DomainDecl},
-    epochs::{DomainAdvance, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralEpochs, StructuralMask},
+    epochs::{Entry, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralEpochs, StructuralMask},
 };
 
 impl State {
@@ -19,48 +19,64 @@ impl State {
     /// puts, deletes or erases. Refuses the table whose definition declares a domain in another shape than the database
     /// holds it, or one domain more than it admits.
     pub(super) fn structural_change(&self, writes: &[Write], erases: bool) -> Result<StructuralMask, TableName> {
-        let mut mask = if erases { StructuralMask::ERASURE_ONLY } else { StructuralMask::default() };
+        let mut mask = StructuralMask::default();
+        if erases { mask.record(Entry::Closes, false, None); }
         let mut declared = BTreeMap::<&TableName, Option<&DomainDecl>>::new();
         for write in writes {
             let held = |table: &TableName| declared.get(table).copied()
                 .unwrap_or_else(|| self.tables.get(table).and_then(|table| table.def.def.domain.as_ref()));
             match write {
                 Write::Define { def, .. } => {
-                    mask = mask.union(&StructuralMask::CATALOG_ONLY);
-                    if let Some(domain) = &def.domain {
-                        if self.epochs.admit_domain(declared.values().filter_map(|domain| *domain), domain).is_err() {
-                            return Err(def.table.clone());
-                        }
-                        mask.add(&domain.name, DomainAdvance::all(domain.shape()));
+                    if let Some(domain) = &def.domain
+                        && self.epochs.admit_domain(declared.values().filter_map(|domain| *domain), domain).is_err()
+                    {
+                        return Err(def.table.clone());
                     }
+                    mask.record(Entry::Defines, false, def.domain.as_ref());
                     declared.insert(&def.table, def.domain.as_ref());
                 }
-                Write::Drop(table) => {
-                    mask = mask.union(&StructuralMask::CATALOG_ONLY);
-                    if let Some(domain) = held(table) {
-                        mask.add(&domain.name, DomainAdvance::all(domain.shape()));
-                    }
+                Write::Drop(table) => mask.record(Entry::Defines, false, held(table)),
+                Write::Put { table, row } => {
+                    let gates = table.is_legal_hold() || (binding::is_system_table(table) && !binding::is_live_system_row(table, row));
+                    // A row whose lifetime ends by the start of its valid time shows at no time, so it arrives at no value.
+                    let shows = row.expires.is_none_or(|end| end > row.valid.from);
+                    mask.record_row(Entry::Row, gates, held(table), &row.key(), |column| row.partition_value(column)
+                        .filter(|_| shows).and_then(|value| DomainBucket::of_partition(column, value)));
                 }
-                Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } => {
-                    let (table, key) = write.row_key().expect("a row write names its row");
-                    let advances_erasure = table.is_legal_hold()
-                        || (binding::is_system_table(table)
-                            && !matches!(write, Write::Put { table, row } if binding::is_live_system_row(table, row)));
-                    if advances_erasure {
-                        mask = mask.union(&StructuralMask::ERASURE_ONLY);
-                    }
-                    let Some(domain) = held(table) else { continue };
-                    mask.add(&domain.name, domain.row_advance(&key, |column| match write {
-                        Write::Put { row, .. } => row.partition_value(column).and_then(|value| DomainBucket::of_partition(column, value)),
-                        _ => None,
-                    }));
-                }
-                Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
+                Write::Delete { table, key, .. } => mask.record_row(Entry::Row, gates_erasure(table), held(table), key, |_| None),
+                Write::Erase { table, key, .. } => mask.record_row(Entry::Erases, gates_erasure(table), held(table), key, |_| None),
+                // A table of series declares no domain (`TableDef::validate`), and expired events that fold into a kept total
+                // had each ended with its own time.
+                Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) =>
+                    mask.record(Entry::Keeps, false, None),
             }
         }
         Ok(mask)
     }
+
+    /// The epochs that this member's resolution of a family erase of `units` advances: erasure, and the domain of each row
+    /// with a version that `owner` wrote under one of them. `closed` are the units whose erases it has resolved already.
+    /// A row that an ancestor wrote is masked by the ancestor's erase, as in the persisted fold, and no domain of a
+    /// descendant tells of it.
+    pub(super) fn purge_change(&self, owner: [u8; 16], units: &BTreeSet<UnitDigest>, closed: &BTreeSet<UnitDigest>) -> StructuralMask {
+        let mut mask = StructuralMask::default();
+        mask.record(Entry::Closes, false, None);
+        let ends = |event: &Event| event.owner == owner && event.erased(units) && !event.erased(closed);
+        for (name, table) in self.tables.iter() {
+            let carrying: BTreeSet<_> = units.iter().flat_map(|unit| {
+                table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
+                    .filter_map(|key| rtdb_typed::seek::unit_row(key))
+            }).collect();
+            for key in carrying.iter().filter(|key| table.rows.get(*key).is_some_and(|events| events.iter().any(ends))) {
+                mask.record_row(Entry::Erases, gates_erasure(name), table.def.def.domain.as_ref(), key, |_| None);
+            }
+        }
+        mask
+    }
 }
+
+/// Whether the rows of `table` decide what an erase reaches.
+fn gates_erasure(table: &TableName) -> bool { table.is_legal_hold() || binding::is_system_table(table) }
 
 impl MemoryDatabase {
     /// The structural epochs in force at the head.
