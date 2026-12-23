@@ -293,8 +293,14 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a birth catalog without its page is a gap, and a current root without it refuses",
-            "Err(error) if historical && birth_page_went(&error)",
-            ("Err(error) if birth_page_went(&error)", "Err(error) if historical"),
+            "Err(error) if follow.passes(&error)",
+            ("Err(error) if birth_page_went(&error)", "Err(error) if follow != Names::Current"),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "a birth catalog without its page is a gap, and a current root without it refuses",
+            "Self::Current => false,",
+            ("Self::Current => birth_page_went(error),", "Self::Current => true,"),
         )
         self.check_rejected_replacements(
             "reclaim-wiring",

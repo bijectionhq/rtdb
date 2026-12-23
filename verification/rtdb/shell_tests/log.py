@@ -597,8 +597,11 @@ class LogShellTests(ShellCase):
              "return match self.release_lost(lost).await {",
              "return match Ok(Collected::default()) {"),
             ("a fresh lost head waits on the release marker",
-             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) && !self.ship_recovery_checkpoint(log).await? {",
-             "if !self.ship_recovery_checkpoint(log).await? {"),
+             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {\n            match self.ship_recovery_checkpoint(log).await {",
+             "{\n            match self.ship_recovery_checkpoint(log).await {"),
+            ("a fresh lost head waits on the release marker",
+             "                    self.tend_ledger(log, head, &mut Collected::default()).await?;\n                    return Err(error);",
+             "                    self.tend_ledger(log, head, &mut Collected::default()).await?;"),
             ("a fresh lost head waits on the release marker",
              ")) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"

@@ -531,7 +531,9 @@ entity PublicationReceipt {
 -- Bytes that differ are never sent. They raise `rtdb_stored_object_damaged_total`, and the pass ships the other objects.
 -- The root object is sent last, and its presence is the claim that the point is complete. A point that misses an object keeps its root back and refuses rtdb.erasure/recovery-point-incomplete, which says how many objects it misses and names the first sixteen. Nothing is collected in that pass, so an earlier point keeps what it names.
 -- A damaged object does not hold the point back while the recovery history holds a copy with the recorded bytes.
--- The names of the recovery history take one object for good. Each pass compares the copy that is there with the checked bytes, and a copy that differs raises the same incident and is missing from the point. RTDB does not replace it.
+-- The names of the recovery history take one object for good. An object that is sent where a copy stands is compared with it, and a copy that differs raises the same incident and is missing from the point. RTDB does not replace it.
+-- The newest root whose object the recovery history holds whole is the last complete point. A pass neither reads nor sends what that root's own pages name. It sends the rest: what is new, and each object that an erase put in place of another.
+-- So the passes do not notice that an object, or its copy, was damaged after its point was complete. A read of the object does.
 -- An erase ledger object that comes back from its copy has to open under its seal, and the entry then has to say what the committed record of the erase says before its mark advances. A certified image is read against the digests that its certificate signs.
 -- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
 -- The node that writes a database exports that number and the witness time of the cut, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.

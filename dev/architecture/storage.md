@@ -252,6 +252,7 @@ Collection copies the catalog and its reachable immutable objects before it ship
 Each copied unit retains its original sealed bytes.
 The visitor passes each object with what its parent records of it (`rtdb_unit_store::recovery_point::Recorded`), and `UnitStore::ship_recovery_object` holds the bytes to that before it sends them.
 The root object goes last, so a recovery point whose root is there is complete.
+A pass therefore starts from the newest root that is there whole (`held_by_last_point`) and sends only what that root's own pages do not name.
 Where an object is damaged, gone or has another copy, the pass ships the rest, sends no root and refuses `rtdb.erasure/recovery-point-incomplete`, whose context names what is missing.
 A segment drop retires the segment's copy at once, and the root that covers it is shipped by a later pass. No recovery sees that gap.
 A replacement reads the certified image, which keeps its own copies under the certificate's prefix, and never the segment copies or the shipped checkpoints.

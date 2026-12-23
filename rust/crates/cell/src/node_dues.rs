@@ -303,17 +303,23 @@ impl NodePoolDueWork {
         }
         // A restore that was not finished hides the head from the reads below.
         self.acts.settle_hidden_restore(member).await?;
-        self.collect(member).await?;
+        // A recovery point that misses an object holds back the collection. The writer's own work does not wait for it.
+        let held_back = match self.collect(member).await {
+            Ok(_) => Ok(()),
+            Err(error) if error.code == rtdb_erasure::errors::RECOVERY_POINT_INCOMPLETE => Err(error),
+            Err(error) => return Err(error),
+        };
         let head = match self.log.database(member.0).head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(()),
+            Err(Refusal::NotFound) => return held_back,
             Err(error) => return Err(log_error(error)),
         };
         match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await,
-            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await,
-            _ => Ok(()),
+            (Head::Cold(..), Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
+            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
+            _ => {}
         }
+        held_back
     }
 
     /// Wakes the parked `member` for its erases and parks it again, unless `writer_helps` denies it. That is asked once no

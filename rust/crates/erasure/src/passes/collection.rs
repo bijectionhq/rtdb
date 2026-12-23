@@ -353,7 +353,7 @@ impl ByReachability {
     pub async fn admit_pending(&self, storage: &ErasureStorage, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         let cache = crate::storage::page_cache(storage.options());
         let store = storage.store().as_ref();
-        visit_catalog_objects(storage, &[db_root(db, through, digest)], false, &cache, |Reached { key, .. }| async move {
+        visit_catalog_objects(storage, &[db_root(db, through, digest)], Names::Current, &cache, |Reached { key, .. }| async move {
             store.admit_object(&key).await?;
             store.head_fresh(&key).await?;
             Ok(true)
@@ -522,7 +522,7 @@ async fn reach_catalogs_with_cache(
     cache: &Arc<PageCache>,
     names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
 ) -> Result<()> {
-    visit_catalog_objects_with_names(storage, roots, false, cache, names_cache, |object| {
+    visit_catalog_objects_with_names(storage, roots, Names::Current, cache, names_cache, |object| {
         reachable.insert(object.key);
         ready(Ok(true))
     }).await?.whole().map(drop)
@@ -534,27 +534,48 @@ fn birth_page_went(error: &Anomaly) -> bool {
     error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE
 }
 
+/// Which names a walk of a root follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Names {
+    /// All that the root keeps reachable now, with what erases put in place of its objects. A page that is gone refuses.
+    Current,
+    /// Those of a birth catalog. It outlives its own pages, which go once no root names them, so a page that is gone or lost
+    /// its key is a gap.
+    Birth,
+    /// Only what the root's own pages name, which is the same for as long as they are stored. What an erase put in place of
+    /// an object later is not among them. A page that is gone, lost its key or is damaged is a gap.
+    Own,
+}
+
+impl Names {
+    fn passes(self, error: &Anomaly) -> bool {
+        match self {
+            Self::Current => false,
+            Self::Birth => birth_page_went(error),
+            Self::Own => birth_page_went(error) || is_damaged(error),
+        }
+    }
+}
+
 /// Visits authenticated object names. A visitor that found positive reach evidence can end the walk early, and the
 /// answer is then `false`. A walk that met an object it could not follow is gapped: what it did not visit is unknown.
-/// A `historical` root is a birth catalog. It outlives its own pages, which go once no root names them, so a page that is
-/// gone or lost its key is a gap there. A current root that misses one refuses.
 async fn visit_catalog_objects<F>(
     storage: &ErasureStorage,
     roots: &[DbRoot],
-    historical: bool,
+    follow: Names,
     cache: &Arc<PageCache>,
     visit: impl FnMut(Reached) -> F + Send,
 ) -> Result<Walked<bool, Anomaly>>
 where F: Future<Output = Result<bool>> + Send,
 {
     let mut names_cache = BTreeMap::new();
-    visit_catalog_objects_with_names(storage, roots, historical, cache, &mut names_cache, visit).await
+    visit_catalog_objects_with_names(storage, roots, follow, cache, &mut names_cache, visit).await
 }
 
 async fn visit_catalog_objects_with_names<F>(
     storage: &ErasureStorage,
     roots: &[DbRoot],
-    historical: bool,
+    follow: Names,
     cache: &Arc<PageCache>,
     names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     mut visit: impl FnMut(Reached) -> F + Send,
@@ -577,7 +598,7 @@ where F: Future<Output = Result<bool>> + Send,
             while let Some(page) = pages.next().await {
                 if !visit(page?).await? { return Ok(false); }
             }
-            if !historical {
+            if follow != Names::Birth {
                 if !BoundedCatalog::visit_staging_objects(*root, storage.store().clone(), names.clone(), cache, storage.head_codec(), &mut visit).await? {
                     return Ok(false);
                 }
@@ -597,6 +618,7 @@ where F: Future<Output = Result<bool>> + Send,
                             for object in descriptor.recorded_objects() {
                                 if !visit(object?).await? { return Ok(false); }
                             }
+                            if follow == Names::Own { continue; }
                             let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
                             for object in follow_past_gap(successors, &mut gap) {
                                 if !visit(object).await? { return Ok(false); }
@@ -612,6 +634,7 @@ where F: Future<Output = Result<bool>> + Send,
                 for object in descriptor.recorded_objects() {
                     if !visit(object?).await? { return Ok(false); }
                 }
+                if follow == Names::Own { continue; }
                 let successors = super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor).await?;
                 for object in follow_past_gap(successors, &mut gap) {
                     if !visit(object).await? { return Ok(false); }
@@ -622,7 +645,7 @@ where F: Future<Output = Result<bool>> + Send,
         match walked {
             Ok(true) => {}
             Ok(false) => return Ok(Walked::new(false, gap)),
-            Err(error) if historical && birth_page_went(&error) => { gap.get_or_insert(error); }
+            Err(error) if follow.passes(&error) => { gap.get_or_insert(error); }
             Err(error) => return Err(error),
         }
     }
@@ -1091,7 +1114,8 @@ impl<'a> BranchProbes<'a> {
     async fn walk(
         &self, (owner, through, digest): CatalogRoot, historical: bool, mut visit: impl FnMut(ObjectKey) -> bool + Send,
     ) -> Result<Walked<bool>> {
-        let walked = visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], historical, &self.cache, |object| {
+        let follow = if historical { Names::Birth } else { Names::Current };
+        let walked = visit_catalog_objects(self.storage, &[db_root(owner, through, digest)], follow, &self.cache, |object| {
             ready(Ok(visit(object.key)))
         }).await?;
         if historical { return Ok(walked.without_cause()); }
@@ -1633,15 +1657,31 @@ impl Reclamation<'_> {
                 tracing::warn!(database = %log.database(), code = %error.code.name, "A damaged birth root got no copy from its parked head");
             }
         }
-        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) && !self.ship_recovery_checkpoint(log).await? {
-            // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
-            return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None });
+        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {
+            match self.ship_recovery_checkpoint(log).await {
+                Ok(true) => {}
+                // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
+                Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
+                // The objects of the last complete point stay. The ledger of the erases is no part of a point.
+                Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {
+                    self.tend_ledger(log, head, &mut Collected::default()).await?;
+                    return Err(error);
+                }
+                Err(error) => return Err(error),
+            }
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         if !lost && self.certify_history_collection(log, head, collected.pending + pending_keys).await? {
             collected.pending += 1;
         }
+        self.tend_ledger(log, head, &mut collected).await?;
+        collected.pending += pending_keys;
+        Ok(collected)
+    }
+
+    /// Looks for a lost entry of the erase ledger, and removes the held answers and the erases that are retired.
+    async fn tend_ledger(&self, log: &DatabaseLog, head: &Versioned<Head>, collected: &mut Collected) -> Result<()> {
         // A quiet database claims nothing, and no reader may open it. So each of its passes looks for a missing entry, also
         // after its end while relatives still read its ledger.
         self.storage.active_erases(log.database()).await?;
@@ -1657,8 +1697,7 @@ impl Reclamation<'_> {
             collected.deleted += retired.deleted;
             collected.pending += retired.pending;
         }
-        collected.pending += pending_keys;
-        Ok(collected)
+        Ok(())
     }
 
     /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches. `false` when the object
@@ -1667,6 +1706,7 @@ impl Reclamation<'_> {
     ///
     /// The root object goes last, and that it is there says that the point is complete. So an object that cannot be shipped
     /// whole keeps it back, and the pass refuses `rtdb.erasure/recovery-point-incomplete` after it shipped all the others.
+    /// What the last complete point holds is neither read nor sent again.
     async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<bool> {
         let store = self.storage.store();
         let db = log.database();
@@ -1691,14 +1731,15 @@ impl Reclamation<'_> {
         }
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
+        let held = self.held_by_last_point(db, &inventory, &cache).await?;
         let mut copied = BTreeSet::new();
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
-        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], false, &cache, |object| {
-            let first = copied.insert(object.key.clone());
+        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, &cache, |object| {
+            let new = held.get(&object.key) != Some(&object.recorded) && copied.insert(object.key.clone());
             let misses = &misses;
             async move {
-                if first && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
+                if new && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
                 Ok(true)
             }
         }).await;
@@ -1713,13 +1754,43 @@ impl Reclamation<'_> {
         if records.read_root_register(db).await?.as_ref() == Some(&register) {
             // The name of the object covers the bytes that were read and checked above.
             let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
-            if let Shipment::Missing(error) = store.ship_recovery_object(&object).await? {
+            if held.get(key) != Some(&object.recorded) && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? {
                 let mut missing = MissingObjects::default();
                 missing.add(&error);
                 missing.none(db, checkpoint.through)?;
             }
         }
         Ok(true)
+    }
+
+    /// The object of the newest root whose recovery point is complete, and what that root's own pages name, each with what is
+    /// recorded of it. The root object goes to the recovery history last, so where its copy is whole the others are held too.
+    /// What an erase put in place of an object since then is not in the answer, and an object that is missing from the answer
+    /// is only sent again.
+    async fn held_by_last_point(&self, db: Uuid, inventory: &RootInventory, cache: &Arc<PageCache>) -> Result<BTreeMap<ObjectKey, Recorded>> {
+        let store = self.storage.store();
+        let mut roots: Vec<_> = inventory.objects.iter().filter_map(|(key, root)| match root {
+            durable_roots::ColdRoot::Root(root) => Some((key, history_floor::root_identity(root))),
+            _ => None,
+        }).collect();
+        roots.sort_unstable_by_key(|(_, (through, _))| std::cmp::Reverse(*through));
+        let mut held = BTreeMap::new();
+        for (key, (through, digest)) in roots {
+            let bytes = match store.read_object(key, ObjectRead::Fresh).await {
+                Err(StorageError::MissingObject(_)) => continue,
+                bytes => bytes?,
+            };
+            let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
+            if !store.recovery_copy_is_whole(&object).await? { continue; }
+            held.insert(object.key, object.recorded);
+            // A gap leaves names out, and those objects are sent again.
+            let _ = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Own, cache, |object| {
+                held.insert(object.key, object.recorded);
+                ready(Ok(true))
+            }).await?;
+            break;
+        }
+        Ok(held)
     }
 
     pub(crate) async fn collect_after_head(

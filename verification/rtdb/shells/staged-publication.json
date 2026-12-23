@@ -152,7 +152,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "current roots protect staging while historical birth roots exclude it": "if !historical \\{\\s*if !BoundedCatalog::visit_staging_objects\\([^\\n]*\\)\\.await\\?\\s*\\{"
+        "current roots protect staging while historical birth roots exclude it": "if follow != Names::Birth \\{\\s*if !BoundedCatalog::visit_staging_objects\\([^\\n]*\\)\\.await\\?\\s*\\{"
       }
     },
     {

@@ -365,10 +365,20 @@ impl UnitStore {
         }
     }
 
+    /// Whether the recovery history holds the recorded bytes of `reached`. A copy that differs raises its incident.
+    pub async fn recovery_copy_is_whole(&self, Reached { key, recorded }: &Reached) -> Result<bool> {
+        let Some(history) = &self.recovery_history else { return Ok(false) };
+        self.copy_is_recorded(history.as_ref(), key, recorded).await
+    }
+
     /// Whether the recovery history holds the bytes of `key` that its name records, from an earlier shipment.
     async fn copy_is_recorded(&self, history: &dyn RecoveryCopies, key: &ObjectKey, recorded: &Recorded) -> Result<bool> {
         if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
-        let Some(copy) = history.read(key).await? else { return Ok(false) };
+        let copy = match history.read(key).await {
+            Ok(Some(copy)) => copy,
+            Ok(None) | Err(Error::ErasedUnderView) => return Ok(false),
+            Err(error) => return Err(error),
+        };
         match self.hold_to_record(key, recorded, &copy).await {
             Ok(()) => Ok(true),
             Err(error) if unlike_record(&error) => {

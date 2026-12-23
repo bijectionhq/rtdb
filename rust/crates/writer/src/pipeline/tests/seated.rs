@@ -3536,12 +3536,17 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
     writer.seat_lifecycle().seal_parked(parked).await.unwrap()
 }
 
-/// A recovery bucket in memory that keeps what was shipped, by name.
+/// A recovery bucket in memory that keeps what was shipped, by name, and the name of each object that was sent.
 #[derive(Clone, Default)]
-struct Shipped(Arc<std::sync::Mutex<std::collections::BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>);
+struct Shipped(
+    Arc<std::sync::Mutex<std::collections::BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>,
+    Arc<std::sync::Mutex<Vec<rtdb_blob::key::ObjectKey>>>,
+);
 
 impl Shipped {
     fn take(&self) -> std::collections::BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes> { std::mem::take(&mut *self.0.lock().unwrap()) }
+
+    fn take_sent(&self) -> Vec<rtdb_blob::key::ObjectKey> { std::mem::take(&mut *self.1.lock().unwrap()) }
 }
 
 #[async_trait::async_trait]
@@ -3549,6 +3554,7 @@ impl rtdb_unit_store::unit_store::RecoveryCopies for Shipped {
     fn bucket_name(&self) -> &str { "recovery" }
 
     async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
+        self.1.lock().unwrap().push(key.clone());
         if *self.0.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
         Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
     }
@@ -3590,6 +3596,32 @@ async fn a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_name
     cell.plant(&object, whole[&object].clone()).await;
     pass.collect_db(&handle).await.unwrap();
     assert_eq!(shipped.take(), whole);
+}
+
+#[tokio::test]
+async fn a_pass_sends_only_what_the_last_complete_recovery_point_does_not_hold() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let sealed = parked_with_two_rows(&cell, &handle, cold).await;
+    let shipped = Shipped::default();
+    let passes = cell.passes.clone().shipping_to(shipped.clone());
+    let pass = Reclamation::over(&passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    pass.collect_db(&handle).await.unwrap();
+    let first = shipped.take_sent();
+    assert!(first.iter().any(|key| key.as_str().starts_with("~objects/")));
+    pass.collect_db(&handle).await.unwrap();
+    assert_eq!(shipped.take_sent(), [], "nothing changed");
+
+    let mut writer = wake(&cell, &handle, sealed).await;
+    writer.apply_transaction(&put(3, 3, "a new file")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    pass.collect_db(&handle).await.unwrap();
+    let second = shipped.take_sent();
+    assert!(second.iter().any(|key| rtdb_fold_persisted::durable_roots::root_key_identity(DATABASE, key).is_some()));
+    assert!(second.iter().all(|key| !first.contains(key)), "{second:?}");
 }
 
 /// Forks `CHILD` from `DATABASE`'s sealed head while a collection pass of `DATABASE` runs, collects everything once
