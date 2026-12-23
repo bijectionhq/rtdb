@@ -5,6 +5,7 @@ mod adapter_read;
 #[cfg(any(test, feature = "test-support"))]
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
+mod clear_history;
 mod definitions;
 mod line_point;
 mod page_start;

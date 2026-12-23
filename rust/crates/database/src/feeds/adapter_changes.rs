@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
+use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -1366,28 +1366,21 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 /// the adjacent older edit settles the entire interval, or this is the first edit.
 /// Reject unknown ordering, another edit in the commit and any loss before selection.
 fn clear_history(events: &[StoredEvent], index: usize, local: Basis, readable: usize) -> bool {
-    let at = local.position();
     let Some(event) = events.get(index) else { return false; };
-    let newer = index.checked_sub(1).and_then(|newer| events.get(newer));
-    if event.valid_time != Interval::ALL || recorded_position(event) != Some(at)
-        || newer.is_some_and(|newer| recorded_position(newer).is_none_or(|newer| newer <= at))
-    {
-        return false;
-    }
-    match &event.operation {
-        StoredOperation::Put(cells) if super::adapter_read::written(cells) == Some(local) => {}
-        StoredOperation::Delete(units) if units.encoded().is_none() => {}
-        _ => return false,
-    }
-    let Some(prior) = events.get(index + 1) else { return readable == 0; };
-    if prior.valid_time != Interval::ALL || recorded_position(prior).is_none_or(|older| older >= at) {
-        return false;
-    }
-    match &prior.operation {
-        StoredOperation::Put(cells) => readable == 1 && super::adapter_read::written(cells).is_some(),
-        StoredOperation::Delete(units) => readable == 0 && units.encoded().is_none(),
-        StoredOperation::Erase | StoredOperation::Redacted => false,
-    }
+    let newer = index.checked_sub(1).and_then(|newer| events.get(newer)).map(recorded_position);
+    let change = history_entry(event, |written| written == Some(local));
+    let prior = events.get(index + 1).map(|prior| history_entry(prior, |written| written.is_some()));
+    is_clear(local.position(), newer, change, prior, readable)
+}
+
+/// `names` says whether the write that an image names is one that the entry can come from.
+fn history_entry(event: &StoredEvent, names: impl Fn(Option<Basis>) -> bool) -> Entry {
+    let leaves = match &event.operation {
+        StoredOperation::Put(cells) if names(super::adapter_read::written(cells)) => Leaves::Image,
+        StoredOperation::Delete(units) if units.encoded().is_none() => Leaves::Nothing,
+        StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => Leaves::Unknown,
+    };
+    Entry { at: recorded_position(event), whole: event.valid_time == Interval::ALL, leaves }
 }
 
 /// The origin of a put that an erase at `at` repeats. A reader of some rows alone is not told that nothing changed.

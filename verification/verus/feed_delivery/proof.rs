@@ -37,6 +37,8 @@ pub mod changes {
 mod page_start;
 #[path = "../../../rust/crates/database/src/feeds/line_point.rs"]
 mod line_point;
+#[path = "../../../rust/crates/database/src/feeds/clear_history.rs"]
+mod clear_history;
 #[path = "../../../rust/crates/database/src/feeds/row_commit.rs"]
 mod row_commit;
 

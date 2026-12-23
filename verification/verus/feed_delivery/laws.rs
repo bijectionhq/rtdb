@@ -1,6 +1,7 @@
 // What the pages of one feed give together. `rtdb_typed::changes::owed` decides both ends of a page: the page builder
 // (`adapter-server/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
+use crate::clear_history::{Entry, Leaves, is_clear};
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
@@ -595,6 +596,21 @@ fn no_later_image_counts_as_earlier(event: LinePoint, Ghost(at): Ghost<u64>, cut
 {
     let earlier = event.is_before(cut);
     assert(!earlier);
+}
+
+/// A change that is told as a transition replaced nothing that the reader does not read.
+fn a_transition_hides_no_image(at: u64, newer: Option<Option<u64>>, change: Entry, prior: Entry, readable: usize) {
+    let clear = is_clear(at, newer, change, Some(prior), readable);
+    assert(clear ==> !(prior.leaves is Unknown) && (prior.leaves is Image <==> readable == 1));
+}
+
+/// Of two entries that stand next to each other in one commit, neither is told as a transition.
+fn a_commit_with_two_entries_tells_no_transition(at: u64, first: Entry, second: Entry, readable: usize)
+    requires first.at == Some(at), second.at == Some(at),
+{
+    let newest = is_clear(at, None, second, Some(first), readable);
+    let oldest = is_clear(at, Some(second.at), first, None, readable);
+    assert(!newest && !oldest);
 }
 
 } // verus!

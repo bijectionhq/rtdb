@@ -11,7 +11,7 @@ use super::adapter_changes::{generation_at, of_generation};
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::history::require_database;
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
@@ -372,7 +372,7 @@ impl ChangeSource<'_> {
         let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool, EraseLine)>>::new();
         for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
             for (iid, at, line) in RangeErasures::new(self.head, order, table).boundaries(Iid::MIN..=Iid::MAX) {
-                if at > after && at <= upper { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
+                if within(at, after, upper, false) { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
             }
         }
         for (at, erased) in erases {

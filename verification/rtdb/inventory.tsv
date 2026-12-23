@@ -3403,6 +3403,7 @@ verification/verus/request_limit/proof.rs	request_limit	verus	keep	r-w11-adapter
 rust/crates/typed/src/changes/coverage.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): a change page says that it is whole only where it gives all that was asked	design	active
 rust/crates/typed/src/changes/scoped_number.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.EraseNotice.one_position_one_snapshot: the number of a scope's cut names one snapshot, also across a restore	design	active
 rust/crates/typed/src/changes/told.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.FeedTold.told: what a selection is told of a change, so that a follower holds what the selection shows	design	active
+rust/crates/database/src/feeds/clear_history.rs	feed_delivery	verus	keep	r-w11-adapter	Whether the history of a row shows a change with all that it replaced [rtdb-database]	design	active
 rust/crates/database/src/feeds/row_commit.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.FeedReplaced.origin and System.Compose.FeedCopy.Awaits: what the erases of a row leave a commit to say	design	active
 rust/crates/database/src/feeds/line_point.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.System.Compose.FeedCopy: which stored event lies at or before the cut of an erase	design	active
 rust/crates/typed/src/changes/replaced.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.FeedReplaced.says: what a put says of the images that it replaces	design	active
