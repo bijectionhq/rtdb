@@ -6,9 +6,9 @@
 //! `drops_order` and `drops_limit` say which operators go.
 //! `bounds_fuse` says when a row bound over another bound is one bound.
 //!
-//! Lean `RTDB.Query.Semantics` states these (`Needed`, `Needed.dropsOrder`, `Needed.dropsLimit`, `boundsFuse`) and
-//! proves that each reader gets what it needs (`distinct_is_dropped`, `a_sort_is_dropped`, `a_dropped_limit_is_enough`,
-//! `Enough.select`) and that the one bound keeps the same rows (`fused_bounds`). Verus area `row_need` checks the code,
+//! Lean `RTDB.Query.OuterJoin` states the first three (`Needed`, `Needed.dropsOrder`, `Needed.dropsLimit`) and
+//! `RTDB.Query.Semantics` the last (`boundsFuse`). `Semantics` proves that each reader gets what it needs
+//! (`distinct_is_dropped`, `a_sort_is_dropped`, `a_dropped_limit_is_enough`, `Enough.select`) and that the one bound keeps the same rows (`fused_bounds`). Verus area `row_need` checks the code,
 //! and link area `row_need` proves its contracts equal to the Lean definitions.
 
 #![allow(unexpected_cfgs)]
@@ -35,7 +35,7 @@ pub enum Needed {
         Needed::Rows => Needed::Rows,
     }),
 ))]
-// lean-link: row_need = RTDB.Query.Semantics.Needed.beneathSelection
+// lean-link: row_need = RTDB.Query.OuterJoin.Needed.beneathSelection
 pub fn beneath_selection(needed: Needed) -> Needed {
     match needed {
         Needed::Existence | Needed::RowSet => Needed::RowSet,
@@ -47,7 +47,7 @@ pub fn beneath_selection(needed: Needed) -> Needed {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !(needed is Rows),
 ))]
-// lean-link: row_need = RTDB.Query.Semantics.Needed.dropsOrder
+// lean-link: row_need = RTDB.Query.OuterJoin.Needed.dropsOrder
 pub fn drops_order(needed: Needed) -> bool {
     match needed {
         Needed::Existence | Needed::RowSet => true,
@@ -59,7 +59,7 @@ pub fn drops_order(needed: Needed) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (needed is Existence && !skips && takes),
 ))]
-// lean-link: row_need = RTDB.Query.Semantics.Needed.dropsLimit
+// lean-link: row_need = RTDB.Query.OuterJoin.Needed.dropsLimit
 pub fn drops_limit(needed: Needed, skips: bool, takes: bool) -> bool {
     match needed {
         Needed::Existence => !skips && takes,

@@ -419,6 +419,65 @@ def JoinKind.filterPasses : JoinKind → Bool → Bool
   | .single, isLeft => isLeft
   | _, _ => true
 
+/-! ## An apply and the reader of its subquery
+
+An apply evaluates its dependent relation for each input row. `Semantics.applyAnswer` is its answer, and
+`Semantics.Enough` is what each reader of a subquery can tell apart. -/
+
+/-- Rust `rtdb-plan` `ApplyKind`. -/
+inductive ApplyKind where
+  | inner
+  | left
+  | single
+  | semi
+  | anti
+  | mark
+  | scalar
+  | present
+  | pull
+  | pullMany
+  | leftUnnest
+
+/-- Whether the kind refuses a second dependent row. -/
+def ApplyKind.refuses : ApplyKind → Bool
+  | .single => true
+  | .scalar => true
+  | .pull => true
+  | _ => false
+
+/-- Whether a selection on the input's columns (`true`) or on the dependent's moves beneath the apply.
+Rust `apply_push::selection_moves`. -/
+def ApplyKind.selectionMoves : ApplyKind → Bool → Bool
+  | .inner, _ => true
+  | .left, outer => outer
+  | .semi, outer => outer
+  | .anti, outer => outer
+  | .present, outer => outer
+  | .mark, outer => outer
+  | _, _ => false
+
+/-- Rust `row_need::Needed`. -/
+inductive Needed where
+  | existence
+  | rowSet
+  | rows
+
+/-- What the reader of a selection needs of the selection's input. -/
+def Needed.beneathSelection : Needed → Needed
+  | .existence => .rowSet
+  | need => need
+
+/-- Whether a `DISTINCT` or a sort goes. Rust `row_need::drops_order`. -/
+def Needed.dropsOrder : Needed → Bool
+  | .rows => false
+  | _ => true
+
+/-- Whether a limit goes, where `skips` says that it has an offset and `takes` that its count is not zero.
+Rust `row_need::drops_limit`. -/
+def Needed.dropsLimit : Needed → Bool → Bool → Bool
+  | .existence, skips, takes => !skips && takes
+  | _, _, _ => false
+
 /-! ## The four modes of a typed join
 
 A typed equality join asks two questions of its mode: whether a match gives a pair that names its right row

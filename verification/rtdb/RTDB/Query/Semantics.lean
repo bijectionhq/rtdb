@@ -36,7 +36,7 @@ namespace RTDB.Query.Semantics
 
 open RTDB.Query.Relational
 open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto
-  conditionPushesInto JoinKind)
+  conditionPushesInto JoinKind ApplyKind Needed)
 
 /-! ## Equality of answers -/
 
@@ -1870,33 +1870,11 @@ section Needed
 
 variable {α β : Type}
 
-/-- Rust `row_need::Needed`. -/
-inductive Needed where
-  | existence
-  | rowSet
-  | rows
-
 /-- Two lists that a reader with this need cannot tell apart. -/
 def Enough : Needed → List α → List α → Prop
   | .existence, a, b => a = [] ↔ b = []
   | .rowSet, a, b => Same .members a b
   | .rows, a, b => a = b
-
-/-- What the reader of a selection needs of the selection's input. -/
-def Needed.beneathSelection : Needed → Needed
-  | .existence => .rowSet
-  | need => need
-
-/-- Whether a `DISTINCT` or a sort goes. Rust `row_need::drops_order`. -/
-def Needed.dropsOrder : Needed → Bool
-  | .rows => false
-  | _ => true
-
-/-- Whether a limit goes, where `skips` says that it has an offset and `takes` that its count is not zero.
-Rust `row_need::drops_limit`. -/
-def Needed.dropsLimit : Needed → Bool → Bool → Bool
-  | .existence, skips, takes => !skips && takes
-  | _, _, _ => false
 
 theorem Enough.of_members {a b : List α} (h : Same .members a b) : ∀ need : Needed, need ≠ .rows → Enough need a b
   | .existence, _ => by
@@ -2062,29 +2040,8 @@ theorem applied_where (source : κ → List β) (p : κ → Truth) (l : List κ)
 `applyAnswer` is the answer of an apply of any kind, with the cells it does not emit absent. It is `none` where a kind
 that takes one dependent row at most refuses a second one. -/
 
-/-- Rust `rtdb-plan` `ApplyKind`. -/
-inductive ApplyKind where
-  | inner
-  | left
-  | single
-  | semi
-  | anti
-  | mark
-  | scalar
-  | present
-  | pull
-  | pullMany
-  | leftUnnest
-
-/-- Whether the kind refuses a second dependent row. -/
-def ApplyKind.refuses : ApplyKind → Bool
-  | .single => true
-  | .scalar => true
-  | .pull => true
-  | _ => false
-
 /-- What an input row's dependent rows give: a dependent row or none, and a truth. `truth` is the row's mark. -/
-def ApplyKind.cells (kind : ApplyKind) (rows : List β) (truth : Truth) : List (Option β × Truth) :=
+def applyCells (kind : ApplyKind) (rows : List β) (truth : Truth) : List (Option β × Truth) :=
   match kind with
   | .inner => rows.map fun b => (some b, none)
   | .semi => if rows.isEmpty then [] else [(none, none)]
@@ -2096,18 +2053,7 @@ def ApplyKind.cells (kind : ApplyKind) (rows : List β) (truth : Truth) : List (
 def applyAnswer (kind : ApplyKind) (source : κ → List β) (truth : κ → Truth) (l : List κ) :
     Option (List (κ × Option β × Truth)) :=
   if (kind.refuses && l.any fun a => decide (1 < (source a).length)) = true then none
-  else some (applied (fun a => kind.cells (source a) (truth a)) l)
-
-/-- Whether a selection on the input's columns (`true`) or on the dependent's moves beneath the apply.
-Rust `apply_push::selection_moves`. -/
-def ApplyKind.selectionMoves : ApplyKind → Bool → Bool
-  | .inner, _ => true
-  | .left, outer => outer
-  | .semi, outer => outer
-  | .anti, outer => outer
-  | .present, outer => outer
-  | .mark, outer => outer
-  | _, _ => false
+  else some (applied (fun a => applyCells kind (source a) (truth a)) l)
 
 theorem selection_on_apply_input (kind : ApplyKind) (moves : kind.selectionMoves true = true) (source : κ → List β)
     (truth : κ → Truth) (p : κ → Truth) (l : List κ) :
@@ -2129,8 +2075,8 @@ theorem selection_on_apply_dependent (kind : ApplyKind) (moves : kind.selectionM
   have inner : kind = .inner := by
     cases kind <;> first | rfl | simp [ApplyKind.selectionMoves] at moves
   subst inner
-  have each : ∀ l : List κ, select (onDependent p) (applied (fun a => ApplyKind.inner.cells (source a) (truth a)) l) =
-      applied (fun a => ApplyKind.inner.cells (select p (source a)) (truth a)) l := by
+  have each : ∀ l : List κ, select (onDependent p) (applied (fun a => applyCells .inner (source a) (truth a)) l) =
+      applied (fun a => applyCells .inner (select p (source a)) (truth a)) l := by
     intro l
     induction l with
     | nil => rfl

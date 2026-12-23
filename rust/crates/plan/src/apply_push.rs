@@ -6,9 +6,9 @@
 //! A selection on the dependent's columns moves beneath an inner apply only: any other apply answers an input row that
 //! has no dependent row, and the selection would make such rows.
 //!
-//! Lean `RTDB.Query.Semantics` states the decision (`ApplyKind.selectionMoves`) and proves for the answer of each kind
-//! that a move it allows keeps the answer (`selection_on_apply_input`, `selection_on_apply_dependent`). Verus area
-//! `apply_push` checks the code, and link area `apply_push` proves its contract equal to the Lean definition.
+//! Lean `RTDB.Query.OuterJoin` states the decision (`ApplyKind.selectionMoves`), and `RTDB.Query.Semantics` proves
+//! for the answer of each kind that a move it allows keeps the answer (`selection_on_apply_input`,
+//! `selection_on_apply_dependent`). Verus area `apply_push` checks the code, and link area `apply_push` proves its contract equal to the Lean definition.
 
 #![allow(unexpected_cfgs)]
 
@@ -40,7 +40,7 @@ pub enum ApplyKind {
     ensures out == (kind is Inner
         || (outer && (kind is Left || kind is Semi || kind is Anti || kind is Exists || kind is Mark))),
 ))]
-// lean-link: apply_push = RTDB.Query.Semantics.ApplyKind.selectionMoves
+// lean-link: apply_push = RTDB.Query.OuterJoin.ApplyKind.selectionMoves
 pub fn selection_moves(kind: ApplyKind, outer: bool) -> bool {
     match kind {
         ApplyKind::Inner => true,
