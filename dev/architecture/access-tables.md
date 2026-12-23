@@ -26,6 +26,16 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `RegisterReceiptPolicy` | The clock bounds of a node | Certificate alone, because a node sends it before it publishes its entry | Small, open. The bounds join and never shrink, up to `MAX_CLOCK_BOUND_US`, so one node can delay collection in its pool for good |
 | `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. It raises receipt floors alone, by up to that lag too early. See "Keeper time" |
 
+#### Two gaps that stay open
+
+| Gap | Who could do harm | What the harm is | What limits it | What it would cost to close |
+|---|---|---|---|---|
+| A process that was shown a chain can use it again until its leaf ends, at most 300 s | A compromised data node, for the chains of the clients that call it and with a live entry. The ingress of the cell, for the chains of all its clients. A former client of a node cannot, because the chain names the client's key | It orders what the chain allows, in the name of the client: a Create or an Attach under another id, and through the relay of its pool or through the ingress also reads, writes and a Drop | The rights, the cell, the pools and the databases of the chain. A leaf over one database and one act leaves nearly nothing. The client signs the leaf itself and can let it end sooner | The client signs each call, over the method, the digest of the request, the digest of the chain, a time and a nonce ([proposal](client-channel-binding-proposal.md)). That is one signature and one check for each call, a digest of each first message, a client key that can sign outside TLS, and two releases, because every client has to send it before RTDB can demand it. For orders alone, the statement of [signed consent](placement-consent-proposal.md) is enough and costs one signature for each order. Shorter leaves cost only more signatures of the client, and no change here |
+| A node can bind a retry key to a database before the caller uses the key | A compromised data node with a live entry that knows the account and guesses or sees the key. For a caller with a chain it also needs that chain, within its 300 s | The caller's write under that key to another database is answered as unknown, or finds the receipt of the wrong database, until the key expires. Nothing is written or read in its name | The database has to be in the node's own pool and has to admit the account. A key that is random and sent only once is not known in advance, so the node needs a call that came to it | The key carries a proof of the caller: its signature over the key and the database. An account with a password or a token has no key to sign with, so it would first need one, as a chain has. Or Control asks the account's own provider for each first use of a key, which is one more round for each new key. For chains, the signed call of the row above closes it too |
+
+The first gap is worth closing when an ingress carries clients that do not trust it.
+The second one delays a write and never forges one, so it alone is no reason for a change of the wire.
+
 ### From Control to a data node
 
 | Call | What the sender names | What proves it | Finding |
