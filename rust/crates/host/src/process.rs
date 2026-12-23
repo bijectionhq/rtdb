@@ -759,6 +759,13 @@ struct CellTrustRoots {
 }
 
 #[cfg(not(feature = "servers"))]
+impl std::fmt::Debug for CellTrustRoots {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CellTrustRoots").field("cell", &self.cell).finish_non_exhaustive()
+    }
+}
+
+#[cfg(not(feature = "servers"))]
 #[async_trait::async_trait]
 impl rtdb_auth::TrustRootLookup for CellTrustRoots {
     async fn roots_for(
