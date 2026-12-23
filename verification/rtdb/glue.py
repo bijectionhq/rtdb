@@ -6,8 +6,9 @@
      construction, assignment, calls, `?`, `.await`, listed macros, and a closure where
      `Judge` says that it may stand; every branch, loop, operator, cast, index and range is
      outside that grammar),
-  2. it answers with something it was given or called for, not a constant, and does not
-     discard a `Result`, and
+  2. it makes its answer from what it was given, or, given nothing, hands on a call or an
+     empty value: it picks no constant, also not as the argument of its answer's call. It
+     does not discard a `Result`, and
   3. every function it calls, found through modules, imports and types, is verified,
      linked or itself glue, or is a listed decision-free library operation.
 
@@ -81,6 +82,22 @@ UNIT = ("tuple", ())
 # These pass a value on. On a constant their answer is one as well, which `closed` does not see.
 STEPS = {"map", "and_then", "map_err", "ok_or", "ok_or_else", "transpose", "collect", "to_string", "copied", "cloned"}
 BORROWS = ("value", "ref", "mut")  # the order in which Rust tries a method's receiver
+def parts(e) -> tuple:
+    """What an expression, a statement or a list of them holds: expressions, and no name of a
+    field, a segment or a pattern, which may be spelled like a kind of expression."""
+    if not isinstance(e, tuple) or not e:
+        return ()
+    if e[0] == "path" or e[0] == "lit" or e[0] == "use":
+        return ()
+    if e[0] == "struct":
+        return tuple(v for _, v in e[2]) + (e[3],)
+    if e[0] == "method":
+        return e[1], e[3]
+    if e[0] in ("let", "closure"):
+        return (e[3],)
+    return e[1:] if isinstance(e[0], str) else e
+
+
 ITER = ("std", "iter", "Iter")  # any iterator of the library that gives each element it was made from
 
 
@@ -638,6 +655,7 @@ class Judge:
         self.scope = index.scope(fn)
         self.calls: list[Fn] = []
         self.fixed: set[str] = set()  # locals bound to a value fixed in code
+        self.unmade: set[str] = set()  # locals that only the code makes, also through calls
         self.locals: dict[str, object] = {}
         for pattern, ast in fn.params:
             if pattern == "self":
@@ -658,6 +676,8 @@ class Judge:
         if block[2] is None or block[2][0] != "async":  # on_async judges its own answer
             self.answer(block)
         self.block(block, self.outcome if self.fn.is_async else self.ret)
+        if block[2] is None or block[2][0] != "async":
+            self.given(block, bool(self.fn.params))
         return self.calls
 
     def answer(self, block, around=frozenset()):
@@ -678,6 +698,70 @@ class Judge:
                 return
             raise Decides("answers success without doing anything")
         raise Decides("answers a constant fixed in code")
+
+    def given(self, block, input: bool):
+        """Refuse an answer that only the code makes, also through calls. With an `input` the
+        answer must be made from it, since what ignores it always answers the same. Without
+        one a function may hand on a call or build an empty value, but it picks no value."""
+        _, statements, tail = block
+        if tail is None or tail == UNIT:
+            return
+        done = self.outcome == UNIT or self.outcome is None and self.fn.ret in (None, UNIT) or \
+            short(self.outcome) in ("std:Result", "std:Option") and self.outcome[2][:1] == (UNIT,)
+        if done and not (tail[0] == "call" and tail[1][1][-1][0] == "Err"):
+            return  # what it calls is its work, and it has no other answer
+        live = self.live(statements, self.locals.keys() - self.fixed)
+        if self.reads(tail, live):
+            return
+        if input:
+            raise Decides("answers what the code fixes, whatever it is given")
+        needed, parts = self.names_in(tail), [tail]
+        for s in reversed(statements):
+            if s[0] != "use" and (needed & self.names(s[1]) if s[0] == "let" else needed & self.names_in(s[1:])):
+                parts.append(s[1:] if s[0] != "let" else s[3])
+                needed |= self.names_in(parts[-1])
+        if any(self.picks(part) for part in parts):
+            raise Decides("answers a call on values fixed in code")
+
+    def live(self, statements, live) -> set[str]:
+        """The locals made from one of `live` after `statements`. A statement that reads one
+        may also put it into any other local that it names."""
+        live = set(live)
+        for s in statements:
+            if s[0] == "let":
+                made = self.reads(s[3], live)
+                live = live | self.names_in(s[3]) | self.names(s[1]) if made else live - self.names(s[1])
+            elif s[0] != "use" and self.reads(s[1:], live):
+                live |= self.names_in(s[1:])
+        return live
+
+    @classmethod
+    def names_in(cls, e) -> set[str]:
+        """The names of one segment that an expression may read as a local."""
+        if not isinstance(e, tuple):
+            return set()
+        if e[:1] == ("path",):
+            return {e[1][0][0]} if len(e[1]) == 1 else set()
+        return set().union(*(cls.names_in(part) for part in parts(e)))
+
+    @classmethod
+    def picks(cls, e) -> bool:
+        """Whether an expression holds a value that the code picks: a literal, a constant, a
+        text or a variant. An empty value and the call of a function pick none."""
+        if not isinstance(e, tuple) or not e:
+            return False
+        if e[0] == "lit":
+            return True
+        if e[0] == "path":
+            return e[1][-1][0] not in ("None", "PhantomData") and e[1][-1][0][:1].isupper()
+        if e[0] in ("call", "struct"):
+            names = [s for s, _ in (e[1][1] if e[0] == "call" else e[1][0])]
+            if names[-1][:1].isupper() and (names[-1] == "Err" or len(names) > 1 and names[-2][:1].isupper()):
+                return True  # which variant it is
+            return any(cls.picks(part) for part in (e[2] if e[0] == "call" else parts(e)))
+        if e[0] == "macro":
+            return bool(e[3]) or cls.picks(e[2])
+        return any(cls.picks(part) for part in parts(e))
 
     def closed(self, e, fixed) -> bool:
         """Whether an expression uses nothing the function was given or called for."""
@@ -731,6 +815,7 @@ class Judge:
 
     def block(self, block, want=None):
         outer, module, fixed = dict(self.locals), self.scope.module, set(self.fixed)
+        unmade = set(self.unmade)
         _, statements, tail = block
         for s in statements:
             if s[0] == "use":
@@ -740,8 +825,12 @@ class Judge:
                 value = self.eval(s[3], ty)
                 if s[1] == ("wild",) or (s[1][0] == "bind" and s[1][1].startswith("_")):
                     self.discard(s[3], value)
+                made = self.reads(s[3], self.locals.keys() - self.unmade)
                 self.bind(s[1], ty or value)
                 constant = self.closed(s[3], self.fixed)
+                self.unmade -= self.names(s[1]) | (self.names_in(s[3]) if made else set())
+                if not made:
+                    self.unmade |= self.names(s[1])
                 self.fixed -= self.names(s[1])
                 if constant:
                     self.fixed |= self.names(s[1])
@@ -749,11 +838,15 @@ class Judge:
                 place = self.eval(s[1])
                 if self.closed(s[2], self.fixed):
                     raise Decides("sets a value fixed in code")
+                if not self.reads(s[2], self.locals.keys() - self.unmade):
+                    raise Decides("sets what only the code makes")
                 self.eval(s[2], place)
             else:
                 self.discard(s[1], self.eval(s[1]))
+                if self.reads(s[1], self.locals.keys() - self.unmade):
+                    self.unmade -= self.names_in(s[1])
         ty = self.eval(tail, want) if tail else UNIT
-        self.locals, self.scope.module, self.fixed = outer, module, fixed
+        self.locals, self.scope.module, self.fixed, self.unmade = outer, module, fixed, unmade
         return ty
 
     def enter(self, named: Module):
@@ -813,6 +906,7 @@ class Judge:
         self.outcome = want[2][0] if want and short(want) == "std:Future" and want[2] else None
         self.answer(e[1])
         ty = self.block(e[1], self.outcome)
+        self.given(e[1], bool(self.fn.params))
         self.outcome = outer
         return lib(FUTURE, ty)
 
@@ -856,7 +950,7 @@ class Judge:
             return True
         if e[:1] == ("macro",) and re.search(r"(?<!\{)(?:\{\{)*\{" + re.escape(name) + r"\b", e[3] or ""):
             return True
-        return any(cls.uses(part, name) for part in e)
+        return any(cls.uses(part, name) for part in parts(e))
 
     @classmethod
     def reads(cls, e, names) -> bool:

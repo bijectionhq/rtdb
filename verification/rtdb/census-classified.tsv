@@ -1556,7 +1556,6 @@ rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the e
 rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer decides on
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
-rust/crates/keys/src/keyrings.rs	keyring_name	shell	passes the id to KeyringName::of_id
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
 rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
 rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
@@ -1572,7 +1571,6 @@ rust/crates/keys/src/keyrings/keyring.rs	closed_through	shell	reads the closed b
 rust/crates/keys/src/keyrings/keyring.rs	confirm_swaps	shell	passes the closure to confirm_closure of the key home
 rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	rotation::is_punctured decides; open callees: is_punctured (keys/src/keyrings/keyring/rotation.rs)
 rust/crates/keys/src/keyrings/keyring.rs	object_name	shell	one lookup of a name
-rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	writes the id through hex; open callees: hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/keyring.rs	page_key	shell	derives the key of a page from the leaf of the cover; open callees: leaf (keys/src/keyrings/ggm.rs)
 rust/crates/keys/src/keyrings/keyring.rs	puncture_object	shell	passes the subtree of the object to rotation::puncture
 rust/crates/keys/src/keyrings/keyring.rs	puncture_page	shell	passes the subtree of the page to rotation::puncture
@@ -2652,3 +2650,43 @@ rust/crates/writer/src/speculation.rs	root	shell	builds the value from its own a
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	passes the call on with its own arguments; open callees: settle_erased_staging (writer/src/pipeline/writer/publication.rs or writer/src/speculation.rs)
 rust/crates/writer/src/speculation/conflict_window.rs	live_token	shell	gives back what it holds
+rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
+rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/pages/extension.rs	retired_layout	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/roots.rs	rootless	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/census.rs	register_mismatch	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/census/register.rs	late	shell	gives back what `register_mismatch` answers for its own arguments and fields
+rust/crates/fold-persisted/src/census/register.rs	register_mismatch	shell	gives back what `register_mismatch` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots/retained.rs	unregistered	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history.rs	foreign_basis	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history.rs	invalid_origin	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/custody_edep.rs	past_cut	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/custody_edep.rs	require_through	shell	gives back what `ends_by` answers for its own arguments and fields
+rust/crates/fold-persisted/src/history/erasure.rs	kept_count_overflow	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/fork_child.rs	fork_depth_overflow	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/global_generations.rs	out_of_order	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/group_counts.rs	out_of_range	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/held_copies.rs	false_record	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/missing_key.rs	unit_unreadable	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/owner_counters.rs	moved	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/principal_revocations.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/retention.rs	floor_lowered	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/scoped_hold.rs	unavailable	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/staging.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/text_epochs.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/text_sample.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/meta/fold_meta.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/page_reader.rs	no_path	shell	gives back what `path_too_long` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	point_cancelled	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_demand.rs	unknown_number	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set.rs	miss	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	inconsistent_key	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/feed.rs	missing_source	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_set/seek.rs	row_window_exhausted	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/addresses.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/text_erase.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/sections/text_writes.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/session/src/serving/multi.rs	write_interrupted	shell	builds one refusal

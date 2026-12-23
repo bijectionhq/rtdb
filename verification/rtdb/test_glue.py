@@ -304,6 +304,27 @@ class Rejected(unittest.TestCase):
         self.reject("fn f(&mut self) { let next = State::Open; self.inner.state = next; }", "fixed in code")
         self.reject("fn f(&mut self) { self.open = true; }", "boolean")
 
+    def test_calls_on_fixed_values(self):
+        extra = ("pub struct Goal(u64);\nimpl Goal { pub fn new(n: u64) -> Self { Goal(n) } }\npub struct Set(Vec<u64>);\n"
+                 "impl Set { pub fn new() -> Self { Set(Vec::new()) } }\npub enum Mark { Kept(Vec<u64>), Gone(Vec<u64>) }\n"
+                 "pub struct Sum { n: u64, all: Vec<u64> }\n")
+        for signature, body in (("() -> Goal", "Goal::new(3)"), ("() -> Goal", "Goal::new(LIMIT)"), ("() -> u64", "checked(7)"),
+                                ("() -> u64", "let n = 7; checked(n)"), ("() -> Goal", "let n = checked(7); let m = n; Goal::new(m)"),
+                                ("() -> Result<(), Goal>", "Err(Goal::new(3))"), ("() -> Mark", "Mark::Gone(Vec::new())"),
+                                ("() -> Sum", "Sum { n: 0, all: Vec::new() }"), ("() -> String", 'format!("text")'),
+                                ("() -> std::io::Error", 'std::io::Error::other("text")'), ("() -> Arc<Goal>", "Arc::new(Goal::new(3))"),
+                                ("() -> Vec<u64>", "let mut all = Vec::new(); all.push(3); all"),
+                                ("(&self) -> Goal", "Goal::new(3)"), ("(&self) -> Set", "Set::new()"),
+                                ("(&self) -> Vec<u64>", "let all = Vec::new(); all"), ("(&self, n: u64) -> Set", "let _ = n; Set::new()"),
+                                ("(&self, n: u64) -> Set", "self.shared.checked(n)?; Set::new()")):
+            self.reject(f"fn f{signature} {{ {body} }}", "", extra=extra)
+        self.reject("fn f(&self) -> impl Future<Output = Goal> { async move { Goal::new(3) } }", "", extra="use std::future::Future;" + extra)
+        named = "pub struct Odd { block: Vec<u64>, lit: Vec<u64>, path: Vec<u64>, call: u64 }\n"
+        self.reject("fn f(&self, call: u64) -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call: 3 } }", "", extra=named)
+        for body in ("self.names = Vec::new();", "let none = Vec::new(); self.names = none;", "self.inner.count = checked(3);",
+                     "let n = checked(3); self.inner.count = n;"):
+            self.reject(f"fn f(&mut self) {{ {body} }}", "only the code makes")
+
     def test_discarded_errors(self):
         for body in ("let _ = self.inner.checked(n);", "let _ignored = self.inner.checked(n);", "self.inner.checked(n);",
                      "drop(self.inner.checked(n));", "let _ = self.remote.lock();", "self.inner.arrives();",
@@ -439,6 +460,21 @@ class Accepted(unittest.TestCase):
     def accept(self, function: str, extra=""):
         row = certified(PRELUDE + extra + "\nimpl Shell {\n" + function + "\n}\n")["f"]
         self.assertEqual(row["status"], "glue", f"{function}: {row.get('reason')}")
+
+    def test_an_empty_value_and_a_call_handed_on(self):
+        extra = ("pub fn fill(n: u64, all: &mut Vec<u64>) -> u64 { all.push(n); n }\n"
+                 "pub struct Set { all: Vec<u64>, one: Option<u64> }\nimpl Set { pub fn new() -> Self { Set { all: Vec::new(), one: None } } }\n")
+        for function in ("fn f() -> Set { Set::new() }", "fn f() -> Set { Set { all: Vec::new(), one: None } }",
+                         "fn f() -> Arc<Mutex<Set>> { Arc::new(Mutex::new(Set::new())) }",
+                         "fn f(&self) -> Result<u64, Failure> { let n = 7; self.shared.checked(n) }",
+                         "fn f(&self, n: u64) -> Vec<u64> { let mut all = Vec::new(); all.push(n); all }",
+                         "fn f(&mut self, n: u64) { let mut all = Vec::new(); all.push(n); self.names = all; }",
+                         "fn f(&self, n: u64) -> Vec<u64> { let mut all = Vec::new(); let m = fill(n, &mut all); all }",
+                         "fn f(&mut self, n: u64) { let n = checked(n); self.inner.count = n; }"):
+            self.accept(function, extra=extra)
+        named = "pub struct Odd { block: Vec<u64>, lit: Vec<u64>, path: Vec<u64>, call: Vec<u64> }\n"
+        self.accept("fn f() -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call: Vec::new() } }", extra=named)
+        self.accept("fn f(call: Vec<u64>) -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call } }", extra=named)
 
     def test_the_inherent_function_runs_before_a_trait_of_the_name(self):
         extra = ("pub struct Cut;\npub trait Go { fn checked(&self, n: u64) -> u64; }\n"
