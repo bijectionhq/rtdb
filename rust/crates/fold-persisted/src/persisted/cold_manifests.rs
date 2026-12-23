@@ -96,6 +96,7 @@ pub(super) async fn matching_cold_tries(
     let selected = select_cold_manifests(
         archive,
         window,
+        // The caps of the newest run stand for those of every run (COLD-SKIP-1, `HeadState::check_cold_archive`).
         |summary| snapshot.inherited_cold_cap(table, summary.max_through),
         stats.as_deref_mut(),
     );

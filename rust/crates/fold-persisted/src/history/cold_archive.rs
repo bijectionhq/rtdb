@@ -57,6 +57,14 @@ impl ColdArchiveIndex {
         self.0.iter()
     }
 
+    /// Whether every run of every manifest ends at or below `marker`. A cap born at `marker` then holds each manifest whole.
+    /// A read skips a manifest by the caps of its newest run, so a cap that held only its older runs would be missed there,
+    /// and their rows with it. [`super::IndexHead::restore_in_place`] and the birth of a fork refuse such a cap (Verus area
+    /// `cold_skip`).
+    pub(super) fn lies_under(&self, marker: Version) -> bool {
+        self.0.values().flat_map(|archive| &archive.manifests).all(|manifest| manifest.max_through <= marker)
+    }
+
     /// All live immutable cold-manifest object keys referenced across every table in this head.
     pub fn manifest_keys(&self) -> BTreeSet<ObjectKey> {
         self.0
@@ -245,6 +253,16 @@ mod tests {
         let decoded: ColdArchiveIndex = encoded.decode()?;
         assert_eq!(decoded, index);
         assert!(Framed::encode(&ColdArchiveIndex::default()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_archive_lies_under_a_marker_only_whole() -> Result<()> {
+        let mut newer = wire_summary("tables/1/cold/b.rcm", 4, 300, 950);
+        newer.max_through = 12;
+        let index = decode(vec![wire_summary("tables/1/cold/a.rcm", 3, 200, 900), newer])?;
+        assert!(index.lies_under(Version(12)) && !index.lies_under(Version(11)));
+        assert!(ColdArchiveIndex::default().lies_under(Version(0)));
         Ok(())
     }
 

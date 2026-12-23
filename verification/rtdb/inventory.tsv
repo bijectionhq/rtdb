@@ -3999,6 +3999,14 @@ verification/verus/xor_window/laws.rs	-	verus	keep	r-w1-core	Window of the XOR f
 verification/verus/xor_window/laws.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 verification/verus/xor_window/proof.rs	-	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 verification/verus/xor_window/proof.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+rust/crates/catalog/src/fork_cap.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/catalog/src/cold_manifest/standing.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/area.json	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/area.json	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/laws.rs	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/laws.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/proof.rs	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+verification/verus/cold_skip/proof.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 rust/crates/fold-persisted/src/history/stepped_line.rs	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	-	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active

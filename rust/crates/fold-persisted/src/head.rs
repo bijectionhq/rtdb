@@ -115,7 +115,10 @@ impl HeadState {
         self.meta.cold_archive(table)
     }
 
-    /// Check the cap and archive premises against the actual predecessor, including after redecision.
+    /// Check the cap and archive premises against the actual predecessor, including after redecision. No cap holds a run that
+    /// enters the archive (`ForkCap::of_file` answers none): what its caps hide is gone from it, and its recorded bounds
+    /// count that. A later cap holds every archived manifest whole (`ColdArchiveIndex::lies_under`). A read
+    /// may skip a manifest by the caps of its newest run only because of both (Verus area `cold_skip`).
     pub fn check_cold_archive(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
         if self.meta.cold_manifest_keys().contains(&cold.summary.manifest_key)
             || self.meta.restored_after(cold.frontier)

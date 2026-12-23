@@ -142,6 +142,8 @@ value PurgeLine {
 -- Cancellation observed on return from SQL section capture refuses even when no entry remains to inspect.
 -- A run without an expected object digest supplies no postings until repaired from history or refused.
 -- S5 Caps: a cold run's sections are read under the cap and coordinate its rows are, and no publication re-admits a run under another coordinate, so fork-capped and restore-capped manifests need no rule of their own.
+-- A read skips a manifest of the archive by the caps that hold its newest run.
+-- No cap holds a run when it enters the archive, and a restore or a fork whose cap would hold only a part of a manifest is refused, so no other cap can hide what closed a version there.
 -- S6 Erase overlays: an erase never edits a manifest; it records successors on the run's sealed metadata, whose view (the overlay and the rewritten section set) every reader of the run follows wherever the run lives, and the successor is the only owner of a cold run's erase overlay.
 -- Following a successor drops the sections the descriptor records, which its patch carries rewritten.
 -- A section a manifest's successor records names the metadata view it was derived through; readers and the erasure pass read it from the descriptor while the run still resolves to that view, for each key the view's patch does not carry, and a later successor's patch carries it rewritten.

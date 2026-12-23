@@ -1,0 +1,57 @@
+{
+  "summary": "A read skips a manifest of the cold archive by the caps of its newest run. This is sound because no cap holds a run when it enters the archive and a later cap holds the whole archive. Two checks make the premises true: `HeadState::check_cold_archive` at the offload, and `ColdArchiveIndex::lies_under` at a restore and at the birth of a fork.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/fold-persisted/src/history/fork_child.rs",
+    "rust/crates/fold-persisted/src/history/cold_archive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fork_cap::ForkCap::tightest": "rust/crates/catalog/src/fork_cap.rs",
+    "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::laws::each_admits": "verification/verus/cold_skip/laws.rs",
+    "proof::laws::no_later": "verification/verus/cold_skip/laws.rs",
+    "proof::laws::a_skipped_manifest_shows_nothing": "verification/verus/cold_skip/laws.rs",
+    "proof::laws::a_cap_over_the_newest_run_holds_every_run": "verification/verus/cold_skip/laws.rs"
+  },
+  "controls": {
+    "a_cap_does_not_lower_the_floor": {
+      "defect": "A manifest under a cap is skipped by the floor of the read, although the cap hides what closed its versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "find": "Some(cap) => if cap < from { cap } else { from },\n        None => from,\n    };\n    from <= to",
+          "replace": "Some(_) => from,\n        None => from,\n    };\n    from <= to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_run_escapes_a_cap_at_its_own_version": {
+      "defect": "A cap born at the version of the newest run does not hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "            if capped_at <= cap.at {\n",
+          "replace": "            if capped_at < cap.at {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "tightest",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

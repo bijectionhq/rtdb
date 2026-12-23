@@ -105,6 +105,12 @@ pub open spec fn reached(caps: Seq<ForkCap>, n: int, capped_at: u64, at: int) ->
     n <= 0 || (reached(caps, n - 1, capped_at, at) && (capped_at <= caps[n - 1].at ==> caps[n - 1].reaches(at)))
 }
 
+/// None of the first `n` caps holds a file admitted at `capped_at`. Each of them is older than the file, and the
+/// compaction that wrote the file applied it.
+pub open spec fn applied(caps: Seq<ForkCap>, n: int, capped_at: u64) -> bool {
+    forall|i: int| 0 <= i < n ==> (#[trigger] caps[i]).at < capped_at
+}
+
 /// `found` stands for the first `n` caps.
 pub open spec fn stands(found: Option<ForkCap>, caps: Seq<ForkCap>, n: int, capped_at: u64) -> bool {
     match found {
@@ -198,12 +204,18 @@ impl ForkCap {
     }
 
     /// The one cap that stands for every cap of `caps` over a file admitted at `capped_at`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures stands(out, caps@, caps@.len() as int, capped_at)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        stands(out, caps@, caps@.len() as int, capped_at),
+        out is None <==> applied(caps@, caps@.len() as int, capped_at),
+    ))]
     pub fn tightest(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
         let mut found: Option<ForkCap> = None;
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant i <= caps@.len(), stands(found, caps@, i as int, capped_at),
+            invariant
+                i <= caps@.len(),
+                stands(found, caps@, i as int, capped_at),
+                found is None <==> applied(caps@, i as int, capped_at),
             decreases caps@.len() - i,
         ))]
         while i < caps.len() {
@@ -213,6 +225,8 @@ impl ForkCap {
             }
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(caps@[i as int] == cap);
+                assert(applied(caps@, i + 1, capped_at) == (applied(caps@, i as int, capped_at) && cap.at < capped_at));
                 assert forall|time: Timestamp, position: u64|
                     #[trigger] admitted(caps@, i + 1, capped_at, time, position)
                         <==> (found matches Some(c) ==> c.admits(time, position)) by {
@@ -241,6 +255,7 @@ impl ForkCap {
     /// stop being read while its hold stands.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(cap) ==> cap.valid_time is None,
+        out is None <==> applied(caps@, caps@.len() as int, capped_at),
         forall|time: Timestamp, position: u64| #[trigger] admitted(caps@, caps@.len() as int, capped_at, time, position)
             <==> (out matches Some(cap) ==> cap.admits(time, position)),
     ))]
@@ -262,6 +277,9 @@ impl ForkCap {
             #[trigger] admitted(births@, births@.len() as int, capped_at, time, position)
                 <==> (out matches Some(cap) ==> cap.admits(time, position)),
         !survives ==> stands(out, caps@, caps@.len() as int, capped_at),
+        out is None <==> applied(
+            if survives { births@ } else { caps@ }, if survives { births@.len() as int } else { caps@.len() as int }, capped_at,
+        ),
     ))]
     pub fn of_file(caps: &[ForkCap], births: &[ForkCap], survives: bool, capped_at: u64) -> Option<ForkCap> {
         if survives { Self::surviving(births, capped_at) } else { Self::tightest(caps, capped_at) }
