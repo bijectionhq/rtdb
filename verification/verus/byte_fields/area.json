@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/bloom.rs",
+    "rust/crates/format/src/entity_history.rs",
     "rust/crates/format/src/event.rs",
     "rust/crates/format/src/page_directory.rs",
     "rust/crates/format/src/run_index.rs",

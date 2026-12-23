@@ -1,0 +1,70 @@
+{
+  "summary": "The ranges of an accepted history directory leave out no byte of the object and no row between two ranges of a page, and share none.",
+  "caller_sources": [
+    "rust/crates/format/src/entity_history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tiling::Tiling::new": "rust/crates/format/src/entity_history/tiling.rs",
+    "proof::tiling::Tiling::accept": "rust/crates/format/src/entity_history/tiling.rs",
+    "proof::tiling::Tiling::reaches": "rust/crates/format/src/entity_history/tiling.rs",
+    "proof::laws::ranges_are_apart": "verification/verus/history_tiling/laws.rs",
+    "proof::laws::every_byte_has_a_range": "verification/verus/history_tiling/laws.rs",
+    "proof::laws::pages_only_rise": "verification/verus/history_tiling/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_accepted": {
+      "defect": "A range may start past the end of the one before it, so bytes belong to no range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "span.offset != self.end",
+          "replace": "span.offset < self.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_skipped": {
+      "defect": "The next range may open any later page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "page < u32::MAX && span.page == page + 1 &&",
+          "replace": "span.page > page &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_not_moved": {
+      "defect": "An accepted range does not move the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "        self.end = end;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "accept",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

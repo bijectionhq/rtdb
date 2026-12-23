@@ -10,12 +10,17 @@ use rtdb_columnar::builders::{
     FundedNullBufferBuilder, FundedUInt8Builder, FundedUInt32Builder,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
+use rtdb_value::{algebra::cut, error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
+use tiling::{Fault, Span, Tiling};
+
 use crate::event::EncodedEvent;
+use crate::field;
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
+
+mod tiling;
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
 const ENTRY_BYTES: usize = 88;
@@ -52,13 +57,14 @@ impl HistoryRoot {
     }
 
     pub fn decode(bytes: &[u8], object_size: i64) -> Result<Self> {
-        if bytes.len() != 44 { return Err(invalid("Entity history root has the wrong length")); }
-        let offset = u64_at(bytes, 0);
-        let length = u32_at(bytes, 8);
+        let mut rest = bytes;
+        let (Some(offset), Some(length), Some(digest), []) =
+            (field::u64_le(&mut rest), field::u32_le(&mut rest), field::array(&mut rest), rest)
+        else { return Err(invalid("Entity history root has the wrong length")); };
         if length < 44 || length as usize > MAX_ROOT_BYTES || offset.checked_add(u64::from(length)) != u64::try_from(object_size).ok() {
             return Err(invalid("Entity history root lies outside its object"));
         }
-        Ok(Self { offset, length, digest: bytes[12..44].try_into().expect("root digest width") })
+        Ok(Self { offset, length, digest })
     }
 
     pub fn range(self) -> Range<u64> { self.offset..self.offset + u64::from(self.length) }
@@ -77,6 +83,23 @@ pub struct HistoryRange {
 }
 
 impl HistoryRange {
+    fn take(entry: &mut &[u8]) -> Option<Self> {
+        Some(Self {
+            first: Iid(field::array(entry)?),
+            last: Iid(field::array(entry)?),
+            page: field::u32_le(entry)?,
+            first_row: field::u32_le(entry)?,
+            rows: field::u32_le(entry)?,
+            offset: field::u64_le(entry)?,
+            length: field::u32_le(entry)?,
+            digest: field::array(entry)?,
+        })
+    }
+
+    fn span(&self) -> Span {
+        Span { page: self.page, first_row: self.first_row, rows: self.rows, offset: self.offset, length: self.length }
+    }
+
     pub fn range(self) -> Range<u64> { self.offset..self.offset + u64::from(self.length) }
 
     pub fn read(self, bytes: Buffer) -> Result<HistoryPage> {
@@ -285,12 +308,7 @@ impl HistoryPage {
     pub fn rows<'a>(&'a self, keys: &'a BTreeSet<Iid>) -> impl Iterator<Item = usize> + 'a {
         let keys = keys.range(self.iid(0)..=self.iid(self.0.num_rows() - 1));
         keys.flat_map(move |key| {
-            let mut first = 0;
-            let mut end = self.0.num_rows();
-            while first < end {
-                let middle = first + (end - first) / 2;
-                if self.iid(middle) < *key { first = middle + 1; } else { end = middle; }
-            }
+            let first = cut::partition_places(0, self.0.num_rows(), |row| self.iid(row) < *key);
             (first..self.0.num_rows()).take_while(move |&row| self.iid(row) == *key)
         })
     }
@@ -322,38 +340,28 @@ pub fn ranges(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keys: Option<&BT
 
 pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: impl Fn(Iid, Iid) -> bool) -> Result<Vec<HistoryRange>> {
     verify(bytes, root.length, root.digest)?;
-    if &bytes[..8] != ROOT_MAGIC || bytes[8..40] != owner {
+    let miscounted = || invalid("Entity history directory has an invalid entry count");
+    let mut rest = bytes;
+    if field::array(&mut rest) != Some(*ROOT_MAGIC) || field::array(&mut rest) != Some(owner) {
         return Err(invalid("Entity history directory belongs to another primary trie"));
     }
-    let count = u32_at(bytes, 40) as usize;
-    if bytes.len().checked_sub(44) != count.checked_mul(ENTRY_BYTES) {
-        return Err(invalid("Entity history directory has an invalid entry count"));
-    }
-    let mut previous_end = 0u64;
-    let mut previous_page = None::<(u32, u32)>;
+    let count = field::u32_le(&mut rest).ok_or_else(miscounted)? as usize;
+    if Some(rest.len()) != count.checked_mul(ENTRY_BYTES) { return Err(miscounted()); }
+    let mut tiling = Tiling::new();
     let mut result = Vec::new();
-    for bytes in bytes[44..].chunks_exact(ENTRY_BYTES) {
-        let entry = HistoryRange {
-            first: Iid(bytes[..16].try_into().expect("history IID width")),
-            last: Iid(bytes[16..32].try_into().expect("history IID width")),
-            page: u32_at(bytes, 32), first_row: u32_at(bytes, 36), rows: u32_at(bytes, 40),
-            offset: u64_at(bytes, 44), length: u32_at(bytes, 52),
-            digest: bytes[56..].try_into().expect("history digest width"),
-        };
-        let next_page = previous_page.map_or(entry.page == 0 && entry.first_row == 0, |(page, after)| {
-            (entry.page == page && entry.first_row == after)
-                || (page.checked_add(1) == Some(entry.page) && entry.first_row == 0)
-        });
-        if entry.first > entry.last || entry.rows == 0 || entry.rows as usize > ROWS_PER_RANGE || !next_page
-            || entry.offset != previous_end || entry.length == 0 || entry.length as usize > MAX_RANGE_BYTES {
-            return Err(invalid("Entity history directory has an invalid page range"));
+    for _ in 0..count {
+        let entry = HistoryRange::take(&mut rest).ok_or_else(miscounted)?;
+        if entry.first > entry.last || entry.rows as usize > ROWS_PER_RANGE || entry.length as usize > MAX_RANGE_BYTES {
+            return Err(misplaced());
         }
-        previous_page = Some((entry.page, entry.first_row.checked_add(entry.rows).ok_or_else(|| invalid("Entity history row offset overflow"))?));
-        previous_end = entry.offset.checked_add(u64::from(entry.length)).filter(|end| *end <= root.offset)
-            .ok_or_else(|| invalid("Entity history range extends beyond its directory"))?;
+        tiling.accept(&entry.span(), root.offset).map_err(|fault| match fault {
+            Fault::Misplaced => misplaced(),
+            Fault::Rows => invalid("Entity history row offset overflow"),
+            Fault::PastEnd => invalid("Entity history range extends beyond its directory"),
+        })?;
         if keep(entry.first, entry.last) { result.push(entry); }
     }
-    if previous_end != root.offset { return Err(invalid("Entity history directory omits object ranges")); }
+    if !tiling.reaches(root.offset) { return Err(invalid("Entity history directory omits object ranges")); }
     Ok(result)
 }
 
@@ -595,8 +603,7 @@ fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
     Ok(())
 }
 
-fn u32_at(bytes: &[u8], first: usize) -> u32 { u32::from_le_bytes(bytes[first..first + 4].try_into().expect("validated history layout")) }
-fn u64_at(bytes: &[u8], first: usize) -> u64 { u64::from_le_bytes(bytes[first..first + 8].try_into().expect("validated history layout")) }
+fn misplaced() -> Anomaly { invalid("Entity history directory has an invalid page range") }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::ENTITY_HISTORY, error.to_string()) }
 
 #[test]
