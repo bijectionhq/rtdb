@@ -166,9 +166,17 @@ impl InstantSeriesManifest {
     /// marked with `version`, where the feed of a reader who may hold the sample ends. A sample that a later edit displaced
     /// counts too: a reader at the cap of a restore below that edit holds it again.
     pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
+        self.close_naming(version, closed, |_| {})
+    }
+
+    /// The same, and `ended` takes the label of each sample that a reader loses.
+    pub fn close_naming(&self, version: Version, closed: &BTreeSet<UnitDigest>, mut ended: impl FnMut(&[u8])) -> Result<Self> {
         self.require_transaction_version(version)?;
         let mut lost = BTreeSet::new();
-        let mut next = self.excluding(closed, |key| { lost.insert((key.table.clone(), key.place.clone())); })?;
+        let mut next = self.excluding(closed, |key, sample| {
+            lost.insert((key.table.clone(), key.place.clone()));
+            ended(&sample.label);
+        })?;
         for (table, place) in lost {
             next.erased.entry(table).or_default().insert(place, version);
         }
@@ -178,14 +186,14 @@ impl InstantSeriesManifest {
     /// The history without the closed samples and without a mark, for an image that no reader followed yet or that is only
     /// compared.
     pub fn rewrite_excluding(&self, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
-        self.excluding(closed, |_| {})
+        self.excluding(closed, |_, _| {})
     }
 
-    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey)) -> Result<Self> {
+    fn excluding(&self, closed: &BTreeSet<UnitDigest>, mut lost: impl FnMut(&InstantSeriesKey, &Sample)) -> Result<Self> {
         if closed.is_empty() { return Ok(self.clone()); }
         let mut next = self.retain_samples(|key, sample, end| {
             let erased = sample.is_erased(|unit| closed.contains(unit));
-            if erased && !end.is_sealed() { lost(key); }
+            if erased && !end.is_sealed() { lost(key, sample); }
             !erased
         })?;
         next.purge_events(|unit| closed.contains(unit));

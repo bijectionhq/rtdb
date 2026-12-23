@@ -431,7 +431,8 @@ pub fn reads_erased_row(
     read_erased(erase_reader(scope, visibility.is_some()), remains)
 }
 
-/// The same of an erased sample. The erase of a sample records no label.
+/// The same of an erased sample. Its batch names the label, but a batch of an older build does not and nothing tells the two
+/// apart, so any reader of labels may hold the sample.
 pub fn reads_erased_sample(
     scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
 ) -> (bool, bool) {

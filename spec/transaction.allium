@@ -671,6 +671,7 @@ rule CommitTransaction {
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- A batch names the label of every row it writes, ends, replaces or erases, so one projected position names one snapshot of what the scope can read.
 -- An erase names the label of every retained version it removes, of a dropped table or an earlier generation too, since a reader may still hold any of them.
+-- It names the label of each instant series sample that it removes too, a displaced one that a retained cut still shows included.
 -- The author reads the ended labels at the decision's base and the record carries them, because an erase leaves no row that a replay could read them from.
 -- Where a removed row's label is no longer held, as for a family erase or a change of the table's visibility, the batch names the unknown label, which counts for every scope that reads a label.
 -- A native Transact cancelled by its caller or by its node's shutdown reports MAY_HAVE_APPLIED, since the writer may already hold it.

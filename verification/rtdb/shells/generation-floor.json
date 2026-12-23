@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "series masks derive from exact effects after folding edits": "let mut folded = metadata\\.fold\\([^;]*;[^;]*let closed = crate::record_effect::closed_by\\(effects\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*let series = folded\\.instant_series\\(\\)\\.close_at\\(cut\\.basis\\.version\\(\\), &closed\\.into_iter\\(\\)\\.collect\\(\\)\\)\\?;\\s*folded = folded\\.with_instant_series\\(series\\);"
+        "series masks derive from exact effects after folding edits": "let mut folded = metadata\\.fold\\([^;]*;[^;]*let closed = crate::record_effect::closed_by\\(effects\\);\\s*let mut erased_samples = BTreeSet::new\\(\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*let series = folded\\.instant_series\\(\\)\\.close_naming\\(cut\\.basis\\.version\\(\\), &closed\\.into_iter\\(\\)\\.collect\\(\\), \\|label\\| \\{\\s*if !erased_samples\\.contains\\(label\\) \\{ erased_samples\\.insert\\(label\\.to_vec\\(\\)\\); \\}\\s*\\}\\)\\?;\\s*folded = folded\\.with_instant_series\\(series\\);"
       }
     },
     {
