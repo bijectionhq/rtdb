@@ -2,7 +2,6 @@
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     id::Keyword,
     logical::{LogicalType, ScalarType},
     numeric::integer,
@@ -106,9 +105,7 @@ pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) 
         return Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"));
     }
     if lower { return Ok(Value::I32(1)); }
-    i32::try_from(length).map(Value::I32).map_err(|_| {
-        Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-    })
+    i32::try_from(length).map(Value::I32).map_err(|_| crate::errors::overflow())
 }
 
 fn array_bound(args: &[Value], lower: bool) -> Result<Value> {
@@ -133,9 +130,7 @@ pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
     if count > length {
         return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"));
     }
-    length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(|| {
-        Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-    })
+    length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(crate::errors::overflow)
 }
 
 fn eval_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -144,7 +139,7 @@ fn eval_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let keep = trim_array_length(view.len(), count)?;
     if i32::try_from(keep).is_err() {
-        return Err(Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error"));
+        return Err(crate::errors::overflow());
     }
     ctx.allocation.reserve(rtdb_budget::allocation::checked_mul(keep, std::mem::size_of::<Value>())?)?;
     let mut items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();

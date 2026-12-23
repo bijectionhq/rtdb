@@ -20,7 +20,6 @@ use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -33,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
+use crate::errors::overflow;
 use crate::kernel::Operand;
 use crate::types::{CastTarget, CastTimezone, DecimalRounding, SqlInteger};
 use crate::volatility::Volatility;
@@ -912,10 +912,6 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn cast_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::CAST_ERROR, msg)
-}
-
-fn overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 #[cfg(test)]

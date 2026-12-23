@@ -22,14 +22,11 @@ use rtdb_value::{
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
+use crate::errors::overflow;
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
 
 use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
-
-fn overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
-}
 
 fn div_zero() -> Anomaly {
     Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero")

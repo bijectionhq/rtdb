@@ -10,7 +10,6 @@ use rtdb_value::{
     decimal_text::DecimalValue,
     division::{self, Refusal},
     error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
@@ -19,6 +18,7 @@ use rtdb_value::{
 
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
+use crate::errors::overflow;
 use crate::kernel::{Kernel, RowFn};
 use crate::volatility::Volatility;
 
@@ -28,10 +28,6 @@ fn is_null(v: &Value) -> bool {
 
 fn time_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
-}
-
-fn overflow() -> Anomaly {
-    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 /// Clock results use the smallest Arrow unit that can carry the declared precision.
