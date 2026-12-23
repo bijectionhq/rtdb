@@ -6,11 +6,11 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{Analyzer, errors::INVALID_SEARCH_QUERY};
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(INVALID_SEARCH_QUERY, message)
 }
 
-fn require(condition: bool, message: impl Into<String>) -> Result<()> {
+fn require(condition: bool, message: impl rtdb_value::error::Wording) -> Result<()> {
     if condition { Ok(()) } else { Err(invalid(message)) }
 }
 

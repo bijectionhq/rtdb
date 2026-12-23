@@ -1404,7 +1404,7 @@ impl<R: RegisterSet<IndexHead>> Clone for HeadReader<R> {
     fn clone(&self) -> Self { Self { publication: Arc::clone(&self.publication) } }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_FOLD, message)
 }
 

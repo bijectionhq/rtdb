@@ -531,6 +531,6 @@ impl RecoveryWitnessTable {
     }
 }
 
-pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT, message.into())
+pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT, message)
 }

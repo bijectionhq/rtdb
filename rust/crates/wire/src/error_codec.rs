@@ -696,7 +696,7 @@ pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
 }
 
 /// Builds an `rtdb.error.v1.Error` directly from a static `Code` and message.
-pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
+pub fn encode_code(code: Code, message: impl rtdb_value::error::Wording) -> Error {
     encode_anomaly(&Anomaly::from_code(code, message))
 }
 

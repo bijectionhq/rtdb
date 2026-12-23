@@ -2047,7 +2047,7 @@ fn section_places(
         .chain(members.iter().filter(|place| predicate.admits_place(place)).cloned()).collect()
 }
 
-fn invalid_predicate(message: impl Into<String>) -> Anomaly {
+fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
 }
 

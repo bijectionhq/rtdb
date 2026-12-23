@@ -1039,11 +1039,11 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
     Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
 }
 
-fn reaction_edit_refused(message: impl Into<String>) -> Anomaly {
+fn reaction_edit_refused(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, message)
 }
 
-fn stale_reaction(message: impl Into<String>) -> Anomaly {
+fn stale_reaction(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message)
 }
 

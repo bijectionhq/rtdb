@@ -78,7 +78,7 @@ fn rewrite_dense_union_ids(column: &ArrayRef) -> Result<ArrayRef> {
     Ok(make_array(data))
 }
 
-fn invalid_union_layout(message: impl Into<String>) -> Anomaly {
+fn invalid_union_layout(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, message)
 }
 

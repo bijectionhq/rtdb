@@ -119,7 +119,7 @@ pub(crate) async fn secure(
         .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
 }
 
-pub(crate) fn transport_error(message: impl Into<String>) -> Anomaly {
+pub(crate) fn transport_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::OUTBOUND_TRANSPORT, message)
 }
 

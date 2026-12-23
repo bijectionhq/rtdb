@@ -1176,7 +1176,7 @@ mod arrow_support {
         }
     }
 
-    fn format_err(message: impl Into<String>) -> Anomaly {
+    fn format_err(message: impl crate::error::Wording) -> Anomaly {
         Anomaly::from_code(crate::errors::ORDER_KEY, message)
     }
 

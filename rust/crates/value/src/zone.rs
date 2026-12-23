@@ -6,7 +6,7 @@ use crate::tzdb::{self, Database, Rule, Rules};
 const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
 const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
+fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An integral UTC offset in the inclusive range −18 through +18 hours.

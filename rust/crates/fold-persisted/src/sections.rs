@@ -454,7 +454,7 @@ pub(crate) fn persisted_from_proto(entries: Vec<proto::PersistedCensusEntry>) ->
     }).collect()
 }
 
-pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
+pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FOLD_INVALID_SECTION, message)
 }
 

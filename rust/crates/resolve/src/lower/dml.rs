@@ -216,4 +216,4 @@ fn returned_expressions(returning: Option<&Returning>) -> impl Iterator<Item = N
 fn allocator(input: &Relation) -> Result<Binder> {
     Binder::after(input.schema())
 }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message) }

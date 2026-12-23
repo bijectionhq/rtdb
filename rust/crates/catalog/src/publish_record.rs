@@ -1257,7 +1257,7 @@ fn missing(field: &str) -> Anomaly {
     invalid_publication(format!("Publication is missing its {field}"))
 }
 
-fn invalid_publication(message: impl Into<String>) -> Anomaly {
+fn invalid_publication(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PUBLICATION, message)
 }
 

@@ -225,7 +225,7 @@ pub extern "C" fn rtdb_abi_v5() -> *const RtdbAbi {
     &ABI_V5
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_ARGUMENT, message)
 }
 fn closed() -> Anomaly {

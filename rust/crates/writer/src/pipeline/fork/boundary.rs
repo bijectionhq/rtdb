@@ -278,6 +278,6 @@ impl WriterCore {
     }
 }
 
-fn ambiguous(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOSS_BOUNDARY_AMBIGUOUS, message.into())
+fn ambiguous(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::LOSS_BOUNDARY_AMBIGUOUS, message)
 }

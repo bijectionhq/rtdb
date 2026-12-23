@@ -323,11 +323,11 @@ impl InterestIndex {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
 }
 
-fn stale(message: impl Into<String>) -> Anomaly {
+fn stale(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message)
 }
 

@@ -208,7 +208,7 @@ fn revocation_key(cell: &Cell, principal: Digest) -> Result<RegisterKey> {
     ControlFamily::TerminalPrincipalRevocation.key(cell.as_str(), &[&hex_bytes(&principal)])
 }
 
-fn unavailable(message: impl Into<String>) -> Anomaly {
+fn unavailable(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, message)
 }
 

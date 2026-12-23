@@ -634,7 +634,7 @@ fn duration_nanos(value: &str) -> Result<i128> {
     Ok(nanos)
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, message) }
 
 #[cfg(test)]
 mod tests {

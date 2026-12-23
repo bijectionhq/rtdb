@@ -843,7 +843,7 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn cast_err(msg: impl Into<String>) -> Anomaly {
+fn cast_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::CAST_ERROR, msg)
 }
 

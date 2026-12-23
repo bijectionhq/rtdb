@@ -446,7 +446,7 @@ impl MemberProgress {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
 }
 

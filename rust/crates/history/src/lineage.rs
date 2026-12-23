@@ -604,7 +604,7 @@ fn terms(statement: Option<Vec<u8>>, audience: Option<Vec<u8>>) -> Result<BirthT
     })
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_BIRTH, message)
 }
 

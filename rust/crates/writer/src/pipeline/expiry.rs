@@ -56,6 +56,6 @@ pub(super) async fn expiry_keys(
     }).collect()
 }
 
-pub fn sweep_error(message: impl Into<String>) -> Anomaly {
+pub fn sweep_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::EXPIRY_SWEEP, message)
 }

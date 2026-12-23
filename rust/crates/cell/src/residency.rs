@@ -47,7 +47,7 @@ impl ResidencyOverload {
         }
     }
 
-    pub fn into_anomaly_with(self, message: impl Into<String>) -> Anomaly {
+    pub fn into_anomaly_with(self, message: impl rtdb_value::error::Wording) -> Anomaly {
         Anomaly::overloaded(self.overload(), message)
     }
 }

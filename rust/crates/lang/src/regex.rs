@@ -342,11 +342,11 @@ fn append(output: &mut String, text: &str, allocation: &AllocationScope) -> Resu
     Ok(())
 }
 
-fn invalid_replacement(message: impl Into<String>) -> Anomaly {
+fn invalid_replacement(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(INVALID_REPLACEMENT, message)
 }
 
-fn pattern_limit(message: impl Into<String>) -> Anomaly {
+fn pattern_limit(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(PATTERN_LIMIT, message)
 }
 

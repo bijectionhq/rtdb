@@ -729,7 +729,7 @@ fn next_document_offset(offset: i32, length: usize) -> Result<i32> {
     offset.checked_add(length).ok_or_else(too_large)
 }
 
-fn invalid_documents(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_SOURCE_TRANSACTION, message) }
+fn invalid_documents(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_SOURCE_TRANSACTION, message) }
 
 
 

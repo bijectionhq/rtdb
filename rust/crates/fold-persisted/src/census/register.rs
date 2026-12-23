@@ -235,7 +235,7 @@ fn register_mismatch() -> Anomaly { super::register_mismatch() }
 
 fn late(_: PastCut) -> Anomaly { register_mismatch() }
 
-pub(super) fn invalid(message: impl Into<String>) -> Anomaly {
+pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SNAPSHOT, message)
 }
 

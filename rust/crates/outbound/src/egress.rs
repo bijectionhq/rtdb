@@ -193,7 +193,7 @@ fn is_v6_link_local(v6: Ipv6Addr) -> bool {
     (v6.segments()[0] & 0xffc0) == 0xfe80
 }
 
-pub(crate) fn egress_denied(message: impl Into<String>) -> Anomaly {
+pub(crate) fn egress_denied(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, message)
 }
 

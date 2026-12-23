@@ -32,7 +32,7 @@ pub const DOMAIN_INVALID: &str = "rtdb.domain/invalid";
 const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV1A_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::DOMAIN_INVALID, message.into()) }
+fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::DOMAIN_INVALID, message) }
 
 /// A domain's name: 1 to [`MAX_DOMAIN_NAME`] bytes of `[a-z0-9_.-]`, starting with a lowercase letter.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

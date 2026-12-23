@@ -61,7 +61,7 @@ impl<'a> SpatialValue<'a> {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl crate::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_GEOMETRY, message)
 }
 

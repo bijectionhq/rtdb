@@ -439,11 +439,11 @@ fn metadata_credentials(body: &[u8], provider: &'static str) -> Result<Credentia
     ))
 }
 
-fn credentials_error(message: impl Into<String>) -> Anomaly {
+fn credentials_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::AWS_CREDENTIALS, message)
 }
 
-fn egress_error(message: impl Into<String>) -> Anomaly {
+fn egress_error(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(OUTBOUND_EGRESS, message)
 }
 

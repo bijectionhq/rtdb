@@ -273,7 +273,7 @@ impl TryFrom<proto::SketchesDropped> for SketchesDropped {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SECTION, message)
 }
 

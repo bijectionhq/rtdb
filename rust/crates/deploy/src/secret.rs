@@ -222,8 +222,8 @@ fn scalar(value: &Yaml) -> Option<String> {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_SECRET_REF, message.into())
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_SECRET_REF, message)
 }
 
 #[cfg(test)]

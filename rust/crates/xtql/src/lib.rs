@@ -14,4 +14,4 @@ pub use edn::{Edn, EdnKind, read, read_in};
 
 use rtdb_value::error::Anomaly;
 
-fn error(code: rtdb_value::error::Code, message: impl Into<String>) -> Anomaly { Anomaly::from_code(code, message) }
+fn error(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(code, message) }

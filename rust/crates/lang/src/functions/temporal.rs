@@ -23,7 +23,7 @@ fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
 }
 
-fn time_err(msg: impl Into<String>) -> Anomaly {
+fn time_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 

@@ -59,7 +59,7 @@ impl ExplainPlan {
     }
 
 }
-fn invalid(code: rtdb_value::error::Code, message: impl Into<String>) -> rtdb_value::error::Anomaly {
+fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(code, message)
 }
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds addressable memory") }

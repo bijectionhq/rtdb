@@ -454,7 +454,7 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
     Err(table_not_found(format!("Table not found: {}{suffix}", normalized.join("."))))
 }
 
-pub fn table_not_found(message: impl Into<String>) -> Anomaly {
+pub fn table_not_found(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::TABLE_NOT_FOUND, message)
 }
 

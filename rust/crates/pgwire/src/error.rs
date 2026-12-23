@@ -4,7 +4,7 @@ pub const PROTOCOL_VIOLATION: Code = Code::new("rtdb.pgwire/protocol-violation",
 pub const CONNECTION_ERROR: Code = Code::new("rtdb.pgwire/connection-error", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const QUERY_CANCELLED: Code = Code::new("rtdb.pgwire/query-cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
 
-pub(crate) fn protocol(message: impl Into<String>) -> Anomaly {
+pub(crate) fn protocol(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(PROTOCOL_VIOLATION, message)
 }
 

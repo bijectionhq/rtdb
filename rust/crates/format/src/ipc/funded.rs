@@ -218,7 +218,7 @@ pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<FundedBat
 }
 
 fn overflow() -> Anomaly { invalid_receipt("IPC allocation bound exceeds address space") }
-fn invalid_receipt(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
+fn invalid_receipt(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
 
 #[cfg(test)]
 mod tests {

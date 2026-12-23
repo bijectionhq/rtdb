@@ -446,8 +446,8 @@ fn conflict(subject: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{subject}'s route is contended; retry"))
 }
 
-fn unavailable(detail: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(crate::errors::ROUTE, detail.into())
+fn unavailable(detail: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::ROUTE, detail)
 }
 
 impl ControlRecords {

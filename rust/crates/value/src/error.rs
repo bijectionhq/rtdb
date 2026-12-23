@@ -970,24 +970,42 @@ mod context {
     }
 }
 
+/// The text of a refusal, borrowed or owned. Only strings have it, so no conversion with a decision of its own runs
+/// between a caller and the message it states.
+pub trait Wording {
+    fn worded(self) -> String;
+}
+
+impl Wording for String {
+    fn worded(self) -> String { self }
+}
+
+impl Wording for &String {
+    fn worded(self) -> String { self.to_owned() }
+}
+
+impl Wording for &str {
+    fn worded(self) -> String { self.to_owned() }
+}
+
 impl Anomaly {
-    pub fn publication_moved(cause: PublicationMoveCause, message: impl Into<String>) -> Self {
+    pub fn publication_moved(cause: PublicationMoveCause, message: impl Wording) -> Self {
         Self::from_code(Kind::Conflict(ConflictKind::PublicationMoved { cause }).code(), message)
     }
 
     /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
-    pub fn from_code(code: Code, message: impl Into<String>) -> Self {
-        Self { kind: code.kind.clone(), code, message: Some(message.into()), context: BTreeMap::new(),
+    pub fn from_code(code: Code, message: impl Wording) -> Self {
+        Self { kind: code.kind.clone(), code, message: Some(message.worded()), context: BTreeMap::new(),
             diagnostics: Diagnostics::default() }
     }
 
     /// Constructs a routing refusal anomaly with its fixed code and payload-bearing `RouteRefusal`.
-    pub fn route(route: RouteRefusal, message: impl Into<String>) -> Self {
+    pub fn route(route: RouteRefusal, message: impl Wording) -> Self {
         Self::from_code(Kind::Route(route).code(), message)
     }
 
     /// Constructs an overload refusal: its kind carries the dimension and its code is the dimension's code.
-    pub fn overloaded(dimension: Overload, message: impl Into<String>) -> Self {
+    pub fn overloaded(dimension: Overload, message: impl Wording) -> Self {
         Self::from_code(Kind::Busy(BusyKind::Overloaded(dimension)).code(), message)
     }
 
@@ -1017,7 +1035,7 @@ impl Anomaly {
         Self::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
     }
 
-    pub fn invalid_entity_id(message: impl Into<String>) -> Self {
+    pub fn invalid_entity_id(message: impl Wording) -> Self {
         Self::from_code(crate::errors::INVALID_ENTITY_ID, message)
     }
 
@@ -1026,7 +1044,7 @@ impl Anomaly {
     }
 
     /// The named database or database id no longer exists here; the caller re-resolves the name.
-    pub fn gone(message: impl Into<String>) -> Self {
+    pub fn gone(message: impl Wording) -> Self {
         Self::route(RouteRefusal::Gone, message)
     }
 
@@ -1154,7 +1172,7 @@ impl Anomaly {
 
     /// A refusal of the `CutUndone` kind under its own `code` (SHARD-v2 R60 §3): what an in-place restore whose marker is
     /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
-    pub fn undone_by(code: Code, message: impl Into<String>, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
+    pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         debug_assert!(matches!(code.kind, Kind::Conflict(ConflictKind::CutUndone)), "an undone refusal is of the CutUndone kind");
         let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
         let cap_time = (cap > 0).then_some(cap_time).flatten();

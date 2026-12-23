@@ -18,7 +18,7 @@ pub(crate) const DEFAULT_TEMPLATE_URI: &str = BUNDLED[0].0;
 
 const MAX_TEMPLATE_BYTES: u64 = 1 << 20;
 
-fn refused(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::JSON_TEMPLATE, message) }
+fn refused(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::JSON_TEMPLATE, message) }
 
 /// One event, as the resolvers see it.
 pub(super) struct Event<'a> {
@@ -160,7 +160,7 @@ fn file_path(rest: &str) -> Option<std::path::PathBuf> {
     String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { refused(message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { refused(message) }
 
 fn compile(value: &Value) -> Result<Node> {
     Ok(match value {

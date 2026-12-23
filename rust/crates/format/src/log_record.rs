@@ -154,7 +154,7 @@ pub fn extension_unsupported() -> Anomaly {
     Anomaly::from_code(crate::errors::RECORD_EXTENSION_UNSUPPORTED, "The record requires an installed extension")
 }
 
-pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
+pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_LOG_ENVELOPE, message)
 }
 

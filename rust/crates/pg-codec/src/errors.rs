@@ -66,11 +66,11 @@ pub(crate) fn size_error() -> Anomaly {
     )
 }
 
-pub(crate) fn numeric_overflow(message: impl Into<String>) -> Anomaly {
+pub(crate) fn numeric_overflow(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(NUMERIC_OVERFLOW, message)
 }
 
-pub(crate) fn temporal_overflow(message: impl Into<String>) -> Anomaly {
+pub(crate) fn temporal_overflow(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(TEMPORAL_OVERFLOW, message)
 }
 

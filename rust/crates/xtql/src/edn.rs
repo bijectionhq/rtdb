@@ -59,7 +59,7 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
-    fn failure(&self, message: impl Into<String>) -> Anomaly {
+    fn failure(&self, message: impl rtdb_value::error::Wording) -> Anomaly {
         super::error(crate::errors::EDN_READER, message).with_context("offset", serde_json::json!(self.offset))
     }
 

@@ -660,7 +660,7 @@ fn expires_at(body: &Value, started_at: Tick) -> Result<Tick> {
         .ok_or_else(|| invalid("OIDC expiry overflows"))
 }
 
-fn discovery_failed(message: impl Into<String>) -> Anomaly {
+fn discovery_failed(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::OIDC_DISCOVERY, message)
 }
 
@@ -678,7 +678,7 @@ fn refresh_failed(status: Option<u16>) -> Anomaly {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_RESPONSE, message)
 }
 

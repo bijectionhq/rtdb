@@ -511,7 +511,7 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
     }
 }
 
-pub(crate) fn sql_error(message: impl Into<String>, _source: &str, span: Span) -> Anomaly {
+pub(crate) fn sql_error(message: impl rtdb_value::error::Wording, _source: &str, span: Span) -> Anomaly {
     Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message)
         .with_context("position", serde_json::json!(span.start + 1))
         .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))

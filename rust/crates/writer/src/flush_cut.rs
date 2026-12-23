@@ -403,7 +403,7 @@ pub(crate) fn metadata_serialization_bound(
         .ok_or_else(|| invalid("Primary metadata allocation exceeds addressable memory"))
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_FLUSH, message)
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly {

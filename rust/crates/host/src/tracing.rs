@@ -103,5 +103,5 @@ fn decode(body: &[u8]) -> Result<u64> {
     Ok(rejected)
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::TRACING_EXPORT, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::TRACING_EXPORT, message) }
 fn size_error() -> Anomaly { invalid("Trace exporter allocation size overflow") }

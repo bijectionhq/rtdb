@@ -29,8 +29,8 @@ pub fn decode_definition_bytes(body: Option<&[u8]>) -> Result<Defined> {
     serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, message.into())
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, message)
 }
 
 #[cfg(test)]

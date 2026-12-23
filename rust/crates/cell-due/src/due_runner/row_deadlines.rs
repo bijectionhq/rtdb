@@ -630,4 +630,4 @@ pub async fn convert_reaction_firings(
 }
 
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message) }

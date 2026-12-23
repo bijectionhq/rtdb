@@ -25,7 +25,7 @@ pub(crate) struct Page<'a> {
     pub def: &'a TableDef,
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PREDICATE, message.into()) }
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PREDICATE, message) }
 
 /// A test that `filter_supports_vectorized` does not admit.
 pub(super) fn unsupported() -> Anomaly { invalid("This filter is not evaluated over columns") }
