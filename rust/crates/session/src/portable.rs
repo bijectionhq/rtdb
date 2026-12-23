@@ -10,6 +10,7 @@ use std::marker::PhantomData;
 use logkeeper_contract::effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
 use rtdb_value::{
+    algebra::join::raised,
     coord::{Cut as Basis, Version},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     instant_text::Instant,
@@ -146,8 +147,10 @@ impl ReadFloor {
     }
 
     pub fn advance(&mut self, basis: Basis) {
-        let version = self.versions.entry(basis.database_id()).or_default();
-        *version = (*version).max(basis.version());
+        let held = self.versions.get(&basis.database_id()).map(|version| version.0);
+        if let Some(version) = raised(held, Some(basis.version().0)) {
+            self.versions.insert(basis.database_id(), Version(version));
+        }
     }
 
     /// The map key is the only database identity, including in sealed images.

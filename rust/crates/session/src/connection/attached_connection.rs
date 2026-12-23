@@ -10,7 +10,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext
 use rtdb_sql::RowUse;
 use rtdb_tx::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
+use rtdb_tx::transaction_result::SubmittedTx;
 use {
     rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
@@ -257,7 +257,7 @@ impl Node {
         tracing::debug!(target: "rtdb::session::commit",
             admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
             submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);
-        Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
+        Ok(SubmittedTx { database: DatabaseId(database.database_id()), result })
     }
 
     /// Bind-then-admit for a client key: its original birth is fixed in Control before the writer can admit anything
@@ -273,8 +273,8 @@ impl Node {
         let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
         let KeyOrigin::Rebound { original } = origin else { return Ok(None) };
         let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key).await? else { return Ok(None) };
-        let settled = crate::connection::receipt_result(receipt, self.memory())?;
-        Ok(Some(SubmittedTx { database: original, tx_id: settled.tx_key().tx_id, settled: Some(settled) }))
+        let result = crate::connection::receipt_result(receipt, self.memory())?;
+        Ok(Some(SubmittedTx { database: original, result }))
     }
 
     fn row_use(&self, operations: &[TxOp]) -> Result<RowUse> {
@@ -589,9 +589,6 @@ impl SessionPlacement {
         };
         self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await
     }
-    pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled(database, operations, options, commit, cancellation).await
-    }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, mode: WriteReadMode, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, mode, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
@@ -604,10 +601,6 @@ impl SessionPlacement {
     }
     pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
-    }
-    pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<TransactionResult> {
-        submitted.settled.clone()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SUBMISSION, "A database's writer returned no outcome"))
     }
 }
 

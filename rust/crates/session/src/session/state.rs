@@ -939,44 +939,35 @@ impl SessionState {
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
         let commit = CommitKey { key, statement_timeout: self.settings().statement_timeout() };
-        let submitted = match (open, mode) {
-            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, commit, &self.work).await,
-            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, commit, &self.work).await,
-            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, commit, &self.work).await,
+        let submitted = match open {
+            Some(open) => self.service.commit_transaction(&database, open, operations, options, commit, &self.work).await,
+            None => self.service.submit_scheduled(&database, operations, options, commit, &self.work).await,
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
-        self.finish_submission(database, submitted, mode, observer, next_floor).await
+        self.finish_submission(submitted, mode, observer, next_floor)
     }
-    async fn finish_submission(
-        &mut self, database: String, submitted: SubmittedTx, mode: CommitMode,
-        observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    /// The transaction and the read floor that the session keeps once its writer has decided a commit. A submission that
+    /// failed ends before this step and leaves both, and the floor only rises.
+    fn finish_submission(
+        &mut self, submitted: SubmittedTx, mode: CommitMode, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
         mut floor: HeldReadFloor,
     ) -> Result<CommitResult> {
-        let database_id = submitted.database.0;
-        let version = u64::try_from(submitted.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log"))?;
-        floor.value.advance(Cut::new(database_id, version));
-        let floor = Arc::new(floor);
-        match mode {
-            CommitMode::Async => {
-                self.read_floor = Some(floor);
-                self.last_submitted = Some(LastSubmittedTx::Submitted(submitted.clone()));
-                Ok(CommitResult::Submitted(submitted))
-            }
-            CommitMode::Sync => {
-                let result = match submitted.settled.clone() {
-                    Some(result) => result,
-                    None => {
-                        let _await = rtdb_observe::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
-                        self.service.await_submission(&database, &submitted, &self.work).await?
-                    }
-                };
-                if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
-                self.read_floor = Some(floor);
-                self.last_submitted = Some(LastSubmittedTx::Executed(result.clone()));
-                Ok(CommitResult::Executed(result))
-            }
+        if !submitted.result.committed() && let Some(observer) = &observer {
+            observer.record_error(rtdb_observe::ExecutionError::Transaction);
         }
+        let position = u64::try_from(submitted.tx_id().0).map_err(|_| {
+            Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log")
+                .with_prior_use_unknown()
+        })?;
+        floor.value.advance(Cut::new(submitted.database.0, position));
+        self.read_floor = Some(Arc::new(floor));
+        let (last, told) = match mode {
+            CommitMode::Async => (LastSubmittedTx::Submitted(submitted.clone()), CommitResult::Submitted(submitted)),
+            CommitMode::Sync => (LastSubmittedTx::Executed(submitted.result.clone()), CommitResult::Executed(submitted.result)),
+        };
+        self.last_submitted = Some(last);
+        Ok(told)
     }
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;

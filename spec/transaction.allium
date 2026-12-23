@@ -1242,6 +1242,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.
 -- A session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
+-- A submission that fails or whose outcome is unknown leaves the session's read floor and its latest submitted transaction as they were; a decided one raises the floor to its position, and no commit lowers it.
 -- The live session retains the greatest acknowledged cut per database identity, and a restored floor retains entries even when the database has no local attachment.
 -- A portable floor stores just a version under each database identity.
 -- Restoration joins versions by maximum only inside the same key and reconstructs each basis with that key.
@@ -1256,6 +1257,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A malformed pgwire Bind argument is InvalidArgText (22P02) or InvalidArgBinary (22P03) according to its declared format.
 -- Exhausting the argument memory budget is ResourceExhausted (53000).
 -- A commit that is aborted is an error for every caller that asks for a commit, and so for a session that turns autocommit on with a transaction open.
+-- That holds for an asynchronous commit too: a writer decides a session's write before the submission returns, so its outcome is known.
 -- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
 -- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and is reported 40003.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.

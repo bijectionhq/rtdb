@@ -70,10 +70,6 @@ pub const STATEMENT_KIND: Code = Code::new(
     "rtdb.node/statement-kind",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const SUBMISSION: Code = Code::new(
-    "rtdb.node/submission",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const SUBMIT_RESULT: Code = Code::new(
     "rtdb.node/submit-result",
     Kind::Fault(FaultKind::Internal),

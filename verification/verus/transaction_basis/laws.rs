@@ -3,6 +3,7 @@
 // `Txn` is a session's transaction as its shell keeps it. `read` and `write` do with it what the shell does on each answer
 // of the production functions. A basis is a number, and the environment gives every fresh one.
 use crate::basis::*;
+use crate::join::*;
 use vstd::prelude::*;
 
 verus! {
@@ -194,6 +195,36 @@ fn an_unconfirmed_answer_is_not_given() {
     assert(nothing is Fresh);
     let failed = judged_at(settled(false, false), Found::Failed);
     assert(failed is Fresh);
+}
+
+/// The mark of one database in a session's read floor, after each of its submissions in turn. A submission that failed or
+/// whose outcome is unknown gives no position.
+pub(crate) open spec fn floor_after(held: Option<u64>, told: Seq<Option<u64>>) -> Option<u64> { raised_by(marks(), held, told) }
+
+/// A read admitted at or past the floor sees the start of the session and every commit that it was told of. That holds for
+/// any submissions between them, so also where a later one settles what an earlier one left unknown.
+proof fn a_read_past_the_floor_sees_every_told_commit(held: Option<u64>, told: Seq<Option<u64>>, at: Option<u64>)
+    requires mark_covers(at, floor_after(held, told)),
+    ensures
+        mark_covers(at, held),
+        forall|i: int| 0 <= i < told.len() ==> mark_covers(at, #[trigger] told[i]),
+{
+    let floor = floor_after(held, told);
+    marks_are_lawful();
+    raises_cover(marks(), held, told);
+    assert(covers(marks(), at, floor));
+    covers_through(marks(), at, floor, held);
+    assert forall|i: int| 0 <= i < told.len() implies mark_covers(at, #[trigger] told[i]) by {
+        covers_through(marks(), at, floor, told[i]);
+    }
+}
+
+/// One more submission leaves the floor or raises it, and an unknown outcome leaves it.
+fn a_submission_never_lowers_the_floor(held: Option<u64>, position: u64) {
+    let unknown = raised(held, None);
+    assert(unknown == held);
+    let settled = raised(unknown, Some(position));
+    assert(mark_covers(settled, held) && mark_covers(settled, Some(position)));
 }
 
 }

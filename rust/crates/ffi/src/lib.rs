@@ -49,7 +49,7 @@ impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
 
         match result {
             CommitResult::NoTransaction => Self::default(),
-            CommitResult::Submitted(tx) => Self { tx_id: tx.tx_id.0, kind: 1, ..Self::default() },
+            CommitResult::Submitted(tx) => Self { tx_id: tx.tx_id().0, kind: 1, ..Self::default() },
             CommitResult::Executed(tx) => {
                 let key = tx.tx_key();
                 Self {

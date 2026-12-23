@@ -1,11 +1,12 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
     "rust/crates/session/src/connection/placed_write.rs",
     "rust/crates/session/src/connection/open_write.rs",
-    "rust/crates/session/src/connection/write_retry.rs"
+    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/session/src/portable.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -25,7 +26,10 @@
     "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs",
     "proof::basis::shape": "rust/crates/session/src/txn/basis.rs",
     "proof::laws::new_characteristics_replace_no_shown_basis": "verification/verus/transaction_basis/laws.rs",
-    "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs"
+    "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs",
+    "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
+    "proof::laws::a_read_past_the_floor_sees_every_told_commit": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::a_submission_never_lowers_the_floor": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
     "a_second_read_takes_a_fresh_basis": {
@@ -160,6 +164,23 @@
         {
           "file": "rust/crates/session/src/txn/basis.rs",
           "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_submission_lowers_the_floor": {
+      "defect": "A commit at an earlier position hides a commit that the client was told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "find": "if reaches(held, to) { held } else { to }",
+          "replace": "to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "function": "raised",
           "category": "postcondition not satisfied"
         }
       ]

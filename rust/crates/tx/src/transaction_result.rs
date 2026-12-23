@@ -4,10 +4,11 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, position::{Transac
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubmittedTx {
     pub database: DatabaseId,
-    pub tx_id: TxId,
-    /// The outcome, where the database decided the transaction before its submission returned: a placed Multi
-    /// database's writer decides a session write as it is submitted.
-    pub settled: Option<TransactionResult>,
+    /// The writer decides a session's write before the submission returns.
+    pub result: TransactionResult,
+}
+impl SubmittedTx {
+    pub fn tx_id(&self) -> TxId { self.result.tx_key().tx_id }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

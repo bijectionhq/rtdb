@@ -161,10 +161,11 @@ pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 #[derive(Clone, Debug)]
 pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
 impl CommitResult {
-    /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept.
+    /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept, and also
+    /// where the caller did not ask to wait for the outcome.
     pub fn applied(self) -> Result<Self> {
         match &self {
-            Self::Executed(tx) if !tx.committed() => Err(tx.error().cloned().unwrap_or_else(|| {
+            Self::Executed(tx) | Self::Submitted(SubmittedTx { result: tx, .. }) if !tx.committed() => Err(tx.error().cloned().unwrap_or_else(|| {
                 Anomaly::from_code(crate::errors::COMMIT_MODE, "The transaction was aborted, and no reason was kept")
             })),
             _ => Ok(self),
@@ -175,7 +176,7 @@ impl CommitResult {
 #[derive(Clone, Debug)]
 pub enum LastSubmittedTx { Submitted(SubmittedTx), Executed(TransactionResult) }
 impl LastSubmittedTx {
-    pub fn tx_id(&self) -> TxId { match self { Self::Submitted(tx) => tx.tx_id, Self::Executed(tx) => tx.tx_key().tx_id } }
+    pub fn tx_id(&self) -> TxId { match self { Self::Submitted(tx) => tx.tx_id(), Self::Executed(tx) => tx.tx_key().tx_id } }
 }
 
 #[derive(Clone, Debug, Default)]

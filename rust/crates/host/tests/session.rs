@@ -486,7 +486,7 @@ impl ExecutionObserver for Metrics {
 impl Metrics {
     fn transactions(&self) -> Vec<ExecutionTimer> {
         self.durations.lock().iter().copied()
-            .filter(|timer| matches!(timer, ExecutionTimer::TxSubmit | ExecutionTimer::TxAwait | ExecutionTimer::TxExecute)).collect()
+            .filter(|timer| matches!(timer, ExecutionTimer::TxSubmit | ExecutionTimer::TxExecute)).collect()
     }
     fn transaction_errors(&self) -> usize { self.errors.lock().iter().filter(|error| **error == ExecutionError::Transaction).count() }
 }
@@ -588,7 +588,7 @@ async fn an_autonomous_transaction_writes_its_target_database_and_keeps_the_sess
     let tx = state.submit_tx(vec![insert()], AutonomousTxOptions { database: Some("other".into()), ..Default::default() }).await.unwrap();
     assert_eq!(state.database(), "rtdb");
     let basis = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
-    assert_eq!(basis.databases, BTreeMap::from([("other".into(), vec![tx.tx_id])]));
+    assert_eq!(basis.databases, BTreeMap::from([("other".into(), vec![tx.tx_id()])]));
     let missing = session.query_sql("SELECT _id FROM docs", vec![]).await.err().expect("no write created docs");
     assert_eq!(missing.code.name, "rtdb.plan/table-not-found");
     session.state_mut().set_database("other").unwrap();
@@ -646,6 +646,24 @@ async fn turning_autocommit_on_refuses_when_the_open_transaction_aborts() {
     assert_eq!((state.auto_commit(), state.status()), (false, TransactionStatus::Idle));
     state.set_auto_commit(true).await.unwrap();
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_asynchronous_commit_refuses_a_transaction_that_its_writer_aborted_and_keeps_the_floor() {
+    let (placed, mut session) = opened().await;
+    let not_after = in_ten_minutes();
+    assert!(commit_keyed(&mut session, b"order-9", not_after, insert()).await.committed());
+    let state = session.state_mut();
+    state.submit_tx(vec![TxOp::sql("INSERT INTO docs (_id, value) VALUES (3, 3)".into(), None)], AutonomousTxOptions::default()).await.unwrap();
+    let floor = state.effective_read_floor().cloned();
+    state.begin_with(keyed_until(b"order-9", not_after)).unwrap();
+    state.execute_operation(TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await.unwrap();
+    let refused = state.commit_tx(Some(CommitMode::Async)).await.unwrap().applied().unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/idempotency-conflict");
+    assert_eq!(state.effective_read_floor().cloned(), floor, "the refusal names an earlier transaction");
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1), Value::I64(3)]);
     drop(session);
     placed.stop().await;
 }
