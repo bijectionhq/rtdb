@@ -21,14 +21,14 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Whether `event` is a row of an earlier table of the name, where the table that a read sees began at `generation`.
+/// Whether `event` is a row of an earlier table of the name, where a read shows the rows from version `shown_from` on.
 /// The event of each put holds the position of its commit, so no payload is opened. A redaction without a position is kept,
 /// because it hides the older versions of its key. A deletion or an erase shows no row and is kept too.
-pub fn hidden_by_drop(event: EventHeader, generation: u64) -> bool {
+pub fn hidden_by_drop(event: EventHeader, shown_from: u64) -> bool {
     let written = event.position.and_then(|position| u64::try_from(position.transaction.0).ok());
     match event.op {
-        EventOp::Put => predates_generation(generation, written),
-        EventOp::Redacted => written.is_some() && predates_generation(generation, written),
+        EventOp::Put => predates_generation(shown_from, written),
+        EventOp::Redacted => written.is_some() && predates_generation(shown_from, written),
         EventOp::Delete | EventOp::Erase => false,
     }
 }

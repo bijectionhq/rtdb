@@ -867,6 +867,30 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_that_a_restore_undoes_or_a_fork_precedes_hides_no_row() -> Result<()> {
+        use crate::history::RestoreRecord;
+
+        let table = TableRef::new("public", "docs");
+        let define = |head: DbHead, dropped| {
+            head.define(table.clone(), BranchTable { generation: 5, dropped, ..BranchTable::default() }, Timestamp::MIN)
+        };
+        let dropped = define(parent()?.advance(timed(5, 500))?, true)?;
+        let again = define(dropped.advance(timed(6, 600))?, false)?;
+        assert_eq!(again.shown_from(&table, Version(6)), 5);
+        for head in [dropped, again] {
+            let at = head.head().basis.position();
+            let restored = head.restored(RestoreRecord {
+                position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(800)), at: 8, through: 7,
+                root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            })?.advance(timed(9, 900))?;
+            assert_eq!(restored.shown_from(&table, Version(9)), 2, "the drop at 5 was undone");
+            let child = DbHead::fork_child(&head, PARENT, CHILD, at, Some(timed(3, 300)), lineage(at), HeadLimits::default())?;
+            assert_eq!(child.advance(Cut { basis: Basis::new(CHILD, 9), system_time: Timestamp(900) })?.shown_from(&table, Version(9)), 2);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_fork_cannot_inherit_an_exact_version_retired_at_the_same_time() -> Result<()> {
         let raise = crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(2), time: 100 });
         let parent = DbHead::genesis(PARENT)

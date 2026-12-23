@@ -241,14 +241,14 @@ impl ReadSet {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
-    /// Leaves out the puts of an earlier table of each name, for a serving read. A resolve and an erasure judge them themselves.
-    pub fn leave_dropped(&mut self, generation: impl Fn(&TableRef) -> u64) {
+    /// Leaves out the puts below the first version that each table shows, for a serving read. A resolve and an erasure judge them themselves.
+    pub fn leave_dropped(&mut self, shown_from: impl Fn(&TableRef) -> u64) {
         let points = self.points.iter_mut().map(|((table, _), events)| (table, events));
         let ranges = self.ranges.iter_mut()
             .flat_map(|((table, ..), keys)| keys.iter_mut().map(move |(_, events)| (table, events)));
         for (table, events) in points.chain(ranges) {
-            let began = generation(table);
-            events.retain(|event| !crate::census::hidden_by_drop(event.header(), began));
+            let shown_from = shown_from(table);
+            events.retain(|event| !crate::census::hidden_by_drop(event.header(), shown_from));
         }
     }
 

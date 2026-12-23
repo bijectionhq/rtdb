@@ -827,6 +827,13 @@ impl DbHead {
         self.index.definitions.definition(table, Basis::new(self.head().basis.database_id(), version.0))
     }
 
+    /// The first version whose rows a read of `table` at `version` shows: that of its newest drop, 0 without one, and no version
+    /// while the name is dropped. A restore or a fork takes the definitions of its cut, so a drop after that cut hides nothing.
+    pub fn shown_from(&self, table: &TableRef, version: rtdb_value::coord::Version) -> u64 {
+        self.definition_at_version(table, version)
+            .map_or(0, |definition| if definition.dropped { u64::MAX } else { definition.generation })
+    }
+
     pub fn tables_at_version(&self, version: rtdb_value::coord::Version) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.index.definitions.tables(Basis::new(self.head().basis.database_id(), version.0))
     }
@@ -1006,6 +1013,18 @@ mod tests {
         assert!(meta.table(&table).is_none());
         assert_eq!(meta.definitions().tables(cut(1).basis).count(), 1);
         assert!(meta.require_applied(cut(3).basis).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_dropped_name_shows_no_version_and_a_table_defined_again_shows_the_versions_from_its_drop() -> Result<()> {
+        let table = TableRef::new("public", "docs");
+        let dropped = BranchTable { generation: 2, dropped: true, ..BranchTable::default() };
+        let meta = DbHead::genesis([1; 16]).advance(cut(1))?.define(table.clone(), BranchTable::default(), Timestamp::MIN)?
+            .advance(cut(2))?.define(table.clone(), dropped.clone(), Timestamp::MIN)?
+            .advance(cut(3))?.define(table.clone(), BranchTable { dropped: false, ..dropped }, Timestamp::MIN)?;
+        let shown = [0, 1, 2, 3].map(|at| meta.shown_from(&table, rtdb_value::coord::Version(at)));
+        assert_eq!(shown, [0, 0, u64::MAX, 2]);
         Ok(())
     }
 

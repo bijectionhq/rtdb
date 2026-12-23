@@ -1207,6 +1207,8 @@ entity SealedSnapshotRead {
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- A typed read shows no row written before the newest drop of its table at or below its cut (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).
 -- Such a row is skipped before it nominates a key, counts for a limit or covers valid time, so each plan gives the same answer.
+-- While the name is dropped such a read shows no row at all, those that the commit of the drop wrote first included, so no row deadline acts for one.
+-- The definitions are those of the line that a restore or a fork left, so a drop that a restore undid, or that a fork was taken before, hides no row.
 -- A drop, a definition of the same name and a new row can share one commit: a read at that commit shows the new row alone, and a read before it shows the old rows.
 -- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
 -- So a declaration binds the feed from its commit on: no later event shows an image that the declaration in force at that event hides.

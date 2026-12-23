@@ -138,7 +138,7 @@ impl DatabaseFiles {
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
         let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
-        reads.leave_dropped(|table| head.fold().generation_at(table, cut));
+        reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
         Ok(PointHistories(reads))
     }
@@ -213,7 +213,7 @@ impl DatabaseFiles {
     ) -> Result<RangeHistories> {
         let keys = Self::range_keys(table, ranges);
         let mut reads = persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await?;
-        reads.leave_dropped(|table| head.fold().generation_at(table, cut));
+        reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
         Ok(RangeHistories(reads))
     }
 

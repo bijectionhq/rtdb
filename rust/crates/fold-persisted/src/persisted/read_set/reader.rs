@@ -54,9 +54,9 @@ pub(super) struct Reader<'a> {
     pub(super) cold_window: Option<crate::persisted::ColdReadWindow>,
     /// The least valid time the read answers at. A version that ended before it, in either time, cannot be shown.
     pub(super) valid_from: Timestamp,
-    /// Where the table that a serving read sees began: a put of an earlier table of the name is not admitted. 0 for a reader
-    /// of the whole history, which a resolve, an erasure and a census judge themselves.
-    generation: u64,
+    /// The first version whose rows a serving read shows: an earlier put is of a dropped table and is not admitted. 0 for a
+    /// reader of the whole history, which a resolve, an erasure and a census judge themselves.
+    shown_from: u64,
 }
 
 impl<'a> Reader<'a> {
@@ -73,7 +73,7 @@ impl<'a> Reader<'a> {
             prefetch: PrefetchConfig::default(),
             cold_window: None,
             valid_from: cut.system_time,
-            generation: 0,
+            shown_from: 0,
         })
     }
 
@@ -83,9 +83,9 @@ impl<'a> Reader<'a> {
         self
     }
 
-    /// A reader of the one table that began at `generation`.
-    pub(super) fn of_generation(mut self, generation: u64) -> Self {
-        self.generation = generation;
+    /// A reader that shows no row below version `shown_from` ([`crate::meta::DbHead::shown_from`]).
+    pub(super) fn showing_from(mut self, shown_from: u64) -> Self {
+        self.shown_from = shown_from;
         self
     }
 
@@ -123,7 +123,7 @@ impl<'a> Reader<'a> {
                 to: Timestamp::MAX,
             }),
             valid_from: Timestamp::MIN,
-            generation: 0,
+            shown_from: 0,
         }
     }
 
@@ -160,7 +160,7 @@ impl<'a> Reader<'a> {
     fn admits_header(&self, header: EventHeader) -> bool {
         header.system_from <= self.cut.system_time
             && header.position.is_none_or(|position| position.transaction.0 <= self.position)
-            && !crate::census::hidden_by_drop(header, self.generation)
+            && !crate::census::hidden_by_drop(header, self.shown_from)
     }
 
     pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
