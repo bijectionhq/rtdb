@@ -140,10 +140,12 @@ impl NodeHeads {
         if let Some(capability) = principal.capability() {
             if name.is_some() { return Err(Reason::Unauthorized(Default::default())); }
             let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_interval(self, principal, db).await.map_err(|error| refusal(&error))?;
+            self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
             let pool = watch.serving_pool();
-            let binding = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await
-                .map_err(|error| refusal(&error))?.map_err(|_| Reason::Unauthorized(Default::default()))?;
+            let binding = match self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))? {
+                Ok(binding) => binding,
+                Err(_) => return Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
+            };
             if binding.pool != pool { return Err(Reason::Unavailable(Empty {})); }
             let confirmed = self.access.read(pool, db, writer_epoch, self.seal_history.as_ref())
                 .await.map_err(|error| refusal(&error))?;
@@ -191,6 +193,44 @@ impl NodeHeads {
         }
         let release = configured_whole_release(principal, name.or(published.as_deref()))?;
         Ok((reply, release))
+    }
+
+    /// What the holder of a grant is told of a database that does not serve it here: how it ended, if the grant may read it,
+    /// and otherwise the answer of an unknown database. Once disposal deleted the birth record, every grant that names this
+    /// id and the key it was born with is told, and no other. Nothing then tells whom the birth admitted, so that is not asked.
+    async fn end_or_unknown(
+        &self, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime,
+    ) -> Reason {
+        let named_key = match &capability.leaf().coverage {
+            rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
+                Ok(admitted) => admitted.then_some(birth_key.as_slice()),
+                Err(error) => return refusal(&error),
+            },
+            _ => None,
+        };
+        match self.access.told_end(db, principal.tenant_member(), covers(capability, db, now), named_key).await {
+            Ok(Some(end)) => super::name_gone(end),
+            Ok(None) => Reason::Unauthorized(Default::default()),
+            Err(error) => refusal(&error),
+        }
+    }
+
+    /// `confirmed`, a check of the caller's capability on `db`. A refused capability hears how `db` ended where a route question
+    /// would tell it, and otherwise the refusal.
+    async fn confirmed_or_end<T>(
+        &self, watch: &PoolWatch, principal: &Principal, db: uuid::Uuid, confirmed: Result<T>,
+    ) -> Reply<T> {
+        let error = match confirmed {
+            Ok(confirmed) => return Ok(confirmed),
+            Err(error) => error,
+        };
+        let now = watch.wall.now();
+        match principal.capability() {
+            Some(capability) if error.category() == AnomalyCategory::Forbidden
+                && capability.cell().as_str() == self.access.cell() && capability.check(now).is_ok() =>
+                Err(self.end_or_unknown(principal, capability, db, now).await),
+            _ => Err(refusal(&error)),
+        }
     }
 
     /// The refusal of a head asked for under a name that has no birth generation for the database.
@@ -446,7 +486,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?;
             let (birth_key, route) = match found {
                 Ok(found) => found,
-                Err(_) => return Err(self.end_or_unknown(capability, db, now).await),
+                Err(_) => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),
             };
             let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
@@ -518,24 +558,6 @@ impl BoundHeads {
         )
     }
 
-    /// What the holder of a grant is told of a database that does not serve it here: how it ended, if the grant may read it,
-    /// and otherwise the answer of an unknown database. Once disposal deleted the birth record, every grant that names this
-    /// id and the key it was born with is told, and no other. Nothing then tells whom the birth admitted, so that is not asked.
-    async fn end_or_unknown(&self, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime) -> Reason {
-        let named_key = match &capability.leaf().coverage {
-            rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
-                Ok(admitted) => admitted.then_some(birth_key.as_slice()),
-                Err(error) => return refusal(&error),
-            },
-            _ => None,
-        };
-        match self.heads.access.told_end(db, self.principal.tenant_member(), covers(capability, db, now), named_key).await {
-            Ok(Some(end)) => super::name_gone(end),
-            Ok(None) => Reason::Unauthorized(Default::default()),
-            Err(error) => refusal(&error),
-        }
-    }
-
     /// The database and its pool, for a principal that may read its metadata.
     async fn readable_address(&self, database: DatabaseId) -> Reply<(uuid::Uuid, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
@@ -556,7 +578,7 @@ impl BoundHeads {
                 }).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
                 return Err(super::moved(route.pool, route.generation));
             } else {
-                return Err(self.end_or_unknown(capability, db, now).await);
+                return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await);
             }
         } else {
             let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;

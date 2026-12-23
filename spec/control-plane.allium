@@ -3154,6 +3154,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- Before the cell-scope binding goes, the control replica records how the database ended, in a create-only record that nothing deletes.
     -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
     -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
+    -- A head, seal history or sealed read that refuses the grant of such a caller tells the same end as a route question.
     -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.
     -- The record keeps no audience. A grant that names the id and the birth key is told the end from then on, also when the birth did not admit its holder.
     -- No second birth record is written under an id with a recorded end.

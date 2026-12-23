@@ -3028,7 +3028,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an end is told only to a grant whose pools and read right cover the database",
              "Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(capability, db, birth_key, now)?)", "reads(capability, db, birth_key, now)"),
             ("route and scope questions answer a database that does not serve the grant in one place",
-             "Err(_) => return Err(self.end_or_unknown(capability, db, now).await),",
+             "Err(_) => return Err(self.heads.end_or_unknown(&self.principal, capability, db, now).await),",
              "Err(_) => return Err(Reason::Unauthorized(Default::default())),"),
             ("an end is read only after the birth admits the caller and its grant covers the kept key",
              "if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }", ""),

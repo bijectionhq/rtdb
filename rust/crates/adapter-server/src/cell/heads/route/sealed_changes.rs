@@ -26,7 +26,8 @@ impl BoundHeads {
         }
         if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage()).await.map_err(|error| refusal(&error))?;
+            let confirmed = watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage()).await;
+            self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
             // The interval check binds the capability to this database; configured name rules never apply to a chain.
             Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
         } else {

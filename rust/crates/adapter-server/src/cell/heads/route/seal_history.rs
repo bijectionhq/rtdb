@@ -12,7 +12,8 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let (pool, key) = if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
+            let interval = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
             (watch.serving_pool().to_owned(), interval.start)
         } else {
             let Binding { database: db, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
@@ -35,7 +36,8 @@ impl BoundHeads {
 
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
+            self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
         }
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let entries = result.map_err(|error| match error {

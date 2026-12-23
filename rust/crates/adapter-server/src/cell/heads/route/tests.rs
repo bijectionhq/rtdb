@@ -1295,6 +1295,25 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     assert!(entries.iter().all(|entry| entry.outcome.as_ref() == Some(&expected)));
 }
 
+/// What the reads of a head, of its seals and of a sealed database refuse `bound` for `database`.
+async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 3] {
+    use proto::seals_after_request::Start;
+
+    let Some(Kind::Refusal(refusal)) = bound.heads(vec![database.into()]).await.into_parts().0.remove(0).head else { panic!("a refused head") };
+    let id = Bytes::copy_from_slice(&database.0);
+    let seals = proto::SealsAfterRequest {
+        database_id: id.clone(), through: Some(proto::Cut { database_id: id, position: 0, time_micros: None }), writer_epoch: None,
+        start: Some(Start::Genesis(proto::GenesisStart {
+            segment_id: Bytes::from_static(&[7; 16]), chain_base: Bytes::from_static(&[0; 32]), position: 0,
+        })),
+    };
+    [
+        refusal.reason.unwrap(),
+        bound.seals_after(seals.try_into().unwrap()).await.map(drop).unwrap_err(),
+        bound.sealed_read_scope(database.uuid()).await.map(drop).unwrap_err(),
+    ]
+}
+
 #[tokio::test]
 async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_id_and_birth_key() {
     use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase};
@@ -1315,6 +1334,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
     let own = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
     assert_eq!(own.serving_scope(asked).await, Err(gone(GoneCause::Dropped)));
     assert_eq!(own.database_route(asked).await.map(|(page, _)| page), Err(gone(GoneCause::Dropped)));
+    assert_eq!(directory_refusals(&own, asked).await, [(); 3].map(|()| gone(GoneCause::Dropped)));
     for (coverage, rights) in [
         (named(asked.0, b"other"), RightSet::only(Right::Read)),
         (named([9; 16], b"birth-key"), RightSet::only(Right::Read)),
@@ -1324,6 +1344,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
         let other = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
         assert_eq!(other.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())), "it learns nothing of another's database");
         assert_eq!(other.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(directory_refusals(&other, asked).await, [(); 3].map(|()| Reason::Unauthorized(Default::default())));
     }
 }
 
