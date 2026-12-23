@@ -385,8 +385,7 @@ class LogShellTests(ShellCase):
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
             ('an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time',
-             'at <= head.basis.position() || position >= at || cap > head.system_time',
-             'at < head.basis.position() || position > at || cap >= head.system_time'),
+             'restore.require_goes_back(head, self.lineage())?;', ''),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| position >= at \\|\\| cap > head\\.system_time[\\s\\S]*?lineage\\.restore\\(restore\\)\\?;[\\s\\S]*?let \\(position, cap, at\\) = \\(restore\\.position, restore\\.cap, restore\\.at\\);[\\s\\S]*?self\\.record_restore\\(restore\\);\\s*self\\.add_restore_cap\\(ForkCap \\{ at, position, system_time: cap, valid_time: None \\}\\);"
+        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?restore\\.require_goes_back\\(head, self\\.lineage\\(\\)\\)\\?;[\\s\\S]*?lineage\\.restore\\(restore\\)\\?;[\\s\\S]*?let \\(position, cap, at\\) = \\(restore\\.position, restore\\.cap, restore\\.at\\);[\\s\\S]*?self\\.record_restore\\(restore\\);\\s*self\\.add_restore_cap\\(ForkCap \\{ at, position, system_time: cap, valid_time: None \\}\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T restore judges the folded head's cut and passes the restore cap through": "let head = self\\.index\\.cut;\\s*let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);\\s*if at <= head\\.basis\\.position\\(\\) \\|\\| position >= at \\|\\| cap > head\\.system_time[\\s\\S]*?next\\.index_mut\\(\\)\\.restore_in_place\\(restore, head\\.basis\\)\\?;[\\s\\S]*?lineage\\.restore\\(restore\\)\\?;\\s*definitions\\.restore\\(position, changed\\);"
+        "CUT-T restore judges the folded head's cut and passes the restore cap through": "let head = self\\.index\\.cut;\\s*restore\\.require_goes_back\\(head, self\\.lineage\\(\\)\\)\\?;[\\s\\S]*?next\\.index_mut\\(\\)\\.restore_in_place\\(restore, head\\.basis\\)\\?;[\\s\\S]*?lineage\\.restore\\(restore\\)\\?;\\s*definitions\\.restore\\(position, changed\\);"
       }
     }
   ]

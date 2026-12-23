@@ -5987,11 +5987,11 @@ async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
     }
 
     let cut = |position, system_time| TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time };
-    let meta = DbHead::genesis(DATABASE.into_bytes()).advance(cut(19, commits[&11])).unwrap()
+    let meta = DbHead::genesis(DATABASE.into_bytes()).advance(cut(19, commits[&10])).unwrap()
         .restored(RestoreRecord {
             position: 10, cap: commits[&10], marker_commit: Some(Timestamp(commits[&10].0 + 1)), at: 20, through: 19, root: [19; 32],
             kept: None, scope_change: None, previous_marker: None,
-        }).unwrap().advance(cut(39, commits[&31])).unwrap()
+        }).unwrap().advance(cut(39, commits[&30])).unwrap()
         .restored(RestoreRecord {
             position: 30, cap: commits[&30], marker_commit: Some(Timestamp(commits[&30].0 + 1)), at: 40, through: 39, root: [39; 32],
             kept: None, scope_change: None, previous_marker: Some(20),

@@ -4022,6 +4022,13 @@ verification/verus/fence_claims/laws.rs	-	verus	keep	r-w1-core	whether every fen
 verification/verus/fence_claims/laws.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 verification/verus/fence_claims/proof.rs	-	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 verification/verus/fence_claims/proof.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
+rust/crates/fold-persisted/src/history/restore/restore_cut.rs	restore_cut	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/area.json	-	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/area.json	restore_cut	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/laws.rs	-	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/laws.rs	restore_cut	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/proof.rs	-	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
+verification/verus/restore_cut/proof.rs	restore_cut	verus	keep	r-w2-fold	whether a restore goes back to a batch below the head, by a record after the whole line	design	active
 rust/crates/writer/src/pipeline/fork/owed_step.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 rust/crates/writer/src/pipeline/fork/boundary.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 verification/verus/birth_debt/area.json	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active

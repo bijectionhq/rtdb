@@ -2206,7 +2206,7 @@ class HistoryShellTests(ShellCase):
         shell = "restore-fork-cut-t-regression"
         for law, original, replacement in (
             ("CUT-T restore judges the folded head's cut and passes the restore cap through",
-             "let (cap, position, at) = (restore.cap, restore.position, restore.at);", "let (cap, position, at) = (restore.cap, restore.at, restore.at);"),
+             "restore.require_goes_back(head, self.lineage())?;", ""),
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
              "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });", "self.record_restore(restore);\n        self.add_restore_cap(ForkCap { at, position: at, system_time: cap, valid_time: None });"),
         ):

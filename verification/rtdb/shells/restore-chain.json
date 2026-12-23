@@ -166,7 +166,7 @@
       "require": {
         "home's restore keeps the definitions set by the cap": "self\\.tables\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);",
         "definitions_set_by filters each history by set_by and drops empty tables": "let\\s*history\\s*=\\s*history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s*defined\\.basis\\.position\\(\\)\\s*<=\\s*cap\\)\\.cloned\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*\\(!history\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(table\\.clone\\(\\),\\s*Arc::new\\(history\\)\\)\\)",
-        "an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time": "if at <= head\\.basis\\.position\\(\\) \\|\\| position >= at \\|\\| cap > head\\.system_time\\s*\\{\\s*return Err"
+        "an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time": "let head = self\\.index\\.cut;\\s*restore\\.require_goes_back\\(head, self\\.lineage\\(\\)\\)\\?;\\s*let mut next = self\\.clone\\(\\);"
       }
     },
     {

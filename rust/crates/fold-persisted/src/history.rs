@@ -831,13 +831,7 @@ impl IndexHead {
             scope_change,
             previous_marker: previous_marker.map(|marker| marker.0),
         };
-        if restore.at <= previous.basis.position() || restore.position >= restore.at
-            || restore.cap > previous.system_time || marker_commit_micros <= previous.system_time.0
-            || self.lineage.restore_links().find_map(|link| link.marker_commit)
-                .is_some_and(|commit| marker_commit_micros <= commit.0)
-        {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
-        }
+        restore.require_goes_back(previous, &self.lineage)?;
         self.restore_in_place(restore, previous.basis)
     }
 

@@ -1,0 +1,51 @@
+{
+  "summary": "Whether a restore goes back from the head it meets. The writer that stores its record and each fold of it ask one function: the record lies above the head and commits after it, so the restore undoes exactly the batches above the one it goes back to.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/fold-persisted/src/history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::restore_cut::commits_after": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+    "proof::restore_cut::RestoreCut::goes_back": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+    "proof::laws::a_restore_undoes_exactly_what_came_after_its_batch": "verification/verus/restore_cut/laws.rs"
+  },
+  "controls": {
+    "a_record_at_the_head_restores": {
+      "defect": "A restore record at the version of the head is admitted, so the head stays readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "find": "&& head.position < self.at &&",
+          "replace": "&& head.position <= self.at &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "function": "RestoreCut::goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_after_the_head_restores": {
+      "defect": "A restore reads at a time that the line has not reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "find": "self.cap.0 <= head.time.0\n            &&",
+          "replace": "true\n            &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "function": "RestoreCut::goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

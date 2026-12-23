@@ -18,7 +18,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use rtdb_value::coord::Cut as Basis;
+use rtdb_value::coord::{Cut as Basis, TimedCut};
 
 use crate::{history::DbHead, meta::{Defined, Map}};
 use rtdb_catalog::ForkCap;
@@ -34,6 +34,8 @@ mod feed_page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod lookup;
 pub(super) use lookup::Asked;
+mod restore_cut;
+use restore_cut::{Folded, RestoreCut};
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
@@ -121,11 +123,7 @@ impl DbHead {
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let Head { index: _, rest: HostRegisters(_, _) } = self;
         let head = self.index.cut;
-        let (cap, position, at) = (restore.cap, restore.position, restore.at);
-        if at <= head.basis.position() || position >= at || cap > head.system_time
-        {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
-        }
+        restore.require_goes_back(head, self.lineage())?;
         let mut next = self.clone();
         next.index_mut().restore_in_place(restore, head.basis)?;
         Ok(next)
@@ -148,6 +146,19 @@ impl DbHead {
         Ok(self)
     }
 
+}
+
+impl<K> Restore<K> {
+    /// Refuses a restore that does not go back from `head`, the head of the line whose restores `lineage` holds.
+    pub(super) fn require_goes_back(&self, head: TimedCut, lineage: &Lineage) -> Result<()> {
+        let restore = RestoreCut { position: self.position, cap: self.cap, at: self.at, commit: self.marker_commit };
+        let folded = Folded {
+            position: head.basis.position(), time: head.system_time,
+            last_restore: lineage.restore_links().find_map(|link| link.marker_commit),
+        };
+        if restore.goes_back(folded) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"))
+    }
 }
 
 impl IndexHead {
@@ -521,7 +532,10 @@ mod tests {
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         let tied = at(9, 900).restored(restore(900))?;
         assert_eq!(tied.lineage().inherited_cap(Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(900), valid_time: None }));
-        for invalid in [restore(901), Restore { position: 10, ..restore(300) }, Restore { at: 9, ..restore(300) }] {
+        for invalid in [
+            restore(901), Restore { position: 10, ..restore(300) }, Restore { at: 9, ..restore(300) },
+            Restore { marker_commit: Some(Timestamp(900)), ..restore(300) },
+        ] {
             assert_eq!(at(9, 900).restored(invalid).unwrap_err().code, crate::errors::RESTORE_PAST_HEAD);
         }
         Ok(())
