@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/kind.rs",
-          "find": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => {",
-          "replace": "ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryAnotherPlace) => {"
+          "find": "                | ConflictKind::RetryHistoryLost\n                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,",
+          "replace": "                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,\n            Self::Conflict(ConflictKind::RetryHistoryLost) => OutcomeEffect::NotApplied,"
         }
       ],
       "expect": [
@@ -96,6 +96,23 @@
         {
           "file": "rust/crates/value/src/error/kind.rs",
           "function": "leaves_unjudged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_birth_is_settled": {
+      "defect": "A birth that may stand in an uncovered pool is told as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "                | ConflictKind::RetryAnotherPlace\n                | ConflictKind::BirthPoolUncovered,\n            ) => OutcomeEffect::MayHaveApplied,",
+          "replace": "                | ConflictKind::RetryAnotherPlace,\n            ) => OutcomeEffect::MayHaveApplied,\n            Self::Conflict(ConflictKind::BirthPoolUncovered) => OutcomeEffect::NotApplied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "effect",
           "category": "postcondition not satisfied"
         }
       ]

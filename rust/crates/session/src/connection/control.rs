@@ -1012,11 +1012,30 @@ fn size(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::Byte
 fn oversized() -> Anomaly { invalid("Control allocation size overflow") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
 fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
-/// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer.
+/// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer. EXECUTE and COPY
+/// answer what the frontend runs next, and that has its own end.
 fn stopped_write(statement: &ControlStatement) -> WriteState {
     match statement {
         ControlStatement::Commit(_) => WriteState::MaybeHeld,
-        _ => WriteState::NotSent,
+        ControlStatement::Begin(_)
+        | ControlStatement::SetTransaction(_)
+        | ControlStatement::Rollback
+        | ControlStatement::CloseAll
+        | ControlStatement::UnlistenAll
+        | ControlStatement::SetSessionCharacteristics(_)
+        | ControlStatement::SetTimeZone(_)
+        | ControlStatement::SetClockTime(_)
+        | ControlStatement::SetAwaitToken(_)
+        | ControlStatement::SetParameter { .. }
+        | ControlStatement::Reset(_)
+        | ControlStatement::Discard(_)
+        | ControlStatement::Show { .. }
+        | ControlStatement::ShowTransactionIsolationLevel
+        | ControlStatement::Prepare { .. }
+        | ControlStatement::Execute { .. }
+        | ControlStatement::CopyIn { .. }
+        | ControlStatement::CopyOut { .. }
+        | ControlStatement::ShowSessionParameter { .. } => WriteState::NotSent,
     }
 }
 

@@ -930,7 +930,6 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
             Kind::Conflict(ConflictKind::ForkIdSpent),
             Kind::Conflict(ConflictKind::BirthEndedUnborn),
-            Kind::Conflict(ConflictKind::BirthPoolUncovered),
             Kind::Conflict(ConflictKind::RestoreGivenUp),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
             Kind::Fault(FaultKind::UnrecordableDecision),
@@ -947,6 +946,8 @@ mod tests {
             let fault = Kind::Fault(leaf);
             assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
         }
+        let uncovered = Kind::Conflict(ConflictKind::BirthPoolUncovered);
+        assert_eq!((uncovered.retry(), uncovered.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied), "the earlier birth may stand");
         let missing = Kind::Unavailable(UnavailableKind::KeyMissing);
         assert_eq!((missing.retry(), missing.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied));
         for (leaf, was) in [
