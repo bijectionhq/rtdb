@@ -15,10 +15,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, corrupt, decode, delta_page, encode, root::RootImage, sha256, walk};
+use super::{PageRef, PageStore, census_shape, corrupt, decode, delta_page, encode, root::RootImage, sha256, walk};
 
-const LEAF_ROWS: usize = 64;
-const KEY_BYTES: usize = walk::KEY_BYTES as usize;
 const SNAPSHOT_FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Default)]
@@ -142,14 +140,10 @@ impl Node {
     }
 
     fn pack(names: &mut RootImage, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
-        if rows.len() <= LEAF_ROWS {
+        if !census_shape::splits(rows.len()) {
             return Self::record(names, CensusPage::Leaf(rows), BTreeMap::new());
         }
-        let mut groups = BTreeMap::<_, Vec<_>>::new();
-        for (id, row) in rows {
-            groups.entry(key_at(id, depth)).or_default().push((id, row));
-        }
-        let children = groups.into_iter().map(|(key, rows)| Ok((key, Self::pack(names, depth + 1, rows)?)))
+        let children = cut(rows, depth).into_iter().map(|(key, rows)| Ok((key, Self::pack(names, depth + 1, rows)?)))
             .collect::<Result<_>>()?;
         Self::branch(names, children)
     }
@@ -187,20 +181,9 @@ impl Node {
             *weight = weight.saturating_add(bytes.len());
             let mut children = BTreeMap::new();
             match decode::<CensusPage>(&bytes)?.checked(page)? {
-                CensusPage::Leaf(leaf) => {
-                    if leaf.is_empty() || leaf.len() > LEAF_ROWS || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-                        return Err(corrupt("A census leaf has invalid row bounds or order"));
-                    }
-                    for (id, row) in leaf {
-                        if !path.iter().enumerate().all(|(depth, &key)| key_at(id, depth) == key)
-                            || rows.insert(id, row).is_some()
-                        {
-                            return Err(corrupt("A census row belongs to another page"));
-                        }
-                    }
-                }
+                CensusPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
                 CensusPage::Branch(branch) => {
-                    if path.len() == KEY_BYTES {
+                    if !census_shape::is_branch(branch.len(), path.len()) {
                         return Err(corrupt("A census branch exceeds the row key width"));
                     }
                     for (key, child) in branch {
@@ -279,8 +262,29 @@ impl Node {
     }
 }
 
-fn key_at((table, iid): RowId, depth: usize) -> u8 {
-    if depth < 16 { iid.0[depth] } else { table.0[depth - 16] }
+fn key_at((table, iid): RowId, depth: usize) -> u8 { census_shape::byte_at(iid.0, table.0, depth) }
+
+/// The rows of each child of a branch at `depth`, by the byte that leads to the child.
+fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for (id, row) in rows {
+        groups.entry(key_at(id, depth)).or_default().push((id, row));
+    }
+    groups
+}
+
+/// Moves the rows of the stored leaf at `path` into `rows`.
+fn take_leaf(leaf: Vec<(RowId, Row)>, path: &[u8], rows: &mut OrdMap<RowId, Row>) -> Result<()> {
+    if !census_shape::is_leaf(leaf.len()) || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        return Err(corrupt("A census leaf has invalid row bounds or order"));
+    }
+    for (id, row) in leaf {
+        let (table, iid) = id;
+        if !census_shape::is_under(iid.0, table.0, path) || rows.insert(id, row).is_some() {
+            return Err(corrupt("A census row belongs to another page"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -303,14 +307,10 @@ fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> 
 fn pack_snapshot(
     emit: &mut impl FnMut(Digest, Bytes), depth: usize, rows: Vec<(RowId, Row)>,
 ) -> Result<Digest> {
-    let page = if rows.len() <= LEAF_ROWS {
+    let page = if !census_shape::splits(rows.len()) {
         SnapshotPage::Leaf(rows)
     } else {
-        let mut groups = BTreeMap::<_, Vec<_>>::new();
-        for (id, row) in rows {
-            groups.entry(key_at(id, depth)).or_default().push((id, row));
-        }
-        let children = groups.into_iter()
+        let children = cut(rows, depth).into_iter()
             .map(|(key, rows)| Ok((key, pack_snapshot(emit, depth + 1, rows)?)))
             .collect::<Result<Vec<_>>>()?;
         SnapshotPage::Branch(children)
@@ -364,20 +364,9 @@ fn read_snapshot_rows<'a>(
         let key = snapshot_key(catalog_id, &store.names, &digest)?;
         let bytes = store.objects.read_object(&key, ObjectRead::Expecting(&digest)).await?;
         match decode(&bytes)? {
-            SnapshotPage::Leaf(leaf) => {
-                if leaf.is_empty() || leaf.len() > LEAF_ROWS || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-                    return Err(corrupt("A census leaf has invalid row bounds or order"));
-                }
-                for (id, row) in leaf {
-                    if !path.iter().enumerate().all(|(depth, &key)| key_at(id, depth) == key)
-                        || rows.insert(id, row).is_some()
-                    {
-                        return Err(corrupt("A census row belongs to another page"));
-                    }
-                }
-            }
+            SnapshotPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
             SnapshotPage::Branch(branch) => {
-                if path.len() == KEY_BYTES || branch.is_empty() || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                if !census_shape::is_branch(branch.len(), path.len()) || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
                     return Err(corrupt("A census branch has invalid depth or order"));
                 }
                 for (key, child) in branch {

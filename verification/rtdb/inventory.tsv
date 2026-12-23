@@ -3990,6 +3990,13 @@ verification/verus/unit_set/laws.rs	-	verus	keep	r-w1-core	Units of a delete (no
 verification/verus/unit_set/laws.rs	unit_set	verus	keep	r-w1-core	Units of a delete (no Lean rule): the writer takes exactly the unit sets that the reader admits, they read back, and each set has one encoding (unit_set)	design	active
 verification/verus/unit_set/proof.rs	-	verus	keep	r-w1-core	Units of a delete (no Lean rule): the writer takes exactly the unit sets that the reader admits, they read back, and each set has one encoding (unit_set)	design	active
 verification/verus/unit_set/proof.rs	unit_set	verus	keep	r-w1-core	Units of a delete (no Lean rule): the writer takes exactly the unit sets that the reader admits, they read back, and each set has one encoding (unit_set)	design	active
+rust/crates/fold-persisted/src/catalog/pages/census_shape.rs	census_tree	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/area.json	-	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/area.json	census_tree	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/laws.rs	-	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/laws.rs	census_tree	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/proof.rs	-	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
+verification/verus/census_tree/proof.rs	census_tree	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
 rust/crates/adapter-server/src/data/service/index_step.rs	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	-	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active
 verification/verus/peer_read_index/area.json	peer_read_index	verus	keep	r-w1-core	Which cut a relayed read takes from the certificate of the writer [rtdb-adapter-server]	design	active

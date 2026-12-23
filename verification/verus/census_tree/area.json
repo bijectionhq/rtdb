@@ -1,0 +1,105 @@
+{
+  "summary": "The shape of a census tree, by which its two writers cut a page and its two readers admit one. A page is a leaf of at most 64 rows or a branch, a branch cuts by the next byte of the row key, a row lies under exactly one child, and the whole key names one row.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::census_shape::splits": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+    "proof::census_shape::is_leaf": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+    "proof::census_shape::is_branch": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+    "proof::census_shape::byte_at": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+    "proof::census_shape::is_under": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+    "proof::laws::a_whole_key_names_one_row": "verification/verus/census_tree/laws.rs",
+    "proof::laws::a_row_lies_under_one_child": "verification/verus/census_tree/laws.rs"
+  },
+  "controls": {
+    "a_full_leaf_is_cut": {
+      "defect": "A writer cuts a page of 64 rows, which every stored tree keeps as one leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "bool { rows > 64 }",
+          "replace": "bool { rows >= 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_without_a_row_is_admitted": {
+      "defect": "A reader admits a leaf that holds no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "{ rows > 0 && !splits(rows) }",
+          "replace": "{ !splits(rows) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "function": "is_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_past_the_key_is_admitted": {
+      "defect": "A reader admits a branch below the last byte of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "{ children > 0 && depth < KEY_BYTES as usize }",
+          "replace": "{ children > 0 && depth <= KEY_BYTES as usize }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "function": "is_branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_table_leads_the_key": {
+      "defect": "A row is cut by its table first, so every row of a table goes to one child.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "if depth < 16 { iid[depth] } else { table[depth - 16] }",
+          "replace": "if depth < 16 { table[depth] } else { iid[depth - 16] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "function": "byte_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_of_another_page_is_admitted": {
+      "defect": "A reader takes a row that its branch bytes do not lead to.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "find": "!= path[depth] { return false; }",
+          "replace": "!= path[depth] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/census_shape.rs",
+          "function": "is_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
