@@ -54,6 +54,9 @@ pub(super) struct Reader<'a> {
     pub(super) cold_window: Option<crate::persisted::ColdReadWindow>,
     /// The least valid time the read answers at. A version that ended before it, in either time, cannot be shown.
     pub(super) valid_from: Timestamp,
+    /// Where the table that a serving read sees began: a put of an earlier table of the name is not admitted. 0 for a reader
+    /// of the whole history, which a resolve, an erasure and a census judge themselves.
+    generation: u64,
 }
 
 impl<'a> Reader<'a> {
@@ -70,12 +73,19 @@ impl<'a> Reader<'a> {
             prefetch: PrefetchConfig::default(),
             cold_window: None,
             valid_from: cut.system_time,
+            generation: 0,
         })
     }
 
     /// A reader that answers at valid times from `valid_from` on, where that is before the cut's own time.
     pub(super) fn from_valid(mut self, valid_from: Timestamp) -> Self {
         self.valid_from = self.valid_from.min(valid_from);
+        self
+    }
+
+    /// A reader of the one table that began at `generation`.
+    pub(super) fn of_generation(mut self, generation: u64) -> Self {
+        self.generation = generation;
         self
     }
 
@@ -113,6 +123,7 @@ impl<'a> Reader<'a> {
                 to: Timestamp::MAX,
             }),
             valid_from: Timestamp::MIN,
+            generation: 0,
         }
     }
 
@@ -142,9 +153,14 @@ impl<'a> Reader<'a> {
         .await
     }
 
-    pub(super) fn admits(&self, event: &StoredEvent) -> bool {
-        event.system_from <= self.cut.system_time
-            && event.position.is_none_or(|position| position.transaction.0 <= self.position)
+    pub(super) fn admits(&self, event: &StoredEvent) -> bool { self.admits_header(event.header()) }
+
+    /// Whether the read sees the event at all. A put of an earlier table of the name nominates no key, counts for no limit
+    /// and covers no valid time, so every read answers as if the drop had deleted it.
+    fn admits_header(&self, header: EventHeader) -> bool {
+        header.system_from <= self.cut.system_time
+            && header.position.is_none_or(|position| position.transaction.0 <= self.position)
+            && !crate::census::hidden_by_drop(header, self.generation)
     }
 
     pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
@@ -265,8 +281,7 @@ impl<'a> Reader<'a> {
         self.visit_source_rows(table, selected, columns, Some(cold), None, None, |batch, row, trie| {
             self.storage.record_feed_visit(nominating);
             let header = batch.header(row)?;
-            if header.system_from > self.cut.system_time
-                || header.position.is_some_and(|position| position.transaction.0 > self.position)
+            if !self.admits_header(header)
                 || trie.is_some_and(|source| !source.owns(&header.iid))
             {
                 return Ok(());
@@ -953,8 +968,7 @@ impl<'a> Reader<'a> {
         {
             let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(None); };
             if header.op != rtdb_value::time::EventOp::Put
-                || header.system_from > self.cut.system_time
-                || header.position.is_some_and(|position| position.transaction.0 > self.position)
+                || !self.admits_header(header)
                 || crate::erasure::hides_put_header(erased, table, header)
                 || resolved.contains(&header.iid)
                 || id_bytes < lo
@@ -1168,8 +1182,7 @@ impl<'a> Reader<'a> {
             if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }
             charge(event)
         };
-        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
-            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
+        let admitted = |header: EventHeader| self.admits_header(header);
         // Where the live segments alone settle a key for the read's window, the read examines only the window's closure
         // among them (`rtdb_typed::changes::window_closure`): each live header is in memory, so choosing decodes no row,
         // and only the versions kept are charged. The key's persisted pages are older and not wanted.
@@ -1386,8 +1399,7 @@ impl<'a> Reader<'a> {
         if cold.is_empty() { return Ok(()); }
         let tries: Vec<&CatalogTrie> = cold.iter().collect();
         let mut keyed = self.open_history_files(table, &tries).await?;
-        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
-            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
+        let admitted = |header: EventHeader| self.admits_header(header);
         // Pages of these runs count beside those of the runs the caller numbered.
         let numbered = decoded.last_key_value().map_or(0, |((trie, _), _)| trie + 1);
         let mut read = BTreeMap::new();
@@ -1459,8 +1471,7 @@ impl<'a> Reader<'a> {
     ) -> Result<(Vec<Vec<E>>, u64)> {
         let mut live_versions = 0u64;
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
-        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
-            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
+        let admitted = |header: EventHeader| self.admits_header(header);
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut histories) {
                 let mut located = Vec::new();

@@ -10,6 +10,9 @@ use crate::{history::UnitAnchor, snapshot::Snapshot};
 pub trait ReadBasis: Send + Sync + Sized {
     fn snapshot(&self) -> &Snapshot;
     fn cut(&self) -> Cut;
+    /// The position of the newest drop of `table` at or below `cut`, 0 without one. An image written below it is of an
+    /// earlier table of the name.
+    fn generation_at(&self, table: &TableRef, cut: Cut) -> u64;
     fn check_not_undone(&self, position: u64) -> Result<()>;
     /// The cap of the restore that undid `position`, if one did.
     fn undone_cap(&self, position: u64) -> Option<u64>;

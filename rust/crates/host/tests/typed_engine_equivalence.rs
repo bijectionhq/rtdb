@@ -57,6 +57,11 @@ fn valid_slices_and_transaction_cuts() {
 }
 
 #[test]
+fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row() {
+    engine_equivalence::a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row::<Embedded>();
+}
+
+#[test]
 fn epochs_are_checked_at_the_requested_cut_before_scanning() {
     engine_equivalence::epochs_are_checked_at_the_requested_cut_before_scanning::<Embedded>();
 }

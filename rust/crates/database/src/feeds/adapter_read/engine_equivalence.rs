@@ -387,6 +387,89 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
     });
 }
 
+/// One commit drops the table and defines it again, so the drop, the definition and a new row hold one position. Every plan
+/// shows the old rows at a cut before that commit, and only the new table's rows at that commit and after it.
+pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Reference>() {
+    for (valid_time, flushed, written_again) in [
+        (false, false, false), (false, false, true), (false, true, false), (false, true, true), (true, false, true), (true, true, true),
+    ] {
+        run(R::create(*ID.as_bytes()), async |mut pair| {
+            let valid = |from, to| valid_time.then_some((from, to));
+            let Mutation::Define(mut def) = define(valid_time) else { unreachable!() };
+            def.indexes = vec![rtdb_typed::model::IndexDef {
+                name: "by_seq".into(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["seq".into()] },
+            }];
+            pair.apply(vec![Mutation::Define(def.clone())]).await;
+            let old = pair.apply((1..=3).map(|id| put(id, i64::from(id) * 10, valid(0, 30))).collect()).await;
+            if flushed { assert!(pair.writer.flush().await.unwrap().is_some()); }
+
+            let mut again = vec![Mutation::DropTable { table: table(), permit: [7; 32] }, Mutation::Define(def)];
+            if written_again { again.push(put(1, 11, valid(10, 20))); }
+            let dropped = pair.apply(again).await;
+            let later = pair.apply(vec![put(4, 40, valid(0, 30))]).await;
+            let new: Vec<(u32, i64)> = written_again.then_some((1, 11)).into_iter().collect();
+            let after = new.iter().copied().chain([(4, 40)]).collect::<Vec<_>>();
+
+            let mut by_seq = scan(10, None, false);
+            by_seq.shape = Shape::Rows {
+                project: Projection::All, limit: 10, after: None,
+                order: [Column::Field("seq".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending: false }).collect(),
+            };
+            by_seq.predicate.filter = Some(Filter::Compare {
+                column: Column::Field("seq".into()), op: Compare::Ge, value: Value::Int64(0),
+            });
+            let mut count = scan(1, None, false);
+            count.shape = Shape::Count;
+            let ids = |rows: &[AdapterRow]| rows.iter().map(|(row, _)| {
+                let Value::Int64(seq) = row.columns["seq"] else { panic!("a sequence") };
+                (u32::from_be_bytes(row.id.clone().try_into().unwrap()), seq)
+            }).collect::<Vec<_>>();
+            let whole = |id: u32| id.to_be_bytes().to_vec();
+
+            for (cut, expected) in [(old, vec![(1, 10), (2, 20), (3, 30)]), (dropped, new), (later, after)] {
+                for query in [scan(10, None, false), scan(10, None, true), by_seq.clone()] {
+                    let mut wanted = expected.clone();
+                    if matches!(&query.shape, Shape::Rows { order, .. } if order[0].descending) { wanted.reverse(); }
+                    let Answer::Rows { rows, resume } = pair.page(query.clone(), Some(cut), false).await.unwrap() else { panic!("rows") };
+                    assert_eq!((ids(&rows), resume), (wanted, None), "{query:?} at {cut}");
+                    let (mut by_row, _) = pair.hosted.adapter_read(
+                        vec![query], Some(cut), AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false,
+                    ).await.unwrap();
+                    assert_eq!(by_row.answers.pop().unwrap().answer, Answer::Rows { rows, resume: None }, "the row path at {cut}");
+                }
+                pair.page(count.clone(), Some(cut), false).await.unwrap();
+
+                // A page of one row passes the rows of the old table and still ends.
+                let (mut after, mut seen) = (None, Vec::new());
+                loop {
+                    let Answer::Rows { rows, resume } = pair.page(scan(1, after, false), Some(cut), false).await.unwrap() else { panic!("rows") };
+                    seen.extend(ids(&rows));
+                    after = resume;
+                    if after.is_none() { break; }
+                }
+                assert_eq!(seen, expected, "pages at {cut}");
+
+                let head = pair.hosted.applied_head().await.unwrap().unmasked();
+                let at = crate::ordered_reads::adapter_read_cut(&head, pair.hosted.files(), Some(cut)).await.unwrap();
+                for id in 1..=4 {
+                    let shown = expected.iter().filter(|(shown, _)| *shown == id).copied().collect::<Vec<_>>();
+                    let Answer::Rows { rows, .. } = pair.page(point(id), Some(cut), false).await.unwrap() else { panic!("rows") };
+                    assert_eq!(ids(&rows), shown, "row {id} at {cut}");
+                    let lo = rtdb_value::place::row_key(PLACE, &whole(id));
+                    let hi = [lo.as_slice(), &[0]].concat();
+                    let mut budget = crate::read_files::ReadBudget::new(1 << 20).unwrap();
+                    let histories = pair.hosted.files().range_histories(
+                        &head, at, &table().table_ref(), &[(lo.clone(), Some(hi.clone()))], &mut budget,
+                    ).await.unwrap();
+                    let puts = histories.range(&table().table_ref(), &lo, &hi).unwrap().iter().flat_map(|(_, events)| events)
+                        .filter(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_))).count();
+                    assert_eq!(puts, shown.len(), "the history that a deadline judges, row {id} at {cut}");
+                }
+            }
+        });
+    }
+}
+
 pub fn epochs_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut first) = define(false) else { unreachable!() };

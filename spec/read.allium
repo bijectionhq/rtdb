@@ -1204,6 +1204,9 @@ entity SealedSnapshotRead {
 -- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
+-- A typed read shows no row written before the newest drop of its table at or below its cut (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).
+-- Such a row is skipped before it nominates a key, counts for a limit or covers valid time, so each plan gives the same answer.
+-- A drop, a definition of the same name and a new row can share one commit: a read at that commit shows the new row alone, and a read before it shows the old rows.
 -- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
 -- So a declaration binds the feed from its commit on: no later event shows an image that the declaration in force at that event hides.
 -- An image that was written before the newest drop of its table replaces nothing in any feed, typed, SQL or native, and an erase puts it again in no feed.

@@ -127,10 +127,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/ordered_reads.rs"
+        "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "typed exact generation selects the declaration by version": "self\\.head\\.meta\\.definition_at_version\\(table, self\\.cut\\.basis\\.version\\(\\)\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
+        "typed exact generation selects the declaration by version": "self\\.meta\\.definition_at_version\\(table, cut\\.basis\\.version\\(\\)\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
       }
     },
     {

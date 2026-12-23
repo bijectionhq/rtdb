@@ -1958,8 +1958,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "typed exact generation selects the declaration by version",
-            "self.head.meta.definition_at_version(table, self.cut.basis.version()).map_or(0, |definition| definition.generation)",
-            ("self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)",),
+            "self.meta.definition_at_version(table, cut.basis.version()).map_or(0, |definition| definition.generation)",
+            ("self.meta.definition_at(table, cut.system_time).map_or(0, |definition| definition.generation)",),
         )
         self.check_rejected_replacements(
             shell, "a positioned row change is after a SQL claim only by version",

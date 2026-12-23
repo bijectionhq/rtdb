@@ -358,7 +358,8 @@ pub async fn seek_iid_window<T: Send>(
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "An IID window needs a resident table"));
     }
-    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?.from_valid(valid_from);
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?
+        .of_generation(head.generation_at(table, at)).from_valid(valid_from);
     let Some(entry) = reader.snapshot.table_entry(table) else { return Ok(IidWindow { histories: Vec::new(), next: None }); };
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
@@ -508,7 +509,8 @@ fn seek_reader<'a>(
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "A range is sought on a head that holds its table"));
     }
-    Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
+    Ok(reader.of_generation(head.generation_at(table, at)))
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.

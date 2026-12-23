@@ -85,6 +85,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.purge_family_mask());
     vectors.push(f.unit_bindings());
     vectors.push(f.retention());
+    vectors.push(f.dropped_and_defined_again());
     vectors
 }
 
@@ -2614,6 +2615,32 @@ impl Fixture {
                     },
                     expected: expected(),
                 },
+            ],
+        }
+    }
+
+    fn dropped_and_defined_again(&self) -> Vector {
+        let def = self.def("dropped_and_defined_again");
+        let drop = || Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
+        let body = |id, text: &str| cells(HERE, id, [("body", Value::Utf8(text.into()))]);
+        let count = |n| Expected::Read(ReadAnswer::Count(n));
+        Vector {
+            name: "a table defined again in the commit of its drop never shows a row of the old one",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, row(HERE, 1, "old"))]), "old"),
+                applied(self.batch(3, vec![drop(), define(&def)]), "empty"),
+                read(Some("empty"), rows(&def), Expected::Rows { cells: vec![] }),
+                read(Some("empty"), shape(&def, Shape::Count), count(0)),
+                read(Some("old"), rows(&def), body(1, "old")),
+                applied(self.batch(4, vec![put(&def, row(HERE, 1, "second"))]), "second"),
+                applied(self.batch(5, vec![drop(), define(&def), put(&def, row(HERE, 1, "third"))]), "third"),
+                read(Some("old"), rows(&def), body(1, "old")),
+                read(Some("empty"), rows(&def), Expected::Rows { cells: vec![] }),
+                read(Some("second"), rows(&def), body(1, "second")),
+                read(Some("third"), rows(&def), body(1, "third")),
+                read(Some("third"), shape(&def, Shape::Count), count(1)),
             ],
         }
     }
