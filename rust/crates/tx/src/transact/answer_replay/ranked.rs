@@ -9,7 +9,7 @@ use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess},
+    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::{KeyRange, KeyRanges}, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 
@@ -107,14 +107,14 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         }).collect()
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
         let routed = RoutedDerivation {
             base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
             routers: routers.to_vec(),
         };
         let derivation: &dyn SectionDerivation = if routers.is_empty() { &self.derivation } else { &routed };
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
-        repaired_sections_at(snapshot, self.buffers, key, range, self.head.cut().basis.position(),
+        repaired_sections_at(snapshot, self.buffers, key, ranges.clone(), self.head.cut().basis.position(),
             Repair { memory: self.memory, derivation }).await
     }
 

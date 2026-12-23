@@ -35,7 +35,7 @@ use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
-    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
+    index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place, successor},
     place::{row_key, split_key},
     labels::{ReaderScope, RowAccess, Visibility},
     time::{EventHeader, EventOp},
@@ -1170,7 +1170,7 @@ impl OwnerSectionSource for DurableSections<'_> {
     type Sections = IndexSections;
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<IndexSections> {
-        self.sections(key, range, &[], budget).await
+        self.sections(key, &KeyRanges::from(range), &[], budget).await
     }
 }
 
@@ -1399,11 +1399,11 @@ impl SectionSource for DurableSections<'_> {
         Ok(window)
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
         if routers.is_empty() {
-            let sections = self.range.index_sections(key, range, &self.derivation, budget).await?;
+            let sections = self.range.index_sections(key, ranges, &self.derivation, budget).await?;
             Ok(match self.owner_window {
                 Some(window) => sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell()))),
                 None => sections,
@@ -1415,7 +1415,7 @@ impl SectionSource for DurableSections<'_> {
                 base: TypedDerivation { cut_time: self.cut.system_time, definitions },
                 routers: routers.to_vec(),
             };
-            self.range.index_sections(key, range, &derivation, budget).await
+            self.range.index_sections(key, ranges, &derivation, budget).await
         }
     }
 
@@ -3547,7 +3547,7 @@ async fn eval_index_only_count(
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
 
     let (count, contributors) = if let Some(enclosing_range) = enclosing {
-        let held = source.sections(&planned.section_key, &enclosing_range, &[], budget).await?;
+        let held = source.sections(&planned.section_key, &KeyRanges::from(&enclosing_range), &[], budget).await?;
         let base_read = held.read();
         let zone_maps: Vec<_> = base_read
             .sections()
@@ -3591,7 +3591,7 @@ async fn eval_index_only_count(
         let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
         for place in &query.predicate.places {
             let range = prefix_range(ordered_place(place));
-            let held = source.sections(&planned.section_key, &range, &[], budget).await?;
+            let held = source.sections(&planned.section_key, &KeyRanges::from(&range), &[], budget).await?;
             let read = held.read();
             let mut scanned = 0;
             let record = |entry: &rtdb_index::section::SignedEntry| {
@@ -3823,7 +3823,7 @@ async fn eval_index_only_rows(
         let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
             return Err(broken_read("An index window has no range"));
         };
-        held.push(source.sections(&planned.section_key, &(lo.clone(), hi.clone()), &[], budget).await?);
+        held.push(source.sections(&planned.section_key, &KeyRanges::from(&(lo.clone(), hi.clone())), &[], budget).await?);
     }
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
@@ -4143,7 +4143,7 @@ async fn eval_late_materialize_rows(
         let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
             return Err(broken_read("An index window has no range"));
         };
-        held.push(source.sections(&planned.section_key, &(lo.clone(), hi.clone()), &[], budget).await?);
+        held.push(source.sections(&planned.section_key, &KeyRanges::from(&(lo.clone(), hi.clone())), &[], budget).await?);
     }
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));

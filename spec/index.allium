@@ -206,8 +206,10 @@ rule ReadAtCut {
     -- A version qualifies when its valid fragments overlap the valid-time window at the later of its assertion time
     -- and the lower system bound, provided that instant is before the upper system bound and at or below the cut.
     -- Every index key leads with its ordered place, so a window enclosing two sought ranges encloses every place and prefix between them.
-    -- Only a reader that sees every row of the table holds sections over such an enclosing window.
-    -- A scoped ranked, ordered row, spatial or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
+    -- Only a reader that sees every row of the table holds sections over such an enclosing window, and no text, exact vector or spatial search does.
+    -- Such a search holds exactly the ranges it sought at each selected place it admits: the list of rows, the postings of its words and the words that its patterns can match, or the vectors or cells of its query.
+    -- An entry within those ranges whose key, version, valid time or expiry cannot be read refuses the search, and an entry outside them is neither held nor checked by it.
+    -- A scoped ordered row or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
     -- A scoped aggregate, minimum or total read holds one window per sought range, each pinning admitted labels.
     -- A place or label prefix outside those windows is never opened, charged or merged, so it changes neither the read's admission nor its work.
     -- Each immutable section derives signed summary blocks lazily from its own ordered entries.

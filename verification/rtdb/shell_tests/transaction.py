@@ -3560,9 +3560,9 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("the section sources of a placed read order nothing: they concatenate the owners' sections (SHARD-v2 typed reads, R34)",
-             "self.sections(key, range, &[], budget).await",
-             ("{ Vec::<u8>::new().sort(); self.sections(key, range, &[], budget).await }",
-              "{ let _ = std::collections::BinaryHeap::<u8>::new(); self.sections(key, range, &[], budget).await }")),
+             "self.sections(key, &KeyRanges::from(range), &[], budget).await",
+             ("{ Vec::<u8>::new().sort(); self.sections(key, &KeyRanges::from(range), &[], budget).await }",
+              "{ let _ = std::collections::BinaryHeap::<u8>::new(); self.sections(key, &KeyRanges::from(range), &[], budget).await }")),
             ("a covering row path orders no answer itself: only the ordered merge and its slice order do (SHARD-v2 typed reads, R34)",
              "if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }",
              ("decoded_rows.sort_by_key(|(_, row)| row.valid.from);",

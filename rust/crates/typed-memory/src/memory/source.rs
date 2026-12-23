@@ -5,7 +5,7 @@ use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
-    index_key::{KeyRange, KeySpan},
+    index_key::{KeyRange, KeyRanges, KeySpan},
     labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -120,7 +120,7 @@ impl OwnerSectionSource for MemorySections<'_> {
     type Sections = HeldSections;
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Budget) -> Result<HeldSections> {
-        self.sections(key, range, &[], budget).await
+        self.sections(key, &KeyRanges::from(range), &[], budget).await
     }
 }
 
@@ -321,11 +321,11 @@ impl SectionSource for MemorySections<'_> {
         Ok(window)
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
         if rtdb_effects::buggify!("typed_memory.source.yield_before_sections", 80_000) {
             rtdb_effects::yield_now().await;
         }
-        let sections: Vec<_> = self.state.sections.get(key).map(|section| section.within(range)).into_iter().collect();
+        let sections: Vec<_> = self.state.sections.get(key).map(|section| section.selecting(ranges)).into_iter().collect();
         for section in &sections { budget.charge(section.read_bytes())?; }
         let bypass_cache = rtdb_effects::buggify!("typed_memory.source.bypass_section_mask_cache", 150_000);
         let mask = EraseMask::for_sections(&sections, |version| {

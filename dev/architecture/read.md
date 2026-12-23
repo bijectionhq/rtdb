@@ -449,6 +449,7 @@ The estimate precedes staging, residuals and deduplication.
 It can stop at zero or discard a losing subtotal after merging all signs of a range.
 An empty committed window still leaves staged additions to evaluate.
 Section opens consume ordinary read admission, and one enclosing window can include unrelated prefixes.
+Text, exact vector and spatial searches open only the ranges that they sought, all in one opening.
 Scoped scalar reads keep the static choice.
 Ordered pages choose without row statistics and can refine a compatible order with extra singleton pins.
 For example, given `(rank)` before `(part, rank)`, ordering by rank and id with `part = 'p'` uses the second index, while two alternative parts retain the first to avoid extra runs.
@@ -2135,11 +2136,10 @@ Hosted `read_typed_at_mode_inner` calls `require_read_owner` before selecting fa
 Embedded `read_at` opens the retained basis and uses current erasure and incarnation evidence.
 `answer_at` unions explicit places with admitted destinations from the places index or resolved membership.
 `RankedAccess::scope` restricts structural labels before opening sections and leaves per-version labels for point admission.
-`HeldRanked` borrows that ordered set for an enclosing read or pairs each borrowed place with its successful restricted opening.
+`Sought` holds the sections of exactly the sought ranges of all admitted places, from one opening, and refuses an entry in them whose bounds in time cannot be read.
 The operation has no second set of owners to synchronize and no empty success hook for ownership.
-A failed opening drops the partial collection.
 An empty text expression needs no posting range, but still goes through admission and cursor validation.
-`HeldRanked::sources` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
+`Sought::at` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
 A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
 A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
 `SignedRanks::sections` reads the sections of the one owner at the requested predecessor.

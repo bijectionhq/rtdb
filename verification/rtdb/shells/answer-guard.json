@@ -172,7 +172,7 @@
         "rust/crates/tx/src/transact/answer_replay/ranked.rs"
       ],
       "require": {
-        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)head: head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?,.*?published_text_statistics_at_clock\\(head, head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, live_at, limit\\).*?let snapshot = rtdb_fold_persisted::index::section_snapshot\\(&self\\.head, &key\\.table\\)\\?;\\s*repaired_sections_at\\(snapshot, self\\.buffers, key, range, self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),",
+        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)head: head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?,.*?published_text_statistics_at_clock\\(head, head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, live_at, limit\\).*?let snapshot = rtdb_fold_persisted::index::section_snapshot\\(&self\\.head, &key\\.table\\)\\?;\\s*repaired_sections_at\\(snapshot, self\\.buffers, key, ranges\\.clone\\(\\), self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),",
         "temporal ranked replay loads all admitted predecessor slices": "(?s)access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time\\(\\) \\{ usize::MAX \\} else \\{ 1 \\};.*?budget\\.0\\)\\.await\\?;.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
       }
     },
@@ -468,7 +468,7 @@
       ],
       "require": {
         "the signed candidate hydrates only its own valid slice in vector and text scoring": "(?s)let slice = defined\\.def\\.valid_time\\(\\)\\.then_some\\(candidate\\.slice\\);.*?points\\.entry\\(candidate\\.key\\)\\.or_default\\(\\)\\.insert\\(\\(candidate\\.version, slice\\)\\);.*?versions\\.remove\\(&\\(version, visible_rank_slice\\(defined, &row\\)\\)\\).*?passing\\.entry\\(\\(partition, version, visible_rank_slice\\(defined, &row\\.0\\)\\)\\).*?passing\\.remove\\(&\\(partition, version, defined\\.def\\.valid_time\\(\\)\\.then_some\\(slice\\)\\)\\).*?row\\.id != hit\\.id \\|\\| row\\.place != hit\\.place.*?window\\.add_version\\(&row, &origin, hit\\.score",
-        "exact vector scans every surviving masked source before finalizing": "(?s)fn vector_page.*?let mut sources = held\\.sources\\(\\);.*?ranked_points\\(captured, defined, &keys, budget\\).*?with_admitted_versions\\(Some\\(admitted\\)\\).*?plan\\.retain_scoring_sources\\(&mut sources\\)\\?;\\s*let candidates = sources\\.iter\\(\\)\\.flat_map\\(\\|source\\| plan\\.score\\(source\\)\\);\\s*score_vector_candidates\\(captured, defined, candidates, &mut ranking,.*?ranking\\.finish_bounded\\(Some\\(footprint\\), meta, ranges_bytes\\)"
+        "exact vector scans every surviving masked source before finalizing": "(?s)fn vector_page.*?let mut sources = held\\.at\\(places\\);.*?ranked_points\\(captured, defined, &keys, budget\\).*?with_admitted_versions\\(Some\\(admitted\\)\\).*?plan\\.retain_scoring_sources\\(&mut sources\\)\\?;\\s*let candidates = sources\\.iter\\(\\)\\.flat_map\\(\\|source\\| plan\\.score\\(source\\)\\);\\s*score_vector_candidates\\(captured, defined, candidates, &mut ranking,.*?ranking\\.finish_bounded\\(Some\\(footprint\\), meta, ranges_bytes\\)"
       }
     },
     {

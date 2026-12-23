@@ -28,7 +28,7 @@ use rtdb_value::{
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{KeyRange, split_ordered_place_cow, successor},
+    index_key::{KeyRange, KeyRanges, split_ordered_place_cow, successor},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
 };
@@ -78,7 +78,7 @@ pub mod series;
 mod work;
 
 pub use first_expiry::ExpiryWindow;
-use held::{Held, HeldRanked, Reads};
+use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
 
@@ -411,7 +411,7 @@ pub trait SectionSource: OwnerSectionSource {
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: crate::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut Self::Budget,
     ) -> impl Future<Output = Result<RowWindow>> + Send;
-    fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
+    fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
 }
@@ -476,7 +476,7 @@ pub trait RankedPageSource: Sync {
     /// Split owners contribute to the same point before the caller joins posting identities.
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
-    fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget)
+    fn sections(&self, key: &SectionKey, ranges: &KeyRanges, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
     fn applied_version(&self) -> Option<rtdb_value::coord::Version>;
@@ -501,8 +501,8 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         self.0.rows(def, ranges, None, budget).await
     }
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
-        self.0.sections(key, range, routers, budget).await
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
+        self.0.sections(key, ranges, routers, budget).await
     }
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { self.0.applied_version() }
@@ -641,7 +641,7 @@ async fn indexed_members<S: SectionSource>(
     let dependency = membership_dependency(&defined.def, membership, family, captured.generation(&table), cut.system_time)?;
     let access = scope.for_table(captured.visibility_column(&table).is_some());
     if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
-    let sections = captured.sections(&dependency.section, &dependency.range, &[], budget).await?;
+    let sections = captured.sections(&dependency.section, &KeyRanges::from(&dependency.range), &[], budget).await?;
     let read = sections.read();
     let admitted = if access == RowAccess::All {
         None
@@ -2675,7 +2675,6 @@ async fn spatial_answer<S: SectionSource>(
     let table = defined.def.table.table_ref();
     let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
     let places = &places;
-    let reach = if access == RankedAccess::Unrestricted { Reach::Enclosing } else { Reach::Places };
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
         .chain_update(at.incarnation.to_be_bytes())
@@ -2720,7 +2719,9 @@ async fn spatial_answer<S: SectionSource>(
     let mut sought = Vec::new();
     let mut cut = None;
     if !spans.is_empty() {
-        let held = Held::open(captured, &key, &spans, reach, budget).await?;
+        let ranges = KeyRanges::of(&spans);
+        let sections = captured.sections(&key, &ranges, &[], budget).await?;
+        let held = Sought::new(ranges, sections)?;
         let reads = held.reads();
         if probe.is_region() {
             cut = region_entries(
@@ -3110,11 +3111,11 @@ async fn vector_page<S: RankedPageSource>(
         }
         ranking.add(row, &AdapterOrigin::Staged, None, budget)?;
     }
-    if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let held = HeldRanked::open(
-            captured, &key, &(first.0.clone(), last.1.clone()), places, access == RankedAccess::Unrestricted, budget,
-        ).await?;
-        let mut sources = held.sources();
+    if !ranges.is_empty() {
+        let sought = KeyRanges::of(&ranges);
+        let sections = captured.sections(&key, &sought, places, &[], budget).await?;
+        let held = Sought::new(sought, sections)?;
+        let mut sources = held.at(places);
         let admitted = if let RankedAccess::Versions(_) = access {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
@@ -3212,7 +3213,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let id = router.generation.id();
         let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
         let places = BTreeSet::from([id.scope.place.clone()]);
-        let sections = captured.sections(&router.key, &range, &places, &routers, budget).await?;
+        let sections = captured.sections(&router.key, &KeyRanges::from(&range), &places, &routers, budget).await?;
         let calibrated = match &router.calibration {
             Some(calibration) => ranking.calibrated_cells(calibration, router.model.leaves()),
             None => {
@@ -3243,7 +3244,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     for place in flat {
         let range = rtdb_index::projection::vector_flat_range(place);
         let places = BTreeSet::from([place.to_vec()]);
-        let sections = captured.sections(key, &range, &places, &[], budget).await?;
+        let sections = captured.sections(key, &KeyRanges::from(&range), &places, &[], budget).await?;
         let source = RankedSectionsAtPlace { place, sections: sections.read() };
         let local = plan.statistics(&source)?;
         inspected = inspected.combine(local)?;
@@ -3432,12 +3433,12 @@ async fn text_page<S: RankedPageSource>(
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
     let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
-    let held = match ranges.section_range() {
-        Some(range) => Some(HeldRanked::open(captured, &key, &range, places, ranked == RankedAccess::Unrestricted, budget)
-            .await.map_err(corpus_error)?),
-        None => None,
+    let sought = ranges.sought();
+    let held = if sought.is_empty() { None } else {
+        let sections = captured.sections(&key, &sought, places, &[], budget).await.map_err(corpus_error)?;
+        Some(Sought::new(sought, sections)?)
     };
-    let mut sources = held.as_ref().map_or_else(Vec::new, HeldRanked::sources);
+    let mut sources = held.as_ref().map_or_else(Vec::new, |held| held.at(places));
     let admitted = if matches!(access, RowAccess::Labels(_)) {
         let mut documents = BTreeSet::new();
         for source in &sources {

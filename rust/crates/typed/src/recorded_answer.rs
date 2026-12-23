@@ -430,7 +430,7 @@ impl RecordedAnswer {
             if scope.for_table(source.visibility_column(table).is_some()) == RowAccess::Hidden { continue; }
             let typed = TableName::new(&table.schema, &table.table).ok_or_else(AnswerReadToken::invalid)?;
             let defined = definitions.get(&typed).ok_or_else(AnswerReadToken::invalid)?;
-            let sections = source.sections(&membership.section, &membership.range, &[], budget).await?;
+            let sections = source.sections(&membership.section, &rtdb_value::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
             let read = sections.read();
             let mut keys = BTreeSet::new();
             for key in membership.registry_keys_at(&read, cut.system_time) {

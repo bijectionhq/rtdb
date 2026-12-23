@@ -5,7 +5,7 @@ use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, pers
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::SectionKey;
 use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::index_key::KeyRanges;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
@@ -149,12 +149,12 @@ impl<'a> OrderedRanges<'a> {
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
-        &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+        &self, key: &SectionKey, ranges: &KeyRanges, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
     ) -> Result<IndexSections> {
         let memory = Arc::clone(budget.0.reservation_mut().budget());
         let repair = Repair { memory: &memory, derivation };
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
-        repaired_sections_at(snapshot, self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
+        repaired_sections_at(snapshot, self.storage.engine_files(), key, ranges.clone(), self.cut.basis.position(), repair).await
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.

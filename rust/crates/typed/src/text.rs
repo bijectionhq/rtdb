@@ -9,7 +9,7 @@ use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_docum
 use rtdb_index_witness::footprint::Footprint;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{
-    index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
+    index_key::{KeyRange, KeyRanges, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
     place::{row_key, with_row_key},
 };
 use rtdb_text::{
@@ -612,11 +612,11 @@ impl TextRead<'_> {
 }
 
 impl TextRanges<'_> {
-    pub fn section_range(&self) -> Option<KeyRange> {
-        let lo = self.documents.first()?.0.clone();
-        let hi = self.documents.iter().chain(self.postings.iter().flatten()).chain(&self.dictionary)
-            .map(|(_, hi)| hi).max()?.clone();
-        Some((lo, hi))
+    /// Every key the read can visit: the list of rows, the postings of its words and the words that a pattern can match.
+    /// A query without words visits none.
+    pub fn sought(&self) -> KeyRanges {
+        if self.documents.is_empty() { return KeyRanges::default(); }
+        KeyRanges::of(self.documents.iter().chain(self.postings.iter().flatten()).chain(&self.dictionary))
     }
 }
 
@@ -791,15 +791,85 @@ mod tests {
             }
         }
 
-        let mut damaged = Vec::new();
-        signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut damaged);
-        let entry = damaged.iter_mut().find(|entry| posting(entry).is_ok()).unwrap();
-        entry.payload = i64::MAX.to_be_bytes().to_vec();
-        let damaged = [Section::new(damaged)];
-        assert!(text.rank(
-            &[(&ranges, IndexRead::new(&damaged, 2, &mask))],
-            &replacement, replacement.additions(2), "body",
-        ).is_err());
+        let damaged = |word: &str| {
+            let range = prefix_range([ordered_place(b"one"), Term::new(word.into(), true).prefix].concat());
+            let mut entries = Vec::new();
+            signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut entries);
+            let entry = entries.iter_mut().find(|entry| range.0 <= entry.key && entry.key < range.1).unwrap();
+            entry.payload = i64::MAX.to_be_bytes().to_vec();
+            [Section::new(entries)]
+        };
+        let over = |sections: &[Section]| text.rank(
+            &[(&ranges, IndexRead::new(sections, 2, &mask))], &replacement, replacement.additions(2), "body",
+        );
+        assert_eq!(over(&damaged("report")).err().unwrap().code, corrupt_posting().code);
+        assert_eq!(over(&damaged("one")).unwrap().hits.len(), 1, "the search reads no posting of a word it was not asked for");
+    }
+
+    #[test]
+    fn a_search_over_the_ranges_it_sought_ranks_as_over_the_whole_index() {
+        // The first and the last word of the alphabet are among them, and so is a word that no row holds.
+        const WORDS: [&str; 7] = ["aaaa", "bench", "bent", "motor", "river", "zinc", "zzzz"];
+        const QUERIES: [&str; 6] = ["aaaa", "zzzz", "aaaa OR zzzz", "ben* OR zinc", "motor river", "absent OR bench"];
+        const PLACES: [&[u8]; 4] = [b"", b"a", b"m", b"zz"];
+        let analyzer = TextAnalyzer::default();
+        let target = IndexTarget::new(TableRef::new("public", "docs"), 0, Projection {
+            kind: Kind::Text { column: "body".into(), analyzer: analyzer.0 },
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), typed_recipe: None,
+        }, &[]);
+        let (mask, staged) = (EraseMask::default(), Staged::default());
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut draw = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        for _ in 0..40 {
+            let mut runs = [Vec::new(), Vec::new()];
+            for id in 0..30_u8 {
+                let body = (0..1 + draw(6)).map(|_| WORDS[draw(WORDS.len())]).collect::<Vec<_>>().join(" ");
+                let image = Image {
+                    version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
+                    row: Row {
+                        id: vec![id], place: PLACES[draw(PLACES.len())].to_vec(), units: Default::default(),
+                        valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body))].into(),
+                    },
+                };
+                signed(&target, (1, 1), &image, Sign::Plus, &[(0, i64::MAX)], true, &mut runs[0]);
+                if draw(5) == 0 { signed(&target, (2, 2), &image, Sign::Minus, &[(0, i64::MAX)], true, &mut runs[1]); }
+            }
+            let whole = runs.map(Section::new);
+            let places: BTreeSet<_> = (0..1 + draw(3)).map(|_| PLACES[draw(PLACES.len())].to_vec()).collect();
+            for query in QUERIES {
+                let rank = |sections: &[Section]| {
+                    let mut text = TextRead::new(analyzer, query, &ValidSelect::At(2), 2).unwrap();
+                    let read = IndexRead::new(sections, 2, &mask);
+                    let sources: Vec<_> = places.iter()
+                        .map(|place| rtdb_index::ranked_sections::RankedSectionsAtPlace { place, sections: read }).collect();
+                    text.expand(&sources, &staged, std::iter::empty(), "body", |_| Ok(())).unwrap();
+                    let ranked = text.rank(&[(&text.ranges(&places), read)], &staged, std::iter::empty(), "body").unwrap();
+                    let (statistics, digest) = (ranked.statistics.clone(), ranked.ranking_digest(false));
+                    (statistics, digest, ranked.into_ordered().iter().map(ranked_key).collect::<Vec<_>>())
+                };
+                let sought = TextRead::new(analyzer, query, &ValidSelect::At(2), 2).unwrap().ranges(&places).sought();
+                let held = whole.each_ref().map(|section| section.selecting(&sought));
+                assert_eq!(rank(&held), rank(&whole), "{query} at {places:?}");
+                let asked = |entry: &&SignedEntry| {
+                    let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key).unwrap()).unwrap();
+                    places.contains(&place) && rest.strip_prefix(&[TEXT_TERM]).is_none_or(|rest| {
+                        let word = split_ordered_place(rest).unwrap().0;
+                        query.split(" OR ").flat_map(|part| part.split(' ')).any(|asked| match asked.strip_suffix('*') {
+                            Some(prefix) => word.starts_with(prefix.as_bytes()),
+                            None => word == asked.as_bytes(),
+                        })
+                    })
+                };
+                for (section, all) in held.iter().zip(&whole) {
+                    assert_eq!(section.entries().len(), all.entries().iter().filter(asked).count(), "{query} at {places:?}");
+                }
+            }
+        }
     }
 
     type Ranked = (Vec<u8>, Vec<u8>, u64);
