@@ -1053,6 +1053,17 @@ rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and c
 rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
 rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
+rust/crates/read-tiers/src/cache.rs	get_decoded	shell	takes the value of get_decoded_held; open callees: get_decoded_held (this file)
+rust/crates/read-tiers/src/cache.rs	misses	shell	one atomic load
+rust/crates/read-tiers/src/cache.rs	page_decodes	shell	one atomic load
+rust/crates/read-tiers/src/cache.rs	record_batch_requests	shell	one atomic load
+rust/crates/read-tiers/src/cache.rs	section_decodes	shell	one atomic load
+rust/crates/read-tiers/src/decoded_cache.rs	entry_count	shell	one atomic load
+rust/crates/read-tiers/src/decoded_cache.rs	resident_bytes	shell	one atomic load
+rust/crates/read-tiers/src/disk_cache.rs	peer_object	shell	passes the call to the peers, if there are any; open callees: fetch_object (read-tiers/src/peer_cache.rs)
+rust/crates/read-tiers/src/disk_cache.rs	peer_range	shell	passes the call to the peers, if there are any; open callees: fetch (read-tiers/src/peer_cache.rs)
+rust/crates/read-tiers/src/disk_cache.rs	traffic	shell	copies the counters
+rust/crates/read-tiers/src/read_tiers.rs	head	shell	admits the read and passes it to the provider
 rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
 rust/crates/reclaim-ledger/src/collection.rs	claims	shell	takes the value of claims_listing; open callees: claims_listing (this file)
 rust/crates/reclaim-ledger/src/collection.rs	delete_final_retirement	shell	one delete of the record; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
