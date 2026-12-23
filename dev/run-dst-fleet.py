@@ -43,11 +43,19 @@ DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
 ADAPTIVE_RE = re.compile(r"\bRTDB_SIM_ADAPTIVE_STEPS=([^\s]+)")
 DEFAULT_FRONTIER_S3_URI = "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json"
 DEFAULT_FRONTIER_MAX_ENTRIES = 64
+SANCOV_WRAPPER = ROOT / "dev" / "sancov-rustc-wrapper.sh"
+DEFAULT_SCCACHE_HEALTH_TIMEOUT_SECS = 3.0
+MACOS_HOMEBREW_LD64_LLD = "/opt/homebrew/bin/ld64.lld"
 SANCOV_RUSTFLAGS = (
     "-C", "passes=sancov-module",
     "-C", "llvm-args=-sanitizer-coverage-level=3",
     "-C", "llvm-args=-sanitizer-coverage-trace-pc-guard",
 )
+
+
+def target_package(target: str) -> str:
+    """Return the workspace package that owns a DST integration test target."""
+    return "rtdb-sim" if target == "sim_tree" else "rtdb-host"
 
 
 def extract_reproducer(output: str) -> dict[str, Any] | None:
@@ -152,14 +160,18 @@ def host_target_triple(env: dict[str, str] | None = None) -> str:
 def apply_sancov_env(env: dict[str, str], *, sancov: bool) -> None:
     if not sancov:
         return
-    combined = env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + env.get("RUSTFLAGS", "")
-    if "sancov-module" in combined:
-        return
-    append_rustflags(env, SANCOV_RUSTFLAGS)
+    wrapper = str(SANCOV_WRAPPER)
+    current = env.get("RUSTC_WRAPPER", "").strip()
+    if current and os.path.abspath(current) != os.path.abspath(wrapper):
+        env["DST_INNER_RUSTC_WRAPPER"] = current
+    env["RUSTC_WRAPPER"] = wrapper
+    env.setdefault("DST_WORKSPACE_ROOT", str(ROOT))
+    if "sccache" in os.path.basename(env.get("DST_INNER_RUSTC_WRAPPER", "")):
+        env["CARGO_INCREMENTAL"] = "0"
 
 
 def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -> str | None:
-    """Auto-detect a fast linker (`mold`/`lld` on Linux, `ld64.lld` on macOS) when not configured."""
+    """Auto-detect a fast linker (`mold`/`lld` on Linux, full-path `ld64.lld` on macOS) when not configured."""
     combined = env.get("CARGO_ENCODED_RUSTFLAGS", "") + " " + env.get("RUSTFLAGS", "")
     if "-fuse-ld=" in combined or "linker=" in combined:
         return None
@@ -172,8 +184,11 @@ def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -
             append_rustflags(env, ("-C", "link-arg=-fuse-ld=lld"))
             return "lld"
     elif plat == "darwin":
-        if shutil.which("ld64.lld"):
-            append_rustflags(env, ("-C", "link-arg=-fuse-ld=lld"))
+        ld64_lld = shutil.which("ld64.lld")
+        if not ld64_lld and Path(MACOS_HOMEBREW_LD64_LLD).is_file():
+            ld64_lld = MACOS_HOMEBREW_LD64_LLD
+        if ld64_lld:
+            append_rustflags(env, ("-C", f"link-arg=-fuse-ld={ld64_lld}"))
             return "ld64.lld"
     return None
 
@@ -327,6 +342,81 @@ def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
         env["CARGO_INCREMENTAL"] = "0"
 
 
+def _probe_sccache(wrapper: str, env: dict[str, str], timeout_secs: float) -> bool:
+    try:
+        proc = subprocess.run(
+            [wrapper, "--show-stats"],
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_secs,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def ensure_sccache_healthy(
+    env: dict[str, str],
+    *,
+    timeout_secs: float = DEFAULT_SCCACHE_HEALTH_TIMEOUT_SECS,
+    platform: str | None = None,
+) -> bool:
+    """Verify sccache responds within `timeout_secs`, auto-heal once, or bypass RUSTC_WRAPPER cleanly."""
+    wrapper = env.get("RUSTC_WRAPPER", "").strip()
+    if "sccache" not in os.path.basename(wrapper):
+        return True
+    if _probe_sccache(wrapper, env, timeout_secs):
+        return True
+
+    plat = sys.platform if platform is None else platform
+    if plat == "darwin":
+        launchctl = shutil.which("launchctl")
+        if launchctl:
+            try:
+                subprocess.run(
+                    [launchctl, "kickstart", "-k", f"gui/{os.getuid()}/com.bijection.sccache"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=timeout_secs,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if _probe_sccache(wrapper, env, timeout_secs):
+            print("[dst-fleet] auto-healed com.bijection.sccache via launchctl kickstart", flush=True)
+            return True
+
+    for flag in ("--stop-server", "--start-server"):
+        try:
+            subprocess.run(
+                [wrapper, flag],
+                cwd=ROOT,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout_secs,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    if _probe_sccache(wrapper, env, timeout_secs):
+        print("[dst-fleet] auto-healed sccache via server restart", flush=True)
+        return True
+
+    print(
+        f"[dst-fleet] warning: sccache ({wrapper}) failed {timeout_secs:.1f}s healthcheck after auto-heal; "
+        "bypassing RUSTC_WRAPPER",
+        file=sys.stderr,
+        flush=True,
+    )
+    env["RUSTC_WRAPPER"] = ""
+    return False
+
+
 def _s3_bin_cache_config(env: dict[str, str]):
     if env.get("RTDB_DST_NO_BIN_CACHE") == "1":
         return None
@@ -382,7 +472,7 @@ def _dst_binary_cache_key(
     rustc = subprocess.run(["rustc", "--version"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False)
     rustc_ver = rustc.stdout.strip() if rustc.returncode == 0 else "unknown"
     payload = {
-        "schema": "dst-bin-v1",
+        "schema": "dst-bin-v2",
         "repo": "rtdb",
         "platform": f"{sys.platform}-{platform.machine().lower()}",
         "rustc": rustc_ver,
@@ -390,6 +480,7 @@ def _dst_binary_cache_key(
         "buggify": buggify,
         "fast_crypto": fast_crypto,
         "sancov": sancov,
+        "sancov_crates": env.get("DST_SANCOV_CRATES", ""),
         "targets": sorted(targets),
         "rustflags": env.get("CARGO_ENCODED_RUSTFLAGS") or env.get("RUSTFLAGS", ""),
         "tree_sha256": tree_sha,
@@ -467,31 +558,17 @@ def build_test_binaries(
 ) -> dict[str, Path]:
     if not targets:
         return {}
-    cmd = [
-        "cargo",
-        "test",
-        "--no-run",
-        "--locked",
-        "--profile",
-        profile,
-        "--message-format=json",
-        "-p",
-        "rtdb-host",
-    ]
+    by_package: dict[str, list[str]] = {}
     for target in targets:
-        cmd.extend(["--test", target])
-    cmd.extend(feature_args(buggify, fast_crypto, sancov))
+        by_package.setdefault(target_package(target), []).append(target)
 
     env = os.environ.copy()
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     if sys.platform == "darwin":
         env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
     apply_sccache_env(env, use_sccache=use_sccache)
+    ensure_sccache_healthy(env)
     apply_sancov_env(env, sancov=sancov)
-    if sancov and "--target" not in cmd:
-        # Passing `--target <host>` keeps `RUSTFLAGS` off host build scripts & proc-macros so they
-        # do not require `__sanitizer_cov_trace_pc_guard` symbols at build time.
-        cmd.extend(["--target", host_target_triple(env)])
     if use_fast_linker:
         linker = apply_fast_linker_env(env)
         if linker:
@@ -507,35 +584,51 @@ def build_test_binaries(
             print(f"[dst-fleet] restored {len(restored)} DST binaries from S3 cache ({cache_key[:12]})", flush=True)
             return restored
 
-    print(f"[dst-fleet] building binaries: {' '.join(cmd)}", flush=True)
     t0 = time.monotonic()
-    proc = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if proc.returncode != 0:
-        sys.stderr.write(proc.stderr)
-        raise SystemExit(proc.returncode)
-
-    wanted = set(targets)
     binaries: dict[str, Path] = {}
-    for line in proc.stdout.splitlines():
-        if not line.startswith("{"):
-            continue
-        msg = json.loads(line)
-        if msg.get("reason") != "compiler-artifact":
-            continue
-        target = msg.get("target", {})
-        name = target.get("name")
-        exe = msg.get("executable")
-        if name in wanted and exe:
-            binaries[name] = Path(exe)
+    for package, pkg_targets in by_package.items():
+        cmd = [
+            "cargo",
+            "test",
+            "--no-run",
+            "--locked",
+            "--profile",
+            profile,
+            "--message-format=json",
+            "-p",
+            package,
+        ]
+        for target in pkg_targets:
+            cmd.extend(["--test", target])
+        cmd.extend(feature_args(buggify, fast_crypto, sancov))
 
-    missing = wanted - binaries.keys()
+        print(f"[dst-fleet] building binaries: {' '.join(cmd)}", flush=True)
+        proc = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stderr)
+            raise SystemExit(proc.returncode)
+
+        wanted_pkg = set(pkg_targets)
+        for line in proc.stdout.splitlines():
+            if not line.startswith("{"):
+                continue
+            msg = json.loads(line)
+            if msg.get("reason") != "compiler-artifact":
+                continue
+            target = msg.get("target", {})
+            name = target.get("name")
+            exe = msg.get("executable")
+            if name in wanted_pkg and exe:
+                binaries[name] = Path(exe)
+
+    missing = set(targets) - binaries.keys()
     if missing:
         raise RuntimeError(f"failed to locate compiled test binaries: {sorted(missing)}")
     if cfg and cache_key:
@@ -903,9 +996,10 @@ def summarize_suite(
                     attempted.add(signature)
                     shrink_failure(suite, failure_record, artifacts_dir)
                 features_flag = "".join(f" {arg}" for arg in feature_args(buggify, fast_crypto, sancov))
+                pkg = target_package(target_name)
                 failure_record["command"] = (
                     f"RUST_LOG=debug {failure_record['replay_line']} cargo test --locked --profile {profile}{features_flag} "
-                    f"-p rtdb-host --test {target_name} -- --exact {suite.test} --nocapture"
+                    f"-p {pkg} --test {target_name} -- --exact {suite.test} --nocapture"
                 )
                 print(f"[dst-fleet] replay: {failure_record['command']}", file=sys.stderr)
             if reproducer or not result.receipt or not result.receipt.get("failures"):

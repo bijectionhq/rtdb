@@ -153,6 +153,75 @@ class SpotFleet(unittest.TestCase):
             fleet = json.loads(cli("merge", self.write("a", a), self.write("b", worker(9, 1))))
             self.assertFalse(fleet["passed"])
 
+    def test_plan_tree_seeds_sancov_and_frontier_s3(self):
+        specs = json.loads(cli(
+            "plan", "--workers-count", "3",
+            "--sim-seeds", "0", "--model-seeds", "0", "--wire-seeds", "0",
+            "--tree-seeds", "10", "--first-seed", "100",
+            "--profile", "dst", "--cores", "64",
+            "--sancov", "--frontier-s3",
+        ))
+        self.assertEqual(len(specs), 3)
+        self.assertEqual([s["tree_seeds"] for s in specs], [4, 3, 3])
+        parser = runpy.run_path(str(SCRIPT.with_name("run-dst-fleet.py")))["argument_parser"]()
+        for spec in specs:
+            tokens = shlex.split(spec["command"])
+            self.assertEqual(tokens.pop(0), "dev/run-dst-fleet.py")
+            parsed = parser.parse_args(tokens)
+            self.assertEqual(parsed.tree_seeds, spec["tree_seeds"])
+            self.assertTrue(parsed.sancov)
+            self.assertEqual(
+                parsed.frontier_s3_uri,
+                "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json",
+            )
+            self.assertEqual(parsed.frontier_s3_rw_mode, "READ_WRITE")
+
+    def test_bootstrap_eu_north_1_graviton4_spot_wiring(self):
+        for instance_type, expected_cores in (("c8g.16xlarge", 64), ("c8g.24xlarge", 96)):
+            spec = json.loads(cli("bootstrap", "--instance-type", instance_type))
+            self.assertEqual(spec["region"], "eu-north-1")
+            self.assertEqual(spec["instance_type"], instance_type)
+            self.assertEqual(spec["arch"], "arm64")
+            self.assertEqual(spec["vcpus"], expected_cores)
+            self.assertEqual(spec["linker"], "mold")
+            self.assertTrue(spec["sancov"])
+            self.assertEqual(spec["sccache_s3_uri"], "s3://bijection-sccache-227022023689-eu-north-1/rust-v1/")
+            self.assertEqual(
+                spec["frontier_s3_uri"],
+                "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json",
+            )
+            env = spec["env"]
+            self.assertEqual(env["SCCACHE_BUCKET"], "bijection-sccache-227022023689-eu-north-1")
+            self.assertEqual(env["SCCACHE_REGION"], "eu-north-1")
+            self.assertEqual(env["SCCACHE_S3_KEY_PREFIX"], "rust-v1/")
+            self.assertEqual(env["RUSTC_WRAPPER"], "sccache")
+            self.assertIn("-fuse-ld=mold", env["RUSTFLAGS"])
+            self.assertIn("--sancov", spec["worker_command"])
+            self.assertIn("dst-frontier-v1/rtdb/frontier.json", spec["worker_command"])
+            shell_out = cli("bootstrap", "--instance-type", instance_type, "--format", "shell")
+            self.assertEqual(shell_out, spec["user_data"])
+            self.assertIn("export SCCACHE_BUCKET=bijection-sccache-227022023689-eu-north-1", shell_out)
+            self.assertIn("command -v mold", shell_out)
+
+        self.assertIn("error:", cli("bootstrap", "--instance-type", "m5.large", ok=False))
+
+    def test_shrink_command_uses_rtdb_sim_and_sancov_for_sim_tree(self):
+        a = worker(1, hits=1)
+        a["sancov"] = True
+        entry = a["suites"].pop("sim")
+        entry["shards"][0]["passed"] = False
+        entry["receipt"]["suite"] = "sim_tree"
+        entry["receipt"]["failures"] = [
+            dict(suite="sim_tree", target="sim_tree", test="sim_tree_seeded_fleet_sweep",
+                 signature="sim_tree.rs:100 seed #", seed=1)
+        ]
+        a["suites"]["sim_tree"] = entry
+        fleet = json.loads(cli("merge", self.write("a", a)))
+        self.assertEqual(len(fleet["shrink_commands"]), 1)
+        cmd = fleet["shrink_commands"][0]
+        self.assertIn("-p rtdb-sim --test sim_tree", cmd)
+        self.assertIn("rtdb-effects/sancov", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

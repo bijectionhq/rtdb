@@ -68,6 +68,7 @@ class FleetTests(unittest.TestCase):
                                           ({"RUSTC_WRAPPER": ""}, True, "")]:
             with patch.dict(os.environ, initial, clear=True), \
                     patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
+                    patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                     patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
                 run.return_value.returncode = 0
                 run.return_value.stdout = json.dumps(artifact)
@@ -88,6 +89,7 @@ class FleetTests(unittest.TestCase):
         }
         with patch.dict(os.environ, passthrough, clear=True), \
                 patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
+                patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                 patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
             run.return_value.returncode = 0
             run.return_value.stdout = json.dumps(artifact)
@@ -151,7 +153,7 @@ class FleetTests(unittest.TestCase):
                 self.assertEqual(failures[0]["seed"], 1)
                 self.assertNotIn("mask", failures[0])
 
-    def test_sancov_features_staging_and_rustflags(self):
+    def test_sancov_features_staging_and_workspace_wrapper(self):
         parser = fleet.argument_parser()
         self.assertFalse(parser.parse_args([]).sancov)
         self.assertTrue(parser.parse_args(["--sancov"]).sancov)
@@ -162,31 +164,74 @@ class FleetTests(unittest.TestCase):
         binary = fleet.staged_binary(Path("bin"), "sim_tree", "dst", True, False, True)
         self.assertEqual(binary.name, "sim_tree-dst-buggify-sancov")
 
-        env = {"RUSTFLAGS": "-C target-cpu=native"}
+        env = {"RUSTC_WRAPPER": "/opt/homebrew/bin/sccache", "RUSTFLAGS": "-C target-cpu=native"}
         fleet.apply_sancov_env(env, sancov=True)
-        self.assertIn("--cfg tokio_unstable", env["RUSTFLAGS"])
-        self.assertIn("-C passes=sancov-module", env["RUSTFLAGS"])
-        self.assertIn("-sanitizer-coverage-trace-pc-guard", env["RUSTFLAGS"])
-        self.assertIn("-C target-cpu=native", env["RUSTFLAGS"])
-
-        encoded = {"CARGO_ENCODED_RUSTFLAGS": "-C\x1ftarget-cpu=native"}
-        fleet.apply_sancov_env(encoded, sancov=True)
-        self.assertIn("tokio_unstable", encoded["CARGO_ENCODED_RUSTFLAGS"])
-        self.assertIn("passes=sancov-module", encoded["CARGO_ENCODED_RUSTFLAGS"])
-        self.assertNotIn("RUSTFLAGS", encoded)
+        self.assertEqual(env["RUSTC_WRAPPER"], str(fleet.SANCOV_WRAPPER))
+        self.assertEqual(env["DST_INNER_RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
+        self.assertEqual(env["DST_WORKSPACE_ROOT"], str(fleet.ROOT))
+        self.assertEqual(env["CARGO_INCREMENTAL"], "0")
+        # Third-party crates stay uninstrumented: RUSTFLAGS must NOT carry global sancov-module.
+        self.assertNotIn("sancov-module", env["RUSTFLAGS"])
+        self.assertEqual(env["RUSTFLAGS"], "-C target-cpu=native")
 
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim_tree"}, "executable": "/sim_tree"}
         with patch.dict(os.environ, {}, clear=True), \
-                patch.object(fleet, "host_target_triple", return_value="x86_64-unknown-linux-gnu"), \
-                patch.object(fleet.shutil, "which", return_value=None), \
+                patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/sccache" if name == "sccache" else None), \
+                patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                 patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
             run.return_value.returncode = 0
             run.return_value.stdout = json.dumps(artifact)
-            fleet.build_test_binaries("dst", True, 2, ("sim_tree",), use_sccache=False, sancov=True, use_fast_linker=False)
+            fleet.build_test_binaries("dst", True, 2, ("sim_tree",), use_sccache=True, sancov=True, use_fast_linker=False)
             cmd = run.call_args.args[0]
-            self.assertIn("--target", cmd)
-            self.assertIn("x86_64-unknown-linux-gnu", cmd)
-            self.assertIn("sancov-module", run.call_args.kwargs["env"].get("RUSTFLAGS", ""))
+            self.assertIn("-p", cmd)
+            self.assertEqual(cmd[cmd.index("-p") + 1], "rtdb-sim")
+            self.assertIn("--test", cmd)
+            self.assertEqual(cmd[cmd.index("--test") + 1], "sim_tree")
+            self.assertNotIn("--target", cmd)
+            build_env = run.call_args.kwargs["env"]
+            self.assertEqual(build_env["RUSTC_WRAPPER"], str(fleet.SANCOV_WRAPPER))
+            self.assertEqual(build_env["DST_INNER_RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
+            self.assertNotIn("sancov-module", build_env.get("RUSTFLAGS", ""))
+
+        # Replay command for sim_tree points at -p rtdb-sim.
+        suite = fleet.Suite("sim_tree", Path("sim_tree"), "sim_tree_seeded_fleet_sweep", 1, "RTDB_SIM_TREE", "RECEIPT", "sim_tree")
+        failure = fleet.ShardResult(1, 1, 0, 1, False, None, "Replay: RTDB_DST_SEED=1 RTDB_DST_MASK=2\n")
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            entry = fleet.summarize_suite(suite, [failure], profile="dst", sancov=True)
+        self.assertIn("-p rtdb-sim --test sim_tree", entry["receipt"]["failures"][0]["command"])
+
+    def test_sccache_healthcheck_auto_heal_and_bypass(self):
+        # Healthy sccache stays active.
+        env_ok = {"RUSTC_WRAPPER": "/opt/homebrew/bin/sccache"}
+        with patch.object(fleet, "_probe_sccache", return_value=True):
+            self.assertTrue(fleet.ensure_sccache_healthy(env_ok, timeout_secs=3.0, platform="darwin"))
+        self.assertEqual(env_ok["RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
+
+        # Wedged sccache auto-heals via launchctl kickstart on macOS.
+        env_kick = {"RUSTC_WRAPPER": "/opt/homebrew/bin/sccache"}
+        with patch.object(fleet, "_probe_sccache", side_effect=[False, True]), \
+                patch.object(fleet.shutil, "which", return_value="/bin/launchctl"), \
+                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
+            self.assertTrue(fleet.ensure_sccache_healthy(env_kick, timeout_secs=3.0, platform="darwin"))
+            kick_cmd = run.call_args.args[0]
+            self.assertEqual(kick_cmd[:3], ["/bin/launchctl", "kickstart", "-k"])
+            self.assertTrue(kick_cmd[3].endswith("/com.bijection.sccache"))
+        self.assertEqual(env_kick["RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
+
+        # Permanently wedged sccache cleanly bypasses RUSTC_WRAPPER="".
+        env_dead = {"RUSTC_WRAPPER": "/usr/bin/sccache"}
+        with patch.object(fleet, "_probe_sccache", return_value=False), \
+                patch.object(fleet.subprocess, "run") as run, redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(fleet.ensure_sccache_healthy(env_dead, timeout_secs=3.0, platform="linux"))
+            self.assertEqual([c.args[0][1] for c in run.call_args_list], ["--stop-server", "--start-server"])
+        self.assertEqual(env_dead["RUSTC_WRAPPER"], "")
+        self.assertIn("bypassing RUSTC_WRAPPER", err.getvalue())
+
+        # Non-sccache wrappers are untouched.
+        env_other = {"RUSTC_WRAPPER": "/usr/bin/custom-wrapper"}
+        with patch.object(fleet, "_probe_sccache") as probe:
+            self.assertTrue(fleet.ensure_sccache_healthy(env_other))
+            probe.assert_not_called()
 
     def test_fast_linker_autodetection_and_override(self):
         env_linux = {}
@@ -202,7 +247,7 @@ class FleetTests(unittest.TestCase):
         env_mac = {}
         with patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/ld64.lld" if name == "ld64.lld" else None):
             self.assertEqual(fleet.apply_fast_linker_env(env_mac, platform="darwin"), "ld64.lld")
-        self.assertIn("-C link-arg=-fuse-ld=lld", env_mac["RUSTFLAGS"])
+        self.assertIn("-C link-arg=-fuse-ld=/opt/homebrew/bin/ld64.lld", env_mac["RUSTFLAGS"])
 
         env_custom = {"RUSTFLAGS": "-C link-arg=-fuse-ld=gold"}
         with patch.object(fleet.shutil, "which", return_value="/usr/bin/mold"):
