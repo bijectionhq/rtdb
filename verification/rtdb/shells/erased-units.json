@@ -115,7 +115,7 @@
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
-        "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "open_units::open_units\\(&units, \\|_\\| false, \\|unit\\| ledger\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*open_units::Barred::Closed\\(unit\\) => Anomaly::erased\\(unit\\.to_vec\\(\\)\\),\\s*open_units::Barred::Unread\\(error\\) => error,",
+        "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "open_units::open_in_ledger\\(&units, \\|unit\\| ledger\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*open_units::Barred::Closed\\(unit\\) => Anomaly::erased\\(unit\\.to_vec\\(\\)\\),\\s*open_units::Barred::Unread\\(error\\) => error,",
         "a unit marker lives in the reserved xt schema": "pub\\s+fn\\s+marker_table\\(\\)\\s*->\\s*TableRef\\s*\\{\\s*TableRef::new\\(\\\"xt\\\",\\s*\\\"erased_units\\\"\\)\\s*\\}"
       }
     },

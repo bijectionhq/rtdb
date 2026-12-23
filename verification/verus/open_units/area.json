@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::open_units::open_units": "rust/crates/typed/src/erase/open_units.rs",
+    "proof::open_units::open_in_ledger": "rust/crates/typed/src/erase/open_units.rs",
     "proof::laws::a_unit_that_the_ledger_closed_is_refused": "verification/verus/open_units/laws.rs",
     "proof::laws::a_unit_that_the_batch_closes_is_refused": "verification/verus/open_units/laws.rs"
   },
@@ -25,7 +26,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/erase/open_units.rs",
-          "function": "open_units",
+          "function": "open_in_ledger",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -44,6 +45,23 @@
           "file": "rust/crates/typed/src/erase/open_units.rs",
           "function": "open_units",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_open_unit_is_refused": {
+      "defect": "A write is refused for a unit that nothing closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "find": "            Ok(false) => {}\n",
+          "replace": "            Ok(false) => return Err(Barred::Closed(unit)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "function": "open_in_ledger",
+          "category": "postcondition not satisfied"
         }
       ]
     }

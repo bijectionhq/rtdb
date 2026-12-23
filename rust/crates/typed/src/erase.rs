@@ -82,10 +82,11 @@ pub trait ErasedUnits {
     fn is_erased(&self, unit: &[u8]) -> Result<bool>;
 }
 
-/// Refuses `Erased{unit}` for the first of `units` that `ledger` names closed; a port failure passes through.
+/// Refuses `Erased{unit}` for the first of `units` that `ledger` names closed; a port failure passes through. The rule and its
+/// contract are [`open_units::open_in_ledger`]'s.
 pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIterator<Item = &'u [u8]>) -> Result<()> {
     let units: Vec<&[u8]> = units.into_iter().collect();
-    open_units::open_units(&units, |_| false, |unit| ledger.is_erased(unit)).map_err(|barred| match barred {
+    open_units::open_in_ledger(&units, |unit| ledger.is_erased(unit)).map_err(|barred| match barred {
         open_units::Barred::Closed(unit) => Anomaly::erased(unit.to_vec()),
         open_units::Barred::Unread(error) => error,
     })
