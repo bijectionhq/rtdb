@@ -73,15 +73,8 @@ impl AttemptFailureKind {
             // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
             // position." A batch every member refused leaves the same: its writer signed that position and must reseal.
             AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Refused) => Self::Expired,
-            AttemptError::SegmentLog(
-                SegmentLogError::PastEnd { .. }
-                | SegmentLogError::Ended { split: true, .. }
-                | SegmentLogError::Fenced
-                | SegmentLogError::Unauthorized
-                | SegmentLogError::NotInScope
-                | SegmentLogError::StorageDenied { .. },
-            ) => Self::DefiniteSegmentLog,
-            AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Indefinite,
+            AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Absent,
+            AttemptError::Unresolved(_) => Self::Indefinite,
             AttemptError::MayHold(_) => Self::MayHold,
             AttemptError::Reserving(_) => Self::Reserving,
         }
@@ -179,13 +172,10 @@ impl Writes<'_> {
 
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         let failure_kind = AttemptFailureKind::of(&error);
-        let anomaly = match error {
-            AttemptError::SegmentLog(error) | AttemptError::MayHold(error) => {
-                if ends_writer(&error) { self.withdraw_writer(); }
-                super::super::segment_log_error(error)
-            }
-            AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error) => error,
-        };
+        if let AttemptError::SegmentLog(error) | AttemptError::MayHold(error) = &error && ends_writer(error) {
+            self.withdraw_writer();
+        }
+        let anomaly = error.into_anomaly();
         let (has_seat, fence_seen, unknown_seen) = self
             .database
             .db_log
@@ -580,7 +570,7 @@ mod tests {
         assert!(authority.append(vec![write, control]).await.is_ok());
         assert!(db.state().head < head);
         assert!(db.settled_prefix().is_err());
-        let _ = db.writes().begin_write_recovery(AttemptError::Local(missing_receipt()));
+        let _ = db.writes().begin_write_recovery(AttemptError::Unresolved(missing_receipt()));
         assert!(db.seat.phase.recovering());
         assert!(db.flush_read().settled_for_flush(epoch).is_err());
         db.writes().recover_writer().await.unwrap();
@@ -616,6 +606,9 @@ mod tests {
             SegmentLogError::Unauthorized,
             SegmentLogError::Ended { size: Lsn(9), split: true },
             SegmentLogError::Full,
+            SegmentLogError::Unavailable,
+            SegmentLogError::WallAhead { wall_us: 9 },
+            SegmentLogError::Conflict { head: Lsn(9) },
         ];
         for refusal in refusals {
             let unsent = AttemptFailureKind::of(&AttemptError::SegmentLog(refusal.clone()));
@@ -629,10 +622,11 @@ mod tests {
             let disposition = FailureDisposition::classify(held, &kind, ctx);
             assert!(disposition.wrap_interrupted, "{refusal:?} after a committed group is answered as unknown");
             assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
-            if !matches!(refusal, SegmentLogError::Full) {
-                assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
-            }
+            assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
         }
+        let anomaly = || super::super::order_error("The group was not prepared");
+        assert!(AttemptFailureKind::of(&AttemptError::Local(anomaly())).is_definite(), "nothing was sent");
+        assert!(AttemptFailureKind::of(&AttemptError::Local(anomaly()).unresolved()).answers_unknown());
     }
 
     #[tokio::test]
@@ -658,7 +652,7 @@ mod tests {
         let failures = [
             AttemptFailureKind::Unsent,
             AttemptFailureKind::Expired,
-            AttemptFailureKind::DefiniteSegmentLog,
+            AttemptFailureKind::Absent,
             AttemptFailureKind::Indefinite,
             AttemptFailureKind::MayHold,
             AttemptFailureKind::Reserving,
@@ -704,7 +698,7 @@ mod tests {
                             AttemptFailureKind::Unsent => {
                                 !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
                             }
-                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold
+                            AttemptFailureKind::Absent | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold
                             | AttemptFailureKind::Reserving => false,
                         };
                     if expected_local_reset {

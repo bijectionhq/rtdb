@@ -9,7 +9,7 @@ use super::submission_time::{BurstTime, FrontierEvent};
 
 mod burst_step;
 mod receipt_span;
-use burst_step::{Ended, SendGate, holds_none, may_send, sends_again};
+use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, tells_unknown};
 use receipt_span::Examined;
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -751,7 +751,7 @@ async fn drive(
             Err((waiters, error)) => {
                 status.snapshot.send_replace(None);
                 let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
-                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, pending_waiters, waiters, AttemptError::Local(error), time, clock.as_ref()).await;
+                abort_burst(database, status, &mut staged, &mut joined, &mut flight, &mut unclaimed, &mut side, pending_waiters, waiters, AttemptError::Unresolved(error), time, clock.as_ref()).await;
                 return;
             }
         };
@@ -900,7 +900,8 @@ fn handle_append_failure<'a>(
         }).max();
         if sends_again(&ends, wall_ahead.is_some(), *resent, stage.is_stopped()) {
             stage.reopen_gate();
-            if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
+            // Also before the writes are decided again: a task that still runs holds the room that they reserve anew.
+            if let Some((prep, gate)) = stage.take_preparing() {
                 let outcome = match prep.task.await {
                     Ok(result) => Ok(result),
                     Err(_) => Err(AttemptError::Local(pipeline_closed())),
@@ -1019,11 +1020,7 @@ fn ended(failed: &AppendFailed) -> Ended {
 /// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no
 /// member holds its batch, and unknown, never refused, when one may.
 fn failed_behind(failed: AppendFailed) -> Anomaly {
-    match failed {
-        AppendFailed::Definite { .. } => withdrawn(),
-        AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),
-        AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error)) => interrupted(error),
-    }
+    if tells_unknown(ended(&failed)) { interrupted(failed.into_error().into_anomaly()) } else { withdrawn() }
 }
 
 /// A discarded speculative decision whose append definitely did not land.
@@ -1694,7 +1691,10 @@ impl JoinedRetries {
     /// staged again, and is decided on its own when the write now ends without an append.
     fn rejoin(&mut self, works: Vec<Work>) -> Vec<Work> {
         works.into_iter().flat_map(|work| {
-            let retries = self.retries.remove(&work.key()).unwrap_or_default();
+            let key = work.key();
+            // The write is staged again under the lease of that time, or answers without an append.
+            self.unleased.remove(&key);
+            let retries = self.retries.remove(&key).unwrap_or_default();
             std::iter::once(work).chain(retries.into_iter().map(Work::decided_again))
         }).collect()
     }
@@ -1970,6 +1970,12 @@ mod tests {
         joined.fail(leased, withdrawn());
         assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown());
         assert!(joined_reply.await.unwrap().unwrap_err().prior_use_unknown(), "the retry that joined had no lookup of its own");
+
+        let (again, reply) = local(put(3, 3, "decided again under a lease"));
+        joined.unleased.insert(again.key());
+        let again = joined.rejoin(vec![again]).pop().unwrap();
+        joined.fail(again, withdrawn());
+        assert!(!reply.await.unwrap().unwrap_err().prior_use_unknown(), "only the last decision's lookup counts");
     }
 
     #[tokio::test]

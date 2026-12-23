@@ -1487,11 +1487,10 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Spent,", "error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Absent,"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
-             "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),",
-             "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(_)) => withdrawn(),"),
+             "if tells_unknown(ended(&failed)) { interrupted(failed.into_error().into_anomaly()) } else { withdrawn() }",
+             "withdrawn()"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
-             "AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error)) => interrupted(error),",
-             "AppendFailed::Unknown(AttemptError::Local(_) | AttemptError::BeforeAppend(_) | AttemptError::Reserving(_)) => withdrawn(),"),
+             "interrupted(failed.into_error().into_anomaly()) } else { withdrawn() }", "failed.into_error().into_anomaly() } else { withdrawn() }"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
              "AppendFailure::Unknown(error) => self.settle(landing::Reply::Unknown, cause, error),",
              "AppendFailure::Unknown(error) => self.settle(landing::Reply::Refused, cause, error),"),
@@ -1535,6 +1534,8 @@ class WriterShellTests(ShellCase):
             ("completed.observe()", "Ok((Lsn(through), None))"),
             ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),",
              "Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),"),
+            ("Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::MayHold(error), batch),",
+             "Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::SegmentLog(error), batch),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 

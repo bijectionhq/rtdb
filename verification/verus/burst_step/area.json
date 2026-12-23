@@ -1,5 +1,5 @@
 {
-  "summary": "When a burst of the writer may send a group, and whether a failed group and those behind it are sent again. A refused claim waits until nothing is in flight, and a row of groups goes again only if no member of the log holds any of them.",
+  "summary": "When a burst of the writer may send a group, and whether a failed group and those behind it are sent again. A refused claim waits until nothing is in flight, and a row of groups goes again only if no member of the log holds any of them. The writes of a group behind the first failure are told that their outcome is unknown exactly if a member may hold the group.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission.rs"
   ],
@@ -9,10 +9,12 @@
   "required_functions": {
     "proof::burst_step::SendGate::after_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::may_send": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::tells_unknown": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::holds_none": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::burst_step::sends_again": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::laws::a_row_that_goes_again_is_held_nowhere": "verification/verus/burst_step/laws.rs",
-    "proof::laws::one_group_that_may_be_held_ends_the_burst": "verification/verus/burst_step/laws.rs"
+    "proof::laws::one_group_that_may_be_held_ends_the_burst": "verification/verus/burst_step/laws.rs",
+    "proof::laws::a_row_told_as_unwritten_is_held_nowhere": "verification/verus/burst_step/laws.rs"
   },
   "controls": {
     "a_refused_claim_goes_after_one_landing": {
@@ -114,6 +116,23 @@
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
           "function": "holds_none",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_group_that_may_be_held_is_told_as_unwritten": {
+      "defect": "A write that a member may hold is told that nothing was written, so its client writes it again under another key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "        Ended::MayHold => true,",
+          "replace": "        Ended::MayHold => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "tells_unknown",
+          "category": "postcondition not satisfied"
         }
       ]
     }

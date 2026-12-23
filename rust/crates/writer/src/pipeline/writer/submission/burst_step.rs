@@ -72,6 +72,16 @@ pub(super) fn may_send(gate: Option<SendGate>, in_flight: usize, depth: usize, h
     open && (depth == 0 || in_flight < depth) && !held
 }
 
+/// Whether the writes of a group that ended so are told that their outcome is unknown. Every other one is told that nothing
+/// of it was written, so no write of a group that may be held is told that.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (end is MayHold)))]
+pub(super) fn tells_unknown(end: Ended) -> bool {
+    match end {
+        Ended::Absent | Ended::Spent => false,
+        Ended::MayHold => true,
+    }
+}
+
 /// Whether no member of the log holds any of these groups.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == none_held(ends@)))]
 pub(super) fn holds_none(ends: &[Ended]) -> bool {

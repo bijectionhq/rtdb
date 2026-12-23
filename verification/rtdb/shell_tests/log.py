@@ -26,8 +26,8 @@ class LogShellTests(ShellCase):
     def test_group_ranges_are_validated_before_the_first_send(self):
         law = "the sender checks all group spans and sizes before the first send"
         for original, replacement in (
-            ("let mut groups = append_group_ranges(&records)?.into_iter();",
-             "let mut groups = append_group_ranges(&records[..1])?.into_iter();"),
+            ("let mut groups = append_group_ranges(&records).map_err(AppendFailure::Definite)?.into_iter();",
+             "let mut groups = append_group_ranges(&records[..1]).map_err(AppendFailure::Definite)?.into_iter();"),
             ("let group = records.group(range.clone());", "let group = records.group(0..records.len());"),
             ("let group = records.group(range.clone());\n            match seat.send_group(group, kind, max_wall_us).await",
              "let group = records.group(range.clone());\n            match seat.send_group(group, kind, None).await"),

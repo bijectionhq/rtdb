@@ -869,6 +869,8 @@ rule GroupCommitQueuedWrites {
     -- When a burst decides its writes again, each retry follows the write it joined. If that write now appends nothing, the retry is decided on its own.
     -- Inside a burst a refusal judged on a staged write waits for that write's acknowledgement. If the write is withdrawn, decided again or unknown, the refused request is withdrawn too: it wrote nothing and may be sent again.
     -- An append the log may hold, and any failure after its acknowledgement, is answered as an unknown outcome whatever refusal the diagnostic names, log flush pressure included.
+    -- A write whose group no member holds, or whose group was never sent, is answered with the refusal itself and never as an unknown outcome.
+    -- A refusal for a passed time bound that the burst cannot decide again tells the caller to send the write later.
     -- Failure to match after publication reports prior use unknown to that waiter and its joiners.
     -- A replacement covering that same interval cannot release the old sender's callback.
     -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.
@@ -953,6 +955,7 @@ rule GroupCommitQueuedWrites {
     -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
     -- When every failure is definite and one reports WallAhead, the seat learns the offset and ends the speculative generation.
+    -- It first waits for a group that is still being prepared, so that the room of that group is free when the writes reserve theirs again.
     -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.
     -- The original requests retain their authority and basis checks and retry in order with fresh Stamp evidence and no proposal.
     -- Other wholly definite failures permit one resend of the prepared suffix per burst.

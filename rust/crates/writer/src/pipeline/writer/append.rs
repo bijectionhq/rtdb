@@ -599,7 +599,7 @@ impl Authority {
                 if let Some(ticket) = ticket { ticket.unsent(); }
                 return Sending::Busy(batch);
             }
-            Err(error @ SegmentLogError::WallAhead { .. }) => {
+            Err(AppendFailure::Definite(error @ SegmentLogError::WallAhead { .. })) => {
                 if let Some(ticket) = ticket { ticket.unsent(); }
                 // Order an immediate refusal behind any earlier claims, just like a pending refusal.
                 let landed = async move {
@@ -607,12 +607,11 @@ impl Authority {
                 };
                 return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
             }
-            Err(error) => {
-                if matches!(error, SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::TooLarge { .. } | SegmentLogError::Full | SegmentLogError::KeyUnavailable) {
-                    if let Some(ticket) = ticket { ticket.unsent(); }
-                }
+            Err(AppendFailure::Definite(error)) => {
+                if let Some(ticket) = ticket { ticket.unsent(); }
                 return Sending::Refused(AttemptError::SegmentLog(error), batch);
             }
+            Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::MayHold(error), batch),
         };
         drop(ticket);
         let holds = pending.holds();
@@ -732,7 +731,7 @@ pub(in crate::pipeline) enum Sending {
     Sent(Sent),
     /// Nothing claimed: the seat is rolling or its pipeline is full.
     Busy(Prepared),
-    /// Nothing claimed: the log refused the claim before sending anything.
+    /// Nothing claimed. The error says whether the log can hold any of it.
     Refused(AttemptError, Prepared),
 }
 
@@ -1132,7 +1131,7 @@ impl Writes<'_> {
         };
         let published = self.publish_staged(writer_epoch, accepted)
             .await
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+            .map_err(|error| self.begin_write_recovery(AttemptError::Unresolved(error)))?;
         Ok((published, restore_opening))
     }
 }
@@ -1716,7 +1715,7 @@ mod tests {
         assert!(writer.seat.phase.writer().is_none());
 
         // The step that every waiter of a failed publication is answered from.
-        let told = writer.writes().append_failed(AttemptError::Local(error)).await;
+        let told = writer.writes().append_failed(AttemptError::Unresolved(error)).await;
         assert_eq!(told.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
         assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied);
         drop(writer);

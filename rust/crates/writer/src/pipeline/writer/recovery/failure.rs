@@ -14,8 +14,9 @@ pub(super) enum AttemptFailureKind {
     Unsent,
     /// Nothing of the batch was appended, and the segment takes no later append: the writer rolls.
     Expired,
-    DefiniteSegmentLog,
-    /// Nothing says whether the log holds the batch. A failure after the log's acknowledgement is one of these.
+    /// The log holds none of the batch, and the writer recovers before it goes on.
+    Absent,
+    /// A failure after the log's acknowledgement, or one that nothing settles.
     Indefinite,
     /// The batch was sent and the log may hold it (`AttemptError::MayHold`).
     MayHold,
@@ -49,7 +50,7 @@ impl AttemptFailureKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.may_hold()))]
     pub(super) fn is_definite(self) -> bool {
         match self {
-            Self::Unsent | Self::Expired | Self::DefiniteSegmentLog => true,
+            Self::Unsent | Self::Expired | Self::Absent => true,
             Self::Indefinite | Self::MayHold | Self::Reserving => false,
         }
     }
@@ -79,7 +80,7 @@ impl AttemptFailureKind {
         match self {
             Self::Expired => RecoveryCause::Expired,
             Self::Reserving => RecoveryCause::Reservation,
-            Self::Unsent | Self::DefiniteSegmentLog | Self::Indefinite | Self::MayHold => RecoveryCause::Other,
+            Self::Unsent | Self::Absent | Self::Indefinite | Self::MayHold => RecoveryCause::Other,
         }
     }
 }

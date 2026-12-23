@@ -1466,7 +1466,7 @@ impl SegmentLog {
     ) -> SegmentLogResult<ObservedAppend> {
         let records = Arc::new(records);
         loop {
-            match self.send_shared(Arc::clone(&records), AppendKind::Other).await? {
+            match self.send_shared(Arc::clone(&records), AppendKind::Other).await.map_err(AppendFailure::into_error)? {
                 Claim::Sent(pending) => return pending.await.map_err(AppendFailure::into_error),
                 Claim::Busy => self.ready().await,
             }
@@ -1487,31 +1487,32 @@ impl SegmentLog {
     /// returned, in position order.
     ///
     /// [`Claim::Busy`] claims nothing: the seat is rolling or full. A refusal of the first group claims nothing and is
-    /// returned here. Once a group is claimed, the batch is the caller's: a later group waits for room in the seat's
-    /// pipeline. After a busy or expired group the pending batch refills freed slots with segment-bound frames
+    /// returned here. The failure says whether that is certain ([`AppendFailure`]).
+    /// Once a group is claimed, the batch is the caller's: a later group waits for room in the seat's pipeline. After a busy or expired group the pending batch refills freed slots with segment-bound frames
     /// and sends unframed groups through the rolling [`Seat::append`] with no outstanding sends.
     /// [`SegmentPending::holds`] prevents the caller from sending behind that suffix. Any other refusal
     /// of a later group leaves the batch partly sent, so its outcome is unknown.
     ///
     /// [`Seat::append`]: crate::seat::Seat::append
-    pub async fn send(&self, records: SealedRows, kind: AppendKind) -> SegmentLogResult<Claim> {
+    pub async fn send(&self, records: SealedRows, kind: AppendKind) -> std::result::Result<Claim, AppendFailure> {
         self.send_shared(Arc::new(records), kind).await
     }
 
     /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
     /// owned record descriptors, whose Bytes share the sealed payloads.
-    pub async fn send_shared(&self, records: Arc<SealedRows>, kind: AppendKind) -> SegmentLogResult<Claim> {
-        let ceiling = self.seated_on()?.log.bounded_append(None);
+    pub async fn send_shared(&self, records: Arc<SealedRows>, kind: AppendKind) -> std::result::Result<Claim, AppendFailure> {
+        let ceiling = self.seated_on().map_err(AppendFailure::Definite)?.log.bounded_append(None);
         self.send_shared_with_ceiling(records, kind, ceiling).await
     }
 
     pub async fn send_shared_with_ceiling(
         &self, records: Arc<SealedRows>, kind: AppendKind, max_wall_us: Option<i64>,
-    ) -> SegmentLogResult<Claim> {
-        let seat = self.seated_on()?.clone();
-        let mut groups = append_group_ranges(&records)?.into_iter();
-        let first_at = records.first().ok_or(SegmentLogError::Unavailable)?.0;
-        let last = records.last().ok_or(SegmentLogError::Unavailable)?.0;
+    ) -> std::result::Result<Claim, AppendFailure> {
+        let seat = self.seated_on().map_err(AppendFailure::Definite)?.clone();
+        let mut groups = append_group_ranges(&records).map_err(AppendFailure::Definite)?.into_iter();
+        let empty = || AppendFailure::Definite(SegmentLogError::Unavailable);
+        let first_at = records.first().ok_or_else(empty)?.0;
+        let last = records.last().ok_or_else(empty)?.0;
         let mut sent = Vec::new();
         let mut deferred = Vec::new();
         let mut refused = None;
@@ -1524,7 +1525,7 @@ impl SegmentLog {
                     deferred.push(range);
                     deferred.extend(groups.by_ref());
                 }
-                Err(error) if sent.is_empty() => return Err(write_error(error)),
+                Err(error) if sent.is_empty() => return Err(AppendFailure::of(error)),
                 Err(error) => refused = Some(error),
             }
             if refused.is_some() || !deferred.is_empty() {
@@ -2582,7 +2583,9 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::StorageDenied { operation, object } => {
             return crate::log_error(Refusal::StorageDenied { operation, object });
         }
-        SegmentLogError::WallAhead { .. } | SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
+        // No keeper took the batch, because its time bound had passed. The same write can go again under a new bound.
+        SegmentLogError::WallAhead { .. } => crate::errors::REFUSED_BUSY,
+        SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Refused => crate::errors::APPEND_REFUSED,
         SegmentLogError::KeyUnavailable => crate::errors::SEGMENT_KEY_UNAVAILABLE,

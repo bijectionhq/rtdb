@@ -4736,8 +4736,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "            Self::Unsent | Self::Expired | Self::DefiniteSegmentLog => true,\n            Self::Indefinite | Self::MayHold | Self::Reserving => false,",
-          "replace": "            Self::Unsent | Self::Expired | Self::DefiniteSegmentLog | Self::Indefinite => true,\n            Self::MayHold | Self::Reserving => false,"
+          "find": "            Self::Unsent | Self::Expired | Self::Absent => true,\n            Self::Indefinite | Self::MayHold | Self::Reserving => false,",
+          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Indefinite => true,\n            Self::MayHold | Self::Reserving => false,"
         }
       ],
       "expect": [

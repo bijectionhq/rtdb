@@ -1665,9 +1665,13 @@ pub fn record_min_census_moment(
 /// The append attempt failure that the deadline port shares with its caller.
 #[derive(Debug)]
 pub enum AttemptError {
+    /// Nothing was sent, and a writer that serves at its prefix goes on without a recovery.
     BeforeAppend(Anomaly),
+    /// Nothing was sent, and the writer recovers before it decides again.
     Local(Anomaly),
-    /// The log refused the batch and holds none of it (Logkeeper API-v1 §5.2), or nothing was sent.
+    /// The batch landed or may have, and what follows its append failed.
+    Unresolved(Anomaly),
+    /// The log holds none of the batch, by a refusal of it (Logkeeper API-v1 §5.2) or because nothing was sent.
     SegmentLog(SegmentLogError),
     /// The batch was sent and the log may hold some of it: a lost or short acknowledgement, or a group refused after an
     /// earlier group of the same batch committed. The error is the log's diagnostic and is never evidence that nothing
@@ -1682,9 +1686,17 @@ impl AttemptError {
     /// The error of a batch the log may hold: no part of it says that the batch was refused.
     pub(super) fn unresolved(self) -> Self {
         match self {
-            Self::BeforeAppend(error) | Self::Local(error) => Self::Local(error),
+            Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Unresolved(error),
             Self::SegmentLog(error) | Self::MayHold(error) => Self::MayHold(error),
             Self::Reserving(error) => Self::Reserving(error),
+        }
+    }
+
+    /// What stopped the attempt. It does not say whether the log holds the batch.
+    fn into_anomaly(self) -> Anomaly {
+        match self {
+            Self::SegmentLog(error) | Self::MayHold(error) => super::segment_log_error(error),
+            Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) | Self::Reserving(error) => error,
         }
     }
 }

@@ -4892,7 +4892,8 @@ async fn a_burst_batch_refused_again_after_its_one_resend_fails_its_writes_and_t
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
-    assert!(handle.transact(put(1, 1, "refused")).await.is_err(), "a burst sends a failed batch again once");
+    let refused = handle.transact(put(1, 1, "refused")).await.expect_err("a burst sends a failed batch again once");
+    assert_eq!(refused.code, rtdb_log::errors::LOG_UNAVAILABLE, "no member holds it, so its outcome is known");
     assert_eq!(faults.pending(LogCall::Append), 0);
     let after = handle.transact(put(2, 2, "after")).await.unwrap();
     assert_eq!(after.basis.position(), head.0 + 1, "the refused batch took no position");
@@ -4953,7 +4954,7 @@ async fn a_degraded_writer_rolls_in_place_during_recovery_and_commits_the_retry(
     cell.set_keeper_interval(500_000, 500_000);
     let degraded_request = put(3, 3, "after-degrade");
     let first_err = handle.transact(degraded_request.clone()).await.unwrap_err();
-    assert!(first_err.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown)), "{first_err:?}");
+    assert!(matches!(first_err.kind, Kind::Unavailable(_) | Kind::Busy(_)), "the degraded writer sent nothing: {first_err:?}");
 
     let landed = handle.transact(degraded_request).await.unwrap();
     assert!(!landed.replayed);
