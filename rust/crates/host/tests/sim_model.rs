@@ -30,6 +30,11 @@
 //! (`leaseWatch`): used only before its fence, ended only after it, never decided by the host clock, and forgotten
 //! across every restart.
 //!
+//! After its other phases each seed also submits typed batches of every kind to a table with features that the seed chooses
+//! (`rust/crates/tx/src/transact/tests/pairs/batches.rs`, which the tests of the judge share). The writer checks each record before
+//! its append, and a restart replays the records that no root covers from the head before them. A record that the judge writes
+//! and the check refuses stops the seed, and so does one that a replay refuses or cannot explain.
+//!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
 //! (default 20) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed.
 //! `RTDB_SIM_ADAPTIVE_STEPS=1` shortens four runs in each block of five and deepens the fifth.
@@ -72,6 +77,8 @@ mod recovery_trace;
 mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
+#[path = "../../tx/src/transact/tests/pairs/batches.rs"]
+mod batches;
 use history_law::{Row, Version};
 use placed::{Placed, WRITER_RETRIES, backoff, transient_writer_error, writer_backoff};
 
@@ -1947,6 +1954,118 @@ async fn verify_cold_parquet_corruption_controls(
     parquet_units.len()
 }
 
+/// Submits typed batches over one table, with flushes and restarts between them, and compares the rows before and after each
+/// restart at the last commit. A binding and a hold are always among the batches. A fork alone has evidence of a descendant,
+/// so `transact/tests/pairs.rs` covers the batches that ask for one.
+async fn typed_batches(world: &World) {
+    use batches::{Batch, Batches, Feature, possible};
+    use rtdb_typed::{erase::binding, submit::{Evidence, Mutation, Submit}};
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility, retry_identity::RetryIdentity};
+
+    const QUARTER: i64 = 5_000;
+    const ROWS: &str = "SELECT _id, amount, note FROM app.pairs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME ALL";
+
+    /// Submits `ops` under one retry key until the writer answers, and says when they applied.
+    async fn submit(world: &World, key: u64, ops: Vec<Mutation>) -> Option<i64> {
+        let submit = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId::from(world.placed.database_id(DB))).bytes(),
+            retry_key: RetryIdentity::perpetual(key.to_be_bytes().repeat(2)).unwrap(),
+            guards: Vec::new(), ops, alternative: None, within: None,
+        };
+        let mut last = None;
+        for attempt in 0..WRITER_RETRIES {
+            world.sync_keeper_clock();
+            let handle = Arc::clone(world.placed.seat(DB).handle());
+            let answer = async {
+                let epoch = handle.adapter_writer().await?.epoch;
+                handle.adapter_submit(epoch, [7; 32], submit.clone(), None, DecisionVisibility::unrestricted()).await
+            };
+            match answer.await {
+                Ok((receipt, _)) => {
+                    return matches!(receipt.adapter, Some(Evidence::Applied { .. })).then_some(receipt.system_time.0);
+                }
+                Err(error) => last = Some(error),
+            }
+            world.retry_writer(attempt).await;
+        }
+        panic!("seed {}: the writer never answered a typed batch: {last:?}", world.seed)
+    }
+
+    async fn rows(world: &World, at: i64) -> Vec<String> {
+        // A batch can define the table again, so no plan is kept.
+        world.reads.lock().unwrap().remove(ROWS);
+        let mut rows: Vec<_> = world.read(ROWS, Some(at)).await.iter().map(|row| format!("{row:?}")).collect();
+        rows.sort();
+        rows
+    }
+
+    /// A writer opened over the records of `batches`, and every change in them has an operation that asks for it.
+    fn replayed(world: &World, batches: &BTreeSet<Batch>) {
+        let unexplained = rtdb_tx::unexplained::totals();
+        assert!(unexplained.iter().all(|(_, records)| *records == 0), "seed {}: a replay cannot explain {unexplained:?}", world.seed);
+        if !batches.is_empty() { world.reached("typed_batch_replayed"); }
+        if batches.contains(&Batch::Bind) { world.reached("typed_binding_replayed"); }
+        if batches.contains(&Batch::Hold) { world.reached("typed_hold_replayed"); }
+    }
+
+    let mut rng = Rng::new(world.seed, 0x7E1D);
+    let on = possible(Feature::ALL.into_iter().filter(|_| rng.chance(500)).collect());
+    let mut batches = Batches::over(format!("RTDB_SIM_MODEL_SEED={}", world.seed), on, QUARTER);
+    let mut key = 0x7E1D_0000;
+    let mut next_key = || { key += 1; key };
+    let mut at = submit(world, next_key(), Batches::define_bindings()).await.expect("the bindings have their tables");
+    let head = world.placed.seat(DB).maintenance().applied_head().await.unwrap();
+    let subject = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &Batches::subject_key()).unwrap();
+    let rtdb_value::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
+    batches.cell = cell;
+
+    let mut drawn = vec![Batch::Bind, Batch::Hold];
+    for _ in 0..8 {
+        let batch = Batch::ALL[rng.below(Batch::ALL.len() as u64) as usize];
+        let slot = rng.below(drawn.len() as u64 + 1) as usize;
+        if !batch.asks_a_descendant() { drawn.insert(slot, batch); }
+    }
+    // What the log holds since the last root.
+    let mut replayable = BTreeSet::new();
+    for batch in drawn {
+        if !batches.defined {
+            batches.now = at;
+            at = submit(world, next_key(), batches.define()).await.expect("the features make a table");
+            batches.defined = true;
+            batches.now = at;
+            let rows = batches.refill();
+            at = submit(world, next_key(), rows).await.unwrap_or(at);
+        }
+        tokio::time::sleep(Duration::from_micros(rng.below(8 * QUARTER as u64))).await;
+        world.sync_keeper_clock();
+        batches.now = i64::try_from(world.started.elapsed().as_micros()).unwrap_or(i64::MAX).max(at);
+        if batches.applies(batch) {
+            let ops = batches.ops(batch);
+            if let Some(applied) = submit(world, next_key(), ops).await {
+                at = applied;
+                batches.applied(batch);
+                replayable.insert(batch);
+            }
+        }
+        match rng.below(5) {
+            0 => {
+                world.flush_checked("typed").await;
+                replayable.clear();
+            }
+            1 | 2 => {
+                let before = if batches.defined { rows(world, at).await } else { Vec::new() };
+                world.restart().await;
+                if batches.defined { assert_eq!(rows(world, at).await, before, "seed {}: a restart changed the rows at {at}", world.seed); }
+                replayed(world, &std::mem::take(&mut replayable));
+            }
+            _ => {}
+        }
+    }
+    world.restart().await;
+    replayed(world, &replayable);
+}
+
 /// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
 #[derive(Debug, PartialEq, Eq)]
 struct SeedOutcome {
@@ -2243,6 +2362,8 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
                 world.reached("cold_parquet_bitflip_rejected");
             }
         }
+
+        Box::pin(typed_batches(&world)).await;
 
         let edges = std::mem::take(&mut *world.edges.lock().unwrap());
         let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: the world is still shared"));
@@ -2988,6 +3109,9 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "cold_parquet_read_served",
         "cold_parquet_bitflip_rejected",
         "erasure_swap_floor_retried",
+        "typed_batch_replayed",
+        "typed_binding_replayed",
+        "typed_hold_replayed",
     ];
     // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
     // the sweep fails when no seed crossed it, since its laws were then judged only away from that edge.

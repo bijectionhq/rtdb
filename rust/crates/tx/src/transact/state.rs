@@ -1903,8 +1903,8 @@ impl TransactState {
     ) -> Result<Resolved> {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
-        // here is stamped at.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: None, witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
+        // here is stamped at, and its lower bound admits the binding of a new unit.
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
