@@ -26,7 +26,7 @@ use uuid::Uuid;
 use super::*;
 use super::test_fixtures::{
     EmptyAdvanceSource, Fixture, Q, SeedCustody, address, cell_id, configured_reader, empty_root, evidence_record,
-    evidence_record_with_birth, footprint_query, footprint_reader, pool_id, query,
+    evidence_record_at, evidence_record_with_birth, footprint_query, footprint_reader, pool_id, query,
     reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
 };
 
@@ -1299,7 +1299,7 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
 async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 3] {
     use proto::seals_after_request::Start;
 
-    let Some(Kind::Refusal(refusal)) = bound.heads(vec![database.into()]).await.into_parts().0.remove(0).head else { panic!("a refused head") };
+    let Some(Kind::Refusal(refusal)) = bound.heads(DecodedHeadsRequest::unchallenged(vec![database.into()])).await.into_parts().0.remove(0).head else { panic!("a refused head") };
     let id = Bytes::copy_from_slice(&database.0);
     let seals = proto::SealsAfterRequest {
         database_id: id.clone(), through: Some(proto::Cut { database_id: id, position: 0, time_micros: None }), writer_epoch: None,
@@ -1859,6 +1859,73 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert_eq!(own.version, raised.version.0);
     assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position, at.0);
     assert_eq!(own.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof)) }));
+}
+
+/// A database of this cell that continues version 4 of a database of another cell, open and with its signed birth.
+async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
+    use rtdb_history::{frame_header::FrameCoordinates, lineage::{Audience, Birth, BirthStatement, ForkPoint, ForkedBirth}};
+    use rtdb_log::sealed_frame::SealedBirth;
+    use rtdb_value::coord::{Cut, TimedCut, Version};
+
+    let db = fixture.create(name, n).await;
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
+    let cold = log.head().await.unwrap();
+    let writer = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts().1.unwrap();
+    let lost = [0xee; 16];
+    let point = ForkPoint { cut: TimedCut { basis: Cut::new(lost, 4), system_time: Timestamp(5) }, filter: None };
+    let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+    let birth = ForkedBirth::imported(db.0.into(), DatabaseId(lost), point, [3; 32], terms).unwrap();
+    let coordinates = FrameCoordinates::aligned_at(Lsn(0), Version(4)).unwrap();
+    writer.send(Lsn(1), vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(birth)), coordinates)]).unwrap().await.unwrap();
+    let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
+    log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    db
+}
+
+#[tokio::test]
+async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_its_challenge() {
+    use rtdb_adapter_api::evidence::{observation::Asked, recovery_certificate::verify_regional_head};
+    use rtdb_trust::capability::PoolSigner;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let db = imported(&fixture, "imported", 41).await;
+    let bound = Arc::clone(&fixture.heads).bind(database_reader(&fixture, store, db).await, None);
+    let watch = fixture.heads.pool_watch.as_ref().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while watch.roots.signer().is_none() { tokio::task::yield_now().await; }
+    }).await.unwrap();
+    let ask = async |challenge: Option<[u8; 32]>| {
+        let request = proto::HeadsRequest {
+            databases: vec![query(db)], writer_epoch: None, challenge: challenge.map(|bytes| Bytes::copy_from_slice(&bytes)),
+        };
+        let (reply, release) = crate::verbs::heads(&bound, request).await.unwrap().into_parts();
+        assert!(release.is_some());
+        let Some(proto::heads_reply::Outcome::Read(mut read)) = reply.outcome else { panic!("expected head evidence") };
+        let head = read.heads.remove(0);
+        assert!(matches!(head.head, Some(Kind::Awake(_))), "{:?}", head.head);
+        head
+    };
+    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let verify = |head: &proto::HeadEvidence, challenge| {
+        let asked = Asked { challenge, now: Timestamp(watch.wall.now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000 };
+        verify_regional_head(head, "cell", "pool", &signer, control.key(), &asked)
+    };
+
+    let before = watch.wall.now().as_micros();
+    let answered = ask(Some([5; 32])).await;
+    assert_eq!(answered.challenge.as_deref(), Some(&[5; 32][..]));
+    assert!(answered.observed_at_micros.unwrap() >= before);
+    verify(&answered, [5; 32]).unwrap();
+    assert!(verify(&answered, [6; 32]).is_err(), "an answer to another request");
+    let mut edited = answered;
+    edited.version += 1;
+    assert!(verify(&edited, [5; 32]).is_err(), "the seal covers the head");
+
+    let unchallenged = ask(None).await;
+    assert!(!unchallenged.regional_seal.is_empty());
+    assert_eq!((unchallenged.challenge.as_ref(), unchallenged.observed_at_micros), (None, None));
+    assert!(verify(&unchallenged, [5; 32]).is_err());
 }
 
 #[tokio::test]
