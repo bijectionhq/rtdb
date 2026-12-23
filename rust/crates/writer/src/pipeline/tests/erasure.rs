@@ -306,15 +306,12 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first, second, third]);
 }
 
-/// The mark and the only entry are gone, so the ledger reads as one that never held an erase. The root covers the erase, and
-/// its catalog still names it.
-#[tokio::test]
-async fn a_ledger_that_lost_its_mark_and_every_entry_is_not_taken_for_one_that_never_erased() {
-    use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
-    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
-    use rtdb_store::register::Db;
+/// Opens a database with one erase below its root, and takes the entry and the mark of that erase away. A ledger that was lost
+/// looks like this, and so does the ledger of an older build that stopped between the erase and its entry. Returns the
+/// position, the key and the bytes of the entry.
+async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key::ObjectKey, bytes::Bytes) {
+    use rtdb_erase_ledger::{erase_ledger, masking_mark::MaskingMarkRegisters};
 
-    let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -328,19 +325,66 @@ async fn a_ledger_that_lost_its_mark_and_every_entry_is_not_taken_for_one_that_n
 
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{only:016x}", DATABASE.simple())).unwrap();
     let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the erase");
-    let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
+    let mark = MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
     cell.store.delete(&entry).await.unwrap();
     rtdb_log::terminal_register::Registers::new(cell.marks_space()).objects().delete(&mark).await.unwrap();
+    (only, entry, kept)
+}
 
-    let refused = cell.logs.writer(DATABASE, 2).await.err().expect("no writer opens over the loss");
-    assert_eq!(refused.code, MASKING_MARK_MISSING);
+#[tokio::test]
+async fn a_ledger_that_lost_its_mark_and_every_entry_is_an_incident_until_its_entry_is_back() {
+    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+
+    let cell = Cell::new();
+    let (only, entry, kept) = an_erase_that_only_the_head_names(&cell).await;
+    let writer = cell.writer(DATABASE, 2).await;
     let incident = LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().expect("the loss is on record");
     assert_eq!((incident.outcome, incident.newest_entry), (Outcome::Undecided, None));
+    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), 1);
+    drop(writer);
 
     cell.store.create(&entry, kept).await.unwrap();
     let writer = cell.writer(DATABASE, 3).await;
     let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(only));
+}
+
+#[tokio::test]
+async fn a_database_whose_old_erase_never_had_an_entry_opens_reads_and_erases() {
+    let cell = Cell::new();
+    let (old, ..) = an_erase_that_only_the_head_names(&cell).await;
+    let mut writer = cell.writer(DATABASE, 2).await;
+    writer.erasure().read_masks().await.expect("it reads as before");
+    writer.apply_transaction(&erase(5, 2)).await.expect("the next erase asks for no mark of the old one");
+    let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    assert!(matches!(entries[..], [next] if next > old), "{entries:?}");
+    writer.flush_writer().flush().await.unwrap();
+    drop(writer);
+    let reported = cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL);
+    cell.writer(DATABASE, 3).await;
+    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), reported, "the ledger names an erase again");
+}
+
+/// Its fold names no ancestor, and its birth root is an empty one: its line begins at zero.
+#[tokio::test]
+async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    drop(cell.writer(DATABASE, 1).await);
+    let witnessed = cell.logs.keeper_time(DATABASE).witness().await.unwrap();
+    let (born, _) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(
+        cell.store.as_ref(), DATABASE, CHILD, witnessed, None,
+    ).await.unwrap();
+    cell.logs.bear(CHILD, &born).await.unwrap();
+    let mut writer = cell.writer(CHILD, 1).await;
+    assert!(writer.head().meta.succeeds_loss().is_some() && writer.head().meta.ancestors().is_empty());
+    for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
+    for (key, id) in [(4, 1), (5, 2)] { writer.apply_transaction(&erase(key, id)).await.unwrap(); }
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    drop(writer);
+    cell.writer(CHILD, 2).await;
+    assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), 0);
 }
 
 /// The second erase closes the first in the head, whose physical erasure never ran. The first stays the earliest due.

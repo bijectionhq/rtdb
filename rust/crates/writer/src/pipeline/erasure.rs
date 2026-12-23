@@ -293,9 +293,9 @@ impl ErasureWork<'_> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
         let before = self.database.erasure_reader.held_subjects();
-        let mut erasures = self.database.erasure().read_ledgers(&chain, ancestor_marks).await;
+        let mut erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
         if self.database.erasure().put_mark_back(&erasures, self.database.seat.phase.epoch()).await? {
-            erasures = self.database.erasure().read_ledgers(&chain, ancestor_marks).await;
+            erasures = self.database.erasure_reader.refresh(&chain, ancestor_marks).await;
         }
         let erasures = erasures?;
         self.database.erasure().report_ledger_growth(before);
@@ -477,27 +477,24 @@ impl ErasureView<'_> {
         let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
         let descent = state.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
-        self.read_ledgers(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
+        self.database.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
-    /// Reads the ledgers of `chain`, this database's own among them, and refuses its own one where the head knows of a told
-    /// erase and the ledger of none ([`Self::told_entry`]). Such a ledger lost its mark and every entry, and by itself it
-    /// reads as the ledger of a database that never erased.
-    async fn read_ledgers(
-        &self, chain: &[Uuid], ancestors: rtdb_erase_ledger::erase_ledger::AncestorMarks,
-    ) -> Result<Arc<LineageErasures>> {
-        let erasures = self.database.erasure_reader.refresh(chain, ancestors).await?;
-        match self.untold_ledger().await? {
-            None => Ok(erasures),
-            Some(at) => Err(Anomaly::from_code(rtdb_erase_ledger::errors::MASKING_MARK_MISSING,
-                format!("The erase at {at} was told, and the erase ledger of {} holds no entry and no masking mark", self.database.options.database))),
-        }
-    }
-
-    /// The told erase of the head over an own ledger that was read and knows of none.
-    pub(super) async fn untold_ledger(&self) -> Result<Option<u64>> {
-        if self.newest_read_entry().is_some() { return Ok(None); }
-        self.told_entry().await
+    /// Whether the writer that opens at `epoch` put the mark back over a ledger that reads as one that never erased, while
+    /// the head names an erase that a root covers ([`Self::told_entry`]). Where nothing proves the mark, the incident is
+    /// stored and the database opens and reads as the ledger says: older builds let a root cover an erase that never had an
+    /// entry, so such a database can be whole. Nothing that this comparison reads can keep the database closed.
+    pub(super) async fn put_silent_mark_back(&self, epoch: AppendAuthority) -> bool {
+        if self.newest_read_entry().is_some() { return false; }
+        let compared = async {
+            if self.told_entry().await?.is_none() { return Ok(false); }
+            Box::pin(self.put_own_mark_back(epoch)).await
+        }.await;
+        compared.unwrap_or_else(|error: Anomaly| {
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
+                "The erase ledger was not compared with the erases that the head names; the next writer compares them");
+            false
+        })
     }
 
     /// The newest entry of the own ledger that this database's reader took. The mark had reached it.
@@ -513,35 +510,42 @@ impl ErasureView<'_> {
         Ok(decision::told_before(DatabaseId::from_uuid(self.database.options.database), root, after))
     }
 
-    /// The newest own erase that the catalog proves to have had a ledger entry, and the log to have been told. `None` says
+    /// The newest own erase that the catalog names and that this build tells before a root covers it. It is a reason to look
+    /// for a loss and no proof of one, because a root of an older build can cover an erase that has no entry. `None` says
     /// nothing: an erase that closed units and reached no row leaves no trace in the catalog.
     async fn told_entry(&self) -> Result<Option<u64>> {
         let head = self.database.require_prefix()?.transactions.head();
         if head.meta.newest_own_erase().is_none() { return Ok(None); }
-        let (born, told) = (self.born_at().await?, self.told_by_the_log()?);
+        let Some(born) = self.born_at().await? else { return Ok(None) };
+        let told = self.told_by_the_log()?;
         Ok(head.catalog().newest_erase_within(born, Version(told.through())).map(|at| at.0))
     }
 
     /// The version that this database's own line begins after. An erase at or below it stands in another ledger. The fold of a
-    /// regional replacement names no ancestor, so its birth root is asked.
-    async fn born_at(&self) -> Result<Version> {
+    /// regional replacement names no ancestor, so its birth root is asked. `None` is a line whose begin nothing shows: that
+    /// root retires like any other.
+    async fn born_at(&self) -> Result<Option<Version>> {
+        use rtdb_fold_persisted::durable_roots::{ColdRoot, open_birth};
+
         let meta = &self.database.require_prefix()?.transactions.head().meta;
         if meta.succeeds_loss().is_none() || !meta.ancestors().is_empty() {
-            return Ok(meta.inherited_birth_version().max(meta.birth_root_version()).unwrap_or(Version(0)));
+            return Ok(Some(meta.inherited_birth_version().max(meta.birth_root_version()).unwrap_or(Version(0))));
         }
-        let birth = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?;
-        let birth = birth.map(|image| image.opened()).transpose()?;
-        birth.as_ref().and_then(|birth| birth.root().imported()).map(|imported| imported.birth_version())
-            .ok_or_else(|| Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
-                "A database that succeeds a loss names no ancestor, and its birth root is not an imported one"))
+        let birth = open_birth(self.database.store.as_ref(), self.database.options.database).await?;
+        let Some(Ok(birth)) = birth.map(|image| image.and_then(|image| image.opened())) else { return Ok(None) };
+        Ok(match birth.root() {
+            ColdRoot::Imported(imported) => Some(imported.birth_version()),
+            ColdRoot::Empty { .. } => Some(Version(0)),
+            ColdRoot::Fork(_) | ColdRoot::Root(_) => None,
+        })
     }
 
     /// The erase whose mark has to stand before `owed` is entered: the one that its notice names, or a newer one that the
-    /// reader or the head shows. The notice names none where the state was opened from a root above that erase.
-    async fn entered_after(&self, owed: &rtdb_catalog::OwedNotice) -> Result<Option<u64>> {
+    /// reader took. The notice names none where the state was opened from a root above that erase. An erase that only the
+    /// catalog names is not asked for: it may never have had an entry, and then no later erase could be entered.
+    fn entered_after(&self, owed: &rtdb_catalog::OwedNotice) -> Option<u64> {
         let at = owed.at().0;
-        let shown = [self.newest_read_entry(), self.told_entry().await?];
-        Ok(shown.into_iter().flatten().filter(|&before| before < at).chain(owed.after().map(|after| after.0)).max())
+        self.newest_read_entry().filter(|&before| before < at).max(owed.after().map(|after| after.0))
     }
 
     /// Whether `refused` met a lost masking mark of this database, and the writer that holds the log at `epoch` put it back.
@@ -571,7 +575,7 @@ impl ErasureView<'_> {
         // The refusal may concern an ancestor, whose own writer has to put its mark back.
         let known = self.told_entry().await?;
         let Some(lost) = marks.lost(store, options.database, known.is_some()).await? else { return Ok(false) };
-        let (state, born) = (self.database.require_prefix()?, self.born_at().await?.0);
+        let (state, born) = (self.database.require_prefix()?, self.born_at().await?);
         let notice = state.transactions.owed_notice();
         let (owed, after) = (notice.map(|owed| owed.at().0), notice.and_then(|owed| owed.after()).map(|after| after.0));
         let told = self.told_by_the_log()?;
@@ -579,7 +583,8 @@ impl ErasureView<'_> {
         // The owed erase may have joined the one before it, whose name the head lost with that.
         remembered.extend(notice.and_then(|owed| owed.before()).map(|before| before.0).filter(|&before| before <= told.through()));
         remembered.extend(after.into_iter().chain(known));
-        remembered.retain(|&erase| erase > born);
+        // Without the begin of the line every name stays, and one of another ledger leaves the loss undecided.
+        remembered.retain(|&erase| born.is_none_or(|born| erase > born.0));
         let proved = lost.proved(told, owed, &remembered);
 
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
@@ -593,6 +598,12 @@ impl ErasureView<'_> {
             crate::incidents::MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name,
             match proved {
                 Some(_) => "The masking mark was lost, and its writer puts it back".to_owned(),
+                None if lost.newest_entry().is_none() && lost.retired().is_none() => format!(
+                    "The head names an erase at {}, and the erase ledger holds no entry and no masking mark. Either the ledger was lost, \
+                        or an older build never entered that erase. The database is not refused for this, and must not be dropped for it. \
+                        If data/{}/erase-ledger/{}/ had entries, put them and their pages back, and the next writer finishes by itself. \
+                        The section \"A ledger that reads as empty\" of dev/architecture/erasure.md says how to tell",
+                    remembered.iter().max().copied().unwrap_or_default(), options.domain, options.database.simple()),
                 None => {
                     let gone = lost.unaccounted(&remembered).map_or_else(String::new, |at| format!(
                         ". The erase at {at} was told and has no entry: put data/{}/erase-ledger/{}/{at:016x} and its pages back from a \
@@ -701,7 +712,7 @@ impl ErasureView<'_> {
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64, hot: Option<&HotTenure<'_>>,
     ) -> Result<u64> {
         let owed = self.owed_at(position)?;
-        let after = self.entered_after(owed).await?;
+        let after = self.entered_after(owed);
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
             time: owed.t_e(), requested_at: owed.requested_at(), ordinals: owed.erase_ordinals(), held_losses: owed.held_losses(), units: owed.units(), resolves: owed.resolves(),
             rows_owed: owed.rows_owed(), part_of: owed.part_of(),
@@ -772,7 +783,7 @@ impl ErasureView<'_> {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no legal deadline")));
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
-            after: self.entered_after(owed).await?, erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
+            after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
             position, t_e: owed.t_e(), erase_by, requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,

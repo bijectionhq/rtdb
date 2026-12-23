@@ -746,12 +746,29 @@ No step of RTDB deletes a masking mark, so only something outside it loses one: 
 A reader sees the loss as a missing mark under a ledger with entries, or as a mark at no position over two entries or a retired one.
 It refuses with `rtdb.erasure/masking-mark-missing`, because an older answer could show erased rows.
 If the mark and every entry are gone, the ledger alone reads as one that never erased.
-A process that holds the head of the database refuses this too, if the catalog names a told erase of a row (`ErasureView::told_entry`).
+The writer compares it with the head when it opens (`ErasureView::put_silent_mark_back`), as the next section says.
 
 Nobody notices the loss of the whole ledger in these cases:
 
 - Every erase of the database closed units and reached no row. The catalog does not name it.
 - A descendant reads the ledger without the head of its ancestor. It is safe again only once a writer of the ancestor has met the loss and the entry is back.
+
+### A ledger that reads as empty
+
+The catalog of the head can name an erase of a row below the newest root while the ledger holds no entry and no mark. There are two explanations:
+
+- The ledger was lost, with its mark. Then a descendant can show the erased row.
+- An older build stopped between the erase and its entry, and its next root covered the erase. Before 2026-12-22 no rule prevented that. Then the entry never existed, and the database is as whole as before.
+
+Nothing in the database tells the two apart, so nothing is refused. Each writer that opens stores the incident as `undecided` and counts it once, and the database opens, reads and erases as the ledger says.
+An operator looks for objects below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy.
+If there are any, and the ledger still lists no entry, put them back with their pages. The next writer then finds an entry without a mark, and puts the mark back by itself.
+If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
+If there are none, nothing was lost. The incident ends with the next erase that is entered. Do not drop the database for it.
+
+A regional replacement whose birth root retired is not compared, because nothing shows any more which erases are its own.
+
+### What the writer repairs
 
 The writer that owns the head repairs it when it next opens, finishes an erase or refreshes its masks (`ErasureView::put_mark_back`).
 It stores the incident at `lineage/<database>/lost-mark` first, publishes the newest erase it folded, and puts the mark back there.

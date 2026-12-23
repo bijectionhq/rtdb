@@ -421,11 +421,13 @@ rule ImageDigestHidesItsObject {
     -- The writer asks the ledger for the newest erase that was told and every older one that its head still names, open or closed. Each entry carries its number, so a ledger that has the newest one and no gap has every older one (Verus erase_mark).
     -- An erase that closed, or that a full list joined with the next one, is asked for like an open one.
     -- A mark is therefore put back only against proof that no erase of its own database is missing. Without the proof every reader refuses, and nobody shows a row again.
-    -- A ledger that lost its mark and every entry, and that retired none, looks like that of a database that never erased. The head of the database tells them apart: its catalog names the last erase of each table, and such an erase had an entry.
-    -- So the writer, and each reader that holds the head, refuse where the catalog names an own erase that was told and the ledger knows of none. The writer stores the incident, which stays undecided until the entry is back.
-    -- An own erase lies above the version that the line of the database begins after: the cut or the birth root of a fork, or the certified cut of a regional replacement.
+    -- A ledger that lost its mark and every entry, and that retired none, looks like that of a database that never erased. The head of the database tells them apart: its catalog names the last erase of each table, and this build enters such an erase before a root covers it.
+    -- An older build let a root cover an erase that never had an entry, so such a head can also belong to a whole database.
+    -- So the writer compares them once when it opens. Where the catalog names an own erase below its newest root and the ledger knows of none, it stores the incident as undecided, and the database opens and reads as the ledger says.
+    -- With the entry back, the next writer puts the mark back. No failure of this comparison keeps the database closed.
+    -- An own erase lies above the version that the line of the database begins after: the cut or the birth root of a fork, or the certified cut of a regional replacement. Once the birth root of a replacement retired, nothing shows that version, and nothing is compared.
     -- The catalog does not name an erase that closed units and reached no row, and a descendant does not hold the head of its ancestor. Neither notices that loss.
-    -- The next entry follows the newest erase that the notice, the ledger as last read or the catalog shows, so no erase is entered over a mark that is gone.
+    -- The next entry follows the newest erase that the notice or the ledger as last read shows. An erase that only the catalog names stops no later one.
     -- One case is ambiguous: an older writer opened its mark, wrote its first entry and stopped before the raise. The state after a loss with one entry looks the same.
 -- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.
 -- While a mark is owed the writer still acknowledges other writes. They say nothing of the erase.

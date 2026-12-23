@@ -1479,6 +1479,24 @@ async fn a_replacement_restores_to_its_certified_cut_and_replays_it() {
     assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await, born);
 }
 
+/// The birth root retires like any other, and then nothing shows at which version the replacement's own line began.
+#[tokio::test]
+async fn a_replacement_whose_birth_root_retired_enters_its_erases_and_opens_again() {
+    let (_source_cell, image, _) = source().await;
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut writer = cell.writer(REPLACEMENT, 1).await;
+    writer.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    cell.lose(rtdb_fold_persisted::durable_roots::birth_object_path(REPLACEMENT).unwrap().key()).await;
+    let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
+    writer.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(5, 1, "") }).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    drop(writer);
+    cell.writer(REPLACEMENT, 2).await;
+}
+
 #[tokio::test]
 async fn the_imported_restore_floor_needs_the_committed_birth_object() {
     let (_source_cell, image, _) = source().await;
