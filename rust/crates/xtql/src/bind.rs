@@ -46,7 +46,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
             };
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(*index)?);
+            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(index)?);
         }
         body.as_ref()
     } else { &query };

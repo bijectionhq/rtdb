@@ -104,8 +104,8 @@ impl ConflictWindow {
     }
 
     /// Ends every snapshot taken so far and clears the sliding footprint window.
+    #[allow(clippy::expect_used, reason = "A number used twice would let a snapshot of an ended generation pass as live, so the writer must stop.")]
     pub(crate) fn next_generation(&mut self) {
-        #[allow(clippy::expect_used, reason = "A number used twice would let a snapshot of an ended generation pass as live, so the writer must stop.")]
         self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
         self.live = Arc::new(());
         self.written.clear();

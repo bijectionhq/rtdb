@@ -25,7 +25,7 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_row_deadlines::RowDeadlineIndex;

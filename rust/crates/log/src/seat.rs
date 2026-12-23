@@ -1856,7 +1856,7 @@ pub mod test_support {
     use std::sync::{Arc, Mutex};
 
     use logkeeper_contract::{
-        AppendExpectation, Appended, BatchSeal, BoxFuture, Checkpoint, Digest32, Head, LiveSettlement, Lsn, Pending,
+        AppendExpectation, Appended, BatchSeal, BoxFuture, Checkpoint, Digest32, Head, LeaseStart, LiveSettlement, Lsn, Pending,
         ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner, Versioned, WriteResult, Writer,
     };
 

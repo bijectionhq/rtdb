@@ -3,12 +3,13 @@ use rtdb_typed::{
     changes::{HeldFeed, PinnedChanges},
     filter::ValidSelect,
     generation_floor::GenerationLease,
+    interest::ChangeProjection,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
     query::{AggregateFragment, Answer, Projection, Shape},
     submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
-use rtdb_value::unit_digest::GenerationUnit;
+use rtdb_value::{labels::LabelScope, unit_digest::GenerationUnit};
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
@@ -2453,7 +2454,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     assert_eq!(source, Answer::Count(0), "the erase stays applied");
     assert_eq!(held_count(&db), Answer::Count(1));
     assert_eq!(sections(&db), before, "its index entries stay with it");
-    let child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     assert_eq!(held_count(&child), Answer::Count(1));
 
     apply(&mut db, 5, vec![erase(&rtdb_typed::erase::hold_unit(b"legal"), None)]);

@@ -2,7 +2,7 @@
 
 use arrow_array::{Array, ArrayRef, BooleanArray, Datum, Scalar, UInt32Array};
 use arrow_schema::{DataType, Field};
-use rtdb_columnar::{FundedColumn, kernel};
+use rtdb_columnar::{ChargedColumn, FundedColumn, kernel};
 use rtdb_lang::{CastPlan, CastTarget, Kernel, Operand, kernel::EvaluationPolicy};
 
 use super::*;

@@ -223,7 +223,7 @@ impl WitnessCaptureBinding {
             bucket,
             bucket_time,
             certified: header.identity(),
-            retired_effects: state.retired_effects,
+            retired_effects: state.retired_effects().to_vec(),
         })
     }
 }

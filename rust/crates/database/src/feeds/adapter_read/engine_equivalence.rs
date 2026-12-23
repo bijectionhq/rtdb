@@ -197,7 +197,7 @@ fn run<R, F: Future<Output = ()>>(embedded: R, scenario: impl FnOnce(InMemoryHos
 #[test]
 fn seated_writer_refuses_a_read_ahead_of_genesis() {
     run((), async |pair| {
-        let head = pair.hosted.applied_head().await.unwrap();
+        let head = pair.hosted.applied_head().await.unwrap().unmasked();
         assert_eq!(head.cut().basis.database_id(), *ID.as_bytes());
         let Err(error) = pair.hosted.adapter_read_columnar_bounded(
             vec![scan(1, None, false)], Some(u64::MAX), AdapterReadEvidence::None, &ReaderScope::Unrestricted,
@@ -1700,7 +1700,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             document(1, "fox", None), document(2, "fox fox owl", Some(expiry.0)), document(3, "owl wren", None),
         ]).await;
 
-        let head = pair.hosted.applied_head().await.unwrap();
+        let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let published = |live_at| crate::ordered_reads::text_statistics(
             head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
             rtdb_value::labels::RowAccess::All, live_at, 16,
@@ -1713,7 +1713,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             let mut query = scan(10, None, false);
             query.shape = Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None };
             query.predicate.filter = live_at.map(Filter::live_at);
-            let ranked = |answer| {
+            let ranked = |answer: Answer<rtdb_typed::read::AdapterRow>| {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
                 page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
             };

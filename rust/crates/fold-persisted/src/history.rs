@@ -644,7 +644,7 @@ impl IndexHead {
     pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.feed_restore(after) }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
+    pub fn fork_pin(&self, child: &[u8; 16]) -> Option<rtdb_history::lineage::fork_pins::PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
 
     pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
 

@@ -395,7 +395,7 @@ fn create_typed_shadow(seed: u64) -> MemoryDatabase {
 }
 
 fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: &str, ts: i64) {
-    let db_id = db.database_id();
+    let db_id = db.cut().basis.database_id();
     let req = Submit {
         fence_lineage: None,
         blinding: None,
@@ -430,7 +430,7 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
 }
 
 fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
-    let db_id = db.database_id();
+    let db_id = db.cut().basis.database_id();
     let req = Submit {
         fence_lineage: None,
         blinding: None,

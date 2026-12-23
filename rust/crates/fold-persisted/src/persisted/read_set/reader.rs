@@ -1361,7 +1361,7 @@ impl<'a> Reader<'a> {
         for (index, iid, start, shown) in undecided {
             let mut found = Vec::new();
             for trie in 0..tries.len() {
-                let pages: Vec<usize> = numbered(&keyed, trie, miss)?.pages.iter()
+                let pages: Vec<usize> = super::numbered(&keyed, trie, miss)?.pages.iter()
                     .filter(|page| page.times.may_meet(start, from) && page.times.may_reach(shown.system_from))
                     .filter(|page| page_ids::may_stand(page.iids, &iid))
                     .map(|page| page.page)

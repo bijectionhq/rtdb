@@ -39,6 +39,7 @@ rtdb-index-witness.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
+rtdb-observe.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx.workspace = true
@@ -75,7 +76,6 @@ rtdb-fold-persisted.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
-rtdb-observe.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true

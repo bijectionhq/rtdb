@@ -450,7 +450,7 @@ impl SegmentCompactor {
         if let Some(below) = job.dropped_below {
             events.retain(|event| {
                 let header = event.header();
-                stays(Found::Generation { dead: header.position.is_some() && header.transaction_version() < below })
+                stays(Found::Generation { dead: header.position.is_some() && header.version().transaction_version() < below })
             });
         }
         if input.key.level() == 0 && needs_same_time_resolution(&events) {

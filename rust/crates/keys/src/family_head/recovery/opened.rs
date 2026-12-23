@@ -22,7 +22,7 @@ impl EligibleBucket {
         Self { live, witnessed_now, key }
     }
 
-    pub(super) fn window(&self) -> Window { self.live.window }
+    pub fn window(&self) -> Window { self.live.window }
     pub(super) fn witnessed_now(&self) -> Timestamp { self.witnessed_now }
     pub(super) fn key(&self) -> &DataKey { &self.key }
 

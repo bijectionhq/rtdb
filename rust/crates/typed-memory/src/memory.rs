@@ -288,7 +288,7 @@ struct HeldAnswer {
 }
 
 /// The declarations that a table name keeps when its table is dropped.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 struct Dropped {
     /// A later definition has it again.
     visibility: Option<Visibility>,

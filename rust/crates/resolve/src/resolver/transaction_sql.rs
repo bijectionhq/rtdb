@@ -330,7 +330,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
                 let record = records.next()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has more rows than records"))?;
-                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, &named_fields(record, arguments)?)? {
+                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, named_fields(record, arguments)?.as_ref())? {
                     return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
                 }
             }

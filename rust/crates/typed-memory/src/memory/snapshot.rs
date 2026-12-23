@@ -420,9 +420,10 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
         enrollments: state.reactions.enrollments().cloned().collect(),
         progress: state.reaction_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
     };
+    let dropped: Vec<_> = state.dropped.iter().map(|(table, info)| (table, &info.visibility, info.placed)).collect();
     snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, state.ancestry.0, state.time, state.incarnation, state.custody_edep,
         state.generation_floors.entries(), &state.named_globals, state.reaction_lane_origin, &*state.deadlines, &state.expiries,
-        &state.dropped));
+        dropped));
     let domains: Vec<_> = state.epochs.domains().map(|(name, epoch)| (name, match epoch {
         DomainEpoch::Whole(value) => std::slice::from_ref(value),
         DomainEpoch::Partitioned(values) => values.as_slice(),
@@ -525,8 +526,12 @@ fn decode_entry_with_mode(
     input: &mut &[u8], at: u64, closed: &BTreeSet<UnitDigest>, epoch: usize, mode: SnapshotMode,
 ) -> Result<Entry> {
     let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries, dropped):
-        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, _) =
+        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<Visibility>, bool)>) =
         snapshot_read!(input);
+    let dropped: imbl::OrdMap<TableName, Dropped> = dropped
+        .into_iter()
+        .map(|(table, visibility, placed)| (table, Dropped { visibility, placed }))
+        .collect();
     if time.is_none() != (at == 0) { return Err(invalid()); }
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let mut state = State {

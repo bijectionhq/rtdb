@@ -195,6 +195,7 @@ pub struct FamilyState {
 
 impl FamilyState {
     pub fn issuer_marks(&self) -> &[IssuerMark] { &self.issuer_marks }
+    pub fn retired_effects(&self) -> &[[u8; 32]] { &self.retired_effects }
     pub fn closures(&self) -> &[FamilyClosure] { &self.closures }
     pub fn source_registration(&self) -> Option<[u8; 32]> { self.source_registration }
 

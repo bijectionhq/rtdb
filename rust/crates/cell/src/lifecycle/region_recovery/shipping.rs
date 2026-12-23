@@ -281,7 +281,7 @@ fn check_returned(barrier: &CellBarrier, at: &BarrierDatabase, cut: &DatabaseCut
 /// A cut published within two periods of its capture must still lie in a live bucket: `2 · period < window − width`.
 async fn check_cadence(period: Duration, authority: &dyn RecoveryAuthority, image: &ImageCapture) -> Result<()> {
     let live = authority.eligible_bucket(&image.bucket).await?;
-    let lifetime = live.window.window_micros.get().saturating_sub(live.window.width_micros.get());
+    let lifetime = live.window().window_micros.get().saturating_sub(live.window().width_micros.get());
     drop(live);
     let horizon = u64::try_from(period.as_micros().saturating_mul(2)).unwrap_or(u64::MAX);
     if horizon >= lifetime {

@@ -1216,7 +1216,7 @@ impl World {
         self.recovery
             .observe(reopened, async {
                 let head = self.placed.seat(DB).maintenance().applied_head().await.ok()?;
-                Some(head.cut().version.0)
+                Some(head.cut().basis.version.0)
             })
             .await;
     }

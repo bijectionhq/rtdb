@@ -98,6 +98,7 @@ pub(crate) fn classes(columns: usize, equations: &[(usize, usize)]) -> Vec<usize
     ))]
     while next < equations.len() {
         let (left, right) = equations[next];
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = labels@; }
         let (to, from) = (labels[left], labels[right]);
         merge(&mut labels, from, to);

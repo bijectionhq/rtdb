@@ -240,7 +240,7 @@ impl ActDispatcher for ControlDispatcher {
             if budget.expired() { return Err(dispatch_unavailable()); }
             match self.request_target(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
-                other => match unanswered(other, unexpected_read) {
+                other => match unanswered(other, unexpected_peer_read) {
                     (AskNext::End, error) => return Err(error),
                     (AskNext::Another, error) => failure = Some(error),
                 },
@@ -261,7 +261,7 @@ fn unanswered(reply: Result<Answer>, unexpected: impl FnOnce() -> Anomaly) -> (A
     (next_ask(heard), error)
 }
 
-fn unexpected_read() -> Anomaly {
+fn unexpected_peer_read() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
 }
 

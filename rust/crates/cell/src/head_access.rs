@@ -842,7 +842,8 @@ impl HeadAccess {
         let root = match &observed.head.value {
             Head::Hot { genesis, .. } => return log.first_frame_line(genesis).await,
             Head::Cold(image) => &image.root,
-            Head::End { root, .. } => root,
+            Head::End { root: Some(root), .. } => root,
+            Head::End { root: None, .. } => return Ok(None),
         };
         Ok(Some(match ColdRoot::decode(root)? {
             ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version())?,

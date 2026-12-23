@@ -882,7 +882,7 @@ mod tests {
         assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
         assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, PutOrigin::Unstated, |row| row).is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().change.id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
         assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });

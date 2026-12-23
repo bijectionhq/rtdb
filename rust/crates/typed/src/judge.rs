@@ -364,6 +364,7 @@ fn guard_conflict<V: Predecessor>(
     view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize, written: &WrittenKeys,
 ) -> Result<Option<Version>, Refusal> {
     if let Some(work) = view.work { work.guard_checked(); }
+    let mut guard_def = None;
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
         // Escrow maintenance has no changes or places index, including on refused arms.
@@ -376,6 +377,7 @@ fn guard_conflict<V: Predecessor>(
                 None => Refusal::InvalidMutation { mutation: index },
             })?;
         view.clear(predicate, written)?;
+        guard_def = Some(def);
     }
     let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
         crate::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
@@ -384,7 +386,7 @@ fn guard_conflict<V: Predecessor>(
     match guard {
         Guard::Absent { predicate } => {
             // Such a claim would always hold, whatever its caller meant to claim.
-            if let Some(unmet) = predicate.unmet(def) {
+            if let Some(def) = guard_def && let Some(unmet) = predicate.unmet(def) {
                 return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {unmet}") });
             }
             let data = if predicate.has_membership() {

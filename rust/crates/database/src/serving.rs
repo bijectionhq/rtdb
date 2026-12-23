@@ -1692,20 +1692,16 @@ impl HostedFollower {
 
     pub async fn progress(&self, cut: Basis, observe: bool, cancellation: &CancellationToken)
         -> Result<Option<MultiFollowerProgress>> {
-        self.serving.serve(async {
-            if !observe { return Ok(None); }
-            cancellation.run_until_cancelled(async {
-                let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
-                Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
-            }).await.ok_or_else(interrupted)?
-        }).await
+        if !observe { return Ok(None); }
+        cancellation.run_until_cancelled(async {
+            let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
+            Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Admits the selected cut at the replica.
     pub async fn admit(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
     }
 
     async fn admitted(&self, at: ReadSelector) -> Result<HeldRead> {
@@ -1726,13 +1722,11 @@ impl HostedFollower {
 
     /// Refuses delivery when the selected basis is no longer readable.
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
-        self.serving.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.follower_head()?;
-                let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
-                crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let head = self.follower_head()?;
+            let admission = self.serving.handle.admit_replica_read(&head, Some(basis.position())).await?;
+            crate::read_capture::exact(&admission.mask(&head), &self.serving.storage, basis).await.map(drop)
+        }).await.ok_or_else(interrupted)?
     }
 }
 

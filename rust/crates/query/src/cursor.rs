@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use rtdb_value::claim::ClaimFootprint;
 
 use crate::{QueryBinding, QueryContext, context::cancelled, execution::Execution, invalid, trace::CursorTrace};

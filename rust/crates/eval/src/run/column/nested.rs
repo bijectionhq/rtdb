@@ -147,7 +147,7 @@ impl ProgramRun<'_> {
                 .unwrap_or(rtdb_columnar::from_field(field)?);
             return Ok(BatchValue::Array(Vector {
                 column: ChargedColumn::shared(Arc::clone(record.column(position))),
-                field: Arc::clone(field),
+                field: field.clone(),
                 logical,
             }));
         }
