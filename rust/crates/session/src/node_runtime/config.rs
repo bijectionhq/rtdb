@@ -11,7 +11,8 @@ pub struct NodeOptions {
     pub query: QueryOptions,
     /// Whether scans consult the node's accelerators; results are the same either way.
     pub scan_acceleration: bool,
-    /// The statement timeout every session opens with (`statement_timeout`); `None` disables it.
+    /// The statement timeout every session opens with (`statement_timeout`); `None` disables it. It bounds how long a
+    /// commit is sent again, and ends no running statement.
     pub statement_timeout: Option<Duration>,
 }
 

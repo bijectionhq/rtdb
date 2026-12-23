@@ -208,6 +208,7 @@ pub struct NodeConfiguration {
     /// The configured node time zone; defaults to `UTC`.
     pub default_timezone: Option<String>,
     /// The statement timeout every session opens with (`statementTimeout`, ISO-8601); none by default.
+    /// It bounds how long a commit is sent again, and ends no running statement.
     pub statement_timeout: Option<Duration>,
     pub indexer: IndexerSettings,
     pub compactor: CompactorSettings,
