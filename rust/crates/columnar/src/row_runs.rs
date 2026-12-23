@@ -54,6 +54,16 @@ impl<T> RowRuns<T> {
 
 }
 
+/// How many of the `length` rows from `first` on lie before `row`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if row <= first { 0int } else if row - first <= length { row - first } else { length as int },
+))]
+fn offset(row: usize, first: usize, length: usize) -> usize {
+    if row <= first { return 0; }
+    let before = row - first;
+    if before <= length { before } else { length }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[allow(clippy::indexing_slicing, reason = "A caller names a run that it found here, and another one must not read as a run without rows.")]
 impl<T> RowRuns<T> {
@@ -100,6 +110,20 @@ impl<T> RowRuns<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (run < self.size() && end <= self.ends(run as int))))]
     pub fn reaches(&self, run: usize, end: usize) -> bool {
         run < self.runs.len() && end <= self.runs[run].end
+    }
+
+    /// The places in `run` of its rows among the rows `start..end`: from the first number up to the second.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(), run < self.size(), start <= end,
+        ensures
+            out.0 <= out.1 <= self.ends(run as int) - self.starts(run as int),
+            forall|row: int| #[trigger] self.holds(run as int, row) ==>
+                ((start <= row < end) <==> (out.0 <= row - self.starts(run as int) < out.1)),
+    ))]
+    pub fn part(&self, run: usize, start: usize, end: usize) -> (usize, usize) {
+        let first = self.start(run);
+        let length = self.length(run);
+        (offset(start, first, length), offset(end, first, length))
     }
 
     /// The run that holds `row`, or the number of runs where none does.
@@ -253,6 +277,23 @@ mod tests {
         assert_eq!(placed, [('b', 0), ('b', 1), ('d', 0), ('d', 1), ('d', 2)]);
         assert_eq!((runs.at(5), runs.length(2), runs.start(3), runs.end(3)), (4, 0, 2, 5));
         assert!(runs.reaches(1, 2) && !runs.reaches(1, 3) && !runs.reaches(4, 0));
+    }
+
+    #[test]
+    fn the_part_of_a_run_holds_its_rows_in_the_range() {
+        let mut runs = RowRuns::new();
+        for rows in [2, 0, 3] { assert!(runs.push(rows, ())); }
+        for start in 0..=6 {
+            for end in start..=6 {
+                for run in 0..runs.count() {
+                    let (from, to) = runs.part(run, start, end);
+                    let places: Vec<_> = (runs.start(run)..runs.end(run)).filter(|row| (start..end).contains(row))
+                        .map(|row| row - runs.start(run)).collect();
+                    assert!(from <= to && to <= runs.length(run));
+                    assert_eq!((from..to).collect::<Vec<_>>(), places);
+                }
+            }
+        }
     }
 
     #[test]

@@ -40,9 +40,9 @@ impl NullableSpans {
         (self.runs.at(from)..self.runs.count())
             .take_while(move |&run| self.runs.start(run) < to)
             .flat_map(move |run| {
-                let (start, source) = (self.runs.start(run), *self.runs.item(run));
-                (from.max(start)..to.min(self.runs.end(run)))
-                    .map(move |row| (run, source.map_or(0, |first| first + (row - start))))
+                let source = *self.runs.item(run);
+                let (start, end) = self.runs.part(run, from, to);
+                (start..end).map(move |place| (run, source.map_or(0, |first| first + place)))
             })
     }
 }

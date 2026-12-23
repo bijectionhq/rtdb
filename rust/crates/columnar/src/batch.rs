@@ -240,13 +240,12 @@ impl UnnestRows {
     pub fn candidate_window(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let mut window = Self::new(memory)?;
         for index in self.groups.at(rows.start)..self.groups.count() {
-            let (group, group_start, group_end) = (self.groups.item(index), self.groups.start(index), self.groups.end(index));
-            let start = rows.start.max(group_start) - group_start;
-            let end = rows.end.min(group_end) - group_start;
+            let group = self.groups.item(index);
+            let (start, end) = self.groups.part(index, rows.start, rows.end);
             let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
             window.push_run(group.parent, Some((source, child_start + start..child_start + end)),
                 group.ordinal_start + start, memory)?;
-            if group_end >= rows.end { break; }
+            if self.groups.end(index) >= rows.end { break; }
         }
         Ok(Arc::new(window))
     }
@@ -265,12 +264,11 @@ impl UnnestRows {
         let mut selected = selection.mask().values().set_slices().peekable();
         for index in 0..candidates.groups.count() {
             let group = candidates.groups.item(index);
-            let (group_start, group_end) = (candidates.groups.start(index), candidates.groups.end(index));
+            let group_end = candidates.groups.end(index);
             loop {
                 let Some(&(start, end)) = selected.peek() else { return Ok(()); };
                 if start >= group_end { break; }
-                let start = start.max(group_start) - group_start;
-                let stop = end.min(group_end) - group_start;
+                let (start, stop) = candidates.groups.part(index, start, end);
                 let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
                 self.fill_unmatched_until(group.parent, context)?;
                 self.push_surviving_run(group.parent, source, child_start + start..child_start + stop,

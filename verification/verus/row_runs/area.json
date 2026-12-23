@@ -17,6 +17,8 @@
     "proof::row_runs::RowRuns::length": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::item": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::reaches": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::offset": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::RowRuns::part": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::at": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::place": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::push": "rust/crates/columnar/src/row_runs.rs",
@@ -90,6 +92,40 @@
         {
           "file": "rust/crates/columnar/src/row_runs.rs",
           "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_starts_at_its_row_in_the_page": {
+      "defect": "The part of a run is named by its rows in the page and not by their places in the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "(offset(start, first, length), offset(end, first, length))",
+          "replace": "(start, offset(end, first, length))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_reaches_past_its_run": {
+      "defect": "A window that ends after a run takes rows of the next one as rows of the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "    if before <= length { before } else { length }\n",
+          "replace": "    before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "offset",
           "category": "postcondition not satisfied"
         }
       ]

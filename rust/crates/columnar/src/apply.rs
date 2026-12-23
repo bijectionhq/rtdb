@@ -120,9 +120,9 @@ impl ApplySelection {
         (spans.at(self.rows.start)..spans.count())
             .take_while(move |&index| spans.start(index) < self.rows.end)
             .flat_map(move |index| {
-                let (span, start) = (spans.item(index), spans.start(index));
-                let rows = self.rows.start.saturating_sub(start)..spans.end(index).min(self.rows.end) - start;
-                rows.map(move |offset| self.position(span, offset))
+                let span = spans.item(index);
+                let (from, to) = spans.part(index, self.rows.start, self.rows.end);
+                (from..to).map(move |offset| self.position(span, offset))
             })
     }
 
