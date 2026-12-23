@@ -50,6 +50,7 @@ fn certificate() -> CellCertificate {
             certificate_locator: "recovery/east/7/1/certificate".into(),
             certificate_digest: [7; 32],
         }],
+        behind: Default::default(),
     };
     CellCertificate { manifest, before: IssuerMark { issuer: Uuid::from_u128(41), position: 1, chain: [1; 32] }, successors: Vec::new() }
 }

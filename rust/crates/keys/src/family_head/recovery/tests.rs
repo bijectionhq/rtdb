@@ -733,12 +733,14 @@ fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
 }
 
 #[tokio::test]
-async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
+async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_it_missed() {
     use cell::{BarrierDatabase, CellBarrier, CellManifest, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut};
+    use rtdb_value::error::BusyKind;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Journal {
         members: Vec<BarrierDatabase>,
+        previous: Option<CellManifest>,
         published: AtomicUsize,
     }
 
@@ -748,8 +750,11 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
             Ok(CellBarrier {
                 cell: cell.into(), source_region: "east".into(), partner_region: "west".into(),
                 prefix: "recovery/east".into(), barrier, databases: self.members.clone(), parked: Default::default(),
+                unread: Default::default(),
             })
         }
+
+        async fn newest(&self, _: &str) -> Result<Option<CellManifest>> { Ok(self.previous.clone()) }
 
         async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
             assert_eq!(manifest.digest()?, digest);
@@ -771,19 +776,32 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
         }
     };
     let (a, b) = (cut(1), cut(2));
-    let journal = Journal { members: vec![BarrierDatabase::from(&a), BarrierDatabase::from(&b)], published: AtomicUsize::new(0) };
+    let mut journal = Journal {
+        members: vec![BarrierDatabase::from(&a), BarrierDatabase::from(&b)], previous: None, published: AtomicUsize::new(0),
+    };
     let active = RecoveryActivation(());
     let barrier = NonZeroU64::new(7).unwrap();
 
-    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.is_err());
+    let nothing = publish_cell_cut(&active, "source", barrier, Vec::new(), &journal).await.unwrap_err();
+    assert!(nothing.is(&Kind::Busy(BusyKind::UncertifiedCoverage)));
     let other = DatabaseCut { covered_position: 8, ..b.clone() };
     assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone()), ShippedDatabaseCut::for_test(other)], &journal).await.is_err());
     assert_eq!(journal.published.load(Ordering::SeqCst), 0);
 
     let manifest = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(b.clone()), ShippedDatabaseCut::for_test(a.clone())], &journal)
         .await.unwrap().manifest;
-    assert_eq!(manifest.databases, [a, b]);
+    assert_eq!(manifest.databases, [a.clone(), b.clone()]);
+    assert!(manifest.behind.is_empty());
     assert_eq!(journal.published.load(Ordering::SeqCst), 1);
+
+    // The next pass misses one database, which has no cut from before, and then one that has.
+    let alone = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
+    assert_eq!((alone.databases.as_slice(), &alone.behind), ([a.clone()].as_slice(), &[(b.bucket.database, None)].into()));
+    journal.previous = Some(CellManifest { barrier: NonZeroU64::new(5).unwrap(), ..manifest });
+    let kept = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
+    assert_eq!(kept.databases, [a, b.clone()]);
+    assert_eq!(kept.behind, [(b.bucket.database, NonZeroU64::new(5))].into());
+    assert_eq!(kept.barrier_of(b.bucket.database), NonZeroU64::new(5));
 }
 
 #[test]
@@ -805,6 +823,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
             bucket_time: Timestamp(19),
             certificate_locator: "recovery/east/7/1/certificate".into(), certificate_digest: [7; 32],
         }],
+        behind: Default::default(),
     };
     let digest = manifest.digest().unwrap();
     let before = IssuerMark { issuer: Uuid::from_u128(41), position: 1, chain: [1; 32] };

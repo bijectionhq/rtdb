@@ -2,10 +2,11 @@
 //!
 //! The census includes every routed live database with a birth record, including the Cell catalog root.
 //! Hot databases enter at their durable committed cut. Cold databases enter with the certified image selected by their
-//! exact parked checkpoint. A born database with no route has no writer authority and refuses the pass by name. A birth record
-//! without a database, whose head slot is proved empty, does not.
+//! exact parked checkpoint. A database whose cut cannot be read enters by name alone, and keeps the certified cut it had: a born
+//! database with no route has no writer authority, and a head or a parked image can fail to answer. A birth record without a
+//! database, whose head slot is proved empty, stays out.
 
-use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
@@ -67,6 +68,20 @@ impl CellDatabaseLogs {
     }
 }
 
+/// The databases of the Cell as one pass found them.
+#[derive(Default)]
+struct Census {
+    databases: Vec<BarrierDatabase>,
+    parked: BTreeMap<uuid::Uuid, DatabaseCut>,
+    unread: BTreeSet<uuid::Uuid>,
+}
+
+/// The cut at which one database enters the census, with its certified image if it is parked.
+struct Placed {
+    at: BarrierDatabase,
+    parked: Option<DatabaseCut>,
+}
+
 /// Passive Object over this Cell's birth records, its database logs and the recovery witness.
 pub struct WitnessBarriers {
     witness: Arc<RecoveryWitness>,
@@ -90,35 +105,53 @@ impl WitnessBarriers {
         Ok(Self { witness, cell, placement, logs, databases, records, holders })
     }
 
-    async fn census(&self) -> Result<(Vec<BarrierDatabase>, BTreeMap<uuid::Uuid, DatabaseCut>)> {
-        let mut census = Vec::new();
-        let mut parked = BTreeMap::new();
+    /// One database that cannot be read does not end the pass of the others.
+    async fn census(&self) -> Result<Census> {
+        let mut census = Census::default();
         for db in self.records.named_databases(&self.cell).await? {
-            let Some(log) = self.logs.routed(db).await? else {
-                if self.unborn(db).await? { continue; }
-                return Err(uncertifiable(db, Uncertifiable::Unrouted));
-            };
-            let head = observe(&log).await?;
-            match &head.head.value {
-                Head::End { .. } => {}
-                Head::Cold(_) => {
-                    let cut = self.certified_park(db, &log, head).await?;
-                    census.push(BarrierDatabase::from(&cut));
-                    parked.insert(db.0, cut);
+            match self.placed(db).await {
+                Ok(Some(Placed { at, parked })) => {
+                    if let Some(cut) = parked { census.parked.insert(db.0, cut); }
+                    census.databases.push(at);
                 }
-                Head::Hot { .. } => {
-                    let cut = self.databases.opener().committed_cut(log, head.head).await?;
-                    census.push(BarrierDatabase {
-                        database: db.0,
-                        writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
-                            .ok_or_else(|| fault("A committed record names writer epoch zero"))?,
-                        position: cut.position.0,
-                        recorded_time: cut.recorded_time,
-                    });
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        cell = %self.cell.as_str(), database = %db.0, code = %error.code.name, reason = %error,
+                        "a database gets no new recovery image in this pass and keeps the one it had"
+                    );
+                    census.unread.insert(db.0);
                 }
             }
         }
-        Ok((census, parked))
+        Ok(census)
+    }
+
+    /// `None` for a database that ended, and for a birth record that has none behind it.
+    async fn placed(&self, db: Db) -> Result<Option<Placed>> {
+        let Some(log) = self.logs.routed(db).await? else {
+            if self.unborn(db).await? { return Ok(None); }
+            return Err(uncertifiable(db, Uncertifiable::Unrouted));
+        };
+        let head = observe(&log).await?;
+        match &head.head.value {
+            Head::End { .. } => Ok(None),
+            Head::Cold(_) => {
+                let cut = self.certified_park(db, &log, head).await?;
+                Ok(Some(Placed { at: BarrierDatabase::from(&cut), parked: Some(cut) }))
+            }
+            Head::Hot { .. } => {
+                let cut = self.databases.opener().committed_cut(log, head.head).await?;
+                let at = BarrierDatabase {
+                    database: db.0,
+                    writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
+                        .ok_or_else(|| fault("A committed record names writer epoch zero"))?,
+                    position: cut.position.0,
+                    recorded_time: cut.recorded_time,
+                };
+                Ok(Some(Placed { at, parked: None }))
+            }
+        }
     }
 
     /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
@@ -160,7 +193,7 @@ impl WitnessBarriers {
             if let Err(error) = &refresh {
                 tracing::warn!(
                     cell = %self.cell.as_str(), database = %db.0, code = %error.code.name, reason = %error,
-                    "a parked database keeps an old recovery image, and the cut of its whole cell ends when that image expires"
+                    "a parked database keeps an old recovery image, and a region loss brings nothing of it back once that image expires"
                 );
             }
             return Ok(cut);
@@ -217,7 +250,7 @@ impl BarrierReservation for WitnessBarriers {
         if cell != self.cell.as_str() {
             return Err(fault("The barrier reservation serves only its own Cell"));
         }
-        let (databases, parked) = self.census().await?;
+        let Census { databases, parked, unread } = self.census().await?;
         let view = self.witness.view(cell, &[]).await?;
         let barrier = u64::try_from(view.now.0).ok().and_then(NonZeroU64::new)
             .ok_or_else(|| fault("The recovery witness time is not a barrier"))?;
@@ -230,12 +263,13 @@ impl BarrierReservation for WitnessBarriers {
             barrier,
             databases,
             parked,
+            unread,
         }).await?;
         Ok(barrier)
     }
 }
 
-/// Why a database with a birth record cannot enter this pass's census.
+/// Why this pass certifies no cut of a database with a birth record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Uncertifiable {
     /// No route names it, so no log or holder of it can be read.
@@ -244,7 +278,7 @@ enum Uncertifiable {
     Parked,
 }
 
-/// The pass refuses rather than publish a whole-Cell manifest without the database.
+/// The manifest names the database as one that this pass did not certify.
 fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
     let reason = match why {
         Uncertifiable::Unrouted => "has a birth record but no route",
@@ -252,7 +286,7 @@ fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
     };
     Anomaly::from_code(
         Kind::Busy(BusyKind::UncertifiedCoverage).code(),
-        format!("Database {} {reason}; the recovery pass refuses rather than omit it from the Cell manifest", db.0),
+        format!("Database {} {reason}, so this recovery pass does not certify it", db.0),
     )
 }
 
@@ -265,7 +299,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unrouted_or_parked_database_refuses_the_pass_by_name() {
+    fn an_unrouted_or_parked_database_is_refused_by_name() {
         let db = Db(uuid::Uuid::from_u128(0xc01d));
         for why in [Uncertifiable::Unrouted, Uncertifiable::Parked] {
             let refused = uncertifiable(db, why);

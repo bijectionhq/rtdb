@@ -550,10 +550,10 @@ entity PublicationReceipt {
 -- So the passes do not notice that an object, or its copy, was damaged after its point was complete. A read of the object does.
 -- An erase ledger object that comes back from its copy has to open under its seal, and the entry then has to say what the committed record of the erase says before its mark advances. A certified image is read against the digests that its certificate signs.
 -- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
--- The node that writes a database exports that number and the witness time of the cut, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
+-- The node that writes a database exports that number and the witness time of the census that certified the cut of that database, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
 -- A cell that states maxUncoveredCommits refuses a user write rtdb/region-uncovered when its version would exceed the covered version by more than that number. Nothing is written, and a newer image admits it again.
 -- An erase-only write and the records RTDB writes for itself are never refused so. They take versions and so use up the number.
--- A cut that cannot be verified or whose bucket expired covers nothing. A reading that the witness did not answer leaves the last one in place, which overstates the distance.
+-- A cut that cannot be verified covers nothing, and a database whose bucket expired or whose floor rose above its cut is not covered. A reading that the witness did not answer leaves the last one in place, which overstates the distance.
 -- Exactly one node per cell, the one node of its designated recovery pool, coordinates recovery image passes and owns the recovery buckets.
 -- That pool runs one task, which stops before its successor starts, so two nodes never coordinate at once.
 -- The node holding a serving database's writer seat captures its barrier cut under the keeper-authenticated tenure of that seat when the designated node asks.
@@ -566,7 +566,7 @@ entity PublicationReceipt {
 -- An empty segment appends a beacon before it parks, so the final position lies within the keeper-authenticated tenure of the new writer.
 -- A park certificate signs the witness time that selects its bucket separately from its final cut's recorded time.
 -- A birth record without a route is left out only when its create-only head slot is read empty or fenced unborn. Its age proves nothing.
--- Any other database with a birth record and no route refuses the complete census because its history and writer authority cannot be established.
+-- Any other database with a birth record and no route enters the census by name alone, because its history and writer authority cannot be established. So does one whose head, committed cut or parked image cannot be read.
 -- A node holding no seat of the database at the barrier's writer epoch refuses before writing anything, and the next barrier certifies the database under its current writer.
 -- The designated node admits a returned cut into the cell manifest only after reading its certificate back from both regions under the witness-recorded tenure.
 -- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the cell's node roles, with create-only conditional writes and no deletion.
@@ -575,7 +575,11 @@ entity PublicationReceipt {
 -- Of the source cell's witness the partner Control may put only the source cell's record in its recovery-region replica, the one item where the loss is admitted and the lost writer fenced.
 -- Of the source cell's witness the partner's designated node may put only the source cell's restore exposures in its recovery-region replica, and no other partner node may put there at all.
 -- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
--- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
+-- An E2 barrier freezes the complete database census, with the cut of each database that could be read. The heads are read one after another, so the cuts of two databases are not of one instant.
+-- One database holds no other back. A pass publishes the cuts that it certified within three quarters of its period.
+-- Every other database of the census keeps the cut of the newest publication, and the manifest names it with the barrier that certified that cut, or as having none.
+-- The witness makes the same comparison with the newest publication, so no pass can leave out a cut that a database still has.
+-- A pass that certified no database publishes nothing.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
 -- Serving capture binds the exporting segment to the tenure signer's public key and reopens that segment after assembly and after shipment publication.
 -- Losing the holding during tenure registration withholds the signer.
@@ -593,22 +597,22 @@ entity PublicationReceipt {
 -- A certificate, an image or a replacement birth that names a nil id for a database, an issuer or a loss does not decode.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
--- The source Cell's designated node reserves a witness barrier with the exact selected park certificates, obtains the serving cuts from their current writer holders and publishes only after confirming every cut in both regions.
+-- The source Cell's designated node reserves a witness barrier with the exact selected park certificates, obtains the serving cuts from their current writer holders and publishes only cuts that it confirmed in both regions.
 -- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
 -- One bucket lifecycle owner per source Cell registers, raises and closes buckets in the witness; nothing else does.
 -- A database's buckets of one class tile witnessed time by the class width, and each owns one generation per region and one escrow generation in the domain's key home.
 -- The owner creates the generations of the bucket covering a fresh keeper round and of its successor before registering them, so a capture at a width boundary finds a live bucket.
 -- A live bucket's restorable floor follows the database's retained-history floor upward. It is a version, and a certified cut is held to it by its covered version.
--- A pass that publishes nothing names in the log each database that kept it from publishing.
+-- A pass names in the log each database that it did not certify.
 -- An expired bucket's generations are destroyed in both key buckets before the witness closes it, and a closed epoch is never registered again.
 -- A bucket has expired only on a keeper round that lies wholly at or past its expiry; no host clock destroys a bucket.
 -- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
 -- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and the digest of every exact signed database certificate.
 -- The coverage journal commits the manifest link only after both regions' seals of every certificate and covered object open to the exact signed certificate and inventoried plaintext.
--- The witness compares the whole database vector with the barrier before selecting it as the latest coverage.
+-- The witness compares every certified cut with the barrier, and at least one of them must be live, before it selects the manifest as the latest coverage.
 -- Verification checks the manifest link and all successors against a fresh independent key-home issuer mark.
 -- A later observation supplies the live bucket generations and restorable floors of the manifest's databases, and the first one the time.
--- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the certificate.
+-- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the cut of that database, and the whole certificate only when no database of it is left.
 -- A declared regional loss binds a dedicated, expiring reader to the selected database certificate's exact parent prefix in the partner region.
 -- The reader can open only object names under that prefix, list to establish an exact missing object and holds no write or key-home authority.
 -- A declared-loss history read accepts object bytes only on HTTP 200.

@@ -44,15 +44,12 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// Two defects must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
+/// One defect must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
 ///
 /// - Witness time is a host clock, and each change of the Cell record keeps the highest reading (`RecoveryWitness`). One clock
 ///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
 ///   is refused as expired, also for the partner of a lost region. Judge the liveness of a certificate on keeper rounds, and
 ///   number the barriers without a clock.
-/// - One database refuses the certified cut of its whole Cell (`verified::verify_cell_cut`): its bucket expires, or its
-///   restorable floor rises above its cut, which a tenant can ask for at any time. A loss before the next publication then
-///   brings back no database. Refuse the import of that database alone.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {
@@ -963,7 +960,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         return Err(fault("Family material is outside the admitted recovery region"));
     }
     let regional = bucket.regional_keys.iter().find(|key| key.region == fence.loss.partner_region).ok_or_else(invalid_bucket)?;
-    if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
+    if request.member.is_nil() || request.verified.manifest().names(request.member) { return Err(invalid_bucket()); }
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let now = clock.round().await?;

@@ -56,6 +56,8 @@ const PARTNER_CELL: &str = "cell";
 const DOMAIN: &str = "domain";
 const CLASS: &str = "standard";
 const PERIOD: Duration = Duration::from_micros(10);
+/// How long a pass of the test waits for its images.
+const WITHIN: Duration = Duration::from_secs(60);
 const DATABASES: [Uuid; 2] = [Uuid::from_u128(61), Uuid::from_u128(62)];
 const REPLACEMENTS: [Uuid; 2] = [Uuid::from_u128(71), Uuid::from_u128(72)];
 
@@ -105,7 +107,7 @@ impl BarrierReservation for Barriers {
         let barrier = NonZeroU64::new(self.clock.load(Ordering::SeqCst).unsigned_abs()).unwrap();
         self.witness.reserve_barrier(&CellBarrier {
             cell: cell.to_owned(), source_region: SERVING.into(), partner_region: RECOVERY.into(),
-            prefix: "recovery/source".into(), barrier, databases, parked: Default::default(),
+            prefix: "recovery/source".into(), barrier, databases, parked: Default::default(), unread: Default::default(),
         }).await?;
         Ok(barrier)
     }
@@ -179,7 +181,7 @@ async fn rows(cell: &HostedCell, writer: &WriterHandle) -> Rows {
 }
 
 #[tokio::test]
-async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back_and_takes_writes() {
+async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_comes_back_and_takes_writes() {
     let clock = Arc::new(AtomicI64::new(10));
     let hosted = || {
         let clock = clock.clone();
@@ -256,11 +258,12 @@ async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back
         let writer = seats.held.lock().get(&database).cloned().unwrap();
         writer.retained_root(None).await.unwrap();
     }
-    let older = shipper.ship_once().await.unwrap().manifest;
+    let older = shipper.ship_once(WITHIN).await.unwrap().manifest;
 
     clock.store(20, Ordering::SeqCst);
     write(2).await;
-    let newest = shipper.ship_once().await.unwrap().manifest;
+    let whole = shipper.ship_once(WITHIN).await.unwrap().manifest;
+    assert!(whole.behind.is_empty());
     let mut expected = Vec::new();
     for database in DATABASES {
         let writer = seats.held.lock().get(&database).cloned().unwrap();
@@ -268,11 +271,17 @@ async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back
     }
     assert!(expected.iter().all(|rows| rows.len() == 2));
 
-    // The next pass misses one database, so the whole Cell keeps the point before it.
+    // The next pass misses one database, which keeps its cut. The other one goes on.
     clock.store(30, Ordering::SeqCst);
     write(3).await;
     let gone = seats.held.lock().remove(&DATABASES[1]).unwrap();
-    assert!(shipper.ship_once().await.is_err());
+    let newest = shipper.ship_once(WITHIN).await.unwrap().manifest;
+    assert_eq!(newest.behind, [(DATABASES[1], Some(whole.barrier))].into());
+    assert_eq!(newest.databases[1], whole.databases[1]);
+    let writer = seats.held.lock().get(&DATABASES[0]).cloned().unwrap();
+    expected[0] = rows(&source, &writer).await;
+    drop(writer);
+    assert_eq!(expected.iter().map(Vec::len).collect::<Vec<_>>(), [3, 2]);
     let partner_witness = witness_in(RECOVERY);
     let latest = async || partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap().0.manifest;
     assert_eq!(latest().await, newest);
@@ -285,14 +294,14 @@ async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back
         reader_expires_at: Timestamp(900_000),
     };
     let writers = JournalWriterAuthority::new(active.clone(), partner_witness.clone());
-    let outdated = writers.fence(&declared(older.digest().unwrap())).await.unwrap_err();
+    let outdated = writers.fence(&declared(whole.digest().unwrap())).await.unwrap_err();
     assert!(outdated.is(&Kind::Conflict(ConflictKind::Conflict)));
     let fence = writers.fence(&declared(newest.digest().unwrap())).await.unwrap().fence;
 
     // The source still runs and could ship every database again. Its later point must not replace the named one.
     clock.store(40, Ordering::SeqCst);
     seats.held.lock().insert(DATABASES[1], gone);
-    assert!(shipper.ship_once().await.is_err());
+    assert!(shipper.ship_once(WITHIN).await.is_err());
     assert_eq!(latest().await, newest);
 
     // The region is lost: from here on only the recovery region's media and the other two witness replicas answer.
@@ -340,9 +349,9 @@ async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back
         assert!(told(before).check(&point).is_err());
 
         let writer = partner.writer(replacement, 1).await;
-        assert_eq!(rows(&partner, &writer).await, expected, "all of the point, and nothing that came after it");
+        assert_eq!(rows(&partner, &writer).await, expected, "all of its cut, and nothing that came after it");
         let receipt = writer.transact(put(4)).await.unwrap();
         assert!(receipt.basis.version().0 > cut.covered_version);
-        assert_eq!(rows(&partner, &writer).await.len(), 3);
+        assert_eq!(rows(&partner, &writer).await.len(), expected.len() + 1);
     }
 }

@@ -6,7 +6,7 @@
 //! its cut, writer epoch, regional generations, bucket start, end and expiry, witness time and certificate digest.
 //! A [`wire::CoveredCut`] advertisement carries none of the bucket or witness fields and stands in for none of them.
 
-use std::num::NonZeroU64;
+use std::{collections::BTreeMap, num::NonZeroU64};
 
 use bytes::Bytes;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
@@ -118,6 +118,7 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
             prefix: manifest.prefix.clone(),
             barrier: nonzero(manifest.barrier)?,
             databases: manifest.databases.iter().map(database_cut).collect::<Result<_>>()?,
+            behind: decode_behind(&manifest.behind)?,
         },
         before: mark(required(&wire.before)?)?,
         successors: wire
@@ -134,6 +135,15 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
     })
 }
 
+fn decode_behind(wire: &[wire::RecoveryBehind]) -> Result<BTreeMap<Uuid, Option<NonZeroU64>>> {
+    let behind = wire.iter().map(|entry| Ok((uuid(&entry.database_id)?, entry.barrier.map(nonzero).transpose()?)))
+        .collect::<Result<Vec<_>>>()?;
+    if !behind.is_sorted_by(|(a, _), (b, _)| a < b) {
+        return Err(invalid());
+    }
+    Ok(behind.into_iter().collect())
+}
+
 pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
     let manifest = &certificate.manifest;
     wire::CellRecoveryCertificate {
@@ -144,6 +154,10 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
             prefix: manifest.prefix.clone(),
             barrier: manifest.barrier.get(),
             databases: manifest.databases.iter().map(encode_database_cut).collect(),
+            behind: manifest.behind.iter().map(|(database, kept)| wire::RecoveryBehind {
+                database_id: bytes(database.as_bytes()),
+                barrier: kept.map(NonZeroU64::get),
+            }).collect(),
         }),
         before: Some(encode_mark(&certificate.before)),
         successors: certificate
@@ -167,15 +181,17 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
         || wire.covered_position != expected.covered_position
         || wire.covered_version != expected.covered_version
         || wire.database_certificate_digest.as_ref() != expected.certificate_digest
-        || wire.census_micros != census_micros(cut)?
+        || wire.census_micros != census_micros(cut, database)?
     {
         return Err(invalid());
     }
     Ok(expected.covered_position)
 }
 
-fn census_micros(cut: &VerifiedCellCut<'_>) -> Result<i64> {
-    i64::try_from(cut.manifest().barrier.get()).map_err(|_| invalid())
+/// When the census that certified the cut of `database` had ended.
+fn census_micros(cut: &VerifiedCellCut<'_>, database: Uuid) -> Result<i64> {
+    let barrier = cut.manifest().barrier_of(database).ok_or_else(invalid)?;
+    i64::try_from(barrier.get()).map_err(|_| invalid())
 }
 
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
@@ -186,7 +202,7 @@ pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wi
         covered_version: entry.covered_version,
         manifest_digest: bytes(&cut.digest()),
         database_certificate_digest: bytes(&entry.certificate_digest),
-        census_micros: census_micros(cut)?,
+        census_micros: census_micros(cut, database)?,
         witnessed_micros: cut.witnessed_now().0,
     })
 }
@@ -493,6 +509,7 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_crypto::Signer;
+    use rtdb_value::error::NotFoundKind;
 
     fn cut(database: u128) -> DatabaseCut {
         let id = Uuid::from_u128(database);
@@ -529,6 +546,7 @@ mod tests {
             prefix: "recovery/source/1".into(),
             barrier: NonZeroU64::MIN,
             databases: vec![cut(1), cut(2)],
+            behind: BTreeMap::new(),
         };
         let before = IssuerMark { issuer: Uuid::from_u128(88), position: 100, chain: [5; 32] };
         let manifest_digest = manifest.digest().unwrap();
@@ -648,15 +666,49 @@ mod tests {
         other_key.manifest.as_mut().unwrap().databases[1].bucket.as_mut().unwrap().regional_keys[1].generation += 1;
         assert!(verify_cell_cut(&decode(&other_key).unwrap(), "source", &view).is_err());
 
+        let first = Uuid::from_u128(1);
+        let refused = |view: &CellRecoveryView, kind| {
+            let cut = verify_cell_cut(&decoded, "source", view).unwrap();
+            assert!(cut.database(database).unwrap_err().is(&Kind::NotFound(kind)));
+            assert_eq!(cut.database(first).unwrap().covered_version, 11, "one database takes no cut from another");
+        };
         view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(13);
-        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+        refused(&view, NotFoundKind::CutRetired);
         view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(12);
         view.now = Timestamp(40);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
         view.now = Timestamp(39);
         assert!(verify_cell_cut(&decoded, "source", &view).is_ok());
         view.live_buckets.pop();
-        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+        refused(&view, NotFoundKind::KeyExpired);
+    }
+
+    #[test]
+    fn a_database_that_a_pass_missed_states_the_time_of_its_own_cut() {
+        let (mut certificate, mut view) = observed();
+        let (behind, unknown) = (Uuid::from_u128(2), Uuid::from_u128(3));
+        certificate.manifest.barrier = NonZeroU64::new(9).unwrap();
+        certificate.manifest.behind = [(behind, Some(NonZeroU64::new(4).unwrap())), (unknown, None)].into();
+        certificate.successors.clear();
+        let digest = certificate.manifest.digest().unwrap();
+        view.head = ClosureLink { before: certificate.before, position: 101, effect: digest }.after().unwrap();
+        view.latest = Some(digest);
+        let wire = encode(&certificate);
+        let decoded = decode(&wire).unwrap();
+        assert_eq!(decoded, certificate);
+        let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
+        let census = |database| covered_cut(&cut, database).map(|advert| advert.census_micros);
+        assert_eq!((census(Uuid::from_u128(1)).unwrap(), census(behind).unwrap()), (9, 4));
+        assert!(census(unknown).unwrap_err().is(&Kind::NotFound(NotFoundKind::IncompleteHistory)));
+        assert!(decoded.manifest.names(unknown), "a database without a cut is still named");
+
+        let mut twice = wire;
+        let manifest = twice.manifest.as_mut().unwrap();
+        manifest.behind.push(manifest.behind[1].clone());
+        assert!(decode(&twice).is_err());
+        let mut claimed = certificate.manifest.clone();
+        claimed.behind.insert(unknown, Some(NonZeroU64::MIN));
+        assert!(claimed.digest().is_err(), "a manifest cannot name a cut that it does not hold");
     }
 
     #[test]

@@ -543,7 +543,7 @@ pub trait SegmentKeyReconciliation: Send + Sync {
 pub struct RegionCoverage {
     /// The covered version. `None` when no certified cut holds the database.
     pub covered: Option<u64>,
-    /// When the census of the cut had ended, by the recovery witness. `None` when the cell has no certified cut.
+    /// When the census that certified it had ended, by the recovery witness. `None` when no certified cut holds the database.
     pub census_us: Option<u64>,
     /// How many versions above the covered one a user write may take. `None` admits every write.
     pub limit: Option<std::num::NonZeroU64>,

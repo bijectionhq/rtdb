@@ -4,11 +4,11 @@
 //! database's writer seat captures, seals and publishes it ([`HeldImages`], on every serving node of the Cell).
 //! The Cell's designated recovery node coordinates ([`ImageShipper`]): every pass reserves a witness barrier, asks the
 //! node holding each serving database's writer seat to ship it at exactly its barrier cut ([`ImageHolders`]), confirms
-//! every serving and park-time certificate from both regions under its recorded tenure, and publishes the whole-Cell
-//! manifest only when every serving or parked cut is confirmed, then records each database's newest certificate
-//! publication for its family and writer generation.
-//! A database whose seat moved during the pass is refused by every other node (no node signs for a seat it does not
-//! hold), so the pass publishes nothing and the next barrier certifies the database under its new writer.
+//! every serving and park-time certificate from both regions under its recorded tenure, and publishes the Cell manifest over
+//! the confirmed cuts, then records each database's newest certificate publication for its family and writer generation.
+//! A database without a confirmed cut keeps the one it had, and the manifest names it (`CellManifest::behind`). So one whose
+//! seat moved during the pass is refused by every other node (no node signs for a seat it does not hold), and the next barrier
+//! certifies it under its new writer.
 //! The cadence law keeps coverage live: a pass starts every `period` and is abandoned after `period`, so the newest
 //! published cut is never older than two periods, and each certified bucket must outlive that by its own width.
 
@@ -29,7 +29,7 @@ use rtdb_keys::{
     },
 };
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 use logkeeper_contract::root_digest;
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_writer::{CertifyPark, ParkImage};
@@ -217,7 +217,8 @@ impl ImageShipper {
     pub async fn run(self, cancel: CancellationToken) {
         let this = &self;
         run_job(Ticked::new(this.period, || async move {
-            match tokio::time::timeout(this.period, this.ship_once()).await {
+            // The rest of the period confirms and publishes what arrived.
+            match tokio::time::timeout(this.period, this.ship_once(this.period * 3 / 4)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => tracing::warn!(
                     cell = %this.cell, code = %error.code.name, reason = %error,
@@ -228,10 +229,11 @@ impl ImageShipper {
         }), cancel.cancelled()).await;
     }
 
-    /// One whole-Cell pass. Each barrier database ships on the node holding its writer seat, all at once; any refusal
-    /// leaves the previous coverage selected and the next barrier retries. One database holds back all of them, so the
-    /// pass waits for every answer and the log names each database that refused.
-    pub async fn ship_once(&self) -> Result<CellCertificate> {
+    /// One pass over the Cell. Each barrier database ships on the node holding its writer seat, all at once. One that refuses,
+    /// or gives no confirmed cut `within` the start of the pass, keeps the cut it had, and the log names it. A pass that
+    /// certified no database publishes nothing.
+    pub async fn ship_once(&self, within: Duration) -> Result<CellCertificate> {
+        let until = tokio::time::Instant::now() + within;
         let ShipperPorts { barriers, journal, publications, holders, custody, authority } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
@@ -239,23 +241,46 @@ impl ImageShipper {
             return Err(fault("The witness returned another Cell barrier"));
         }
         let barrier = &barrier;
-        let shipped = futures::future::join_all(barrier.databases.iter().map(|at| async move {
-            let confirmed = async {
+        let answers = futures::future::join_all(barrier.databases.iter().map(|at| async move {
+            let confirmed = tokio::time::timeout_at(until, async {
                 let cut = select_shipment(holders.as_ref(), barrier, at).await?;
                 confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
-            }.await;
+            }).await.unwrap_or_else(|_| Err(unanswered()));
             if let Err(error) = &confirmed {
                 tracing::warn!(
                     cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
-                    "a database without a recovery image keeps the cut of its whole cell from being published"
+                    "a database gets no new recovery image in this pass and keeps the one it had"
                 );
             }
             confirmed
-        })).await.into_iter().collect::<Result<Vec<_>>>()?;
+        })).await;
+        let shipped = certified(answers)?;
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
         record_publications(publications.as_ref(), &certificate).await?;
         Ok(certificate)
     }
+}
+
+/// The cuts that a pass can publish. A pass whose every database refused fails with the first refusal.
+fn certified<T>(answers: Vec<Result<T>>) -> Result<Vec<T>> {
+    let mut refused = None;
+    let mut confirmed = Vec::with_capacity(answers.len());
+    for answer in answers {
+        match answer {
+            Ok(cut) => confirmed.push(cut),
+            Err(error) => { refused.get_or_insert(error); }
+        }
+    }
+    match refused {
+        Some(refused) if confirmed.is_empty() => Err(refused),
+        _ => Ok(confirmed),
+    }
+}
+
+fn unanswered() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Busy(BusyKind::UncertifiedCoverage).code(), "No confirmed recovery image came in the time of this pass",
+    )
 }
 
 /// Only a member of the designated recovery node's pool asks a node to ship.
@@ -303,15 +328,19 @@ async fn check_cadence(period: Duration, authority: &dyn RecoveryAuthority, imag
     Ok(())
 }
 
-/// After the Cell manifest commits, each database's cut becomes its family's newest publication for its writer
+/// After the Cell manifest commits, each cut that this pass certified becomes its family's newest publication for its writer
 /// generation. An exact retry of a pass re-records the same cut; a failed record leaves the manifest published and the
-/// next pass records a newer cut.
+/// next pass records a newer cut. One failed record does not keep the others from being made.
 async fn record_publications(publications: &dyn PublicationJournal, certificate: &CellCertificate) -> Result<()> {
-    for cut in &certificate.manifest.databases {
-        let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
-        publications.record(&family, cut).await?;
+    let mut outcome = Ok(());
+    for cut in certificate.manifest.certified_here() {
+        let recorded = async {
+            let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
+            publications.record(&family, cut).await
+        }.await;
+        outcome = outcome.and(recorded.map(drop));
     }
-    Ok(())
+    outcome
 }
 
 /// The capture must reach exactly the barrier's database, writer and cut.
@@ -391,6 +420,7 @@ mod tests {
                 prefix: "recovery/source".into(),
                 barrier: NonZeroU64::MIN,
                 databases: vec![installation.clone(), catalog_root.clone()],
+                behind: Default::default(),
             },
             before: IssuerMark { issuer: Uuid::from_u128(9), position: 0, chain: [0; 32] },
             successors: Vec::new(),
@@ -407,7 +437,7 @@ mod tests {
     fn barrier(databases: Vec<BarrierDatabase>) -> CellBarrier {
         CellBarrier {
             cell: "source".into(), source_region: "a".into(), partner_region: "b".into(),
-            prefix: "recovery/source".into(), barrier: NonZeroU64::MIN, databases, parked: Default::default(),
+            prefix: "recovery/source".into(), barrier: NonZeroU64::MIN, databases, parked: Default::default(), unread: Default::default(),
         }
     }
 
@@ -420,6 +450,13 @@ mod tests {
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
+    }
+
+    #[test]
+    fn a_pass_publishes_what_it_certified_and_fails_only_when_that_is_nothing() {
+        assert_eq!(certified(vec![Ok(1), Err(unanswered()), Ok(3)]).unwrap(), [1, 3]);
+        assert!(certified::<u8>(Vec::new()).unwrap().is_empty(), "a Cell without a database");
+        assert!(certified::<u8>(vec![Err(fault("first")), Err(unanswered())]).unwrap_err().to_string().contains("first"));
     }
 
     #[test]

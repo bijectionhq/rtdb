@@ -275,15 +275,15 @@ groups:
           summary: An erase stands in its ledger a day after it should have been retired, and every later erase of its database waits behind it. The ledger grows, and at its bound new erases are refused. The log line names the database, the position and what holds it. monitoring/README.adoc says what to do for each
       - alert: RtdbRegionCoverageStale
         # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
-        expr: time() - max by (rtdb_cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800
+        expr: time() - min by (rtdb_cell) (max by (rtdb_cell, database) (rtdb_region_covered_timestamp_seconds{job="rtdb"})) > 1800
         for: 10m
         annotations:
-          summary: The newest recovery image is more than 30 minutes old, so a region loss would cost every commit since. One database without an image holds back its whole cell, and the log of the recovery node names it. The image ends with its window, and after that a region loss would cost everything
+          summary: The newest recovery image of a database is more than 30 minutes old, so a region loss would cost every commit since. The label database of the metric names it, and so does the log of the recovery node. The image ends with its window, and after that a region loss would cost the whole database
       - alert: RtdbRegionUncovered
-        expr: max by (rtdb_cell) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (rtdb_cell) rtdb_region_covered_timestamp_seconds{job="rtdb"}
+        expr: max by (rtdb_cell, database) (rtdb_region_uncovered_commits{job="rtdb"}) > 0 unless on (rtdb_cell, database) rtdb_region_covered_timestamp_seconds{job="rtdb"}
         for: 30m
         annotations:
-          summary: The cell ships recovery images but has no valid certified cut, so a region loss would cost every commit
+          summary: The cell ships recovery images but has no valid certified cut of this database, so a region loss would cost every commit of it
   - name: rtdb-keepers
     rules:
       - alert: RtdbKeeperSilent

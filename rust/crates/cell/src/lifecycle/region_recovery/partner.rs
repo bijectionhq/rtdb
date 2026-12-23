@@ -412,7 +412,7 @@ impl PartnerRecovery {
         let cut = verify_cell_cut(&certificate, source_cell, &view)?;
         let grant = fence.verify(&cut, &view)?;
         let database = cut.database(*source)?;
-        if replacement.is_nil() || cut.database(*replacement).is_ok() {
+        if replacement.is_nil() || cut.manifest().names(*replacement) {
             return Err(out_of_scope("Regional import requires a distinct replacement database"));
         }
         let (opening, prefix, expires_at) = self.open_source(&cut, database, grant).await?;

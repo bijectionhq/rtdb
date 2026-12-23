@@ -386,14 +386,17 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 
 ### What a region recovery promises
 
-- A replacement holds every commit of its source at or below the certified cut, and none above it. The cuts of one Cell belong to one barrier.
+**No shipped build runs any of this, because `RecoveryActivation` is closed.** This section and the three after it say what the code does once the owner opens the gate. Today the loss of a region loses its Cells.
+
+- A replacement holds every commit of its source at or below the certified cut, and none above it.
+- Each database has its own cut. One that the newest pass did not certify keeps the cut it had, and the manifest names it with the barrier of that cut (`CellManifest::behind`). So a loss can bring two databases of one Cell back at different times. The cuts of one pass are not of one instant either, since its census reads the heads one after another.
 - A commit above the cut is lost, also one that was acknowledged. An acknowledgement waits for the keepers of the serving region and never for the partner region.
   What a loss costs one database now is the distance from the covered version to its newest acknowledged version. RTDB's own records take versions too, so the distance never understates the commits.
-  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with the time of the newest certified cut (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
+  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with the time of the census that certified its cut (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
   A caller reads the covered version, the time of the cut and the time it was read in `recovery_coverage` of `ServingScope` and `ConfirmScopes`, and compares it with the version of its newest receipt.
 - By default nothing bounds that distance: a cell whose shipping stops goes on acknowledging. `recoveryShipping.maxUncoveredCommits` bounds it for each database. The writer then refuses the user write whose version would lie further above the covered one (`rtdb/region-uncovered`, busy, nothing written) until a newer image covers more. So a loss costs at most that many user commits.
   Every node reads the newest cut every ten seconds, and an older reading only refuses more. An erase-only write is never refused, and a retry of an accepted write is still answered.
-  The limit turns a fault of the shipping into refused writes. One database that cannot be certified stops the image of the whole Cell, and then every database of the Cell reaches its limit. Set it well above the versions that the busiest database takes in one shipping period and one pass.
+  The limit turns a fault of the shipping into refused writes. A database that cannot be certified reaches its limit, and the others do not. Set it well above the versions that the busiest database takes in one shipping period and one pass.
   Leave it off in a replacement Cell whose recovery region is the lost one: no image can be certified there, so every write would soon be refused. A database that no image holds yet counts from the version its birth inherited, and an imported one from zero.
 - A caller learns before a loss what would survive it: `recovery_coverage` names the covered position and version. An effect outside the database must wait until its cause is covered.
 - A caller learns after a loss what did not survive: the replacement is another database in another Cell, and its signed birth names the source and the certified cut. A commit of the source with a later version is not in it.
@@ -421,19 +424,20 @@ Not built, and each blocks the activation of regional recovery:
 
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
-- One database can take the certified cut from its whole Cell. The cut of a Cell is refused as a whole when the bucket of one database expired, or when the restorable floor of one database rose above its cut. A caller of `RaiseFloor` can do the second at any time. A loss before the next publication then brings back no database.
+- The recovery witness keeps the highest time that any host clock gave it (`WitnessTime`). One clock that runs fast makes every certificate read as expired until true time catches up, also for the partner of a lost region.
 
 ### Where the way back can stop
 
 The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
-What comes back is the newest published manifest and never a mixture of two (`RTDB.System.RegionReturn`).
-The test `after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back_and_takes_writes` in `cell/src/lifecycle/region_recovery/whole_way.rs` runs the way over the production objects.
+What comes back is the newest published manifest alone, and a pass takes no database's cut away (`RTDB.System.RegionReturn`).
+The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_comes_back_and_takes_writes` in `cell/src/lifecycle/region_recovery/whole_way.rs` runs the way over the production objects.
 
 | Where | What stops it | What ends it, and who sees it |
 | --- | --- | --- |
 | The whole way | This build runs none of it (`RecoveryActivation`). | A deployment that configures recovery logs an error at the start. |
-| The images | One database gives none: its seat moved, an object of it is damaged and has no whole copy, it has no route, or its buckets are not there. The whole Cell then keeps the cut of the pass before. | A moved seat is over with the next pass. A damaged object stays until its bytes are put back. The log names each such database, and `RtdbRegionCoverageStale` pages. |
-| A parked database | Its image cannot be made again. The Cell goes on with the old one until that one expires, and then has no cut. | The log names the database on each pass. |
+| The images | One database gives none: its seat moved, an object of it is damaged and has no whole copy, it has no route, or its buckets are not there. It keeps the cut it had, and the others go on. | A moved seat is over with the next pass. A damaged object stays until its bytes are put back. The log names each such database, and `RtdbRegionCoverageStale` pages. |
+| The restorable floor | A caller of `RaiseFloor` raises the floor of a database above its cut. A loss before the next pass brings nothing of that database back. The others do not notice. | The next pass. |
+| A parked database | Its image cannot be made again. It goes on with the old one until that one expires, and then nothing of it comes back. | The log names the database on each pass. |
 | The end of the images | An image ends with its bucket, `windowSeconds` after the start of that bucket. | See below. |
 | The import of one database | Its copy in the recovery region is damaged. | Only this database does not come back. The others do. |
 | A ledger database | It is never imported. | Nothing. Its records do not come back. |
@@ -453,7 +457,7 @@ Control reads the expected generation there; no operator supplies it.
 `FenceRegionLoss` carries Control's admitted loss decision with the expiry of its partner-region reader grant; the writer authority records that decision in the writer journal against exactly the generation the loss expects (`WriterJournal::admit_loss`), and only if the loss names the newest certified cut, then compares the admitted loss and the enrolled Cell-wide writer generation.
 The same admitted loss may renew its reader grant, before its fence settles and after it: a `FenceRegionLoss` naming a strictly later, still-live expiry records the renewal (`CellChange::RenewReader`). So a grant that ended strands neither the loss nor a database that is still to be imported.
 The fence itself (`WriterFence`) carries no expiry and never changes, so a birth, an import record and an exposure that name it stay valid across a renewal. The end of the grant is in the witness alone (`ReaderGrant`), and each reader takes it from there.
-An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest complete cut.
+An import reads only the newest cut, and only if the loss names it. So a loss that names an older one is refused with a conflict, and the caller reads the certificate again. Once a loss is admitted, the source Cell publishes no further cut, even while it still runs. Lean `RTDB.System.RegionReturn` proves from the two that a fenced Cell always brings back its newest point.
 Renewal is monotone and retry-stable: a retry naming the recorded expiry is applied, an earlier expiry never lowers it and fences only under the recorded one, and any other loss is fenced.
 The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest.
 Enrolled writers read the same authority before sending and before returning an acknowledgement.

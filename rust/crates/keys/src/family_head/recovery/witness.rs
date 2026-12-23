@@ -45,6 +45,7 @@ use super::{
         CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, ShippedDatabaseCut, WriterFence,
         WriterGeneration, WriterJournal,
     },
+    verified::{live_end, one_lives},
 };
 use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
 use crate::{
@@ -471,6 +472,7 @@ pub struct ParkBinding {
 enum BarrierEntry {
     Serving { database: Uuid, writer_epoch: NonZeroU64, position: u64, recorded_time: Timestamp },
     Parked(Box<DatabaseCut>),
+    Unread { database: Uuid },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -497,7 +499,7 @@ impl From<&CellBarrier> for BarrierRecord {
                 None => BarrierEntry::Serving {
                     database: at.database, writer_epoch: at.writer_epoch, position: at.position, recorded_time: at.recorded_time,
                 },
-            }).collect(),
+            }).chain(barrier.unread.iter().map(|database| BarrierEntry::Unread { database: *database })).collect(),
         }
     }
 }
@@ -505,15 +507,20 @@ impl From<&CellBarrier> for BarrierRecord {
 impl From<BarrierRecord> for CellBarrier {
     fn from(record: BarrierRecord) -> Self {
         let mut parked = std::collections::BTreeMap::new();
-        let databases = record.databases.into_iter().map(|entry| match entry {
-            BarrierEntry::Serving { database, writer_epoch, position, recorded_time } =>
-                BarrierDatabase { database, writer_epoch, position, recorded_time },
-            BarrierEntry::Parked(cut) => {
-                let at = BarrierDatabase::from(cut.as_ref());
-                parked.insert(at.database, *cut);
-                at
+        let mut unread = BTreeSet::new();
+        let mut databases = Vec::with_capacity(record.databases.len());
+        for entry in record.databases {
+            match entry {
+                BarrierEntry::Serving { database, writer_epoch, position, recorded_time } =>
+                    databases.push(BarrierDatabase { database, writer_epoch, position, recorded_time }),
+                BarrierEntry::Parked(cut) => {
+                    let at = BarrierDatabase::from(cut.as_ref());
+                    parked.insert(at.database, *cut);
+                    databases.push(at);
+                }
+                BarrierEntry::Unread { database } => { unread.insert(database); }
             }
-        }).collect();
+        }
         Self {
             cell: record.cell,
             source_region: record.source_region,
@@ -522,6 +529,7 @@ impl From<BarrierRecord> for CellBarrier {
             barrier: record.barrier,
             databases,
             parked,
+            unread,
         }
     }
 }
@@ -743,9 +751,10 @@ impl RecoveryWitness {
         Ok(cut)
     }
 
-    /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
+    /// Reserve a barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
         if barrier.cell.is_empty() || !barrier.databases.is_sorted_by(|a, b| a.database < b.database)
+            || barrier.databases.iter().any(|at| barrier.unread.contains(&at.database))
             || barrier.parked.iter().any(|(database, cut)| {
                 barrier.databases.binary_search_by_key(database, |at| at.database).ok()
                     .and_then(|index| barrier.databases.get(index))
@@ -838,6 +847,17 @@ impl RecoveryWitness {
             return Err(fault("The family witness journal holds a misplaced revision"));
         }
         Ok(Some(record.identity))
+    }
+
+    /// The manifest of a publication, by its digest.
+    async fn published_manifest(&self, cell: &str, digest: [u8; 32]) -> Result<CellManifest> {
+        let value = read_immutable(self.registers(), cell, &WitnessKey::manifest(cell, digest)).await?
+            .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
+        let manifest = decode::<CellManifest>(&value)?;
+        if manifest.digest()? != digest {
+            return Err(fault("The Cell manifest disagrees with its publication digest"));
+        }
+        Ok(manifest)
     }
 
     async fn advance_family_tip(&self, family: &FamilyAddress, revision: u64) -> Result<()> {
@@ -995,21 +1015,34 @@ impl CoverageJournal for RecoveryWitness {
         Ok(record.into())
     }
 
+    async fn newest(&self, cell: &str) -> Result<Option<CellManifest>> {
+        match self.enrolled_cell(cell).await?.0.latest {
+            Some(latest) => Ok(Some(self.published_manifest(cell, latest.digest).await?)),
+            None => Ok(None),
+        }
+    }
+
     async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
         if manifest.digest()? != digest {
             return Err(fault("The Cell manifest digest does not check"));
         }
         let barrier = self.barrier(&manifest.cell, manifest.barrier).await?;
-        if barrier.source_region != manifest.source_region || barrier.partner_region != manifest.partner_region
-            || barrier.prefix != manifest.prefix
-            || !barrier.admits(&manifest.databases)
-        {
-            return Err(fault("The Cell manifest disagrees with its witnessed barrier"));
+        let previous = self.enrolled_cell(&manifest.cell).await?.0.latest;
+        if let Some(latest) = previous.as_ref().filter(|latest| latest.digest == digest) {
+            return Ok(latest.before);
+        }
+        let over = previous.map(|latest| latest.digest);
+        let previous = match over {
+            Some(digest) => Some(self.published_manifest(&manifest.cell, digest).await?),
+            None => None,
+        };
+        if barrier.point(manifest.certified_here().cloned().collect(), previous.as_ref())? != *manifest {
+            return Err(fault("The Cell manifest is not the pass of its witnessed barrier over the newest point"));
         }
         create_immutable(
             self.registers(), &manifest.cell, &WitnessKey::manifest(&manifest.cell, digest), &encode(manifest)?,
         ).await?;
-        // A bucket that closes after this read leaves a publication that names it, which every reader then refuses.
+        // A bucket that closes after this read leaves a publication that names it, and every reader then refuses that database.
         let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
         let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
@@ -1020,11 +1053,13 @@ impl CoverageJournal for RecoveryWitness {
                 PublicationStep::Stale => return Err(fault("The Cell manifest does not advance the current publication")),
                 PublicationStep::Lost => return Err(writer_fenced()),
             }
-            for cut in &manifest.databases {
-                let live = live.get(&cut.bucket.database).into_iter().flatten().find(|live| live.bucket == cut.bucket)
-                    .ok_or_else(|| fault("The manifest names an unavailable bucket"))?;
-                cut.check_live(live, now)?;
+            if record.latest.as_ref().map(|latest| latest.digest) != over {
+                return Err(Anomaly::from_code(
+                    Kind::Conflict(ConflictKind::Conflict).code(), "The newest point of the Cell changed under this publication",
+                ));
             }
+            let judged: Vec<_> = manifest.certified_here().map(|cut| live_end(cut, &live, now)).collect();
+            one_lives(&judged)?;
             let before = record.head;
             let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
             record.head = ClosureLink { before, position, effect: digest }.after()?;
@@ -1042,12 +1077,7 @@ impl CellCoverageRead for RecoveryWitness {
     async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
         let Some((record, now)) = self.read_cell(cell).await? else { return Ok(None) };
         let Some(latest) = &record.latest else { return Ok(None) };
-        let value = read_immutable(self.registers(), cell, &WitnessKey::manifest(cell, latest.digest)).await?
-            .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
-        let manifest = decode::<CellManifest>(&value)?;
-        if manifest.digest()? != latest.digest {
-            return Err(fault("The Cell manifest disagrees with its publication digest"));
-        }
+        let manifest = self.published_manifest(cell, latest.digest).await?;
         let live = self.live_buckets_of(cell, covered_databases(&manifest)).await?;
         let certificate = CellCertificate {
             manifest,

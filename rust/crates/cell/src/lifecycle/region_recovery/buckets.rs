@@ -26,7 +26,7 @@ use rtdb_keys::family_head::recovery::{
     witness::RecoveryWitness,
 };
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_store::register::Cell;
+use rtdb_store::register::{Cell, Db};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -99,22 +99,33 @@ impl RecoveryBuckets {
     /// One pass over the Cell. A failure on one database leaves the others' buckets settled and is reported.
     pub async fn pass(&self) -> Result<()> {
         let now = self.clock.round().await?;
-        self.ledger.pass(self.census().await?, now).await
+        let mut census = Vec::new();
+        let mut unread = Ok(());
+        for db in self.records.named_databases(&self.ledger.cell).await? {
+            match self.observed(db).await {
+                Ok(database) => census.extend(database),
+                Err(error) => {
+                    tracing::warn!(
+                        cell = %self.ledger.cell.as_str(), database = %db.0, code = %error.code.name,
+                        "the head of a database gave no answer, so its recovery buckets stay as they are"
+                    );
+                    unread = unread.and(Err(error));
+                }
+            }
+        }
+        self.ledger.pass(census, now).await.and(unread)
     }
 
-    async fn census(&self) -> Result<Vec<Census>> {
-        let mut census = Vec::new();
-        for db in self.records.named_databases(&self.ledger.cell).await? {
-            let Some(log) = self.logs.routed(db).await? else { continue };
-            let head = log.head().await.map_err(rtdb_log::log_error)?;
-            if matches!(head.value, Head::End { .. }) {
-                continue;
-            }
-            let floor = RestorableFloor::from_head(&head).map_err(|_| fault("A database head carries no readable restorable floor"))?;
-            let founder = self.databases.opener().founder(db.0).await?;
-            census.push(Census { database: db.0, founder, floor: Version(floor.position) });
+    /// `None` for a database that has no route or has ended.
+    async fn observed(&self, db: Db) -> Result<Option<Census>> {
+        let Some(log) = self.logs.routed(db).await? else { return Ok(None) };
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        if matches!(head.value, Head::End { .. }) {
+            return Ok(None);
         }
-        Ok(census)
+        let floor = RestorableFloor::from_head(&head).map_err(|_| fault("A database head carries no readable restorable floor"))?;
+        let founder = self.databases.opener().founder(db.0).await?;
+        Ok(Some(Census { database: db.0, founder, floor: Version(floor.position) }))
     }
 }
 

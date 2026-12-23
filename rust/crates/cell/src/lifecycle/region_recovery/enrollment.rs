@@ -108,12 +108,10 @@ pub struct ShippedCuts {
     pub max_uncovered_commits: Option<NonZeroU64>,
 }
 
-/// The versions that one certified cut covers.
+/// The version that one certified cut covers of each database that it can restore, and when the census that certified it had
+/// ended.
 #[derive(Default)]
-struct Covered {
-    versions: HashMap<uuid::Uuid, u64>,
-    census_us: Option<u64>,
-}
+struct Covered(HashMap<uuid::Uuid, (u64, u64)>);
 
 /// Monitor: the newest certified cut of the cell, shared by every database of the node.
 struct ObservedCoverage {
@@ -129,18 +127,15 @@ impl ObservedCoverage {
         Ok(opened)
     }
 
-    /// A cut that cannot be verified, or whose images expired, restores nothing, so it covers nothing. `Err` when the
-    /// witness gave no answer, which leaves the last observation in place.
+    /// A cut that cannot be verified restores nothing, so it covers nothing. A database whose image expired is not covered
+    /// either. `Err` when the witness gave no answer, which leaves the last observation in place.
     async fn observe(&self) -> Result<()> {
         let covered = match self.shipped.cuts.latest(self.cell.as_str()).await? {
             None => Covered::default(),
             Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
                 Ok(verified) => {
-                    let manifest = verified.cut().manifest();
-                    Covered {
-                        versions: manifest.databases.iter().map(|cut| (cut.bucket.database, cut.covered_version)).collect(),
-                        census_us: Some(manifest.barrier.get()),
-                    }
+                    let living = verified.cut().living();
+                    Covered(living.map(|(cut, census)| (cut.bucket.database, (cut.covered_version, census.get()))).collect())
                 }
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
@@ -153,10 +148,10 @@ impl ObservedCoverage {
     }
 
     fn of(&self, database: uuid::Uuid) -> RegionCoverage {
-        let observed = self.observed.lock();
+        let observed = self.observed.lock().0.get(&database).copied();
         RegionCoverage {
-            covered: observed.versions.get(&database).copied(),
-            census_us: observed.census_us,
+            covered: observed.map(|(version, _)| version),
+            census_us: observed.map(|(_, census)| census),
             limit: self.shipped.max_uncovered_commits,
         }
     }

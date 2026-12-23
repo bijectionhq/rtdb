@@ -1545,7 +1545,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only an unfinished declaration of the same birth keeps an id for genesis",
              'declared.filter(|record| !record.created)', ('declared',)),
             ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",
-             'if self.unborn(db).await? { continue; }', ('if true { continue; }',)),
+             'if self.unborn(db).await? { return Ok(None); }', ('if true { return Ok(None); }',)),
             ("a recovery barrier passes over a birth record without a route only when its head slot holds no database",
              'let Some(pool) = pool else { return Ok(false) };', ('let Some(pool) = pool else { return Ok(true) };',)),
             ("a name is bound only to a birth that has not ended",

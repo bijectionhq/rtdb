@@ -142,6 +142,7 @@ async fn reserve(witness: &RecoveryWitness, barrier: u64, position: u64) -> (Non
         barrier,
         databases: vec![BarrierDatabase::from(&shipped)],
         parked: Default::default(),
+        unread: Default::default(),
     }).await.unwrap();
     (barrier, ShippedDatabaseCut::for_test(shipped))
 }
@@ -166,6 +167,7 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
         barrier: NonZeroU64::MIN,
         databases: parked.iter().map(BarrierDatabase::from).collect(),
         parked: parked.iter().map(|cut| (cut.bucket.database, cut.clone())).collect(),
+        unread: Default::default(),
     };
     assert!(encode(&BarrierRecord::from(&barrier(&cuts))).unwrap().len() > MAX_RECORD_BYTES, "the census needs more than one item");
     serving.reserve_barrier(&barrier(&cuts)).await.unwrap();
@@ -180,10 +182,62 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
     assert_eq!(certificate.manifest.databases, cuts);
     assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
 
-    // One closed bucket is enough to refuse the whole cut, although the publication stands.
-    serving.close_bucket(CELL, &DestroyedBucket::for_test(cuts[499].bucket.clone())).await.unwrap();
+    // One closed bucket ends the cut of its own database alone.
+    let closed = &cuts[499].bucket;
+    serving.close_bucket(CELL, &DestroyedBucket::for_test(closed.clone())).await.unwrap();
     let (certificate, view) = recovery.latest(CELL).await.unwrap().unwrap();
-    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_err());
+    let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert!(coverage.cut().database(closed.database).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    assert_eq!(coverage.cut().living().count(), cuts.len() - 1);
+}
+
+#[tokio::test]
+async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let serving = enrolled(&table, &clock).await;
+    serving.register_bucket(CELL, &bucket(2), window(), Version(0)).await.unwrap();
+    let [damaged, unborn] = [2, 3].map(Uuid::from_u128);
+    let pass = async |barrier: u64, certified: &[(u128, u64)], unread: &[Uuid]| {
+        let cuts: Vec<_> = certified.iter().map(|(database, position)| DatabaseCut {
+            certificate_locator: format!("recovery/source/{barrier:020}/{database}/certificate"), ..cut(*database, *position)
+        }).collect();
+        let barrier = NonZeroU64::new(barrier).unwrap();
+        serving.reserve_barrier(&CellBarrier {
+            cell: CELL.into(), source_region: SERVING.into(), partner_region: RECOVERY.into(), prefix: "recovery/source".into(),
+            barrier, databases: cuts.iter().map(BarrierDatabase::from).collect(), parked: Default::default(),
+            unread: unread.iter().copied().collect(),
+        }).await.unwrap();
+        let shipped = cuts.into_iter().map(ShippedDatabaseCut::for_test).collect();
+        publish_cell_cut(&activation_for_test(), CELL, barrier, shipped, serving.as_ref()).await
+    };
+    let whole = pass(1, &[(1, 10), (2, 10)], &[]).await.unwrap().manifest;
+    pass(2, &[], &[Uuid::from_u128(1), damaged]).await.unwrap_err();
+    assert_eq!(serving.newest(CELL).await.unwrap().unwrap(), whole, "a pass that certified nothing moves nothing");
+
+    for barrier in [3, 4] {
+        let point = pass(barrier, &[(1, 10 + barrier)], &[damaged, unborn]).await.unwrap().manifest;
+        assert_eq!(point.databases[0].covered_position, 10 + barrier);
+        assert_eq!(point.databases[1], whole.databases[1], "the missed database keeps its cut over any number of passes");
+        assert_eq!(point.behind, [(damaged, Some(NonZeroU64::MIN)), (unborn, None)].into());
+
+        let mut dropped = CellManifest { barrier: NonZeroU64::new(barrier + 10).unwrap(), ..point.clone() };
+        dropped.databases.pop();
+        dropped.behind.insert(damaged, None);
+        let mut reservation = serving.barrier(CELL, point.barrier).await.unwrap();
+        reservation.barrier = dropped.barrier;
+        dropped.databases[0].certificate_locator = format!("recovery/source/{:020}/1/certificate", dropped.barrier);
+        serving.reserve_barrier(&reservation).await.unwrap();
+        assert!(serving.publish(&dropped, dropped.digest().unwrap()).await.is_err(), "a coordinator cannot leave out a cut that stands");
+        assert_eq!(serving.newest(CELL).await.unwrap().unwrap(), point);
+    }
+
+    // A tenant raises the floor of its own database above the cut. The others stay restorable.
+    serving.advance_floor(CELL, &bucket(2), Version(11)).await.unwrap();
+    let (certificate, view) = serving.latest(CELL).await.unwrap().unwrap();
+    let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
+    assert!(coverage.cut().database(damaged).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    assert_eq!(coverage.cut().database(Uuid::from_u128(1)).unwrap().covered_position, 14);
 }
 
 #[tokio::test]
@@ -236,6 +290,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         barrier: NonZeroU64::new(id).unwrap(),
         databases: vec![BarrierDatabase::from(&observed)],
         parked: [(observed.bucket.database, observed.clone())].into(),
+        unread: Default::default(),
     };
     for id in [1, 2] {
         let reservation = barrier(id);

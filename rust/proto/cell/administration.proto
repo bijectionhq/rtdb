@@ -126,7 +126,18 @@ message CellRecoveryManifest {
   string partner_region = 3;
   string prefix = 4;
   uint64 barrier = 5;
+  // The cut of each database that has one, in the order of their ids.
   repeated RecoveryDatabaseCut databases = 6;
+  // The databases that this pass did not certify, in the order of their ids.
+  repeated RecoveryBehind behind = 7;
+}
+
+// A database of the Cell that the newest pass did not certify.
+message RecoveryBehind {
+  bytes database_id = 1;
+  // The earlier barrier that certified the cut it keeps. Absent when it has no cut, so the loss of the region would leave
+  // nothing of it.
+  optional uint64 barrier = 2;
 }
 
 // The manifest link and its suffix reach the independently obtained fresh key-home ReadIndex.
@@ -143,7 +154,8 @@ message CoveredCut {
   bytes manifest_digest = 2;
   bytes database_certificate_digest = 3;
   uint64 covered_version = 4;
-  // When the census of this cut had ended, by the recovery witness.
+  // When the census that certified this cut had ended, by the recovery witness. A database that later passes did not certify
+  // keeps the time of its own.
   int64 census_micros = 5;
   // The witness time at which this was still the newest certified cut. The age of the cut is this less census_micros.
   int64 witnessed_micros = 6;

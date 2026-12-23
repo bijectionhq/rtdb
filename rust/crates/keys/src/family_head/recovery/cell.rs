@@ -17,15 +17,15 @@ use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
     coord::Version,
-    error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
+    error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, num::NonZeroU64};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use uuid::Uuid;
 
-const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v2\0";
+const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v3\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -78,14 +78,40 @@ pub struct CellManifest {
     pub prefix: String,
     /// The consistent-cut reservation from the Cell witness.
     pub barrier: NonZeroU64,
-    /// Strictly ordered by database identity, with one entry per database at the barrier.
+    /// Strictly ordered by database identity: the cut of each database of the census that has one.
     pub databases: Vec<DatabaseCut>,
+    /// Each database of the census that this pass did not certify, with the earlier barrier that certified the cut it keeps, or
+    /// `None` when it has no cut.
+    pub behind: BTreeMap<Uuid, Option<NonZeroU64>>,
 }
 
 impl CellManifest {
     pub fn digest(&self) -> Result<[u8; 32]> {
         self.check()?;
         Ok(Sha256::digest(canonical(MANIFEST, self)?).into())
+    }
+
+    fn cut_of(&self, database: Uuid) -> Option<&DatabaseCut> {
+        let index = self.databases.binary_search_by_key(&database, |cut| cut.bucket.database).ok()?;
+        self.databases.get(index)
+    }
+
+    /// Whether the census of this point holds `database`, with a cut or without one.
+    pub fn names(&self, database: Uuid) -> bool {
+        self.behind.contains_key(&database) || self.cut_of(database).is_some()
+    }
+
+    /// The barrier that certified the cut of `database`, if it has one.
+    pub fn barrier_of(&self, database: Uuid) -> Option<NonZeroU64> {
+        match self.behind.get(&database) {
+            Some(kept) => *kept,
+            None => self.cut_of(database).map(|_| self.barrier),
+        }
+    }
+
+    /// The cuts that this pass certified. The others are kept from an earlier one.
+    pub fn certified_here(&self) -> impl Iterator<Item = &DatabaseCut> {
+        self.databases.iter().filter(|cut| !self.behind.contains_key(&cut.bucket.database))
     }
 
     fn check(&self) -> Result<()> {
@@ -98,10 +124,13 @@ impl CellManifest {
             || self.partner_region.is_empty()
             || self.source_region == self.partner_region
             || !self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database)
+            || self.behind.iter().any(|(database, kept)| {
+                kept.is_some() != self.cut_of(*database).is_some() || kept.is_some_and(|barrier| barrier >= self.barrier)
+            })
         {
             return Err(fault("Invalid Cell recovery manifest coordinates"));
         }
-        let mut scopes = std::collections::BTreeSet::new();
+        let mut scopes = BTreeSet::new();
         for database in &self.databases {
             let scope_key = database.object_prefix()?;
             let locator = ObjectKey::new(database.certificate_locator.as_str())
@@ -121,8 +150,8 @@ impl CellManifest {
     }
 }
 
-/// A witness reservation for a consistent cut. The witness stores the complete database census and
-/// dependency-closed vector at this barrier before any shippers can publish their coverage.
+/// A witness reservation of one pass. The witness stores the complete database census at this barrier before any shipper can
+/// publish its coverage.
 pub struct CellBarrier {
     pub cell: String,
     pub source_region: String,
@@ -132,6 +161,8 @@ pub struct CellBarrier {
     pub databases: Vec<BarrierDatabase>,
     /// Immutable park publications selected by the census, keyed by database.
     pub parked: BTreeMap<Uuid, DatabaseCut>,
+    /// Databases of the census whose cut could not be read. This pass certifies none of them.
+    pub unread: BTreeSet<Uuid>,
 }
 
 impl CellBarrier {
@@ -150,9 +181,43 @@ impl CellBarrier {
         }
     }
 
-    pub(super) fn admits(&self, cuts: &[DatabaseCut]) -> bool {
-        self.databases.len() == cuts.len()
-            && self.databases.iter().zip(cuts).all(|(at, cut)| self.admits_database(at, cut))
+    /// The point of a pass that certified `certified` over the point `previous`: every other database of the census keeps the
+    /// cut it had there, or is named as having none. So one database takes no cut from another, and none loses its own.
+    pub(super) fn point(&self, certified: Vec<DatabaseCut>, previous: Option<&CellManifest>) -> Result<CellManifest> {
+        let mut held = BTreeMap::new();
+        for cut in certified {
+            let database = cut.bucket.database;
+            let at = self.databases.binary_search_by_key(&database, |at| at.database).ok().and_then(|at| self.databases.get(at));
+            if !at.is_some_and(|at| self.admits_database(at, &cut)) || held.insert(database, cut).is_some() {
+                return Err(fault("A regional shipment disagrees with the witnessed Cell barrier"));
+            }
+        }
+        let census: BTreeSet<Uuid> = self.databases.iter().map(|at| at.database).chain(self.unread.iter().copied()).collect();
+        if held.is_empty() && !census.is_empty() {
+            return Err(Anomaly::from_code(
+                Kind::Busy(BusyKind::UncertifiedCoverage).code(), "The recovery pass certified no database of its Cell",
+            ));
+        }
+        let mut behind = BTreeMap::new();
+        for database in census {
+            if held.contains_key(&database) {
+                continue;
+            }
+            let kept = previous.and_then(|point| point.barrier_of(database).zip(point.cut_of(database)));
+            behind.insert(database, kept.map(|(barrier, _)| barrier));
+            if let Some((_, cut)) = kept {
+                held.insert(database, cut.clone());
+            }
+        }
+        Ok(CellManifest {
+            cell: self.cell.clone(),
+            source_region: self.source_region.clone(),
+            partner_region: self.partner_region.clone(),
+            prefix: self.prefix.clone(),
+            barrier: self.barrier,
+            databases: held.into_values().collect(),
+            behind,
+        })
     }
 }
 
@@ -197,11 +262,14 @@ pub struct CellCertificate {
 
 #[async_trait]
 pub trait CoverageJournal: Send + Sync {
-    /// Fetch the committed, ordered census and dependency-closed vector at this barrier.
+    /// Fetch the committed, ordered census at this barrier.
     async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier>;
 
-    /// Compare the manifest against the frozen census and dependency-closed positions at its barrier.
-    /// Commit only when the complete vector agrees, the new coverage advances the current publication and no loss is admitted.
+    /// The newest point that the witness took.
+    async fn newest(&self, cell: &str) -> Result<Option<CellManifest>>;
+
+    /// Compare the manifest with the census at its barrier and with the newest point ([`CellBarrier::point`]).
+    /// Commit only when it is that pass over that point, advances it, and no loss is admitted.
     /// Return the original committed link on exact retry.
     async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark>;
 }
@@ -214,22 +282,11 @@ pub async fn publish_cell_cut(
     journal: &dyn CoverageJournal,
 ) -> Result<CellCertificate> {
     let barrier = journal.barrier(cell, barrier_id).await?;
-    let mut databases: Vec<_> = shipped.into_iter().map(ShippedDatabaseCut::into_cut).collect();
-    databases.sort_unstable_by_key(|cut| cut.bucket.database);
-    if barrier.cell != cell
-        || barrier.barrier != barrier_id
-        || !barrier.admits(&databases)
-    {
-        return Err(fault("Regional shipments disagree with the complete witnessed Cell cut"));
+    if barrier.cell != cell || barrier.barrier != barrier_id {
+        return Err(fault("The witness returned another Cell barrier"));
     }
-    let manifest = CellManifest {
-        cell: barrier.cell,
-        source_region: barrier.source_region,
-        partner_region: barrier.partner_region,
-        prefix: barrier.prefix,
-        barrier: barrier.barrier,
-        databases,
-    };
+    let certified = shipped.into_iter().map(ShippedDatabaseCut::into_cut).collect();
+    let manifest = barrier.point(certified, journal.newest(cell).await?.as_ref())?;
     let digest = manifest.digest()?;
     let before = journal.publish(&manifest, digest).await?;
     Ok(CellCertificate { manifest, before, successors: Vec::new() })
@@ -599,7 +656,7 @@ impl BirthBinding {
             || self.covered_version != database.covered_version
             || self.database_certificate_digest != database.certificate_digest
             || self.replacement_database.is_nil()
-            || cut.manifest().databases.iter().any(|entry| entry.bucket.database == self.replacement_database)
+            || cut.manifest().names(self.replacement_database)
             || self.replacement_birth_digest == [0; 32]
         {
             return Err(fault("Replacement birth disagrees with the certified source database"));

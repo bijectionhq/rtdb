@@ -100,6 +100,7 @@ impl CellCoverageRead for Cuts {
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),
                 certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],
             }],
+            behind: Default::default(),
         };
         let before = IssuerMark { issuer: uuid::Uuid::from_u128(9), position: 1, chain: [1; 32] };
         let digest = manifest.digest()?;
@@ -128,7 +129,8 @@ async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_wi
     *cuts.0.lock() = Some(Some((12, 25)));
     coverage.observe().await.unwrap();
     assert_eq!(seen(), (Some(12), Some(19)));
-    assert_eq!(coverage.of(uuid::Uuid::from_u128(2)).covered, None, "the cut holds no such database");
+    let other = coverage.of(uuid::Uuid::from_u128(2));
+    assert_eq!((other.covered, other.census_us), (None, None), "the cut holds no such database");
 
     *cuts.0.lock() = None;
     coverage.observe().await.unwrap_err();

@@ -823,6 +823,12 @@ A total that would overflow in a group which the join drops may then be missing 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.
 `recoveryShipping.maxUncoveredCommits` is new and optional.
 With it a user write is refused with `rtdb/region-uncovered` while the loss of the region would cost more commits than that.
+No shipped build makes a recovery image, so neither shows anything yet.
+
+One database without a recovery image no longer holds back the images of its cell.
+It keeps the cut it had, and `CellRecoveryManifest.behind` (field 7) names it with the barrier of that cut.
+A client that checks the manifest digest has to read the field.
+`rtdb_region_covered_timestamp_seconds` has the label `database`, and `CoveredCut.census_micros` is the time of the census that certified that database.
 
 === Groups of floats in native typed reads
 

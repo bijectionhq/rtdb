@@ -94,7 +94,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs"
       ],
       "require": {
-        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if self\\.unborn\\(db\\)\\.await\\? \\{ continue; \\}\\s+return Err\\(uncertifiable\\(db, Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async fn unborn\\([\\s\\S]*?let Some\\(pool\\) = pool else \\{ return Ok\\(false\\) \\};\\s+match self\\.logs\\.in_pool\\(&pool, db\\)\\.await\\?\\.observe_head\\(\\)\\.await \\{\\s+Ok\\(_\\) => Ok\\(false\\),\\s+Err\\(Refusal::NotFound \\| Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => Ok\\(true\\),\\s+Err\\(error\\) => Err\\("
+        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if self\\.unborn\\(db\\)\\.await\\? \\{ return Ok\\(None\\); \\}\\s+return Err\\(uncertifiable\\(db, Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async fn unborn\\([\\s\\S]*?let Some\\(pool\\) = pool else \\{ return Ok\\(false\\) \\};\\s+match self\\.logs\\.in_pool\\(&pool, db\\)\\.await\\?\\.observe_head\\(\\)\\.await \\{\\s+Ok\\(_\\) => Ok\\(false\\),\\s+Err\\(Refusal::NotFound \\| Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => Ok\\(true\\),\\s+Err\\(error\\) => Err\\("
       }
     },
     {
