@@ -3996,6 +3996,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/format/src/float_xor/bit_stream.rs	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/area.json	-	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/area.json	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/laws.rs	-	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/laws.rs	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/proof.rs	-	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+verification/verus/bit_stream/proof.rs	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
 rust/crates/writer/src/pipeline/flush/root_step.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 rust/crates/writer/src/pipeline/flush.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 verification/verus/root_step/area.json	-	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active

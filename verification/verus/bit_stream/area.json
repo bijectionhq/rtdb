@@ -1,0 +1,97 @@
+{
+  "summary": "A stream of bits, highest first in each byte (float_xor). A writer appends exactly the low bits of each value (write), its bytes end in fewer than eight clear bits (finish), and a reader takes off the value of the next bits or finds too few (read). So a read gives back what was written.",
+  "caller_sources": [
+    "rust/crates/format/src/float_xor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bit_stream::placed_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::no_bit_of_zero": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::taken_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::joined_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::joined_is_narrow": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::same_value": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitWriter::new": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitWriter::append": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitWriter::write": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitWriter::finish": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitReader::new": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitReader::piece": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitReader::read": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitReader::has_spare_byte": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::bit_stream::BitReader::has_set_padding": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::laws::what_is_written_reads_back": "verification/verus/bit_stream/laws.rs"
+  },
+  "controls": {
+    "a_piece_is_put_too_low": {
+      "defect": "A value that does not fill its byte is put at the low end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "(0xffu64 >> (8 - take))) << gap;",
+          "replace": "(0xffu64 >> (8 - take)));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_value_is_written_from_its_low_end": {
+      "defect": "The low part of a value goes into the stream first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.append(value, left - take, take);",
+          "replace": "self.append(value, count - left, take);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_stream_reads_zeros": {
+      "defect": "A read past the end gives what it has.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "if self.next >= self.bytes.len() { return None; }",
+          "replace": "if self.next >= self.bytes.len() { return Some(value); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_set_padding_bit_is_missed": {
+      "defect": "The lowest bit of the last byte is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "        padding != 0\n    }",
+          "replace": "        padding > 1\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "has_set_padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

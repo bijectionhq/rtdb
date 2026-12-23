@@ -20,74 +20,13 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod bit_stream;
 mod window_step;
+use bit_stream::{BitReader, BitWriter};
 use window_step::{Coded, Window, kept, opened, step};
 
-/// Packs bits most significant first.
-#[derive(Default)]
-struct BitWriter {
-    bytes: Vec<u8>,
-    /// Bits of the last byte in use, `0` when it is full or absent.
-    used: u32,
-}
-
-impl BitWriter {
-    /// Appends the low `count` bits of `value`, most significant first.
-    fn write(&mut self, value: u64, count: u32) {
-        debug_assert!(count <= 64 && (count == 64 || value >> count == 0));
-        let mut left = count;
-        while left > 0 {
-            if self.used == 0 { self.bytes.push(0); }
-            let free = 8 - self.used;
-            let take = free.min(left);
-            let chunk = ((value >> (left - take)) & ((1u64 << take) - 1)) as u8;
-            if let Some(last) = self.bytes.last_mut() { *last |= chunk << (free - take); }
-            self.used = (self.used + take) % 8;
-            left -= take;
-        }
-    }
-
-    fn bit(&mut self, bit: bool) { self.write(u64::from(bit), 1); }
-}
-
-/// Reads bits most significant first.
-struct BitReader<'a> {
-    bytes: &'a [u8],
-    /// The position of the next bit.
-    at: usize,
-}
-
-impl BitReader<'_> {
-    fn read(&mut self, count: u32) -> Result<u64> {
-        let count = count as usize;
-        if self.bytes.len() * 8 - self.at < count { return Err(corrupt("it ends inside a value")); }
-        let mut value = 0u64;
-        let mut left = count;
-        while left > 0 {
-            let byte = *self.bytes.get(self.at / 8).ok_or_else(|| corrupt("it ends inside a value"))?;
-            let offset = self.at % 8;
-            let take = (8 - offset).min(left);
-            let chunk = (u64::from(byte) >> (8 - offset - take)) & ((1u64 << take) - 1);
-            value = if take == 64 { chunk } else { (value << take) | chunk };
-            self.at += take;
-            left -= take;
-        }
-        Ok(value)
-    }
-
-    fn bit(&mut self) -> Result<bool> { self.read(1).map(|bit| bit == 1) }
-
-    /// Refuses a nonzero padding bit or a byte after the last value's.
-    fn finish(mut self) -> Result<()> {
-        if self.bytes.len() > self.at.div_ceil(8) { return Err(corrupt("bytes follow its last value")); }
-        let padding = (8 - self.at % 8) % 8;
-        if self.read(padding as u32)? != 0 { return Err(corrupt("a padding bit is set")); }
-        Ok(())
-    }
-}
-
 /// A streaming encoder of one `f64` value stream.
-#[derive(Default)]
 pub struct XorFloatEncoder {
     out: BitWriter,
     previous: Option<u64>,
@@ -95,8 +34,12 @@ pub struct XorFloatEncoder {
     count: usize,
 }
 
+impl Default for XorFloatEncoder {
+    fn default() -> Self { Self::new() }
+}
+
 impl XorFloatEncoder {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self { Self { out: BitWriter::new(), previous: None, window: None, count: 0 } }
 
     /// The number of values pushed.
     pub fn len(&self) -> usize { self.count }
@@ -114,23 +57,23 @@ impl XorFloatEncoder {
             return;
         };
         match step(self.window, bits ^ previous) {
-            Coded::Same => self.out.bit(false),
+            Coded::Same => self.out.write(0, 1),
             Coded::Kept(window, bits) => {
                 self.out.write(0b10, 2);
-                self.out.write(bits, window.len() as u32);
+                self.out.write(bits, window.len());
             }
             Coded::Opened(window, bits) => {
                 self.out.write(0b11, 2);
                 self.out.write(window.leading, 5);
                 self.out.write(window.len() - 1, 6);
-                self.out.write(bits, window.len() as u32);
+                self.out.write(bits, window.len());
                 self.window = Some(window);
             }
         }
     }
 
     /// The encoded stream.
-    pub fn finish(self) -> Vec<u8> { self.out.bytes }
+    pub fn finish(self) -> Vec<u8> { self.out.finish() }
 }
 
 /// The encoded stream of `values`.
@@ -150,18 +93,22 @@ pub struct XorFloatDecoder<'a> {
 
 impl<'a> XorFloatDecoder<'a> {
     pub fn new(bytes: &'a [u8], count: usize) -> Self {
-        Self { input: BitReader { bytes, at: 0 }, left: count, previous: None, window: None }
+        Self { input: BitReader::new(bytes), left: count, previous: None, window: None }
     }
 
     /// The number of values not yet decoded.
     pub fn remaining(&self) -> usize { self.left }
+
+    fn read(&mut self, count: u64) -> Result<u64> {
+        self.input.read(count).ok_or_else(|| corrupt("it ends inside a value"))
+    }
 
     /// The next value's bits.
     pub fn next_bits(&mut self) -> Result<Option<u64>> {
         if self.left == 0 { return Ok(None); }
         self.left -= 1;
         let bits = match self.previous {
-            None => self.input.read(64)?,
+            None => self.read(64)?,
             Some(previous) => previous ^ self.next_xor()?,
         };
         self.previous = Some(bits);
@@ -169,16 +116,16 @@ impl<'a> XorFloatDecoder<'a> {
     }
 
     fn next_xor(&mut self) -> Result<u64> {
-        if !self.input.bit()? { return Ok(0); }
-        if !self.input.bit()? {
+        if self.read(1)? == 0 { return Ok(0); }
+        if self.read(1)? == 0 {
             let window = self.window.ok_or_else(|| corrupt("a value reuses a window none opened"))?;
-            let bits = self.input.read(window.len() as u32)?;
+            let bits = self.read(window.len())?;
             return kept(window, bits).ok_or_else(|| corrupt("a changed value carries no changed bit"));
         }
-        let leading = self.input.read(5)?;
-        let len = self.input.read(6)? + 1;
+        let leading = self.read(5)?;
+        let len = self.read(6)? + 1;
         let window = Window::named(leading, len).ok_or_else(|| corrupt("a window is wider than a value"))?;
-        let bits = self.input.read(len as u32)?;
+        let bits = self.read(len)?;
         let xor = opened(self.window, window, bits)
             .ok_or_else(|| corrupt("a window is not the one that its value opens"))?;
         self.window = Some(window);
@@ -187,7 +134,9 @@ impl<'a> XorFloatDecoder<'a> {
 
     pub(crate) fn finish(self) -> Result<()> {
         if self.left != 0 { return Err(corrupt("values remain unread")); }
-        self.input.finish()
+        if self.input.has_spare_byte() { return Err(corrupt("bytes follow its last value")); }
+        if self.input.has_set_padding() { return Err(corrupt("a padding bit is set")); }
+        Ok(())
     }
 }
 
@@ -282,23 +231,23 @@ mod tests {
         *padded.last_mut().unwrap() |= 1;
         assert_eq!(code(decode(&padded, 2)), crate::errors::XOR_FLOAT_STREAM, "a set padding bit");
 
-        let mut reopened = BitWriter::default();
+        let mut reopened = BitWriter::new();
         reopened.write(1.0f64.to_bits(), 64);
         let Coded::Opened(window, first) = step(None, 1.0f64.to_bits() ^ 3.0f64.to_bits()) else { panic!("a change opens a window") };
         for _ in 0..2 {
             reopened.write(0b11, 2);
             reopened.write(window.leading, 5);
             reopened.write(window.len() - 1, 6);
-            reopened.write(first, window.len() as u32);
+            reopened.write(first, window.len());
         }
-        assert_eq!(code(decode(&reopened.bytes, 3)), crate::errors::XOR_FLOAT_STREAM, "a window opened where the open one fits");
+        assert_eq!(code(decode(&reopened.finish(), 3)), crate::errors::XOR_FLOAT_STREAM, "a window opened where the open one fits");
 
-        let mut loose = BitWriter::default();
+        let mut loose = BitWriter::new();
         loose.write(0, 64);
         loose.write(0b11, 2);
         loose.write(0, 5);
         loose.write(63, 6);
         loose.write(1, 64);
-        assert_eq!(code(decode(&loose.bytes, 2)), crate::errors::XOR_FLOAT_STREAM, "a window wider than its value's bits");
+        assert_eq!(code(decode(&loose.finish(), 2)), crate::errors::XOR_FLOAT_STREAM, "a window wider than its value's bits");
     }
 }
