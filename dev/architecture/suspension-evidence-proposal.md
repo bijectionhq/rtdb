@@ -12,33 +12,43 @@
 - A restore to the fence ends the suspension and hides the record's rows.
 - That restore undoes no erase. The parked root already holds every erase from after the fence, and the restore's cap hides assertions and never an erase event. The restore also reads the erase ledgers afresh before it cuts its marker, and refuses to finish on an older reading.
 
-## Proposal
+## Where such a record comes from
 
-**Part one: keep the segment.** While `non_erase_at` is set, no path drops the segment that holds the named record. The standing already carries the mark, so this needs no new record.
+- The fence of a suspension is the cut of its park. That park drains the admitted writes and fences the segment first, so no record from before the suspension lies past the fence.
+- Only an erase-only writer appends past the fence. It admits a request by what it asks for, and it reads each record before it appends it.
+- Until 2026-12-23 that reading covered control records alone. The record of a client's erase was not read, so an erase whose record committed something else would have passed. No such erase is known.
+- One version recorded the lapse of a turn under a suspension. A server that parks the database and counts every turn event as more than erasure marks that record.
+- So such a record needs a defect or a server of another version. A current writer refuses it with `rtdb/suspended` before the append.
 
-It is more than the parker's own drop, and each of these has to change with it:
+## Recommended way out
 
-1. The parker, which drops the segment right after its seal.
-2. The next erase-only writer. It drops the parked segment when it opens, or records the drop as owed, and its drop pass then takes it. It has to read the mark from the standing, which its grant does not carry today.
-3. The next park. It refuses while any drop is owed, so a kept segment would hold that writer `Hot` and the erase that woke it would not finish. The park has to except the kept segments.
-4. Every later segment. A drop never overtakes an older segment, so all segments after the kept one stay as well.
-5. The restore. It refuses while an older segment is owed, so with two kept segments the only way out would be shut. It has to drop the kept ones in order, oldest first, before it takes its claim.
+**The writer seals a copy of the one record, and then lets the segment go.** It needs no new event of the standing and no act of an operator. The park succeeds again, and the restore to the fence is the way out that exists today.
 
-Until the pool holds no older server, the segment is not safe: an older server knows none of this and drops the segment at its next wake. The database still opens there, so the mixed pool loses the evidence and nothing else.
+1. The scan of a rolled segment finds the first record past the fence that is more than erasure. The writer stores the opened record, its position and the seal of its batch as one object, `data/<domain>/adapter-seals/<db>/suspended/<position>`.
+   The directory exists, its objects are sealed under the database's keyring, and the disposal of the database sweeps it.
+2. Once the object is stored, the segment counts as read, and the drop takes it as it does today.
+3. The park lists that directory past the fence. It seals the first position that it finds there or in the log as `non_erase_at`. A writer that stopped after the drop and before the park therefore loses nothing: the next writer lists the same object.
+4. A park that finds the record in its own segment stores the copy as well, before its seal.
+5. The restore that ends the suspension deletes the copies after it shows its head.
+6. A copy can hold rows. An erase that is admitted while a copy exists counts it among what it has to destroy. When the deadline of an open erase is near, the writer deletes the copy and raises the incident that a kept segment raises today. The erase wins over the evidence.
 
-**What it costs.** A kept segment keeps its key, and the key opens the log copy of each row that the segment holds. An erase of such a row is not complete before the segment goes. The incident for a kept segment near an erase deadline (`SUSPENDED_SEGMENT_UNREAD_TOTAL`) has to cover the parked ones too.
+**What is lost.** Only the first such record is kept. Later ones in the same segment go with it, and the restore to the fence hides them all.
 
-**Part two: an audited act of an operator.** The act names the database, the suspension and the marked position, as the restore order does. It is written with the name of who decided, and it does one of two things:
+**Size.** About a day: the write and the list in `suspension.rs`, the park's mark, the two deletions, and one test that stops between each two steps.
 
-- **Accept.** The record stands. The mark is cleared, the verified prefix moves to the parked cut, and the segment may go.
-- **Undo.** The database is restored to the fence, as today. The segment goes with the restore.
+**What an older server does.** It knows the family of the object, so it neither refuses nor deletes it. It does not list it either.
+If it takes the database over after the drop and before the park, it finds nothing past the fence and parks without the mark. A resume is then allowed over the record.
+So the drop in step 2 stays off until every server of the pool lists the copies, by a constant like the one for lapses (`LAPSES_COUNT_AS_ERASURE_EVERYWHERE`). Until then the segment is kept as today, and the database stays stuck as today.
+Steps 1 and 4 can run from the start.
 
-The operator reads the kept records first, under the same audit. The act is refused when the head or the mark is not the one it names. It needs a new event of the standing, so it waits until every server of the pool reads that event.
+**When to build it.** A current writer cannot cause this state, so nothing urgent waits for it. It is worth the day if a database is found in this state, or before suspensions are used with servers of two versions.
 
-A park that is refused over a rolled segment needs the same act, and it has to be admitted on a `Hot` head for that.
+## Considered and not recommended
 
-## Open questions
+- **Keep the segment through the park, the next wakes and the restore.** Five paths would change with it: the parker's drop, the drop of the next erase-only writer, the park's refusal over an owed drop, the order of all later segments, and the restore. Every kept segment also keeps the key of each row that it holds.
+- **An act of an operator that accepts the record or undoes it.** Undoing is the restore that exists. Accepting makes a write stand that the suspension should have refused, and it needs a new event that every server of the pool reads.
 
-- Which wins when an erase deadline passes while the segment is kept? This page assumes the erase: the segment goes, and the incident says that the evidence went with it.
-- Is a copy of the one record enough? The writer could seal that record alone into an evidence object before it parks. The later segments would then go as they do today, and steps 2 to 5 would not be needed. It would need a new object kind, and an erase would have to reach it.
-  This looks like the smaller change.
+## For the owner to decide
+
+- Whether to build the copy now, or to wait until a database is found in this state.
+- Whether the erase wins over the evidence, as this page assumes.

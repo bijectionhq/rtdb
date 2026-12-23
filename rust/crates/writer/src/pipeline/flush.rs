@@ -2739,6 +2739,11 @@ impl FlushRead<'_> {
     /// The history comes from a finished replay ([`rtdb_tx::replay::Replayed`]), so it covers a root at or beyond every
     /// coverage record of the log through the head. A root that an earlier writer registered from the log has such a
     /// record, so a takeover's edit is not refused for want of it (Verus `segment_collection` `replayed_takeover`).
+    ///
+    /// Where the log begins at no kept root, the replay starts above its image. The coverage of the image itself lies above
+    /// the image and is replayed. An image that nothing covers yet leaves an older root in the register, whose coverage can
+    /// lie under the image, so the open reads the root records of the frames that it leaves out as well. That holds too for
+    /// an image whose publication lies past the end of the scan, since neither its publication nor its coverage is needed.
     fn opened_roots(&self) -> Result<WriterRoots<'_>> {
         let state = self.database.require_prefix()?;
         let replayed = state.replayed().ok_or_else(|| Anomaly::from_code(
