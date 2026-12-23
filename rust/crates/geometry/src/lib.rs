@@ -1398,7 +1398,7 @@ impl Admission<'_, '_> {
                         heights[height_start + i - 1] == heights[height_start + i]
                     }))
             {
-                return Err(invalid("duplicate adjacent coordinate"));
+                return Err(invalid("two adjacent positions are equal as doubles"));
             }
             if topology::antipodal_edge(&self.space.frame, ps[i - 1], ps[i], self.work)? {
                 return Err(invalid(

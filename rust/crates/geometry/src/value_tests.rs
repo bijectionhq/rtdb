@@ -280,6 +280,20 @@ fn xyz_is_preserved_without_implying_ground_topology() -> anyhow::Result<()> {
 }
 
 #[test]
+fn integer_positions_that_round_to_one_double_are_refused_by_that_name() {
+    let mut space = crate::GeometrySpace::wgs84_xy();
+    space.segments = crate::SegmentModel::CoordinateLinear;
+    space.frame = crate::CoordinateFrame::Cartesian {
+        name: "local".into(),
+        unit: crate::LinearUnit::metre(),
+    };
+    let exact = 1_i64 << 53;
+    let value = Gv::from(&json!({"type":"LineString","coordinates":[[exact, 0], [exact + 1, 0]]}));
+    let refusal = crate::admit_geometry(&value, &space, &STANDARD).unwrap_err();
+    assert!(refusal.to_string().contains("equal as doubles"), "{refusal}");
+}
+
+#[test]
 fn projected_ring_validity_does_not_depend_on_json_number_spelling() -> anyhow::Result<()> {
     let mut space = crate::GeometrySpace::wgs84_xy();
     space.segments = crate::SegmentModel::CoordinateLinear;
