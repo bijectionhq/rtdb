@@ -1587,10 +1587,11 @@ entity TypedFeedPage {
     -- Its place, row identifier and before-image references are empty.
     -- An edit of an instant series whose sample or key an erase took is told as an erased address, on whole-commit and event pages.
     -- A removal of a point or a span that kept its key names its series beside an erase only while the history holds a sample that it removed and that no erase reached, judged at the time of the read.
-    -- Beside an erase means that the erase took a sample that the edit removed, or a sample of the edit's place at or after its commit. So a vacant removal of such a place is an erased address too, because the store of an earlier build does not tell it from an erased put.
-    -- The receipt of an edit of a series names its position in the commit and its place, and not its series. So an erase changes no receipt, and a cursor inside the commit goes on over it.
+    -- Beside an erase means that the erase took a sample that the edit removed, or a sample of the edit's table at or after its commit. So a vacant removal in such a table is an erased address too, because the store of an earlier build does not tell it from an erased put.
+    -- An edit that an erase took the place from is told to every unrestricted reader of the table, whatever places or keys they follow. The feed of a reader of labels ends there.
+    -- The receipt of an edit of a series names its position in the commit, and neither its place nor its series. So an erase changes no receipt, and a cursor inside the commit goes on over it.
     -- Both engines give the edits of a series in the order of the submission, so the order says nothing of a series that an erase takes.
-    -- A cursor that names an edit by its series, as an earlier build wrote it, ends as an expired cursor does, because the order of the receipts of that edit can have changed.
+    -- A cursor that names an edit by its place or its series, as an earlier build wrote it, ends as an expired cursor does, because the order of the receipts of that edit can have changed.
     -- A reader who gets an erased address for a series compares his copy of the table with a read. An erased put can have replaced a sample that he was given before, and no other event says that it is gone.
     -- A follower whose cursor is at or after the first commit and before the erase, and who may hold the sample, is not left to that address: his feed ends at the mark of the erase.
     -- A sample leaves the history only when the floor passes the edit that removed it, and a cursor before that edit has expired by then.

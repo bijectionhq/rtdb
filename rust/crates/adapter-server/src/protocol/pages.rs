@@ -251,8 +251,9 @@ async fn project_change_window<A>(
             }
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
-            let whole_table = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None });
-            let (place, id) = if whole_table || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
+            // An erased edit of a series that lost its place has the empty key as well.
+            let any_place = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None } | AdapterChange::ErasedSample);
+            let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
@@ -309,9 +310,9 @@ async fn project_change_window<A>(
                 _ => None,
             };
             let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten()
-                .filter(|_| !whole_table);
-            // The erased row can lie in any place, so an interest in one place hears of it too.
-            let every = (whole_table && keyed.is_none()).then(|| read.interests.following(name, scope)).into_iter().flatten()
+                .filter(|_| !any_place);
+            // The erased row or sample can lie in any place, so an interest in one place hears of it too.
+            let every = (any_place && keyed.is_none()).then(|| read.interests.following(name, scope)).into_iter().flatten()
                 .filter_map(|id| Some((id, read.interests.get(id)?, scope)));
             let mut shared = None;
             for (interest, selection, read_as) in selected.into_iter().chain(ordinary).chain(every) {

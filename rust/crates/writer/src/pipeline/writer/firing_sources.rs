@@ -11,7 +11,8 @@
 //! then. The progress starts the next part where the last one ended, so no source is skipped or judged twice.
 //!
 //! An instant series signs no row address. The head retains its edits themselves from the raised history floor on, also
-//! after an erase blanks one, so a non-keyed reaction takes its commits from there. No keyed reaction follows a series.
+//! after an erase blanks one, so a non-keyed reaction takes its commits from there. An erased edit names its table alone, and
+//! the committed entry says whether it was of the place. No keyed reaction follows a series.
 //!
 //! A range without a source is admitted only where the signed line covers it whole. The line names every row that a write
 //! or an exact erase changed. A family erase that names no row of the place is not in it, and is the owner's own order.
@@ -129,6 +130,7 @@ impl WriterCore {
         let limit = ChangeLimits::default().event_limit();
         let mut keyed = BTreeMap::new();
         let mut prefix = Vec::new();
+        let mut unnamed = Vec::new();
         // The home's signed line does not name what another owner of a placed database committed.
         if head.meta.placed() {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
@@ -192,15 +194,25 @@ impl WriterCore {
                     // series of the place and left the edit in the head.
                     require_signed(&head.meta, WriterChangeCursor::commit(after))?;
                     let digest = keys.change_place(&table, place);
-                    let left = limit.saturating_sub(prefix.len());
+                    let left = limit.saturating_sub(prefix.len().saturating_add(unnamed.len()));
                     let series = head.meta.instant_series();
                     let commits = if series.is_instant_series_table(&table) {
                         changed_series(series, keys, &table, place, entry.interest.range, after, through, left)?
                     } else {
                         changed_commits(&receipts, &table, digest, entry.interest.range, after, through, left)?
+                            .into_iter().map(|version| (version, Names::Place)).collect()
                     };
-                    for version in commits {
-                        let transactions = self.retained_transactions(version).await?.ok_or_else(authority_unavailable)?;
+                    for (version, names) in commits {
+                        let Some(transactions) = self.retained_transactions(version).await? else {
+                            if names == Names::Place { return Err(authority_unavailable()); }
+                            // Nothing says any more whether the erased edit was of this place. It counts as an erased source
+                            // of it, so no effect rests on it and the reaction goes on with an Advance that has none.
+                            unnamed.push(GatedSource {
+                                edit, enrollment: interest.into_bytes(), firing: event.into_bytes(),
+                                cursor: WriterChangeCursor::commit(version), hash: None, evidence: SourceEvidence::Masked,
+                            });
+                            continue;
+                        };
                         for (transaction, tx) in transactions.iter().enumerate() {
                             if !matcher.decide(tx, keys)?.slots().contains_key(&address) { continue; }
                             prefix.push(Source {
@@ -218,7 +230,8 @@ impl WriterCore {
         let submit_admission = request.write_admission.as_ref().ok_or_else(unadmitted)?;
         let authority = self.options.firing_authority.clone().ok_or_else(authority_unavailable)?;
         let masks = rtdb_fold_persisted::read::masks(&head);
-        let mut sources = Vec::with_capacity(prefix.len());
+        let mut sources = unnamed;
+        sources.reserve(prefix.len());
         for source in prefix {
             let evidence = self.source_evidence(&head, &masks, &source).await?;
             sources.push(GatedSource {
@@ -357,19 +370,30 @@ fn changed_commits(
     Ok(commits)
 }
 
-/// The commits in `(after, through]` that edited a series of `place` in `range`, in order, at most `limit` of them. An erase
-/// blanks a retained edit and keeps it in its place, so it still names its commit. One that lost its series counts in every
-/// range of the place, as the erase itself does. This reads every edit that the head
-/// retains in the range, as the feed of the table does.
+/// What a retained commit still says of the place that a reaction follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Names {
+    Place,
+    /// An erase took the place from an edit of the commit, so it can be one of this place.
+    Table,
+}
+
+/// The commits in `(after, through]` that edited a series of `place` in `range`, or can have done so, in order, at most `limit`
+/// of them. An erased edit stays in its commit and names its table alone, so it counts for every place. The caller reads the
+/// committed entry of each, which is why those count against the limit too. This reads every edit that the head retains in the
+/// range, as the feed of the table does.
 fn changed_series(
     series: &InstantSeriesManifest, keys: &LineageKeys, table: &TableRef, place: &[u8], range: Option<KeyHashRange>,
     after: Version, through: Version, limit: usize,
-) -> Result<Vec<Version>> {
+) -> Result<Vec<(Version, Names)>> {
     if after >= through { return Ok(Vec::new()); }
     let names = |edit: &Edit| edit.place == place && edit.table.table_ref() == *table
-        && range.is_none_or(|range| edit.names_no_series() || range.contains(keys.row_coordinate(table, &edit.row_key())));
-    let mut commits = series.events.range((Bound::Excluded(after), Bound::Included(through)))
-        .filter(|(_, edits)| edits.iter().any(|(_, edit)| names(edit))).map(|(&version, _)| version);
+        && range.is_none_or(|range| range.contains(keys.row_coordinate(table, &edit.row_key())));
+    let erased = |edit: &Edit| edit.names_no_series() && edit.table.table_ref() == *table;
+    let mut commits = series.events.range((Bound::Excluded(after), Bound::Included(through))).filter_map(|(&version, edits)| {
+        if edits.iter().any(|(_, edit)| names(edit)) { return Some((version, Names::Place)); }
+        edits.iter().any(|(_, edit)| erased(edit)).then_some((version, Names::Table))
+    });
     let taken = commits.by_ref().take(limit).collect();
     if commits.next().is_some() { return Err(over_budget()); }
     Ok(taken)
@@ -617,7 +641,7 @@ mod tests {
         series.record_edits(Version(6), &[edit(b"p", b"b", Op::Span { from: 1, to: None })]);
         let commits = |series: &InstantSeriesManifest, range, after, through, limit| {
             changed_series(series, &keys, &table(), b"p", range, Version(after), Version(through), limit)
-                .map(|commits| commits.into_iter().map(|at| at.0).collect::<Vec<_>>())
+                .map(|commits| commits.into_iter().map(|(at, _)| at.0).collect::<Vec<_>>())
         };
         assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "exactly the limit passes");
         assert_eq!(commits(&series, None, 2, 6, 2).unwrap(), [6], "the start is excluded and the end included");
@@ -633,7 +657,10 @@ mod tests {
 
         let series = series.rewrite_excluding(&[rtdb_value::unit_digest::UnitDigest::of(b"unit")].into()).unwrap();
         assert_eq!(commits(&series, None, 0, 9, 2).unwrap(), [2, 6], "an erased sample leaves its commit named");
-        assert_eq!(commits(&series, range, 0, 9, 2).unwrap(), [2, 6], "in each range of its place");
+        assert_eq!(commits(&series, KeyHashRange::new(only_a, u64::from(only_a) + 1), 0, 9, 2).unwrap(), [2], "in each range");
+        let other = |place: &[u8]| changed_series(&series, &keys, &table(), place, None, Version(0), Version(9), 2).unwrap();
+        assert_eq!(other(b"p")[0], (Version(2), Names::Place), "its other edit still names the place");
+        assert_eq!(other(b"q"), [(Version(2), Names::Table), (Version(3), Names::Place)], "the erased edit can be of any place");
     }
 
     #[test]

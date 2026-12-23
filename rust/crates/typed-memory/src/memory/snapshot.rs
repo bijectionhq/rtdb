@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 8;
+const FORMAT: u16 = 9;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 8;
+const FULL_FORMAT: u16 = 9;
 
 struct SnapshotDigest;
 
@@ -243,12 +243,9 @@ impl MemoryDatabase {
             let entry = decode_entry_with_mode(input, at, &settled_closed, family.erase_epoch(), SnapshotMode::Full)?;
             if entry.state.time < previous_time { return Err(invalid()); }
             previous_time = entry.state.time;
-            history.insert(at, Arc::new(entry));
-        }
-        purge::forget_marked_series(&mut history);
-        for (&at, entry) in &history {
             keyed_history.record(at, &entry.feed, &row_iids);
-            member.remember(at, entry);
+            member.remember(at, &entry);
+            history.insert(at, Arc::new(entry));
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
@@ -292,12 +289,9 @@ impl MemoryDatabase {
             let entry = decode_entry(input, at, &closed, family.erase_epoch())?;
             if entry.state.time < previous_time { return Err(invalid()); }
             previous_time = entry.state.time;
-            history.insert(at, Arc::new(entry));
-        }
-        purge::forget_marked_series(&mut history);
-        for (&at, entry) in &history {
             keyed_history.record(at, &entry.feed, &row_iids);
-            member.remember(at, entry);
+            member.remember(at, &entry);
+            history.insert(at, Arc::new(entry));
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }

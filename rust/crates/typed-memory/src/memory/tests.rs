@@ -7746,7 +7746,7 @@ fn commit_embedded_repartition(
     state.time = Some(time);
     let mut effects = Effects::default();
     let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
-    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &ErasedAddresses::default()).unwrap();
+    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }
@@ -12020,14 +12020,15 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
         let Changes::Expired(ended) = follow(database, cap, b"one", &ReaderScope::Unrestricted).unwrap() else { panic!("the reader may hold the sample") };
         assert_eq!(ended.floor, Version(database.head));
         assert!(ended.floor > Version(cap));
-        assert!(matches!(follow(database, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
+        // The mark names no place, so the feed of another place of the table ends as well.
+        assert!(matches!(follow(database, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
         assert!(matches!(follow(database, database.head, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
     }
     let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &parent.export_snapshot_bytes().unwrap()).unwrap();
     assert!(matches!(follow(&reopened, cap, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
     parent.restore(cap, Timestamp(5)).unwrap();
     assert!(matches!(follow(&parent, cap, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
-    assert!(matches!(follow(&parent, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Restored { .. }));
+    assert!(matches!(follow(&parent, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
     for database in [&parent, &child] {
         assert_eq!(database.state.instant_series[&key].keys().copied().collect::<Vec<_>>(), [1]);
         assert!(database.history.values().all(|entry| entry.state.instant_series.values()
@@ -12045,6 +12046,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     let edit = |series: u8, op| Mutation::InstantSeries(Edit {
         table: table(), place: b"one".to_vec(), series_id: vec![series], key_payload: vec![series], label: vec![1], op,
     });
+    // The place is asked for by name, so an edit that lost its place is still told to its reader.
     let put = |series, unit: &[u8]| edit(series, Op::Put(Sample {
         at_micros: 10, value: vec![1], label: vec![1], units: [unit.to_vec()].into(),
         accepted_micros: None, expires_micros: None, expires_after_micros: None,
@@ -12089,7 +12091,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     apply(&mut parent, 4, vec![erase_unit(b"unit/gone")]);
     assert_eq!(receipts(&parent, start), before, "an erase moves no event");
     assert_eq!(receipts(&parent, inside), before[4..], "a cursor inside the commit goes on over the erase");
-    // The place lost a sample since, so the vacant removal is told as the erased put is.
+    // The table lost a sample since, so the vacant removal is told as the erased put is.
     assert_eq!(told(&parent, start), ([(6, true), (7, true), vacant(6)].into(), 5));
     // The fork hides the samples before it rewrites its history. Until then only the vacant series is named besides.
     assert_eq!(told(&child, born), ([vacant(6), vacant(9)].into(), 4));
@@ -12109,10 +12111,11 @@ fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
     let mut db = series_hold_database();
     let id = |name: &str| format!("series-{name}").into_bytes();
     let edit = |name: &str, op| Mutation::InstantSeries(Edit {
-        table: table(), place: b"one".to_vec(), series_id: id(name), key_payload: format!("payload-{name}").into_bytes(), label: vec![1], op,
+        table: table(), place: format!("place-{name}").into_bytes(), series_id: id(name),
+        key_payload: format!("payload-{name}").into_bytes(), label: format!("label-{name}").into_bytes(), op,
     });
     let put = |name: &str, unit: &[u8]| edit(name, Op::Put(Sample {
-        at_micros: 10, value: vec![1], label: vec![1], units: [unit.to_vec()].into(),
+        at_micros: 10, value: vec![1], label: format!("label-{name}").into_bytes(), units: [unit.to_vec()].into(),
         accepted_micros: None, expires_micros: None, expires_after_micros: None,
     }));
     apply(&mut db, 2, vec![put("removed", b"unit/gone"), put("alone", b"unit/gone"), put("kept", b"unit/stays")]);
@@ -12124,37 +12127,15 @@ fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
     let receipt = db.writer_change_cursor(cursor).unwrap();
     let unread = db.fork_snapshot();
     let holds = |db: &MemoryDatabase, name: &str| [db.export_full_snapshot_bytes(), db.export_snapshot_bytes()].into_iter()
-        .any(|bytes| { let bytes = bytes.unwrap(); [format!("series-{name}"), format!("payload-{name}")].iter()
+        .any(|bytes| { let bytes = bytes.unwrap(); ["series", "payload", "place", "label"].map(|part| format!("{part}-{name}")).iter()
             .any(|key| bytes.windows(key.len()).any(|window| window == key.as_bytes())) });
     assert!(["removed", "alone", "kept", "again"].iter().all(|name| holds(&db, name)));
 
     apply(&mut db, 4, vec![erase_unit(b"unit/gone")]);
     assert_eq!(["removed", "alone", "kept", "again"].map(|name| holds(&db, name)), [false, false, true, true]);
     assert_eq!(db.writer_change_cursor(cursor).unwrap(), receipt, "an erase keeps the receipt of the edit");
-    let reopen = |db: &MemoryDatabase| [
-        MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap(),
-        MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap(),
-    ];
-    let [restored, _] = reopen(&db);
+    let restored = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
     assert_eq!(order(&restored, removal), order(&db, removal));
-
-    // An earlier build left the series of the erased puts, and the whole key of the removal.
-    let mut earlier = db.fork_snapshot();
-    let written = Version(removal.0 - 1);
-    for at in [written, removal] {
-        let mut feed = unread.history[&at.0].feed.as_ref().clone();
-        for event in &mut feed {
-            let ChangeAction::InstantSeries(edit) = &mut event.change.action else { panic!("a series edit") };
-            if matches!(&edit.op, Op::Put(sample) if sample.units.contains(b"unit/gone".as_slice())) { edit.forget_key(); }
-        }
-        Arc::make_mut(earlier.history.get_mut(&at.0).unwrap()).feed = Arc::new(feed);
-    }
-    assert!(holds(&earlier, "removed") && holds(&earlier, "alone"));
-    let [full, _] = reopen(&earlier);
-    assert_eq!((order(&full, written), order(&full, removal)), (order(&db, written), order(&db, removal)));
-    for opened in reopen(&earlier) {
-        assert_eq!(["removed", "alone", "again"].map(|name| holds(&opened, name)), [false, false, true], "opening it takes the keys");
-    }
 
     // The cut that shows what the oldest edit removed is gone before the erase.
     let mut reclaimed = unread;

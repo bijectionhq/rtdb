@@ -711,12 +711,11 @@ fn stage_over(
     // A replacement retracts its predecessor before an exact closure can remove the replacement.
     // Family resolutions carry only digests, so a wrapping floor cannot stand in for these effects.
     let closed = crate::record_effect::closed_by(effects);
-    let mut erased_samples = BTreeSet::new();
+    let mut lost = rtdb_fold_persisted::persisted::timeseries_store::LostSamples::default();
     if !closed.is_empty() {
-        let series = folded.instant_series().close_naming(cut.basis.version(), &closed.into_iter().collect(), |label| {
-            if !erased_samples.contains(label) { erased_samples.insert(label.to_vec()); }
-        })?;
+        let (series, taken) = folded.instant_series().close_at(cut.basis.version(), &closed.into_iter().collect())?;
         folded = folded.with_instant_series(series);
+        lost = taken;
     }
     // The domains the record's tables declare as its folded head holds them, a table the record drops included.
     let structural = crate::record_effect::structural_change(metadata.defines(), effects,
@@ -729,7 +728,7 @@ fn stage_over(
     let mut sections = metadata.sections(floor, &addresses)?;
     let mut labels: Vec<_> = metadata.instant_edits().iter().map(|edit| edit.label.clone()).collect();
     let mut ended = match ended_source {
-        RecordEndedLabels::Author => erased_samples,
+        RecordEndedLabels::Author => lost.labels,
         RecordEndedLabels::Carried(labels) => labels.clone(),
     };
     if matches!(ended_source, RecordEndedLabels::Author) && super::ended_labels::ends_unknown_labels(base, metadata, effects) {
@@ -1041,7 +1040,7 @@ fn stage_over(
     }
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
-    Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections, ended_labels: ended })
+    Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries).with_erased_series(lost.places)), meta: Arc::new(meta), sections, ended_labels: ended })
 }
 
 pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {

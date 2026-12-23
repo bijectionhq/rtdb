@@ -49,7 +49,7 @@ mod block_entry;
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
 pub use catalog::{InstantSeriesCatalog, InstantSeriesRetractReceipt, InstantSeriesWriteReceipt};
-pub use sample_retention::{Displaced, DisplacedSamples};
+pub use sample_retention::{Displaced, DisplacedSamples, LostSamples};
 use block_entry::{Passed, Stated, agrees, is_sound, passed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod owed_end;
@@ -986,9 +986,10 @@ pub struct InstantSeriesManifest {
     /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
-    /// The newest erase at or above the feed floor that removed a sample of the place. No event tells of it, so the feed of
-    /// a reader who may hold the sample ends there. A reaction of the place is woken by it.
-    pub erased: BTreeMap<TableRef, BTreeMap<Vec<u8>, Version>>,
+    /// The newest erase at or above the feed floor that removed a sample of the table. No event tells of it, so the feed of
+    /// a reader who may hold the sample ends there. The mark names no place, because a place can name a person. So the feed of
+    /// another place of the table ends as well.
+    pub erased: BTreeMap<TableRef, Version>,
 }
 
 fn reduce_ops<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Reduction {
@@ -1126,7 +1127,7 @@ impl InstantSeriesManifest {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
         // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
-        if self.erased.values().flat_map(BTreeMap::values).any(|&at| at > head) {
+        if self.erased.values().any(|&at| at > head) {
             return Err(invalid("Instant series erase above the head"));
         }
         // A series can disappear entirely after erasure, leaving point edits.
@@ -1189,23 +1190,8 @@ impl InstantSeriesManifest {
             && self.erased.is_empty()
     }
 
-    /// The places of `table` that lost a sample to an erase at or above the feed floor, each with the newest such erase.
-    pub fn erased_places(&self, table: &TableRef) -> impl Iterator<Item = (&[u8], Version)> {
-        self.erased.get(table).into_iter().flatten().map(|(place, &at)| (place.as_slice(), at))
-    }
-
-    /// The places that lost a sample to the erase at `version`, while it is the newest one of its place.
-    pub fn erased_by(&self, version: Version) -> impl Iterator<Item = (&TableRef, &[u8])> {
-        self.erased.iter().flat_map(move |(table, places)| places.iter()
-            .filter(move |(_, at)| **at == version).map(move |(place, _)| (table, place.as_slice())))
-    }
-
-    fn retain_erased(&mut self, keep: impl Fn(Version) -> bool) {
-        self.erased.retain(|_, places| {
-            places.retain(|_, at| keep(*at));
-            !places.is_empty()
-        });
-    }
+    /// The newest erase at or above the feed floor that took a sample of `table`.
+    pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).copied() }
 
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
         self.registered_tables.contains_key(table)
@@ -1331,7 +1317,7 @@ impl InstantSeriesManifest {
         let mut capped = self.clone();
         capped.rewind(cut)?;
         // The child's own cursors begin with its birth, and no cut of it shows a sample erased before.
-        capped.retain_erased(|at| at <= cut);
+        capped.erased.retain(|_, at| *at <= cut);
         Ok(capped)
     }
 
@@ -1360,7 +1346,7 @@ impl InstantSeriesManifest {
         // A feed page may have stopped inside the floor commit. Its event
         // anchor still selects the rest of that commit after a restart.
         self.events.retain(|at, _| *at >= floor);
-        self.retain_erased(|at| at >= floor);
+        self.erased.retain(|_, at| *at >= floor);
         Ok(())
     }
 
@@ -1536,9 +1522,9 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
     let events = manifest.events.iter().flat_map(|(at, edits)| edits.iter().map(move |(ordinal, edit)| {
         manifest_wire::FeedEdit { version: at.0, ordinal: *ordinal, edit: Some(encode_edit(edit)) }
     })).collect();
-    let erased = manifest.erased.iter().flat_map(|(table, places)| places.iter().map(|(place, at)| manifest_wire::ErasedPlace {
-        schema: table.schema.clone(), table: table.table.clone(), place: place.clone(), erased_at: at.0,
-    })).collect();
+    let erased = manifest.erased.iter().map(|(table, at)| manifest_wire::ErasedTable {
+        schema: table.schema.clone(), table: table.table.clone(), erased_at: at.0,
+    }).collect();
     Ok(proto::InstantSeriesManifest { retained_floor: manifest.retained_floor, registered_tables, series, events, erased })
 }
 
@@ -1576,14 +1562,16 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         let at = Version(mark.erased_at);
         if mark.erased_at == 0 || mark.erased_at < msg.retained_floor
             || manifest.registered_tables.get(&table).is_none_or(|registered| *registered > at)
-            || manifest.erased.entry(table).or_default().insert(mark.place, at).is_some()
+            || manifest.erased.insert(table, at).is_some()
         {
             return Err(invalid("Invalid instant series erase mark"));
         }
     }
     let mut previous = None;
     for event in msg.events {
-        let edit = decode_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
+        let edit = read_edit(event.edit.ok_or_else(|| invalid("Missing instant series feed edit"))?)?;
+        let sound = if edit.names_no_series() { edit == Edit::erased(edit.table.clone()) } else { edit.valid() };
+        if !sound { return Err(invalid("Malformed retained series edit")); }
         let at = Version(event.version);
         let position = (at, event.ordinal);
         if event.version == 0 || event.version < msg.retained_floor || previous.is_some_and(|prior| prior >= position)
@@ -2177,8 +2165,14 @@ pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
 }
 
 pub fn decode_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
+    let edit = read_edit(wire)?;
+    if !edit.valid() { return Err(invalid("Malformed instant series operation")); }
+    Ok(edit)
+}
+
+fn read_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
     use proto::instant_series_edit::Op as Wire;
-    let edit = Edit {
+    Ok(Edit {
         table: rtdb_typed::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
         place: wire.place, series_id: wire.series_id, key_payload: wire.key_payload, label: wire.label,
         op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
@@ -2186,9 +2180,7 @@ pub fn decode_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
             Wire::PointMicros(t) => Op::Point(t),
             Wire::Span(span) => Op::Span { from: span.from_micros, to: span.to_micros },
         },
-    };
-    if !edit.valid() { return Err(invalid("Malformed instant series operation")); }
-    Ok(edit)
+    })
 }
 
 impl PersistedTimeSeriesBlock {

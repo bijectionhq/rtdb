@@ -128,6 +128,17 @@ impl DisplacedSamples<'_> {
     }
 }
 
+/// What a closure took from readers. The places go to the reactions that follow them and are not kept in the history.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LostSamples {
+    pub places: BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
+    pub labels: BTreeSet<Vec<u8>>,
+}
+
+fn address(edit: &Edit) -> InstantSeriesKey {
+    InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone())
+}
+
 impl InstantSeriesManifest {
     pub fn displaced_samples(&self) -> DisplacedSamples<'_> { DisplacedSamples { manifest: self, erased: BTreeMap::new() } }
 
@@ -211,25 +222,18 @@ impl InstantSeriesManifest {
         Ok(found)
     }
 
-    /// Apply exact marker and family closures after the transaction's series edits. Each place that loses a sample here is
+    /// Apply exact marker and family closures after the transaction's series edits. Each table that loses a sample here is
     /// marked with `version`, where the feed of a reader who may hold the sample ends. A sample that a later edit displaced
     /// counts too: a reader at the cap of a restore below that edit holds it again. So does an edit that loses its key.
-    pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<Self> {
-        self.close_naming(version, closed, |_| {})
-    }
-
-    /// The same, and `ended` takes the label of each sample that a reader loses.
-    pub fn close_naming(&self, version: Version, closed: &BTreeSet<UnitDigest>, mut ended: impl FnMut(&[u8])) -> Result<Self> {
+    pub fn close_at(&self, version: Version, closed: &BTreeSet<UnitDigest>) -> Result<(Self, LostSamples)> {
         self.require_transaction_version(version)?;
-        let mut lost = BTreeSet::new();
+        let mut lost = LostSamples::default();
         let mut next = self.excluding(closed, |key, label| {
-            lost.insert((key.table.clone(), key.place.clone()));
-            ended(label);
+            lost.places.insert((key.table.clone(), key.place.clone()));
+            if !lost.labels.contains(label) { lost.labels.insert(label.to_vec()); }
         })?;
-        for (table, place) in lost {
-            next.erased.entry(table).or_default().insert(place, version);
-        }
-        Ok(next)
+        next.erased.extend(lost.places.iter().map(|(table, _)| (table.clone(), version)));
+        Ok((next, lost))
     }
 
     /// The history without the closed samples and without a mark, for an image that no reader followed yet or that is only
@@ -242,46 +246,59 @@ impl InstantSeriesManifest {
         if closed.is_empty() { return Ok(self.clone()); }
         let is_closed = |sample: &Sample| sample.is_erased(|unit| closed.contains(unit));
         let mut gone = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
+        let mut ended = BTreeMap::<InstantSeriesKey, BTreeMap<(Version, i64), Vec<u8>>>::new();
         let mut next = self.retain_samples(|key, sample, end| {
             let erased = is_closed(sample);
             if erased {
                 if !end.is_sealed() { lost(key, &sample.label); }
                 gone.entry(key.clone()).or_default().insert(sample.at_micros);
+            } else if let SlotEnd::At(at) = end {
+                ended.entry(key.clone()).or_default().insert((at, sample.at_micros), sample.label.clone());
             }
             !erased
         })?;
-        next.forget_edits(gone, is_closed, lost);
+        next.forget_edits(gone, &ended, is_closed, lost);
         Ok(next)
     }
 
-    /// Takes the key of each erased sample out of the retained edits: of its put, and of every edit that removed it. An edit
-    /// stays in its place and names its commit. It keeps its series and its extent only where a sample that stands lies in
-    /// that extent, whose own end the edit can be. `gone` holds the erased samples of the blocks by series and instant. A
-    /// put that a later edit of its commit replaced has no slot there and is found here.
+    /// Takes each erased sample out of the retained edits: out of its put, and out of every edit that removed it. An edit keeps
+    /// its position in its commit and its table. It keeps an address only where it is the end of a sample that stands, or
+    /// removed one that its own commit had put. The place, the series, the extent and the label are then those of the samples
+    /// that stand, and the key is gone.
+    /// `gone` holds the erased samples of the blocks by series and instant, and `ended` the label of each standing one by the
+    /// commit that ended it. A put that a later edit of its commit replaced has no slot there and is found here.
     /// `lost` is told of each such edit, because the feed can no longer say it.
     fn forget_edits(
-        &mut self, mut gone: BTreeMap<InstantSeriesKey, BTreeSet<i64>>, is_closed: impl Fn(&Sample) -> bool,
+        &mut self, mut gone: BTreeMap<InstantSeriesKey, BTreeSet<i64>>,
+        ended: &BTreeMap<InstantSeriesKey, BTreeMap<(Version, i64), Vec<u8>>>, is_closed: impl Fn(&Sample) -> bool,
         mut lost: impl FnMut(&InstantSeriesKey, &[u8]),
     ) {
-        let address = |edit: &Edit| InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-        let mut standing = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
         for (_, edit) in self.events.values().flatten() {
-            let Op::Put(sample) = &edit.op else { continue };
-            let side = if is_closed(sample) { &mut gone } else { &mut standing };
-            side.entry(address(edit)).or_default().insert(sample.at_micros);
+            if let Op::Put(sample) = &edit.op && is_closed(sample) {
+                gone.entry(address(edit)).or_default().insert(sample.at_micros);
+            }
         }
         if gone.is_empty() { return; }
-        let Self { events, series, .. } = self;
-        for (_, edit) in events.values_mut().flatten() {
-            if matches!(&edit.op, Op::Put(sample) if !is_closed(sample)) { continue; }
-            let Some((first, last)) = edit.op.extent() else { continue };
-            let key = address(edit);
-            let within = |instants: &BTreeSet<i64>| instants.range(first..=last).next().is_some();
-            if !gone.get(&key).is_some_and(within) { continue; }
-            let needed = standing.get(&key).is_some_and(within)
-                || series.get(&key).is_some_and(|store| store.slots.range(first..=last).next().is_some());
-            lost(&key, &edit.label);
-            if needed { edit.forget_key(); } else { edit.forget_series(); }
+        for (&version, edits) in &mut self.events {
+            let mut put = BTreeMap::<InstantSeriesKey, BTreeMap<i64, Vec<u8>>>::new();
+            for (_, edit) in edits {
+                if let Op::Put(sample) = &edit.op && !is_closed(sample) {
+                    put.entry(address(edit)).or_default().insert(sample.at_micros, sample.label.clone());
+                    continue;
+                }
+                let Some((first, last)) = edit.op.extent() else { continue };
+                let key = address(edit);
+                if !gone.get(&key).is_some_and(|instants| instants.range(first..=last).next().is_some()) { continue; }
+                lost(&key, &edit.label);
+                let standing = ended.get(&key).into_iter()
+                    .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), label)| (*at, label))
+                    .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label)))
+                    .collect::<BTreeMap<_, _>>();
+                match (standing.first_key_value(), standing.last_key_value()) {
+                    (Some((&first, &label)), Some((&last, _))) => edit.forget_sample((first, last), label.clone()),
+                    _ => edit.forget_series(),
+                }
+            }
         }
     }
 
@@ -678,10 +695,10 @@ mod tests {
         assert_eq!(visible.range(..=2).next_back().unwrap().0, &1);
         assert_eq!(visible[&3].1.label, vec![3]);
         let reopened = InstantSeriesManifest::decode_standalone(&before.encode_standalone()?)?;
-        let replica = reopened.close_at(Version(3), &closed)?;
-        let marked = |manifest: &InstantSeriesManifest| manifest.erased_places(&key.table)
-            .map(|(place, at)| (place.to_vec(), at.0)).collect::<Vec<_>>();
-        let mark = vec![(key.place.clone(), 3)];
+        let (replica, lost) = reopened.close_at(Version(3), &closed)?;
+        assert_eq!(lost.places, [(key.table.clone(), key.place.clone())].into());
+        let marked = |manifest: &InstantSeriesManifest| manifest.erased_at(&key.table);
+        let mark = Some(Version(3));
         assert_eq!(marked(&replica), mark);
         // The put of the erased sample displaced one that stands, until an erase reaches that one too.
         let replacement = put(2, 4);
@@ -691,27 +708,25 @@ mod tests {
         assert_eq!(displaced(&replica, None)?, super::Displaced::Standing);
         assert_eq!(displaced(&replica, Some(3))?, super::Displaced::Standing, "the closed unit is of another sample");
         assert_eq!(displaced(&replica, Some(2))?, super::Displaced::Erased);
-        let both = replica.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?;
+        let (both, _) = replica.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?;
         assert_eq!(displaced(&both, None)?, super::Displaced::Nothing);
-        assert_eq!(replica.erased_by(Version(3)).collect::<Vec<_>>(), [(&key.table, key.place.as_slice())]);
-        assert_eq!(replica.erased_by(Version(2)).count(), 0, "only the erase itself reached the place");
         assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);
         assert_eq!(InstantSeriesManifest { erased: BTreeMap::new(), ..replica.clone() }, before.rewrite_excluding(&closed)?);
-        // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no place.
-        assert_eq!(replica.close_at(Version(4), &closed)?, replica);
-        assert!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[77; 8])].into())?).is_empty());
+        // A second pass over the clean image finds nothing, and a closure that reaches no sample marks no table.
+        assert_eq!(replica.close_at(Version(4), &closed)?, (replica.clone(), Default::default()));
+        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[77; 8])].into())?.0), None);
         // The restore keeps the mark above its cap, a fork below it has none, and a floor above its version ends it.
         let mut undone = replica.clone();
         undone.rewind(Version(2))?;
         assert_eq!(marked(&undone), mark);
-        assert!(marked(&replica.through(Version(2))?).is_empty());
+        assert_eq!(marked(&replica.through(Version(2))?), None);
         let mut raised = replica.clone();
         raised.compact_through(Version(3))?;
         assert_eq!(marked(&raised), mark);
         raised.compact_through(Version(4))?;
-        assert!(marked(&raised).is_empty());
+        assert_eq!(marked(&raised), None);
         // The displaced sample of instant 2 is what a reader at 1 holds, also after a restore below its displacement.
-        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?), mark);
+        assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?.0), mark);
         assert_eq!(replica.live_samples(&key, Version(1), |_| false)?[&2].1.label, vec![2]);
         let head = DbHead::genesis([1; 16]).advance(TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(3),
@@ -742,14 +757,16 @@ mod tests {
             tx(5, vec![Edit { op: Op::Point(77), key_payload: b"other".to_vec(), ..first.clone() }]),
         ])?;
         let closed = [UnitDigest::of(&[1; 8])].into();
-        let clean = manifest.close_at(Version(6), &closed)?;
+        let (clean, _) = manifest.close_at(Version(6), &closed)?;
+        assert!(clean.events.values().flatten().all(|(_, edit)| edit.names_no_series() == (*edit == Edit::erased(first.table.clone()))),
+            "an edit that lost its series keeps no place and no label");
         let left = |v: u64| clean.events[&Version(v)].iter()
             .map(|(_, edit)| (edit.names_no_series(), edit.key_payload.clone(), edit.op.extent().unwrap())).collect::<Vec<_>>();
         let blank = (true, vec![], (0, 0));
         assert_eq!(left(1), [blank.clone(), (false, b"replaced".to_vec(), (2, 2)), (false, vec![], (2, 2))]);
         assert_eq!(left(2), [(false, b"stands".to_vec(), (5, 5)), blank.clone()]);
         assert_eq!(left(3), [blank], "the edit that removed the sample carried its key too");
-        assert_eq!(left(4), [(false, vec![], (5, 5)), (false, vec![], (4, i64::MAX))], "both can end the sample that stands");
+        assert_eq!(left(4), [(false, vec![], (5, 5)), (false, vec![], (5, 5))], "both reach the sample that stands and ended with this commit");
         assert_eq!(left(5), [(false, b"other".to_vec(), (77, 77))]);
         clean.require_history(Version(6), 0, std::iter::empty())?;
         assert_eq!(InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?, clean);
@@ -758,6 +775,26 @@ mod tests {
         let clean = clean.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
         assert!(clean.events[&Version(1)].iter().all(|(_, edit)| edit.names_no_series() && edit.key_payload.is_empty()));
         clean.require_history(Version(6), 0, std::iter::empty())
+    }
+
+    /// Unrun.
+    #[test]
+    fn an_edit_keeps_only_what_the_standing_sample_that_it_ended_says() -> Result<()> {
+        let first = put(1, 1);
+        let table = first.table.table_ref();
+        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let point = Edit { op: Op::Point(5), ..first.clone() };
+        let manifest = InstantSeriesManifest::replay(&[
+            tx(1, vec![put(5, 2)]), tx(2, vec![put(5, 1)]), tx(3, vec![point.clone()]), tx(4, vec![put(5, 1)]), tx(5, vec![point]),
+        ])?;
+        let (clean, _) = manifest.close_at(Version(6), &[UnitDigest::of(&[1; 8])].into())?;
+        let kept = clean.events.iter().filter(|(_, edits)| !edits[0].1.names_no_series())
+            .map(|(at, edits)| (at.0, edits[0].1.label.clone())).collect::<Vec<_>>();
+        assert_eq!(kept, [(1, vec![2]), (2, vec![2])], "the replacement has the label of the sample that it ended");
+        assert!(clean.events[&Version(2)][0].1.key_payload.is_empty());
+        clean.require_history(Version(6), 0, std::iter::empty())?;
+        assert_eq!(InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?, clean);
+        Ok(())
     }
 
     #[test]

@@ -74,7 +74,7 @@ impl Op {
     }
 }
 
-/// The series of an edit that an erase left without one. No submission names it.
+/// The series of an edit that an erase left without one, in the empty place. No submission names it.
 const ERASED_SERIES: &[u8] = b"\0rtdb/erased-series";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -101,11 +101,18 @@ impl Edit {
     /// The address that the change feed names the edited series by, in the form of a row key.
     pub fn row_key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.series_id) }
 
-    /// Whether an erase took the series of this edit, which then names its commit and its place alone.
+    /// What an erase leaves of an edit of `table` that no sample needs: it says that its commit edited a series of the table.
+    pub fn erased(table: TableName) -> Self {
+        Self {
+            table, place: Vec::new(), series_id: ERASED_SERIES.to_vec(), op: Op::Point(0), key_payload: Vec::new(), label: Vec::new(),
+        }
+    }
+
+    /// Whether an erase took the place and the series of this edit ([`Self::erased`]).
     pub fn names_no_series(&self) -> bool { self.series_id == ERASED_SERIES }
 
     /// Whether an erase took the key of this edit. A client may give an empty key, so one alone says it only where an erase
-    /// `reached` the place at or after the commit of the edit.
+    /// `reached` the table at or after the commit of the edit.
     pub fn lost_key(&self, reached: bool) -> bool { self.names_no_series() || reached && self.key_payload.is_empty() }
 
     /// Takes the key from an edit whose sample an erase removed. A put becomes the removal that it began with. The series and
@@ -115,12 +122,16 @@ impl Edit {
         self.key_payload.clear();
     }
 
-    /// Takes everything that says which sample the edit was about. The id of a series can spell out its key.
-    pub fn forget_series(&mut self) {
-        self.series_id = ERASED_SERIES.to_vec();
-        self.op = Op::Point(0);
+    /// Takes an erased sample from an edit that still ends samples of its series, which stand from `first` to `last`. The edit
+    /// keeps the extent and the `label` of those, because its own can be those of the erased one.
+    pub fn forget_sample(&mut self, (first, last): (i64, i64), label: Vec<u8>) {
+        self.op = if first == last { Op::Point(first) } else { Op::Span { from: first, to: last.checked_add(1) } };
+        self.label = label;
         self.key_payload.clear();
     }
+
+    /// Takes everything that says which sample the edit was about. The place, the id and the label can each name a person.
+    pub fn forget_series(&mut self) { *self = Self::erased(self.table.clone()); }
 
     pub fn valid(&self) -> bool {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;

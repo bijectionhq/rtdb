@@ -1154,21 +1154,24 @@ Retrying a retained preparation consults its original witness revision, and reco
 The transaction fold applies closure to inline blocks and their retained changes before the head becomes publishable.
 The closure comes from the ordered record so replicas rebuild identical slot positions.
 A read additionally applies the current family ledger, including closures newer than its selected cut.
-The retained edits lose the key of an erased sample in the same rewrite: its put, and each edit that removed it (`InstantSeriesManifest::forget_edits`).
-Such an edit stays in its place, so its commit is still named.
-It keeps its series and its extent only where a sample that stands lies in that extent, because the history check holds the end of that sample against the edit.
-Otherwise it names its place alone, under a reserved series id, since the id that a client gives a series can spell out the key.
+The retained edits lose an erased sample in the same rewrite: its put, and each edit that removed it (`InstantSeriesManifest::forget_edits`).
+The place, the series id, the key and the label can each name a person, so none of them stays.
+Such an edit keeps its position in its commit and its table (`Edit::erased`), so the commit is still named.
+It keeps an address only where it ended a sample that stands, or one that its own commit had put before it, because the history check holds the end of that sample against the edit.
+Its extent and its label are then those of the samples that stand.
 The units of a removal need no field of their own: a block keeps a removed sample with its units until an erase takes it, so the erase finds the removal through the sample.
 An image is clean only when this rewrite changes nothing in it (`images::resolved`), so no receipt settles over a retained key that an erased sample still leads to.
 The embedded store does the same to its retained cuts (`SeriesInstants::forget`), because a snapshot stores their changes.
-Its feed orders the edits of a series by the submission, not by the series, so no ordinal moves when an edit loses its series.
+Its feed orders the edits of a series by the submission, not by the series, so no ordinal moves when an edit loses its address.
 The feed has no key to tell such a change with, and no event stands at the version of the erase.
-`InstantSeriesManifest::erased` marks each place that lost a sample with the version of the newest erase instead.
-A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
+`InstantSeriesManifest::erased` marks each table that lost a sample with the version of the newest erase instead, and names no place.
+A feed whose page reaches the mark ends as an expired cursor does, in whatever place it reads, and the reader takes a new read.
+A read taken at the newest erase or after it goes on from there. If erases of the table follow each other faster than a reader reads the table and its first page, its feed ends again each time.
 A page that reads such an edit gives an `erased_address` in its place, which has the table and the receipt and no key (`names_series`).
+An edit without a place can be of any place. So each unrestricted reader of the table is told of it, whatever part they follow, and the feed of a reader of labels ends there.
 A removal with its key names its series beside an erase only while the history holds a sample that it removed.
-The marks name places in the clear, as the retained series edits do.
-Only an ordered `RaiseFloor` past a mark removes it, or the end of its table. The automatic floor never does, so without a raise the marks stay for as long as the database lives, suspended or not. No deadline covers them.
+Only an ordered `RaiseFloor` past a mark removes it, or the end of its table. The automatic floor never does. The mark holds a table and a version, so nothing in it waits for a deadline.
+The places that lost a sample go to the reactions in the fold of the erase itself (`LostSamples`) and are not stored.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.

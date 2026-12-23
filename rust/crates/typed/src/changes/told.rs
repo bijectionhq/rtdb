@@ -35,7 +35,7 @@ pub enum PutTold {
 pub struct RemovalSeen {
     /// An erase took the key of the edit, or takes the sample that it put.
     pub altered: bool,
-    /// An erase took a sample that the edit removed, or a sample of the place since the edit.
+    /// An erase took a sample that the edit removed, or a sample of the table since the edit.
     pub erased: bool,
     /// A sample that the edit removed is in the history, and no erase reached it.
     pub stands: bool,

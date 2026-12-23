@@ -828,7 +828,7 @@ class ReadShellTests(ShellCase):
     def test_a_series_feed_does_not_pass_an_erased_sample(self):
         self.check_rejected_replacements(
             "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
-            "includes(at.0) && reaches_place(ranges, place)", ("false",),
+            "mark.filter(|at| includes(at.0))", ("mark.filter(|_| false)",),
         )
 
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):

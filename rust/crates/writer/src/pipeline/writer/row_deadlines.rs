@@ -515,7 +515,7 @@ impl OwnerReactions {
     }
 
     fn decide(
-        &self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool, erased_series: &[(TableRef, Vec<u8>)],
+        &self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool, erased_series: &BTreeSet<(TableRef, Vec<u8>)>,
     ) -> Result<ReactionDecision> {
         let frame = if edits { tx.adapter_frame().map(SubmitFrame::decode).transpose()? } else { None };
         let request;

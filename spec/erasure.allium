@@ -2046,14 +2046,14 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A block summary cannot establish which individual samples survive.
 -- A physical rewrite keeps the original creation version and projects the compacted base and every later retraction through the same surviving slot order.
 -- The same closure removes payloads from retained change delivery and from every embedded snapshot.
--- An embedded purge takes the key from each retained edit of an instant series that put or removed an erased sample, as the persisted rewrite does.
--- Such an edit keeps its series only where a sample that stands lies in its extent, and otherwise it names its place alone.
--- A removal in the oldest retained cut can have removed an erased sample that no cut shows, so there too it keeps its series only for a sample that stands.
--- Opening a snapshot applies the same rule to each removal of a place that a later erase marked, because an earlier build kept its key.
+-- An embedded purge takes the address from each retained edit of an instant series that put or removed an erased sample, as the persisted rewrite does.
+-- Such an edit keeps an address only where it ended a sample that stands, and otherwise it names its table alone.
+-- A removal in the oldest retained cut can have removed an erased sample that no cut shows, so there too it keeps its address only for a sample that stands.
 -- No change tells of a sample that a closure removed.
--- The same rewrite takes the key payload from the retained edit that put the sample and from each one that removed it. The edit keeps its commit and place. It keeps its series and extent only where a sample that stands lies in the extent.
--- A series id can spell out the key, so an edit that no standing sample needs names a reserved id instead, which no submission may use.
--- The closure marks each place that lost a sample with its version, and there the feed of a reader who may hold the sample ends with a rebuild.
+-- The same rewrite takes the key payload, the place, the series id, the instant and the label of the sample from the retained edit that put it and from each one that removed it. The edit keeps its commit, its position there and its table.
+-- It keeps an address only where it ended a sample that stands, or one that its own commit had put before it. The extent and the label are then those of the samples that stand.
+-- An edit that no standing sample needs names a reserved series in the empty place instead, which no submission may use.
+-- The closure marks each table that lost a sample with its version, and names no place. There the feed of a reader who may hold the sample ends with a rebuild, whatever part of the table they follow.
 -- A restore keeps the marks above its cap, and a raise of the history floor drops those below it.
 -- A failed rewrite publishes no partially rewritten head.
 -- A live member cannot retire its images while any retained head still carries a reached sample or change payload.

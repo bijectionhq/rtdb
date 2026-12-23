@@ -5156,8 +5156,9 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     assert!(markers[0] == markers[1] && markers[1] < markers[2], "the newest restore is the one named: {markers:?}");
 }
 
-/// No event of an instant series tells of an erased sample. The feed of its place ends at the erase, also over a restore
-/// that undid the batch of the erase, and another place goes on.
+/// No event of an instant series tells of an erased sample. The feed of its table ends at the erase, also over a restore that
+/// undid the batch of the erase. The mark names no place, so the feed of another place ends as well. A read taken at the erase
+/// goes on.
 #[tokio::test]
 async fn a_series_feed_ends_at_an_erased_sample() {
     use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
@@ -5197,12 +5198,12 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
-    for ranges in [Vec::new(), place(b"public")] {
+    for ranges in [Vec::new(), place(b"public"), place(b"other")] {
         let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
         assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
     }
-    for (after, ranges) in [(cap, place(b"other")), (erased.basis.position(), Vec::new())] {
-        let answer = driver.adapter_changes(request(after, ranges), &cancel).await.unwrap();
+    for ranges in [Vec::new(), place(b"public"), place(b"other")] {
+        let answer = driver.adapter_changes(request(erased.basis.position(), ranges), &cancel).await.unwrap();
         assert!(matches!(answer, AdapterChanges::Touches { .. }), "{answer:?}");
     }
     clock.advance_by(10);
@@ -5210,7 +5211,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let answer = driver.adapter_changes(request(cap, Vec::new()), &cancel).await.unwrap();
     assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
     let answer = driver.adapter_changes(request(cap, place(b"other")), &cancel).await.unwrap();
-    assert!(matches!(answer, AdapterChanges::Restored { .. }), "{answer:?}");
+    assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
 }
 
 /// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
@@ -5268,11 +5269,20 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     let (_, inside) = before[3];
     clock.advance_by(10);
     submit_typed!(writer, epoch, 3, vec![erase(b"unit/gone")]);
-    // The place lost a sample since, so the vacant removal is told as the erased put is.
+    // The table lost a sample since, so the vacant removal is told as the erased put is.
     let (named, erased, after) = told(defined, None).await;
     assert_eq!(after, before, "an erase moves no event, and each keeps its receipt");
     assert_eq!((named, erased), ([(b"both".to_vec(), true), (b"removed".to_vec(), true), (b"removed".to_vec(), false)].into(), 3));
     assert_eq!(told(written, Some(inside)).await.2, before[3..], "a cursor inside the commit goes on over the erase");
+    // An erased edit names no place, so a reader of one place is told of it too, and a reader of labels ends.
+    let part = async |scope, ranges| driver.adapter_changes(AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges, after: defined, through: Some(written), after_event: None,
+        pinned_rows: Default::default(), scan_events: None, scope,
+    }, &cancel).await.unwrap();
+    let other = vec![rtdb_value::place::place_key_range(b"other").unwrap()];
+    let AdapterChanges::Touches { touches, .. } = part(rtdb_value::labels::ReaderScope::Unrestricted, other).await
+        else { panic!("the page ends before the erase") };
+    assert!(!touches.is_empty() && touches.iter().all(|touch| touch.key.is_empty() && touch.change == AdapterChange::ErasedSample));
 
     clock.advance_by(10);
     submit_typed!(writer, epoch, 4, vec![erase(b"unit/first")]);

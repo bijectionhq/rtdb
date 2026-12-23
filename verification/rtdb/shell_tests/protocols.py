@@ -1401,7 +1401,7 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
             "change-feed", "embedded purge masks each event slot in place",
-            "feed.purge(units, &series, oldest == Some(position));", ("entry.feed.clear();",),
+            "feed.purge(units, &series, &cut);", ("entry.feed.clear();",),
         )
 
     def test_covered_cursor_progress_needs_no_control_cut(self):

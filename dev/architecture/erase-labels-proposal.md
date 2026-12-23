@@ -85,13 +85,13 @@ The gain is a restart that some readers of a fork do not need, and the price is 
 **Today.** The batch of the erasing commit names the labels of the samples since `edeeae8418`.
 So the projected position of a reader moves when its samples go.
 The notice of the erase does not use that yet: an older build wrote batches that do not name them, and nothing in the batch says which build wrote it.
-The manifest of the series keeps a mark per place, `ErasedPlace`, with the newest version at which that place lost a sample.
+The manifest of the series keeps a mark per table, `ErasedTable`, with the newest version at which the table lost a sample. It names neither the place nor a label, because each can name a person.
 
 **What a reader learns.** Every reader of labels that follows the place is told of the erase, also when all samples that went had labels that it does not read.
 
-**Additive form.** `ErasedPlace` gets `repeated bytes labels` in strict order and `bool labels_stated`.
-The author and each replay compute them from the samples that they remove (`InstantSeriesManifest::close_naming`), so nothing more has to be in the log.
-A second erase of the same place joins its labels to the held ones, because a feed may stand below both.
+**Additive form.** `ErasedTable` gets `repeated bytes labels` in strict order and `bool labels_stated`.
+The author and each replay compute them from the samples that they remove (`InstantSeriesManifest::close_at`), so nothing more has to be in the log.
+A second erase in the same table joins its labels to the held ones, because a feed may stand below both.
 The join of a stated and an unstated mark is unstated.
 The closing of an inherited erase goes through the same function, so a fork gets the labels of its inherited samples with no label in any ledger.
 

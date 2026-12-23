@@ -735,9 +735,8 @@ impl Nomination {
     ) -> Result<Self> {
         if let Some(signed) = Self::signed(head, order, request, through, budget)? { return Ok(signed); }
         let index = order.fold().meta.index().as_ref();
-        let iids = head.fold().snapshot().iids(&request.table);
         Ok(Self {
-            frontier: request.scan_events.and_then(|limit| local_slot_frontier(index, &iids, request, through, limit)),
+            frontier: request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit)),
             ..Self::default()
         })
     }
@@ -809,29 +808,29 @@ impl Nomination {
     }
 }
 
-/// The receipt of a series edit: its position in the commit, and its place by the keyed IID, so a reader who keeps the receipt
-/// cannot check a guess of the place. It does not name the series, because an erase can take that from the stored edit and a
-/// cursor on the edit has to stay valid.
-fn series_change_key(iids: &TableIids, ordinal: u64, edit: &rtdb_typed::instant::Edit) -> [u8; 32] {
-    let iid = iids.of(&EntityId::Binary(edit.place.clone()));
-    change_event_key(iids.table(), ChangeEventOrder::Writer(ordinal), &[b"instant", &iid.0])
+/// The receipt of a series edit: its table and its position in the commit. It names neither the place nor the series, because an
+/// erase can take both from the stored edit and a cursor on the edit has to stay valid.
+fn series_change_key(table: &TableRef, ordinal: u64) -> [u8; 32] {
+    change_event_key(table, ChangeEventOrder::Writer(ordinal), &[b"instant"])
 }
 
-/// Whether `receipt` names one of `edits` by its series, as the receipts of an earlier build did. Such a receipt can sort after
-/// the one that the edit has now, and an interest that is still owed the edit would not hear of it.
-fn names_edit_by_series(
+/// Whether `receipt` names one of `edits` by its place or its series, as the receipts of earlier builds did. Such a receipt can
+/// sort after the one that the edit has now, and an interest that is still owed the edit would not hear of it.
+fn names_edit_by_address(
     edits: &[(u64, rtdb_typed::instant::Edit)], iids: &TableIids, table: &TableRef, receipt: &[u8; 32],
 ) -> bool {
     edits.iter().filter(|(ordinal, edit)| receipt[1..9] == ordinal.to_be_bytes() && edit.table.table_ref() == *table)
         .any(|(ordinal, edit)| {
-            let iid = iids.of(&EntityId::Binary(edit.row_key()));
-            change_event_key(iids.table(), ChangeEventOrder::Writer(*ordinal), &[b"instant", &iid.0]) == *receipt
+            [edit.place.clone(), edit.row_key()].into_iter().any(|address| {
+                let iid = iids.of(&EntityId::Binary(address));
+                change_event_key(table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &iid.0]) == *receipt
+            })
         })
 }
 
 /// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
-    index: &IndexHead, iids: &TableIids, request: &AdapterChangesRequest, through: u64, requested: usize,
+    index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
 ) -> Option<EventPosition> {
     let first = request.start().first();
     if first > through { return None; }
@@ -840,7 +839,7 @@ fn local_slot_frontier(
         let mut positions = manifest.events.range(Version(first)..=Version(through))
             .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
                 if edit.table.table_ref() != request.table { return None; }
-                let key = series_change_key(iids, *ordinal, edit);
+                let key = series_change_key(&request.table, *ordinal);
                 request.retains_event(at.0, key).then_some(EventPosition { at, key })
             }));
         let last = positions.nth(requested.max(1))?;
@@ -986,25 +985,26 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
         // No event tells of an erased sample, so the feed of a reader who may hold it ends as an expired one does.
-        for (place, at) in manifest.erased_places(table).filter(|(place, at)| includes(at.0) && reaches_place(ranges, place)) {
+        // The mark names the table alone, so every reader of a part of the table may hold the sample.
+        let starts_empty = request.start().is_empty();
+        let mark = manifest.erased_at(table);
+        if let Some(at) = mark.filter(|at| includes(at.0)) {
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), at.0));
-            let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
-            let starts_empty = request.start().is_empty();
+            let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 return Err(cursor_expired());
             }
         }
         let iids = head.fold().snapshot().iids(table);
-        // An edit that lost its series since cannot be compared, but the mark of its erase ends the feed.
+        // An edit that lost its address since cannot be compared, but the mark of its erase ends the feed.
         if let Some((receipt, edits)) = request.after_event.zip(manifest.events.get(&Version(after)))
-            && names_edit_by_series(edits, &iids, table, &receipt)
+            && names_edit_by_address(edits, &iids, table, &receipt)
         {
             return Err(cursor_expired());
         }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
         let closed = |unit: &rtdb_value::unit_digest::UnitDigest| masks.closes(&unit.0);
-        let marks: BTreeMap<_, _> = manifest.erased_places(table).collect();
         let mut displaced = manifest.displaced_samples();
         for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
             if !includes(version.0) { continue; }
@@ -1018,16 +1018,23 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 }
             }
             for (ordinal, edit) in edits {
-                if edit.table.table_ref() != *table
-                    || !rtdb_typed::changes::admits_series_event(edit, scope, visibility)
+                if edit.table.table_ref() != *table { continue; }
+                let event_key = series_change_key(table, *ordinal);
+                let key = if edit.names_no_series() { Vec::new() } else { edit.row_key() };
+                if !edit.names_no_series() && !(rtdb_typed::changes::admits_series_event(edit, scope, visibility)
+                    && ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)))
                 { continue; }
-                let key = edit.row_key();
-                let selected = if edit.names_no_series() { reaches_place(ranges, &edit.place) } else {
-                    ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end))
-                };
-                if !selected { continue; }
-                let event_key = series_change_key(&iids, *ordinal, edit);
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
+                // An edit that lost its place can be of any place and under any label. A reader of the table is told of it,
+                // whatever part he asked for, and a reader of labels ends.
+                if edit.names_no_series() {
+                    let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
+                    match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
+                        EraseNotice::Show => {}
+                        EraseNotice::Pass => continue,
+                        EraseNotice::End => return Err(cursor_expired()),
+                    }
+                }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
                 let change = match &edit.op {
                     Op::Put(sample) if !sample.is_erased(closed) => AdapterChange::InstantSeries(edit.clone()),
@@ -1035,7 +1042,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                         let before = displaced.of(version, edit, masks.has_closed_units().then_some(closed), budget)?;
                         let staged = |erased| puts.get(&(&edit.place, &edit.series_id)).into_iter().flatten()
                             .any(|(at, sample)| at < ordinal && edit.op.covers(sample.at_micros) && sample.is_erased(closed) == erased);
-                        let marked = marks.get(edit.place.as_slice()).is_some_and(|mark| *mark >= version);
+                        let marked = mark.is_some_and(|mark| mark >= version);
                         let seen = RemovalSeen {
                             altered: matches!(edit.op, Op::Put(_)) || edit.lost_key(marked),
                             erased: marked || before == Displaced::Erased || staged(true),
@@ -1461,14 +1468,6 @@ async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtd
     })
 }
 
-/// Whether a row of `place` can lie in one of the storage-key `ranges`, where none stands for the whole table.
-fn reaches_place(ranges: &[(Vec<u8>, Option<Vec<u8>>)], place: &[u8]) -> bool {
-    let Some((lo, hi)) = place_key_range(place) else { return true };
-    ranges.is_empty() || ranges.iter().any(|(from, to)| {
-        to.as_ref().is_none_or(|to| to.is_empty() || lo < *to) && hi.as_ref().is_none_or(|hi| from < hi)
-    })
-}
-
 /// The rows whose erase a feed's reader must hear of.
 #[derive(Clone, Copy)]
 enum Follows<'a> {
@@ -1520,10 +1519,10 @@ async fn interval_erases(
     for (table, ranges, scope) in requests {
         head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
         if order.meta.instant_series().is_instant_series_table(table) {
-            // The masks name no sample. The series mark each place that lost one, with its newest erase.
+            // The masks name no sample. The series mark each table that lost one, with its newest erase.
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
-            for (place, at) in order.meta.instant_series().erased_places(table).filter(|(place, _)| reaches_place(ranges, place)) {
-                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
+            if let Some(at) = order.meta.instant_series().erased_at(table) {
+                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
                 // An erase above the marker replaced the mark of any earlier one, and either ends the feed.
                 if at.0 > cap { erases.push(IntervalErase { at: at.0.min(mark.at), reads, may_read }); }
             }
@@ -3157,7 +3156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_series_receipt_names_its_place_by_the_lineage_key_and_outlives_the_series() {
+    fn a_series_receipt_names_a_position_and_outlives_the_edit() {
         use rtdb_typed::instant::{Edit, Op};
 
         let edit = |place: &[u8]| Edit {
@@ -3166,19 +3165,16 @@ mod tests {
         };
         let table = TableRef::new("app", "rows");
         let iids = |secret| LineageKeys::derive(&[secret; 32]).unwrap().table(&table);
-        let receipt = series_change_key(&iids(1), 7, &edit(b"ada"));
-        assert_eq!(receipt, series_change_key(&iids(1), 7, &edit(b"ada")), "a reopened database and a fork give the same receipt");
-        assert_ne!(receipt, series_change_key(&iids(1), 7, &edit(b"adb")));
-        assert_ne!(receipt, series_change_key(&iids(2), 7, &edit(b"ada")), "another lineage gives another receipt");
-        assert_ne!(receipt, change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", b"ada"]));
-        let mut erased = edit(b"ada");
-        erased.forget_series();
-        assert_eq!(receipt, series_change_key(&iids(1), 7, &erased), "a cursor on the edit stays valid over its erase");
-        let earlier = change_event_key(&table, ChangeEventOrder::Writer(7),
-            &[b"instant", &iids(1).of(&EntityId::Binary(edit(b"ada").row_key())).0]);
-        let names = |receipt, ordinal| names_edit_by_series(&[(ordinal, edit(b"ada"))], &iids(1), &table, receipt);
-        assert!(names(&earlier, 7), "the receipt of an earlier build ends the feed");
-        assert!(!names(&earlier, 8) && !names(&receipt, 7));
+        let receipt = series_change_key(&table, 7);
+        assert_ne!(receipt, series_change_key(&table, 8));
+        assert_ne!(receipt, series_change_key(&TableRef::new("app", "others"), 7));
+        let names = |receipt, ordinal| names_edit_by_address(&[(ordinal, edit(b"ada"))], &iids(1), &table, receipt);
+        for address in [edit(b"ada").row_key(), b"ada".to_vec()] {
+            let earlier = change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", &iids(1).of(&EntityId::Binary(address)).0]);
+            assert!(names(&earlier, 7), "the receipt of an earlier build ends the feed");
+            assert!(!names(&earlier, 8));
+        }
+        assert!(!names(&receipt, 7));
         assert!(is_writer_change_key(&receipt));
         assert_eq!(receipt[1..9], 7u64.to_be_bytes());
     }

@@ -202,8 +202,8 @@ impl WriterCore {
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
         let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
-        let series = head.meta.instant_series().close_at(version, &closed)?.erased_by(version)
-            .filter(|(table, _)| followed.contains(*table)).map(|(table, place)| (table.clone(), place.to_vec())).collect();
+        let (_, lost) = head.meta.instant_series().close_at(version, &closed)?;
+        let series = lost.places.into_iter().filter(|(table, _)| followed.contains(table)).collect();
         Ok(MaskedPlaces { rows, series })
     }
 

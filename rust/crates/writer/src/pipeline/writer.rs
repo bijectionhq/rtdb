@@ -92,7 +92,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, HeldCopies, HeldCopiesWork, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
-use crate::speculation::{DecisionSnapshot, HeadDecision, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
+use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
@@ -4157,7 +4157,7 @@ impl Append {
             automatic_expiries: BTreeMap::new(),
             reaction_edits: false,
             reaction_receipts: None,
-            erased_series: Vec::new(),
+            erased_series: Default::default(),
             masked: Default::default(),
             armed_expiry_micros: None,
             entry: Entry {
@@ -4170,15 +4170,6 @@ impl Append {
             },
         }
     }
-}
-
-/// The places of instant series that the erase of `decision` took a sample from. `staged` is the head folded over it, which
-/// marks them at its `version`.
-fn erased_series(
-    staged: &SpeculativeHead, decision: &HeadDecision, version: Version,
-) -> Vec<(rtdb_value::id::TableRef, Vec<u8>)> {
-    if rtdb_tx::record_effect::closed_by(decision.transaction().effects()).is_empty() { return Vec::new(); }
-    staged.meta().instant_series().erased_by(version).map(|(table, place)| (table.clone(), place.to_vec())).collect()
 }
 
 /// Installs an admitted transaction candidate and takes its grant in the same writer turn.
@@ -4198,11 +4189,12 @@ fn stage_ordered(
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
     let automatic_expiries = candidate.write().automatic_expiries().clone();
+    let erased_series = candidate.write().erased_series().clone();
     let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         family_mask_read,
-        erased_series: erased_series(&writer.pipeline, &decision, version),
+        erased_series,
         decision: Some(decision),
         automatic_expiries,
         ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)

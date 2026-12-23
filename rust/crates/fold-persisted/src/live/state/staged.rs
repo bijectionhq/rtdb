@@ -61,6 +61,9 @@ pub struct StagedWrite {
     pub(super) index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
     pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
+    /// The places of instant series that lost a sample to this write's erase, for the reactions that follow them. The head
+    /// marks the table alone.
+    pub(super) erased_series: std::collections::BTreeSet<(TableRef, Vec<u8>)>,
     pub(super) segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -85,6 +88,7 @@ impl StagedWrite {
             index_changes: BTreeMap::new(),
             index: BTreeMap::new(),
             automatic_expiries: BTreeMap::new(),
+            erased_series: Default::default(),
             segments: OnceLock::new(),
         })
     }
@@ -509,6 +513,13 @@ impl StagedWrite {
     pub fn automatic_expiries(&self) -> &BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool> {
         &self.automatic_expiries
     }
+
+    pub fn with_erased_series(mut self, places: std::collections::BTreeSet<(TableRef, Vec<u8>)>) -> Self {
+        self.erased_series = places;
+        self
+    }
+
+    pub fn erased_series(&self) -> &std::collections::BTreeSet<(TableRef, Vec<u8>)> { &self.erased_series }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &rtdb_catalog::TableCatalog) -> Result<rtdb_catalog::TableCatalog> {

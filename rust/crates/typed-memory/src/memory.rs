@@ -725,6 +725,20 @@ impl Entry {
         };
         !(index > 0 && same(&self.feed[index - 1]) || self.feed.get(index + 1).is_some_and(same))
     }
+
+    /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
+    /// commit can have replaced it, and then no state holds it.
+    fn erased_series(&self, units: &BTreeSet<UnitDigest>) -> BTreeSet<(TableName, Vec<u8>)> {
+        let closed = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
+        let held = self.state.instant_series.iter().filter(|(_, samples)| samples.values().any(|(_, sample)| closed(sample)))
+            .map(|((table, place, _), _)| (table.clone(), place.clone()));
+        let put = self.feed.iter().filter_map(|event| match &event.change.action {
+            ChangeAction::InstantSeries(edit) if matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if closed(sample)) =>
+                Some((edit.table.clone(), edit.place.clone())),
+            _ => None,
+        });
+        held.chain(put).collect()
+    }
 }
 
 /// The addresses whose versions an erase removed at one entry: each version's storage key and valid slice, by table.
@@ -739,37 +753,25 @@ struct ErasedAddresses {
     /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
     /// guard whose places they touch has no evidence of when, as `inherited_erase_since` in the persisted host.
     inherited: bool,
-    /// The places of the instant series that lost a sample. No event tells of it, so the feed of a reader who may hold the
-    /// sample ends.
-    series: BTreeSet<(TableName, Vec<u8>)>,
+    /// The tables of instant series that lost a sample. No event tells of it, so the feed of a reader who may hold the sample
+    /// ends. The place can name a person and is not kept.
+    series: BTreeSet<TableName>,
 }
 
 impl ErasedAddresses {
-    /// Records the place of each series of `entry` that holds a sample under `units`, or an edit that put one. A later edit of
-    /// the same commit can have replaced it, and then no state holds it.
     fn record_series(&mut self, entry: &Entry, units: &BTreeSet<UnitDigest>) {
-        let closed = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
-        for ((table, place, _), samples) in &entry.state.instant_series {
-            if samples.values().any(|(_, sample)| closed(sample)) { self.series.insert((table.clone(), place.clone())); }
-        }
-        for event in entry.feed.iter() {
-            if let ChangeAction::InstantSeries(edit) = &event.change.action
-                && matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if closed(sample))
-            {
-                self.series.insert((edit.table.clone(), edit.place.clone()));
-            }
-        }
+        self.series.extend(entry.erased_series(units).into_iter().map(|(table, _)| table));
     }
 
-    /// What the erased samples say of a reader of `rows`, one entry for each place that it follows.
+    /// What the erased samples say of a reader of `rows`, one entry for each table that it follows.
     fn series_erases(
         &self, at: u64, state: &State, rows: Option<&Selection>, scope: &ReaderScope,
     ) -> impl Iterator<Item = IntervalErase> {
         self.series.iter()
-            .filter(move |(table, place)| rows.is_none_or(|rows| rows.table == *table && rows.admits_place(place)))
-            .map(move |(table, place)| {
+            .filter(move |table| rows.is_none_or(|rows| rows.table == **table))
+            .map(move |table| {
                 let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
-                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
+                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
                 IntervalErase { at, reads, may_read }
             })
     }
@@ -1494,8 +1496,7 @@ impl MemoryDatabase {
                 if sample.is_erased(closed) { reached = true; } else { stands = true; }
             }
         }
-        let place = (edit.table.clone(), edit.place.clone());
-        let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&place));
+        let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&edit.table));
         reached |= marked;
         if !stands && !erased.is_empty() {
             if puts.at != at { *puts = CommitPuts::of(at, &self.history[&at].feed, &edit.table); }
@@ -1663,6 +1664,15 @@ impl MemoryDatabase {
             if stored.change.table != rows.table { continue; }
             if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
                 return ended();
+            }
+            // An edit that lost its place can be of any place, so a reader of the table is told of it or ends.
+            if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
+                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, stored.visibility.as_ref());
+                match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
+                    EraseNotice::Show => {}
+                    EraseNotice::Pass => continue,
+                    EraseNotice::End => return ended(),
+                }
             }
             let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased, &mut puts))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
@@ -2283,9 +2293,10 @@ impl StoredChange {
     }
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown.
-    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, unseen: bool) {
+    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, cut: &purge::EndedHere<'_>) {
         if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
-            series.forget(edit, unseen);
+            series.forget(edit, self.series_ordinal, cut);
+            self.change.place.clone_from(&edit.place);
             self.change.id.clone_from(&edit.series_id);
             return;
         }

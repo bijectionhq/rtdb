@@ -1887,7 +1887,7 @@ impl Committed {
                 let masks = head.open_lineage_masks(&self.erase_reader, &erases).await?;
                 let census = head.load_lineage_mask_census(snapshot, &masks).await?;
                 let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
-                let series = head.meta.instant_series().close_at(version, &closed)?;
+                let (series, _) = head.meta.instant_series().close_at(version, &closed)?;
                 let evidence = sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
                 let text = self.transactions.text_index_names(&self.buffers, evidence.as_ref()).await?;
                 CensusTransition::Lineage { census, series, text }

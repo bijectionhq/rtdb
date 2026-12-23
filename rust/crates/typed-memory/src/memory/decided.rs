@@ -318,11 +318,10 @@ impl MemoryDatabase {
             let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
             // The samples that this submit's erase takes, which no write of it names.
             let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
-            let mut lost = ErasedAddresses::default();
-            if !closed.is_empty() {
-                for entry in self.history.values() { lost.record_series(entry, &closed); }
-            }
-            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost)
+            let lost = if closed.is_empty() { BTreeSet::new() } else {
+                self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
+            };
+            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &ErasedAddresses::default(), &lost)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let mut own_closed = BTreeSet::new();

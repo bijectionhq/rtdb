@@ -442,12 +442,12 @@ pub fn reads_erased_row(
     read_erased(erase_reader(scope, visibility.is_some()), remains)
 }
 
-/// The same of an erased sample. Its batch names the label, but a batch of an older build does not and nothing tells the two
-/// apart, so any reader of labels may hold the sample.
+/// The same of an erased sample. The erase leaves its table alone, because its place and its label can name a person. So any
+/// reader of labels may hold the sample.
 pub fn reads_erased_sample(
-    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
+    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>,
 ) -> (bool, bool) {
-    reads_erased_row(scope, visibility, place, None)
+    read_erased(erase_reader(scope, visibility.is_some()), Remains::Unknown)
 }
 
 /// Whether an answer ends because an erase removed a row of `place`: its reader may hold the row. Another reader is told
@@ -481,11 +481,9 @@ impl<Image> RowChange<Image> {
         row: impl Fn(&Image) -> &Row,
     ) -> Option<Selected<Image>> {
         let untold = |change| Selected { change, replaced: Replaced::NotStated };
-        if selection.table != self.table
-            || (!matches!(self.action, ChangeAction::Schema) && !selection.admits_place(&self.place))
-        {
-            return None;
-        }
+        // An erased address that has lost its place can lie in any place that the selection takes.
+        let anywhere = matches!(self.action, ChangeAction::Schema) || matches!(self.action, ChangeAction::ErasedAddress) && self.place.is_empty();
+        if selection.table != self.table || !anywhere && !selection.admits_place(&self.place) { return None; }
         if matches!(self.action, ChangeAction::ErasedAddress) {
             self.place.clear();
             self.id.clear();
