@@ -422,11 +422,6 @@
 -- Zone-map pruning skips unreadable, out-of-window, or all-erased pages in O(1) before fetching or decompressing them with zero false negatives, and stores no raw plaintext labels or un-erased PII because its salt lives strictly inside the erasure-puncturable directory.
 -- Default persisted reads automatically compile a salt-independent `ZoneMapQuery` per run from query places or reader IFC clearance, valid-time window, and active closed erasure units; nomination skips non-matching and all-erased pages while history resolution keeps only the place filter: newer unreadable or redacted versions still cover older versions, and a newer version outside the valid-time window still bounds the slice an older one answers.
 -- A selection prunes a table only by bounds that every read of the batch on that table shares, and a membership reads its registry without any.
--- A table.timeline block (RTDBTL01) stores one key's sorted, disjoint, nonempty half-open intervals with an optional unbounded final end.
--- A put replaces exactly its interval and a retraction leaves that interval uncovered, preserving both outside fragments and merging touching byte-identical values.
--- A Roaring mask removes whole segments by their positions before the edit.
--- The independently checksummed header permits pruning empty blocks and queries outside [min_from, max_to) without reading payloads.
--- Full decoding verifies the block checksum, column extents, canonical ordering, coalescing and agreement with the header.
 -- Native columnar `TimeSeriesBlock` storage (`RTDBTS03`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one indexed ZigZag bitpacked delta-of-delta timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
 -- A validity bitmap has one bit for each row, and the offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
@@ -438,7 +433,7 @@
 -- Admission of an inline transaction block judges its row count, column names and column types from its declared extents before it decompresses a column.
 -- An inline transaction block binds its creation version and exact stored bytes, and must decode to the canonical sample columns and matching summaries.
 -- Recover the slot chains and uncompressed column extents from that admitted block without relying on reproducing a compressor output.
--- An `RTDBTS03` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps, so a range read skips a block outside its range from its 36-byte header alone.
+-- An `RTDBTS03` header carries the block's row count, column count, primary value type, and first and last timestamps, which decoding checks against its timestamps.
 -- `Float64` values are stored in independent pages choosing the smallest of sampled ALP integer frames with raw exceptions, canonical Gorilla XOR and raw IEEE-754 bits, so every value, including `-0.0`, subnormals, infinities and NaN payloads, decodes to the exact bits it was written with.
 -- Timestamp and float streams carry checksums and restart every 128 rows.
 -- Inclusive timestamp lookup on sorted streams uses first and maximum timestamps and byte offsets to unpack only boundary pages.
@@ -446,7 +441,6 @@
 -- Half-open float aggregates count every row and fold exceptions in place.
 -- Ordered sums agree with a left-to-right decoded fold from positive zero, using wide integer reduction when every intermediate sum is exact.
 -- Scaled sums reduce each uninterrupted decimal run in wide integers before scaling and can round differently.
--- A ranged `Float64` read skips secondary columns without decompression, decodes the primary value stream only up to the last row in range, and answers exactly as a range scan of the decoded block.
 -- Retractions on persisted `RTDBTS03` blocks are recorded as durable MVCC cut-stamped `CutRetractionDelta` roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
 -- `InstantSeriesManifest` and `InstantSeriesDelta` persist durable instant-series block descriptors and cut-stamped retraction deltas on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.

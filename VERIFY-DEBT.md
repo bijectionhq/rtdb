@@ -5356,3 +5356,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `verify(read)` takes the pages of a serving head from the frames that it replayed (`CatalogHistory.replayed_head`).
   What is assumed is now one insert, which Verus `trie_insert` proves, and that a head inserts each frame after the checkpoint once.
   Nothing was run. Owed: a Lean build of the module, and the rendered index tables.
+- - **The time series and timeline code that no caller used is gone (2026-12-23).** `timeline_segments.rs` (`RTDBTL01`, never written), the ranged `Float64` readers and writer, `TimeSeriesBlock::retract_batch` and the skip rule of the block header (`may_overlap`, whose Verus control goes with it) are deleted. Persisted reads skip a block by its zone map. Owed: `cargo test --locked -p rtdb-format timeseries`, Verus area `ts_header`, a build of the workspace, clippy and a new census.

@@ -8,7 +8,7 @@
 //!   with per-column typed buffers (`Int64`, `Float64`, `Bytes`, `Utf8`, `Bool`), per-column validity bitmaps,
 //!   and per-page ALP / Gorilla XOR / raw (`Float64`) / delta-zigzag (`Int64`) compression.
 //! - A 36-byte fixed header carrying the block's row count, column count, primary column type, and first/last
-//!   timestamps so a range read skips a block it does not overlap from its header alone ([`TimeSeriesHeader::peek`]).
+//!   timestamps, which decoding checks against the timestamps.
 //! - Portable [`roaring::RoaringBitmap`] [`RetractionBitmap`] and MVCC cut-stamped [`CutRetractionDelta`] /
 //!   [`VersionedRetractions`] supporting O(1) zero-allocation point checks, O(log N) range scans/retractions,
 //!   sub-32-byte sparse retraction serialization, and fast Arrow `RecordBatch` range projection.
@@ -1132,19 +1132,6 @@ impl TimeSeriesBlock {
         let TimeSeriesColumn::Int64(vals) = self.values() else {
             return Err(invalid("TimeSeriesBlock column is not Int64"));
         };
-        self.live_rows(vals, t0, t1)
-    }
-
-    /// Vectorized typed range scan for `Float64` primary columns over inclusive `[t0, t1]`.
-    pub fn range_scan_f64(&self, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<f64>)> {
-        let TimeSeriesColumn::Float64(vals) = self.values() else {
-            return Err(invalid("TimeSeriesBlock column is not Float64"));
-        };
-        self.live_rows(vals, t0, t1)
-    }
-
-    /// The live, non-null rows of the primary column, whose values are `vals`, within inclusive `[t0, t1]`.
-    fn live_rows<T: Copy>(&self, vals: &[T], t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<T>)> {
         let rows = rows_within(&self.timestamps, t0, t1);
         let (Some(times), Some(vals)) = (self.timestamps.get(rows.clone()), vals.get(rows.clone())) else {
             return Err(uneven_columns());
@@ -1171,15 +1158,29 @@ impl TimeSeriesBlock {
         self.retractions.retract_index_range(rows.start, rows.end)
     }
 
-    /// Retracts every row at one of `timestamps`. Returns the number of newly retracted rows.
-    pub fn retract_batch(&mut self, timestamps: &[i64]) -> usize {
-        retract_rows_at(&self.timestamps, timestamps, &mut self.retractions)
-    }
-
     /// Builds a [`RetractionBitmap`] matching all occurrences of `timestamps` in this block.
     pub fn build_retraction_mask(&self, timestamps: &[i64]) -> RetractionBitmap {
+        let held = self.timestamps.as_slice();
         let mut mask = RetractionBitmap::new(self.len());
-        retract_rows_at(&self.timestamps, timestamps, &mut mask);
+        let mut named = timestamps.to_vec();
+        named.sort_unstable();
+        named.dedup();
+        if named.len().saturating_mul(16) >= held.len() {
+            let mut named = named.into_iter().peekable();
+            for (row, at) in held.iter().enumerate() {
+                while named.next_if(|named| named < at).is_some() {}
+                match named.peek() {
+                    None => break,
+                    Some(named) if named == at => { mask.retract_index(row); }
+                    Some(_) => {}
+                }
+            }
+        } else {
+            for at in named {
+                let rows = rows_within(held, at, at);
+                mask.retract_index_range(rows.start, rows.end);
+            }
+        }
         mask
     }
 
@@ -1456,63 +1457,26 @@ impl TimeSeriesBlock {
     fn decode(bytes: &[u8]) -> Result<Self> {
         TimeSeriesExtents::read(bytes)?.decode()
     }
-
-    /// The live, non-null rows of the primary `Float64` column of `bytes` within inclusive `[t0, t1]`,
-    /// as [`Self::range_scan_f64`] of the decoded block answers.
-    ///
-    /// A block whose header lies outside the range is answered from its 36-byte header alone,
-    /// any secondary columns are skipped without decompression, and the primary float stream
-    /// is decoded only up to the last row in range.
-    pub fn decode_range_f64(bytes: &[u8], t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<f64>)> {
-        let header = TimeSeriesHeader::peek(bytes)?;
-        if header.value_type != TimeSeriesValueType::Float64 {
-            return Err(invalid("TimeSeriesBlock column is not Float64"));
-        }
-        if !header.overlaps(t0, t1) {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let extents = TimeSeriesExtents::read(bytes)?;
-        let row_count = header.row_count as usize;
-        let (rows, mut timestamps) = crate::dod::scan(
-            extents.timestamps, Some((t0, t1)), Some((row_count, header.first, header.last)),
-        )?;
-        let primary = extents
-            .columns
-            .first()
-            .ok_or_else(|| invalid("TimeSeriesBlock has no primary column"))?;
-        let validity = primary.validity(row_count)?;
-        let retractions = extents.retractions()?;
-        let lo = rows.start;
-        let mut values = crate::alp::AlpBlock::selected(&primary.payload()?, row_count, lo..lo + timestamps.len())?;
-        if validity.is_some() || retractions.retracted_count() != 0 {
-            let live = |row: usize| validity.as_ref().is_none_or(|valid| valid.holds(row)) && !retractions.is_retracted(row);
-            let mut row = lo..;
-            timestamps.retain(|_| row.next().is_some_and(&live));
-            let mut row = lo..;
-            values.retain(|_| row.next().is_some_and(&live));
-        }
-        Ok((timestamps, values))
-    }
 }
 
 /// The fixed 36-byte header of an `RTDBTS03` block, read without decoding its body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimeSeriesHeader {
-    pub row_count: u32,
-    pub column_count: u16,
+struct TimeSeriesHeader {
+    row_count: u32,
+    column_count: u16,
     /// Value type of the primary column (column 0).
-    pub value_type: TimeSeriesValueType,
+    value_type: TimeSeriesValueType,
     flags: u8,
     /// The block's first timestamp, `0` for an empty block.
-    pub first: i64,
+    first: i64,
     /// The block's last timestamp, `0` for an empty block.
-    pub last: i64,
+    last: i64,
     ts_len: u32,
 }
 
 impl TimeSeriesHeader {
     /// Reads the header of an `RTDBTS03` block from its first 36 bytes.
-    pub fn peek(bytes: &[u8]) -> Result<Self> {
+    fn peek(bytes: &[u8]) -> Result<Self> {
         let malformed = || invalid("Invalid or truncated RTDBTS03 TimeSeriesBlock header");
         let mut rest = bytes.strip_prefix(MAGIC).ok_or_else(malformed)?;
         let row_count = field::u32_le(&mut rest).ok_or_else(malformed)?;
@@ -1533,12 +1497,6 @@ impl TimeSeriesHeader {
             return Err(invalid("TimeSeriesBlock header bounds are not its timestamps'"));
         }
         Ok(header)
-    }
-
-    /// Whether the block may hold a row within inclusive `[t0, t1]` ([`header_rule::may_overlap`]: a skipped block
-    /// holds none).
-    pub fn overlaps(&self, t0: i64, t1: i64) -> bool {
-        header_rule::may_overlap(self.row_count, self.first, self.last, t0, t1)
     }
 }
 
@@ -1701,91 +1659,6 @@ impl<'a> TimeSeriesExtents<'a> {
         }
         Ok(retractions)
     }
-}
-
-/// A streaming writer that cuts one `Float64` series, row by row, into sealed `RTDBTS03` blocks of at most `rows_per_block`
-/// rows each, every block carrying its first and last timestamps so a range read skips it from its header.
-pub struct Float64BlockWriter {
-    rows_per_block: usize,
-    timestamps: Vec<i64>,
-    values: Vec<f64>,
-    last: Option<i64>,
-}
-
-impl Float64BlockWriter {
-    /// A writer sealing a block every `rows_per_block` rows; refuses zero rows a block.
-    pub fn new(rows_per_block: usize) -> Result<Self> {
-        if rows_per_block == 0 || rows_per_block > u32::MAX as usize {
-            return Err(invalid("A TimeSeriesBlock writer needs between one and u32::MAX rows a block"));
-        }
-        Ok(Self { rows_per_block, timestamps: Vec::new(), values: Vec::new(), last: None })
-    }
-
-    /// Appends one row, returning the sealed block it completes; refuses a timestamp below the series' last.
-    pub fn push(&mut self, timestamp: i64, value: f64) -> Result<Option<Vec<u8>>> {
-        if self.last.is_some_and(|last| timestamp < last) {
-            return Err(invalid("TimeSeriesBlock timestamps must be sorted non-decreasing"));
-        }
-        self.last = Some(timestamp);
-        self.timestamps.push(timestamp);
-        self.values.push(value);
-        if self.timestamps.len() < self.rows_per_block {
-            return Ok(None);
-        }
-        self.seal().map(Some)
-    }
-
-    /// Seals the rows not yet in a block, `None` when there are none.
-    pub fn finish(mut self) -> Result<Option<Vec<u8>>> {
-        if self.timestamps.is_empty() {
-            return Ok(None);
-        }
-        self.seal().map(Some)
-    }
-
-    fn seal(&mut self) -> Result<Vec<u8>> {
-        let timestamps = std::mem::take(&mut self.timestamps);
-        let values = std::mem::take(&mut self.values);
-        TimeSeriesBlock::from_f64(timestamps, values)?.encode()
-    }
-}
-
-/// Retracts in `mask` every row of the ascending `held` whose timestamp is one of `named`.
-/// Returns the number of newly retracted rows.
-fn retract_rows_at(held: &[i64], named: &[i64], mask: &mut RetractionBitmap) -> usize {
-    let mut named = named.to_vec();
-    named.sort_unstable();
-    named.dedup();
-    let mut retracted = 0;
-    if named.len().saturating_mul(16) >= held.len() {
-        let mut named = named.into_iter().peekable();
-        for (row, at) in held.iter().enumerate() {
-            while named.next_if(|named| named < at).is_some() {}
-            match named.peek() {
-                None => break,
-                Some(named) if named == at => retracted += usize::from(mask.retract_index(row)),
-                Some(_) => {}
-            }
-        }
-    } else {
-        for at in named {
-            let rows = rows_within(held, at, at);
-            retracted += mask.retract_index_range(rows.start, rows.end);
-        }
-    }
-    retracted
-}
-
-/// The live, non-null rows within inclusive `[t0, t1]` of a `Float64` series stored as ascending `RTDBTS03` `blocks`,
-/// skipping from its header every block outside the range.
-pub fn scan_f64_blocks<'a>(blocks: impl IntoIterator<Item = &'a [u8]>, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<f64>)> {
-    let (mut out_ts, mut out_val) = (Vec::new(), Vec::new());
-    for block in blocks {
-        let (ts, values) = TimeSeriesBlock::decode_range_f64(block, t0, t1)?;
-        out_ts.extend(ts);
-        out_val.extend(values);
-    }
-    Ok((out_ts, out_val))
 }
 
 /// Iterator returned by [`TimeSeriesBlock::range_scan`], yielding live `(timestamp, Option<value>)` pairs for column 0.
@@ -2072,11 +1945,6 @@ mod tests {
         assert_eq!(header.value_type, TimeSeriesValueType::Float64);
         assert_eq!((header.first, header.last), (1_000, 5_000));
 
-        // Primary Float64 range decode skips secondary columns cleanly.
-        let (f_ts, f_vals) = TimeSeriesBlock::decode_range_f64(&encoded, 2_000, 4_000).unwrap();
-        assert_eq!(f_ts, vec![2_000, 3_000, 4_000]);
-        assert_eq!(f_vals, vec![21.0, 21.25, 22.0]);
-
         let decoded = TimeSeriesBlock::decode(&encoded).unwrap();
         assert_eq!(decoded, block);
         assert_eq!(decoded.column_count(), 4);
@@ -2127,8 +1995,8 @@ mod tests {
         let mut block = TimeSeriesBlock::from_i64(timestamps.clone(), values).unwrap();
 
         let batch: Vec<i64> = (0..2_000).map(|i| timestamps[i * 31 + 5]).collect();
-        let removed_batch = block.retract_batch(&batch);
-        assert_eq!(removed_batch, 2_000);
+        block.retractions = block.build_retraction_mask(&batch);
+        assert_eq!(block.retractions.retracted_count(), 2_000);
 
         let range_mask = block.build_range_retraction_mask(timestamps[10_000], timestamps[14_999]);
         assert_eq!(range_mask.len(), 5_000);
@@ -2212,8 +2080,8 @@ mod tests {
         let mut block = TimeSeriesBlock::from_i64(timestamps.clone(), values).unwrap();
 
         let batch_to_retract: Vec<i64> = (0..1_000).map(|i| timestamps[i * 7 + 3]).collect();
-        let removed_batch = block.retract_batch(&batch_to_retract);
-        assert_eq!(removed_batch, 1_000);
+        block.retractions = block.build_retraction_mask(&batch_to_retract);
+        assert_eq!(block.retractions.retracted_count(), 1_000);
         for ts in &batch_to_retract {
             reference.remove(ts);
         }
@@ -2300,8 +2168,6 @@ mod tests {
             let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
             assert_eq!(decoded.timestamps(), timestamps.as_slice());
             assert_eq!(float_bits(&decoded), values.iter().map(|value| value.to_bits()).collect::<Vec<_>>());
-            let (_, ranged) = TimeSeriesBlock::decode_range_f64(&block.encode().unwrap(), i64::MIN, i64::MAX).unwrap();
-            assert_eq!(ranged.iter().map(|value| value.to_bits()).collect::<Vec<_>>(), float_bits(&decoded));
         }
     }
 
@@ -2313,47 +2179,6 @@ mod tests {
         let encoded = TimeSeriesBlock::from_f64(timestamps, gauge).unwrap().encode().unwrap();
         let ratio = (n * 16) as f64 / encoded.len() as f64;
         assert!(ratio >= 5.0, "{ratio:.1}x over raw (i64, f64) rows ({} bytes)", encoded.len());
-    }
-
-    #[test]
-    fn a_range_read_skips_blocks_from_their_headers_and_matches_the_decoded_blocks() {
-        let mut writer = Float64BlockWriter::new(1_000).unwrap();
-        let mut blocks = Vec::new();
-        let mut reference = Vec::new();
-        for i in 0..4_500i64 {
-            let (ts, value) = (i * 100, (i as f64 / 50.0).floor() * 0.5 - 3.0);
-            reference.push((ts, value.to_bits()));
-            blocks.extend(writer.push(ts, value).unwrap());
-        }
-        blocks.extend(writer.finish().unwrap());
-        assert_eq!(blocks.len(), 5);
-        assert!(writer_refuses_a_step_back());
-        let headers: Vec<TimeSeriesHeader> = blocks.iter().map(|block| TimeSeriesHeader::peek(block).unwrap()).collect();
-        assert_eq!((headers[1].first, headers[1].last, headers[1].row_count), (100_000, 199_900, 1_000));
-        assert_eq!(headers[4].row_count, 500);
-
-        let (t0, t1) = (150_050, 260_000);
-        let mut damaged = blocks.clone();
-        let body = damaged[0].len() - 1;
-        damaged[0][HEADER_LEN..body].fill(0xff);
-        damaged[4][HEADER_LEN..].fill(0xff);
-        let (ts, values) = scan_f64_blocks(damaged.iter().map(Vec::as_slice), t0, t1).unwrap();
-        let expected: Vec<(i64, u64)> = reference.iter().copied().filter(|&(ts, _)| (t0..=t1).contains(&ts)).collect();
-        assert_eq!(ts.into_iter().zip(values.iter().map(|value| value.to_bits())).collect::<Vec<_>>(), expected,
-            "the blocks outside the range are never decoded");
-        assert!(TimeSeriesBlock::decode(&damaged[0]).is_err());
-        assert!(scan_f64_blocks(damaged.iter().map(Vec::as_slice), 0, 50).is_err(), "a damaged block in range is refused");
-
-        let mut decoded = TimeSeriesBlock::decode(&blocks[2]).unwrap();
-        decoded.retract_range(210_000, 215_000);
-        let (t0, t1) = (205_000, 250_000);
-        assert_eq!(TimeSeriesBlock::decode_range_f64(&decoded.encode().unwrap(), t0, t1).unwrap(), decoded.range_scan_f64(t0, t1).unwrap());
-    }
-
-    fn writer_refuses_a_step_back() -> bool {
-        let mut writer = Float64BlockWriter::new(4).unwrap();
-        writer.push(10, 1.0).unwrap();
-        writer.push(9, 1.0).is_err() && Float64BlockWriter::new(0).is_err()
     }
 
     #[test]
@@ -2377,24 +2202,16 @@ mod tests {
     }
 
     #[test]
-    fn a_ranged_float64_read_skips_nulls_and_a_header_disagreeing_with_its_timestamps_is_refused() {
-        let timestamps = vec![10, 20, 30, 40, 50];
-        let validity = PackedBits::masked(vec![0b11011], 5);
-        let block = TimeSeriesBlock::new(timestamps, TimeSeriesColumn::Float64(vec![1.0, f64::NAN, -0.0, 4.0, 5.0]), validity).unwrap();
-        let bytes = block.encode().unwrap();
-        let (ts, values) = TimeSeriesBlock::decode_range_f64(&bytes, 15, 45).unwrap();
-        assert_eq!(ts, vec![20, 40]);
-        assert_eq!(values.iter().map(|value| value.to_bits()).collect::<Vec<_>>(), vec![f64::NAN.to_bits(), 4.0f64.to_bits()]);
-        assert_eq!(TimeSeriesBlock::decode_range_f64(&bytes, 51, 90).unwrap(), (Vec::new(), Vec::new()));
+    fn a_header_that_disagrees_with_its_timestamps_is_refused() {
+        let bytes = TimeSeriesBlock::from_f64(vec![10, 20, 30, 40, 50], vec![1.0, f64::NAN, -0.0, 4.0, 5.0]).unwrap().encode().unwrap();
         let mut lying = bytes.clone();
         lying[24..32].copy_from_slice(&60i64.to_le_bytes());
         assert!(TimeSeriesBlock::decode(&lying).is_err());
         let empty = TimeSeriesBlock::from_f64(Vec::new(), Vec::new()).unwrap().encode().unwrap();
-        assert!(!TimeSeriesHeader::peek(&empty).unwrap().overlaps(i64::MIN, i64::MAX));
+        assert!(TimeSeriesHeader::peek(&empty).is_ok());
         let mut shifted = empty.clone();
         shifted[16] = 1;
         assert!(TimeSeriesHeader::peek(&shifted).is_err());
-        assert!(TimeSeriesBlock::decode_range_f64(&TimeSeriesBlock::from_i64(vec![1], vec![1]).unwrap().encode().unwrap(), 0, 2).is_err());
     }
 
     #[test]

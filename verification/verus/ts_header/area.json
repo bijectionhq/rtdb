@@ -1,5 +1,5 @@
 {
-  "summary": "A time series block header's first and last timestamp are its timestamps' bounds (in order, both zero for an empty block: bounds_hold), and a read of an inclusive range skips the block only when no timestamp within those bounds is in the range (may_overlap), so pruning by header loses no row.",
+  "summary": "A time series block header's first and last timestamp are its timestamps' bounds: in order, and both zero for an empty block (bounds_hold).",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -9,27 +9,9 @@
     "header_rule"
   ],
   "required_functions": {
-    "proof::header_rule::bounds_hold": "rust/crates/format/src/timeseries/header_rule.rs",
-    "proof::header_rule::may_overlap": "rust/crates/format/src/timeseries/header_rule.rs"
+    "proof::header_rule::bounds_hold": "rust/crates/format/src/timeseries/header_rule.rs"
   },
   "controls": {
-    "a_block_ending_at_the_range_start_is_skipped": {
-      "defect": "A block whose last timestamp is the range's first is skipped, losing that row.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/timeseries/header_rule.rs",
-          "find": "    row_count > 0 && t0 <= t1 && first <= t1 && last >= t0\n}\n",
-          "replace": "    row_count > 0 && t0 <= t1 && first <= t1 && last > t0\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/timeseries/header_rule.rs",
-          "function": "may_overlap",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_empty_block_keeps_any_bounds": {
       "defect": "An empty block's header may carry any ordered bounds.",
       "mutate": [

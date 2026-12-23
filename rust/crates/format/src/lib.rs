@@ -51,7 +51,6 @@ pub mod probe;
 pub mod run_index;
 pub mod float_xor;
 pub mod segment_bitmap;
-pub mod timeline_segments;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod tag_marks;
 mod time_rows;
