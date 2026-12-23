@@ -26,6 +26,8 @@ pub mod layout_witness;
 pub mod conflict_header;
 #[path = "../../../rust/crates/typed/src/place_census/stored.rs"]
 pub mod census_cursor;
+#[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
+pub mod terminal_memo;
 
 pub mod samples;
 mod laws;

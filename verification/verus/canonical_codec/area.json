@@ -26,6 +26,8 @@
     "--verify-module",
     "census_cursor",
     "--verify-module",
+    "terminal_memo",
+    "--verify-module",
     "samples",
     "--verify-module",
     "laws"

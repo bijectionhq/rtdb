@@ -1283,10 +1283,9 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_memo_encoding_never_omits_its_version(self):
-        version = "bytes.push(MEMO_VERSION);"
+        version = "#[codec(tag = 1)]"
         self.check_rejected_replacements(
-            "terminal-disposal", "even a zero memo is encoded with its version and both fields",
-            version, (f"if !self.successor.is_nil() || self.capture_digest != [0; 32] {{ {version} }}",),
+            "terminal-disposal", "terminal memo version and field lengths are fixed", version, ("", "#[codec(tag = 2)]"),
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):

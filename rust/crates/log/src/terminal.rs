@@ -24,7 +24,7 @@ mod tests {
     use logkeeper_contract::MAX_TERMINAL_MEMO;
     use uuid::Uuid;
 
-    use crate::terminal_memo::{MEMO_VERSION, TerminalMemo};
+    use crate::terminal_memo::TerminalMemo;
 
     use super::*;
 
@@ -40,7 +40,7 @@ mod tests {
                 let bytes = memo.encode();
                 assert!(!bytes.bytes().is_empty());
                 assert!(bytes.bytes().len() <= MAX_TERMINAL_MEMO);
-                assert_eq!(bytes.bytes()[0], MEMO_VERSION);
+                assert_eq!(bytes.bytes()[..], [&[1][..], successor.as_bytes(), &capture_digest].concat());
                 assert_eq!(TerminalMemo::decode(bytes.bytes()), Some(memo));
             }
         }
@@ -52,8 +52,11 @@ mod tests {
     fn a_memo_of_another_version_or_length_is_not_read() {
         let bytes = memo().encode();
         let mut other = bytes.bytes().to_vec();
-        other[0] = MEMO_VERSION + 1;
-        assert_eq!(TerminalMemo::decode(&other), None);
-        assert_eq!(TerminalMemo::decode(&bytes.bytes()[..bytes.bytes().len() - 1]), None);
+        for version in (0..=u8::MAX).filter(|version| *version != 1) {
+            other[0] = version;
+            assert_eq!(TerminalMemo::decode(&other), None);
+        }
+        for end in 0..bytes.bytes().len() { assert_eq!(TerminalMemo::decode(&bytes.bytes()[..end]), None); }
+        assert_eq!(TerminalMemo::decode(&[&bytes.bytes()[..], &[0]].concat()), None);
     }
 }

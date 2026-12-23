@@ -15,12 +15,13 @@
     {
       "paths": [
         "rust/crates/log/src/terminal_memo.rs",
+        "rust/crates/log/src/terminal_memo/stored.rs",
         "rust/crates/log/src/terminal.rs"
       ],
       "require": {
-        "terminal memo version and field lengths are fixed": "pub const MEMO_VERSION: u8 = 1;\\s*const MEMO_LEN: usize = 1 \\+ 16 \\+ 32;",
-        "even a zero memo is encoded with its version and both fields": "pub fn encode\\(&self\\) -> NonEmptyMemo \\{\\s*let mut bytes = Vec::with_capacity\\(MEMO_LEN\\);\\s*bytes\\.push\\(MEMO_VERSION\\);\\s*bytes\\.extend_from_slice\\(self\\.successor\\.as_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(&self\\.capture_digest\\);\\s*NonEmptyMemo\\(Bytes::from\\(bytes\\)\\)\\s*\\}",
-        "terminal memo decode checks the version and length before splitting the fields": "pub fn decode\\(memo: &\\[u8\\]\\) -> Option<Self> \\{\\s*let \\(&MEMO_VERSION, rest\\) = memo\\.split_first\\(\\)\\? else \\{ return None \\};\\s*if rest\\.len\\(\\) != MEMO_LEN - 1 \\{\\s*return None;\\s*\\}\\s*let \\(successor, capture_digest\\) = rest\\.split_first_chunk::<16>\\(\\)\\?;\\s*Some\\(Self \\{ successor: Uuid::from_bytes\\(\\*successor\\), capture_digest: capture_digest\\.try_into\\(\\)\\.ok\\(\\)\\? \\}\\)\\s*\\}"
+        "terminal memo version and field lengths are fixed": "#\\[codec\\(tag = 1\\)\\]\\s*pub struct Memo \\{\\s*pub successor: \\[u8; 16\\],\\s*pub capture_digest: \\[u8; 32\\],\\s*\\}",
+        "even a zero memo is encoded with its version and both fields": "pub fn encode\\(&self\\) -> NonEmptyMemo \\{\\s*NonEmptyMemo\\(Bytes::from\\(image\\(&stored::Memo \\{\\s*successor: self\\.successor\\.into_bytes\\(\\), capture_digest: self\\.capture_digest,\\s*\\}\\)\\)\\)\\s*\\}",
+        "terminal memo decode checks the version and length before splitting the fields": "pub fn decode\\(memo: &\\[u8\\]\\) -> Option<Self> \\{\\s*let stored::Memo \\{ successor, capture_digest \\} = read_image\\(memo\\)\\.ok\\(\\)\\?;"
       }
     },
     {

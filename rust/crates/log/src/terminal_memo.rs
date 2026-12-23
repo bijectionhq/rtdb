@@ -1,13 +1,11 @@
 use bytes::Bytes;
 use logkeeper_contract::MAX_TERMINAL_MEMO;
+use rtdb_value::codec::{image, read_image};
 use uuid::Uuid;
 
-/// The memo layout this build writes: `version ‖ successor id (16) ‖ capture digest (32)`. Ids and digests only.
-pub const MEMO_VERSION: u8 = 1;
+mod stored;
 
-const MEMO_LEN: usize = 1 + 16 + 32;
-
-const _: () = assert!(MEMO_LEN <= MAX_TERMINAL_MEMO);
+const _: () = assert!(1 + 16 + 32 <= MAX_TERMINAL_MEMO);
 
 /// A `seal_terminal` decision as the head records it: the successor the database is sealed in favour of, and the digest
 /// the caller bound into the decision.
@@ -28,21 +26,16 @@ impl NonEmptyMemo {
 }
 
 impl TerminalMemo {
+    /// The version, the successor and the digest. Ids and digests only.
     pub fn encode(&self) -> NonEmptyMemo {
-        let mut bytes = Vec::with_capacity(MEMO_LEN);
-        bytes.push(MEMO_VERSION);
-        bytes.extend_from_slice(self.successor.as_bytes());
-        bytes.extend_from_slice(&self.capture_digest);
-        NonEmptyMemo(Bytes::from(bytes))
+        NonEmptyMemo(Bytes::from(image(&stored::Memo {
+            successor: self.successor.into_bytes(), capture_digest: self.capture_digest,
+        })))
     }
 
     /// `None` for an empty memo (a drop's), another version, or another length.
     pub fn decode(memo: &[u8]) -> Option<Self> {
-        let (&MEMO_VERSION, rest) = memo.split_first()? else { return None };
-        if rest.len() != MEMO_LEN - 1 {
-            return None;
-        }
-        let (successor, capture_digest) = rest.split_first_chunk::<16>()?;
-        Some(Self { successor: Uuid::from_bytes(*successor), capture_digest: capture_digest.try_into().ok()? })
+        let stored::Memo { successor, capture_digest } = read_image(memo).ok()?;
+        Some(Self { successor: Uuid::from_bytes(successor), capture_digest })
     }
 }
