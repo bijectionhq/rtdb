@@ -30,8 +30,8 @@
       ],
       "require": {
         "admitted_in reads the admission only for this catalog's own file and 0 for an inherited one": "pub\\s+fn\\s+admitted_in\\(\\&self,\\s+own:\\s+SpaceId\\)\\s+\\->\\s+Version\\s+\\{\\s+if\\s+self\\.producer\\s+==\\s+own\\s+\\{\\s+self\\.admitted\\s+\\}\\s+else\\s+\\{\\s+Version\\(0\\)\\s+\\}\\s+\\}",
-        "a derived publication's erase check judges each extended trie by its admission in this catalog": "\\.find\\(\\|trie\\|\\s+self\\.life_of\\(trie\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\),\\s+erase,\\s+witness\\)\\)\\)",
-        "a file publication's erase check judges each input by its admission in this catalog": "if\\s+let\\s+Some\\(erase\\)\\s+=\\s+self\\.last_erase\\s+\\{\\s*let\\s+witness\\s+=\\s+p\\.absorbs_erase;[\\s\\S]*?self\\.life_of\\(name\\)\\.is_some_and\\(\\|life\\|\\s+!erase_witness_covers_input\\(life\\.admitted_in\\(own\\),\\s+erase,\\s+witness\\)\\)"
+        "every publication judges each input that it reads by its admission in this catalog": "fn\\s+erase_refusal\\([\\s\\S]*?self\\.life_of\\(name\\)\\?\\.admitted_in\\(own\\)[\\s\\S]*?erase_standing\\(p\\.base_version\\(\\),\\s+erase,\\s+at,\\s+p\\.absorbs_erase,\\s+&admitted\\)",
+        "a derived publication judges the tries that it adds to and a file publication its inputs": "self\\.erase_refusal\\(at,\\s+own,\\s+p,\\s+&additions\\)[\\s\\S]*?self\\.erase_refusal\\(at,\\s+own,\\s+p,\\s+&p\\.inputs\\)"
       }
     },
     {
@@ -39,7 +39,7 @@
         "rust/crates/fold-core/src/publish_step.rs"
       ],
       "require": {
-        "an erase is covered by an admission at or above it or by a witness to it": "pub\\s+fn\\s+erase_witness_covers_input\\(admitted:\\s+u64,\\s+erase:\\s+u64,\\s+witness:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s*erase\\s+<=\\s+admitted\\s+\\|\\|\\s+witness\\s+==\\s+Some\\(erase\\)\\s*\\}"
+        "an erase is covered by an admission at or above it or by a witness to it": "fn\\s+erase_witness_covers_input\\(admitted:\\s+u64,\\s+erase:\\s+u64,\\s+witness:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s*erase\\s+<=\\s+admitted\\s+\\|\\|\\s+witness\\s+==\\s+Some\\(erase\\)\\s*\\}"
       }
     }
   ]

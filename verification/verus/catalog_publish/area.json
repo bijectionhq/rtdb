@@ -5,12 +5,14 @@
     "proof::publish_step::attaches_tail": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::erase_since_plan": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::erase_witness_covers_input": "rust/crates/fold-core/src/publish_step.rs",
+    "proof::publish_step::erase_standing": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::accepts_erase_position": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::can_close_below": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::covers_cut": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::input_available": "rust/crates/fold-core/src/publish_step.rs",
     "proof::laws::a_tail_cannot_skip_unflushed_rows": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_recorded_rewrite_can_cover_only_earlier_erases": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::a_standing_publication_masked_every_erase": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_floor_needs_a_full_flushed_prefix": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::the_split_form_agrees_with_the_version_form_on_an_aligned_map": "verification/verus/catalog_publish/laws.rs",
@@ -49,13 +51,39 @@
       "defect": "A replacement of a file admitted before erasure needs no rewrite witness.",
       "mutate": [{
         "file": "rust/crates/fold-core/src/publish_step.rs",
-        "find": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness == Some(erase)",
-        "replace": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    true"
+        "find": "fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness == Some(erase)",
+        "replace": "fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    true"
       }],
       "expect": [{
         "file": "rust/crates/fold-core/src/publish_step.rs",
         "function": "erase_witness_covers_input",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "publishes_over_an_erase_at_its_own_position": {
+      "defect": "An erase at or above the record's own position is not seen as later than the plan.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/publish_step.rs",
+        "find": "    if at <= erase || erase_since_plan(base, erase, at, witness) {",
+        "replace": "    if erase_since_plan(base, erase, at, witness) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-core/src/publish_step.rs",
+        "function": "erase_standing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "judges_no_input": {
+      "defect": "The scan passes an input that is older than the erase and was not masked.",
+      "mutate": [{
+        "file": "rust/crates/fold-core/src/publish_step.rs",
+        "find": "return EraseStanding::Taints(next); }",
+        "replace": "}"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-core/src/publish_step.rs",
+        "function": "erase_standing",
+        "category": "invariant not satisfied at end of loop body"
       }]
     },
     "accept_input_at_one_cut": {
@@ -88,8 +116,8 @@
       "defect": "Any rewrite witness exempts every later erase from the stale-plan check.",
       "mutate": [{
         "file": "rust/crates/fold-core/src/publish_step.rs",
-        "find": "Some(covered) => covered < erase,",
-        "replace": "Some(_) => false,"
+        "find": "        && match absorbed {\n            Some(covered) => covered < erase,",
+        "replace": "        && match absorbed {\n            Some(_) => false,"
       }],
       "expect": [{
         "file": "rust/crates/fold-core/src/publish_step.rs",

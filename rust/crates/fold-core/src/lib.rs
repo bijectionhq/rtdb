@@ -9,6 +9,7 @@ use rtdb_value::timestamp::Timestamp;
 pub mod digest;
 pub mod erasure;
 pub mod publish;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod publish_step;
 pub mod temporal;
 

@@ -1,6 +1,6 @@
 use crate::publish_step::{
-    accepts_erase_position, attaches_tail, can_close_below, covers_cut, erase_position_matches,
-    erase_position_matches_split, erase_since_plan,
+    EraseStanding, erase_standing, accepts_erase_position, attaches_tail, can_close_below, covers_cut, erase_position_matches,
+    erase_position_matches_split,
 };
 use vstd::prelude::*;
 
@@ -52,8 +52,26 @@ pub fn a_tail_cannot_skip_unflushed_rows(flushed: u64, lower: u64, upper: u64, a
 pub fn a_recorded_rewrite_can_cover_only_earlier_erases(base: u64, erase: u64, at: u64, covered: u64)
     requires base < erase < at, covered < erase,
 {
-    let stale = erase_since_plan(base, erase, at, Some(covered));
-    assert(stale);
+    let standing = erase_standing(base, erase, at, Some(covered), &[]);
+    assert(standing is FollowsPlan);
+}
+
+/// LAW: a publication that stands masked every erase of its table in each input that it read. `erase` is the latest, and
+/// `earlier` is any of them.
+pub fn a_standing_publication_masked_every_erase(
+    base: u64, erase: u64, at: u64, witness: Option<u64>, admitted: &[u64], earlier: u64,
+)
+    requires earlier <= erase,
+{
+    let standing = erase_standing(base, erase, at, witness, admitted);
+    if let EraseStanding::Masked = standing {
+        assert(earlier < at);
+        assert(earlier <= base || (witness is Some && earlier <= witness->Some_0));
+        assert forall|i: int| 0 <= i < admitted@.len() implies
+            earlier <= #[trigger] admitted@[i] || (witness is Some && earlier <= witness->Some_0) by {
+            assert(crate::publish_step::erase_covers_input(admitted@[i] as nat, erase as nat, crate::publish_step::named(witness)));
+        }
+    }
 }
 
 pub fn a_floor_needs_a_full_flushed_prefix(bound: u64, floor: u64, flushed: u64)

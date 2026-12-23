@@ -20,6 +20,22 @@ verus! {
         erase <= admitted || witness == Some(erase)
     }
 
+    /// The erase is not below the record at `at`, or it follows the plan and the witness does not reach it.
+    // lean-link: catalog_publish = RTDB.Repr.Catalog.eraseFollowsPlan
+    pub open spec fn erase_follows_plan(base: nat, erase: nat, at: nat, witness: Option<nat>) -> bool {
+        at <= erase || (base < erase && match witness {
+            Some(covered) => covered < erase,
+            None => true,
+        })
+    }
+
+    pub open spec fn named(witness: Option<u64>) -> Option<nat> {
+        match witness {
+            Some(covered) => Some(covered as nat),
+            None => None,
+        }
+    }
+
     /// Every argument is a version: the catalog folds each event at its record's version under the stream map, so
     /// `applying == erase` holds exactly when the erase's catalog event folds at its own transaction record.
     // lean-link: catalog_publish = RTDB.Repr.Catalog.Bounded.acceptsErasePosition
@@ -64,7 +80,7 @@ pub fn attaches_tail(flushed: u64, lower: u64, upper: u64, at: u64) -> bool {
     ensures out == (erase_is_between(base as nat, erase as nat, at as nat)
         && (absorbed is None || absorbed->Some_0 < erase)),
 ))]
-pub fn erase_since_plan(base: u64, erase: u64, at: u64, absorbed: Option<u64>) -> bool {
+fn erase_since_plan(base: u64, erase: u64, at: u64, absorbed: Option<u64>) -> bool {
     base < erase
         && erase < at
         && match absorbed {
@@ -79,8 +95,51 @@ pub fn erase_since_plan(base: u64, erase: u64, at: u64, absorbed: Option<u64>) -
         None => None,
     }),
 ))]
-pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {
+fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {
     erase <= admitted || witness == Some(erase)
+}
+
+/// How the latest erase of a table stands to a publication that read the table's rows.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum EraseStanding {
+    /// The rows were read with the erase masked.
+    Masked,
+    /// The erase came after the rows were read.
+    FollowsPlan,
+    /// The input at this index is older than the erase, and the publication does not say that it masked it.
+    Taints(usize),
+}
+
+/// The standing of `erase` to a publication at `at` that was planned at `base` over inputs admitted at `admitted`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is FollowsPlan <==> erase_follows_plan(base as nat, erase as nat, at as nat, named(witness)),
+        out is Masked ==> forall|i: int| 0 <= i < admitted@.len()
+            ==> erase_covers_input(#[trigger] admitted@[i] as nat, erase as nat, named(witness)),
+        out matches EraseStanding::Taints(first) ==> {
+            &&& first < admitted@.len()
+            &&& !erase_covers_input(admitted@[first as int] as nat, erase as nat, named(witness))
+            &&& forall|i: int| 0 <= i < first
+                ==> erase_covers_input(#[trigger] admitted@[i] as nat, erase as nat, named(witness))
+        },
+))]
+pub fn erase_standing(base: u64, erase: u64, at: u64, witness: Option<u64>, admitted: &[u64]) -> EraseStanding {
+    if at <= erase || erase_since_plan(base, erase, at, witness) { return EraseStanding::FollowsPlan; }
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= admitted@.len(),
+            !erase_follows_plan(base as nat, erase as nat, at as nat, named(witness)),
+            forall|i: int| 0 <= i < next
+                ==> erase_covers_input(#[trigger] admitted@[i] as nat, erase as nat, named(witness)),
+        decreases admitted@.len() - next,
+    ))]
+    while next < admitted.len() {
+        if !erase_witness_covers_input(admitted[next], erase, witness) { return EraseStanding::Taints(next); }
+        next += 1;
+    }
+    EraseStanding::Masked
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

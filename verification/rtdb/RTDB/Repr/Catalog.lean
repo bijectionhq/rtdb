@@ -45,6 +45,12 @@ abbrev eraseBetween (base erase position : Pos) : Prop := base < erase ∧ erase
 abbrev eraseCoversInput (admitted erase : Pos) (witness : Option Pos) : Prop :=
   erase ≤ admitted ∨ witness = some erase
 
+/-- An erase at or above the record, or one after the plan that the witness does not reach. -/
+abbrev eraseFollowsPlan (base erase position : Pos) (witness : Option Pos) : Prop :=
+  position ≤ erase ∨ (base < erase ∧ match witness with
+    | some covered => covered < erase
+    | none => True)
+
 abbrev canCloseBelow (bound floor flushed : Pos) : Prop := bound ≤ floor ∧ bound ≤ flushed
 
 abbrev heldInput (live coversBase : Bool) : Prop := live = true ∧ coversBase = true

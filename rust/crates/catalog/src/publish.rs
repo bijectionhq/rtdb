@@ -10,7 +10,7 @@ use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_domain::cell::{CellMask, CellRange};
 
-use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
+use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_standing, input_available, EraseStanding};
 
 /// The predecessor's catalog space and the checkpoint the fork pins, by both of its coordinates: `through` is its log
 /// position, which the child's log follows, and `frontier` its version, which the child's line of versions follows. They
@@ -311,6 +311,18 @@ impl TableCat {
             .then_some(Decision::InvalidErasureWitness(witness))
     }
 
+    /// The refusal of a publication at `at` that reads `inputs`, where it did not mask the table's latest erase in them.
+    fn erase_refusal(&self, at: Version, own: SpaceId, p: &Publication, inputs: &[ObjectName]) -> Option<Decision> {
+        let erase = self.last_erase?;
+        let (names, admitted): (Vec<_>, Vec<_>) = inputs.iter()
+            .filter_map(|name| Some((*name, self.life_of(name)?.admitted_in(own)))).unzip();
+        match erase_standing(p.base_version(), erase, at, p.absorbs_erase, &admitted) {
+            EraseStanding::Masked => None,
+            EraseStanding::FollowsPlan => Some(Decision::ErasedSincePlan(erase)),
+            EraseStanding::Taints(input) => names.get(input).map(|&name| Decision::TaintedInput { name, erase }),
+        }
+    }
+
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
     /// name the catalog knows; it is already applied once no live trie records a file it retires and every derived file
     /// it adds is already held on its trie (either by object name or by an unretired file covering the same logical slot:
@@ -360,17 +372,7 @@ impl TableCat {
         if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
         if let Some(refusal) = self.mask_refusal(p.base, &tries) { return refusal; }
         if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
-        let witness = p.absorbs_erase;
-        if !additions.is_empty() && let Some(erase) = self.last_erase {
-            if at <= erase || erase_since_plan(p.base_version(), erase, at, witness) {
-                return Decision::ErasedSincePlan(erase);
-            }
-            if let Some(name) = additions.iter().copied()
-                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness)))
-            {
-                return Decision::TaintedInput { name, erase };
-            }
-        }
+        if !additions.is_empty() && let Some(refusal) = self.erase_refusal(at, own, p, &additions) { return refusal; }
         if !names.is_empty() {
             let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
                 .filter(|name| names.contains(name))
@@ -405,7 +407,7 @@ impl TableCat {
     fn decide_cold_successor(&self, at: Version, p: &Publication, cold: &crate::ColdSuccessor) -> Decision {
         if at <= p.base_version() || cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
         match self.last_erase {
-            Some(erase) if at <= erase || erase_since_plan(p.base_version(), erase, at, None) => Decision::ErasedSincePlan(erase),
+            Some(erase) if erase_standing(p.base_version(), erase, at, None, &[]) != EraseStanding::Masked => Decision::ErasedSincePlan(erase),
             last_erase => cold_successor_settles(
                 last_erase,
                 cold.summary.erase_settled_through,
@@ -443,17 +445,7 @@ impl TableCat {
             return Decision::TailMismatch;
         }
         if let Some(refusal) = self.invalid_witness(at, p) { return refusal; }
-        if let Some(erase) = self.last_erase {
-            let witness = p.absorbs_erase;
-            if at <= erase || erase_since_plan(p.base_version(), erase, at, witness) {
-                return Decision::ErasedSincePlan(erase);
-            }
-            if let Some(&name) = p.inputs.iter().find(|name| {
-                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness))
-            }) {
-                return Decision::TaintedInput { name, erase };
-            }
-        }
+        if let Some(refusal) = self.erase_refusal(at, own, p, &p.inputs) { return refusal; }
         if let Some(cold) = record.cold_replacement() {
             if cold.frontier >= at.0 { return Decision::BaseNotBeforePublication; }
             if let Some(name) = p.inputs.iter().find(|name| !self.matches_cold_input(**name, own, cold)) {

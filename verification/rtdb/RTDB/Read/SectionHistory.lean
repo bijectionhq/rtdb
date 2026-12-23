@@ -1,4 +1,5 @@
 import RTDB.Read.RunDerivation
+import RTDB.Repr.Catalog
 
 set_option autoImplicit false
 
@@ -18,6 +19,9 @@ has the entry of each event that it owns. This file shows that each step that ma
   may go on in another process.
 * So each run is kept, whatever the order of these steps (`a_made_run_is_kept`), and a read that no missing section
   refuses posts each standing row once (`a_served_section_holds_each_row_of_its_cut`).
+* The writer admits a backfill only where the job masked the latest erase of the table, so its entries name no erased
+  version (`an_admitted_backfill_names_no_erased_version`). Verus `erase_standing` decides it, and link area
+  `catalog_publish` proves its `erase_follows_plan` equal to `Repr.Catalog.eraseFollowsPlan`.
 * Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
   activation asks for this, but a wrong answer to it costs a repair and never a row.
 
@@ -26,8 +30,8 @@ A table that is defined again has a new generation, so the rows of the older one
 what the events of their runs derive.
 
 Read and not proved here: a projection's identity covers each column, value and rule that an entry depends on, so one key
-has one derivation. The writer refuses a backfill whose run is no longer live, whose key is no longer maintained or which
-was planned before the last erase. An erase masks both entries of a version in each read, so it changes no count of a
+has one derivation. The writer refuses a backfill whose run is no longer live or whose key is no longer maintained. Each is
+one lookup by name in the state at the head, and the record is offered again where that state moved. An erase masks both entries of a version in each read, so it changes no count of a
 version that stands.
 -/
 
@@ -145,8 +149,8 @@ theorem a_join_keeps_the_segment {generation : Nat} {older newer : Segment Versi
         | some last =>
           have order := ascending before last is next
           have beneath : last < generation := by simpa [Segment.below, Segment.merged, next] using under
-          have under : before < generation := by omega
-          simp [Segment.below, is, under]
+          have beneathToo : before < generation := by omega
+          simp [Segment.below, is, beneathToo]
     have one := old.below oldLow
     have two := new.below newLow
     simp [Segment.merged, one.1, one.2, two.1, two.2]
@@ -172,7 +176,7 @@ inductive Made (generation : Nat) : Run Version → Prop where
       Made generation { run with advertised := false, carries := [] }
   /-- A merge that carries the sections of its inputs, none of which lacks its own. -/
   | carried (runs : List (Run Version)) (bound : Option Nat) (sections : List (Entry Version))
-      (made : ∀ run ∈ runs, Made generation run) (read : OrderedPostings.read generation runs = some sections)
+      (made : ∀ run ∈ runs, Made generation run) (joined : OrderedPostings.read generation runs = some sections)
       (bounded : ∀ last, bound = some last → ∀ entry ∈ runs.flatMap Run.derives, entry.written ≤ last) :
       Made generation ⟨true, bound, runs.flatMap Run.derives, sections⟩
   /-- A merge that leaves its output without the section. -/
@@ -189,16 +193,47 @@ theorem the_runs_derive_since {generation : Nat} {runs : List (Run Version)} (ke
 /-- Whatever the order of the steps, a run that has the section has the entry of each event that it owns. -/
 theorem a_made_run_is_kept {generation : Nat} {run : Run Version} (made : Made generation run) : run.Kept generation := by
   induction made with
-  | flushed segment derives bound holds since bounded =>
+  | flushed segment derives _ holds since bounded =>
     refine ⟨?_, since, bounded⟩
     intro whole
     have same : segment.entries = derives := holds.complete whole
     exact Eq.subst (motive := fun entries => List.Perm entries derives) same.symm (List.Perm.refl derives)
-  | backfilled run _ kept => exact ⟨fun _ => List.Perm.refl _, kept.since, kept.bounded⟩
-  | retired run _ kept => exact ⟨by simp, kept.since, kept.bounded⟩
-  | carried runs bound sections _ read bounded kept =>
-    exact ⟨fun _ => a_served_read_holds_every_entry runs kept sections read, the_runs_derive_since kept, bounded⟩
-  | dropped runs bound _ bounded kept => exact ⟨by simp, the_runs_derive_since kept, bounded⟩
+  | backfilled _ _ kept => exact ⟨fun _ => List.Perm.refl _, kept.since, kept.bounded⟩
+  | retired _ _ kept => exact ⟨by simp, kept.since, kept.bounded⟩
+  | carried runs _ sections _ joined bounded kept =>
+    exact ⟨fun _ => a_served_read_holds_every_entry runs kept sections joined, the_runs_derive_since kept, bounded⟩
+  | dropped _ _ _ bounded kept => exact ⟨by simp, the_runs_derive_since kept, bounded⟩
+
+/-! ## A backfill beside an erase -/
+
+open RTDB.Repr.Catalog (eraseFollowsPlan)
+
+/-- A job that read its rows at `base` and that names the erase it masked has masked the erase at this position. -/
+def Masks (base : Nat) (witness : Option Nat) (erase : Nat) : Prop :=
+  erase ≤ base ∨ ∃ covered, witness = some covered ∧ erase ≤ covered
+
+/-- An admitted publication masked each erase up to the latest one. -/
+theorem an_admitted_publication_masks_every_erase {base latest position : Nat} {witness : Option Nat}
+    (admitted : ¬ eraseFollowsPlan base latest position witness) {erase : Nat} (known : erase ≤ latest) :
+    Masks base witness erase := by
+  by_cases within : latest ≤ base
+  · exact Or.inl (Nat.le_trans known within)
+  · have later : base < latest := Nat.lt_of_not_le within
+    cases witness with
+    | none => exact (admitted (Or.inr ⟨later, trivial⟩)).elim
+    | some covered =>
+      have reaches : ¬ covered < latest := fun short => admitted (Or.inr ⟨later, short⟩)
+      exact Or.inr ⟨covered, rfl, Nat.le_trans known (Nat.le_of_not_lt reaches)⟩
+
+/-- **An admitted backfill names no erased version.** `erases` gives the position and the version of each erase of the table,
+and `built` is what the job does: it derives no entry of a version that an erase it masked names. -/
+theorem an_admitted_backfill_names_no_erased_version {base latest position : Nat} {witness : Option Nat}
+    {erases : List (Nat × Version)} {carries : List (Entry Version)} (known : ∀ erase ∈ erases, erase.1 ≤ latest)
+    (built : ∀ entry ∈ carries, ∀ erase ∈ erases, Masks base witness erase.1 → entry.version ≠ erase.2)
+    (admitted : ¬ eraseFollowsPlan base latest position witness) :
+    ∀ entry ∈ carries, ∀ erase ∈ erases, entry.version ≠ erase.2 :=
+  fun entry held erase among =>
+    built entry held erase among (an_admitted_publication_masks_every_erase admitted (known erase among))
 
 /-! ## What a read gets -/
 
@@ -235,7 +270,18 @@ theorem a_segment_that_forgets_a_gap_loses_a_row :
       total 3 [(⟨1, 1, true⟩ : Entry Nat), ⟨2, 2, true⟩, ⟨3, 3, true⟩] = 3 := by
   refine ⟨?_, ?_, ?_⟩ <;> rfl
 
+/-- A backfill that was planned at 3 and masked the erase at 4 is refused once 5 erases a row, and admitted where it masked 5. -/
+theorem a_backfill_with_an_older_mask_is_refused :
+    eraseFollowsPlan 3 5 9 (some 4) ∧ ¬ eraseFollowsPlan 3 5 9 (some 5) := by
+  constructor
+  · exact Or.inr ⟨by decide, show 4 < 5 by decide⟩
+  · intro follows
+    rcases follows with late | short
+    · exact absurd late (by decide)
+    · exact Nat.lt_irrefl 5 short.2
+
 #print axioms a_made_run_is_kept
+#print axioms an_admitted_backfill_names_no_erased_version
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 

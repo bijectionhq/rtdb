@@ -40,5 +40,12 @@
     "find": "Some(at) => cut < at,",
     "replace": "Some(at) => cut <= at,",
     "theorem": "link_life_contains"
+  },
+  {
+    "name": "an_older_witness_masks_a_later_erase",
+    "file": "rust/crates/fold-core/src/publish_step.rs",
+    "find": "        at <= erase || (base < erase && match witness {\n            Some(covered) => covered < erase,",
+    "replace": "        at <= erase || (base < erase && match witness {\n            Some(covered) => false,",
+    "theorem": "link_erase_follows_plan"
   }
 ]

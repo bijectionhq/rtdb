@@ -21,6 +21,10 @@ theorem link_erase_is_between (base erase atCut : Nat) :
     erase_is_between base erase atCut ↔ RTDB.Repr.Catalog.eraseBetween base erase atCut := by
   rfl
 
+theorem link_erase_follows_plan (base erase atCut : Nat) (witness : Option Nat) :
+    erase_follows_plan base erase atCut witness ↔ RTDB.Repr.Catalog.eraseFollowsPlan base erase atCut witness := by
+  cases witness <;> simp [erase_follows_plan, RTDB.Repr.Catalog.eraseFollowsPlan]
+
 theorem link_held_input (live coversBase : Bool) :
     held_input live coversBase ↔ RTDB.Repr.Catalog.heldInput live coversBase := by
   rfl
@@ -41,6 +45,7 @@ theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
 #print axioms link_erase_position_matches
 #print axioms link_erase_position_matches_split
 #print axioms link_erase_is_between
+#print axioms link_erase_follows_plan
 #print axioms link_held_input
 #print axioms link_life_contains
 #print axioms link_lower_set_can_close

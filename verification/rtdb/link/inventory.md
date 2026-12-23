@@ -186,7 +186,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | Area | Registered theorems |
 | --- | --- |
 | `apply_before_observe` | `link_may_observe` |
-| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input`, `link_erase_position_matches`, `link_erase_position_matches_split` |
+| `catalog_publish` | `link_erase_is_between`, `link_erase_follows_plan`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input`, `link_erase_position_matches`, `link_erase_position_matches_split` |
 | `change_posting` | `link_ordered_spec`, `link_position_spec`, `link_changes_key_spec`, `link_published_spec` |
 | `checkpoint_readback` | `link_placement`, `link_extent`, `link_resumable`, `link_names_publication`, `link_same_image`, `link_covered_head`, `link_digest_match` |
 | `cold_image_reference` | `link_reference_agrees` |
