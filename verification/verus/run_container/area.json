@@ -1,5 +1,5 @@
 {
-  "summary": "The runs of a serialized bitmap (bloom). Runs are admitted exactly where they ascend, stand apart, end within the low values and hold as many values as their header says, and then a probe answers for a value exactly when a run covers it. So a Bloom filter that is probed in its stored bytes denies no value of a run.",
+  "summary": "The containers of a serialized bitmap (bloom). Runs are admitted exactly where they ascend, stand apart, end within the low values and hold as many values as their header says, and then a probe answers for a value exactly when a run covers it. A list is admitted exactly where it ascends, and then a probe answers for a value exactly when it is listed. A bitmap answers by the bit of the value. So a Bloom filter that is probed in its stored bytes denies no value of a run or of a list. That the bitmap has as many bits as its header says is a check of the caller.",
   "caller_sources": [
     "rust/crates/format/src/bloom.rs"
   ],
@@ -11,7 +11,12 @@
     "proof::run_step::are_apart": "rust/crates/format/src/bloom/run_step.rs",
     "proof::run_step::Runs::admit": "rust/crates/format/src/bloom/run_step.rs",
     "proof::run_step::Runs::holds": "rust/crates/format/src/bloom/run_step.rs",
-    "proof::laws::no_value_of_a_run_is_denied": "verification/verus/run_container/laws.rs"
+    "proof::laws::no_value_of_a_run_is_denied": "verification/verus/run_container/laws.rs",
+    "proof::low_values::read": "rust/crates/format/src/bloom/low_values.rs",
+    "proof::low_values::Lows::admit": "rust/crates/format/src/bloom/low_values.rs",
+    "proof::low_values::Lows::holds": "rust/crates/format/src/bloom/low_values.rs",
+    "proof::low_values::is_marked": "rust/crates/format/src/bloom/low_values.rs",
+    "proof::laws::no_value_of_a_list_is_denied": "verification/verus/run_container/laws.rs"
   },
   "controls": {
     "touching_runs_are_admitted": {
@@ -61,6 +66,57 @@
         {
           "file": "rust/crates/format/src/bloom/run_step.rs",
           "function": "are_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_value_is_admitted": {
+      "defect": "A list may hold a value twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "if read(&values[at]) <= read(&values[at - 1]) {",
+          "replace": "if read(&values[at]) < read(&values[at - 1]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "function": "admit",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_listed_value_is_passed_over": {
+      "defect": "The search ends behind the value that it looks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "|value: &[u8; 2]| -> bool { read(value) < wanted }",
+          "replace": "|value: &[u8; 2]| -> bool { read(value) <= wanted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "function": "holds",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "the_bits_are_read_from_the_top": {
+      "defect": "A bitmap is read with the highest bit of each byte first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": ">> ((wanted % 8) as u8)) & 1 == 1\n}",
+          "replace": ">> ((7 - wanted % 8) as u8)) & 1 == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "function": "is_marked",
           "category": "postcondition not satisfied"
         }
       ]

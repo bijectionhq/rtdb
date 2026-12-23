@@ -38,35 +38,6 @@ pub(crate) fn equal16(a: &[u8; 16], b: &[u8; 16]) -> bool {
     { a == b }
 }
 
-#[inline]
-fn contains8(values: &[[u8; 2]; 8], low: u16) -> bool {
-    // SAFETY: the block holds eight consecutive two-byte values, with no alignment requirement.
-    #[cfg(target_arch = "x86_64")]
-    unsafe {
-        use core::arch::x86_64::*;
-        let x = _mm_loadu_si128(values.as_ptr().cast());
-        _mm_movemask_epi8(_mm_cmpeq_epi16(x, _mm_set1_epi16(low as i16))) != 0
-    }
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    // SAFETY: the block holds 16 readable bytes.
-    unsafe {
-        use core::arch::aarch64::*;
-        let x = vreinterpretq_u16_u8(vld1q_u8(values.as_ptr().cast()));
-        vmaxvq_u16(vceqq_u16(x, vdupq_n_u16(low.to_le()))) != 0
-    }
-    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_feature = "neon"))))]
-    { values.contains(&low.to_le_bytes()) }
-}
-
-pub(crate) fn contains_low(values: &[[u8; 2]], low: u16) -> bool {
-    let (blocks, tail) = values.as_chunks::<8>();
-    let index = blocks.partition_point(|block| u16::from_le_bytes(block[7]) < low);
-    match blocks.get(index) {
-        Some(block) => contains8(block, low),
-        None => tail.contains(&low.to_le_bytes()),
-    }
-}
-
 /// Original positions in key order, grouping equal keys contiguously.
 #[allow(clippy::indexing_slicing, reason = "The order holds the positions of the keys.")]
 pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
@@ -120,21 +91,6 @@ mod tests {
                     assert_eq!(compare16(x, y), x.cmp(y));
                     assert_eq!(equal16(x, y), x == y);
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn bloom_blocks_cover_every_low_word_and_partial_tail() {
-        let mut bytes = vec![0];
-        for i in 0..4096u16 { bytes.extend_from_slice(&(i * 16 + 15).to_le_bytes()); }
-        let values = bytes[1..].as_chunks::<2>().0;
-        for low in 0..=u16::MAX {
-            assert_eq!(contains_low(values, low), low % 16 == 15);
-        }
-        for len in 0..=33 {
-            for low in 0..=544u16 {
-                assert_eq!(contains_low(&values[..len], low), values[..len].contains(&low.to_le_bytes()));
             }
         }
     }

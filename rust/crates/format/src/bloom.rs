@@ -9,10 +9,13 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, i
 use crate::field::{self, take};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod low_values;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_step;
 
+use low_values::{Lows, is_marked};
 use probe_step::{Marks, all_marked, mark_all};
 use run_step::Runs;
 
@@ -207,8 +210,8 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
 }
 
 enum SerializedContainer<'a> {
-    Array(&'a [[u8; 2]]),
-    Bitmap(&'a [u8]),
+    Array(Lows<'a>),
+    Bitmap(&'a [u8; 8192]),
     Run(Runs<'a>),
 }
 
@@ -218,11 +221,9 @@ impl<'a> SerializedContainer<'a> {
             let count = usize::from(field::u16_le(body)?);
             Runs::admit(take(body, 4 * count)?.as_chunks::<4>().0, cardinality).map(Self::Run)
         } else if cardinality <= 4096 {
-            let values = take(body, 2 * cardinality)?.as_chunks::<2>().0;
-            values.is_sorted_by(|low, high| u16::from_le_bytes(*low) < u16::from_le_bytes(*high))
-                .then_some(Self::Array(values))
+            Lows::admit(take(body, 2 * cardinality)?.as_chunks::<2>().0).map(Self::Array)
         } else {
-            let bitmap = take(body, 8192)?;
+            let bitmap = take(body, 8192)?.first_chunk::<8192>()?;
             let bits: usize = bitmap.as_chunks::<8>().0.iter()
                 .map(|word| u64::from_le_bytes(*word).count_ones() as usize)
                 .sum();
@@ -232,9 +233,8 @@ impl<'a> SerializedContainer<'a> {
 
     fn contains(&self, low: u16) -> bool {
         match self {
-            Self::Array(values) => crate::probe::contains_low(values, low),
-            // `parse` took all 8192 bytes. A filter may never deny a value on a doubt.
-            Self::Bitmap(bytes) => bytes.get(usize::from(low) / 8).is_none_or(|byte| byte & (1 << (low % 8)) != 0),
+            Self::Array(values) => values.holds(low),
+            Self::Bitmap(bitmap) => is_marked(bitmap, low),
             Self::Run(runs) => runs.holds(low),
         }
     }

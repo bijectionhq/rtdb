@@ -6,6 +6,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/format/src/bloom/run_step.rs"]
 mod run_step;
 
+#[path = "../../../rust/crates/format/src/bloom/low_values.rs"]
+mod low_values;
+
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
