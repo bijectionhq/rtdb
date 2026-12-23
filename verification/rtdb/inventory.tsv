@@ -3992,6 +3992,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/format/src/float_xor/window_step.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/area.json	-	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/area.json	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/laws.rs	-	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/laws.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/proof.rs	-	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
+verification/verus/xor_window/proof.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 rust/crates/fold-persisted/src/history/stepped_line.rs	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	-	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active

@@ -1,0 +1,92 @@
+{
+  "summary": "The window of the XOR float codec. Each changed value has one form (coded): the open window where its bits lie within it, and else a window of its own bounds. The writer stores that form (step), its bits fit the length and give the value back, and the reader gives a value only for its one form (kept, opened).",
+  "caller_sources": [
+    "rust/crates/format/src/float_xor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::window_step::own_is_sized": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::a_window_loses_no_bit": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::bits_stay_in_their_window": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::Window::named": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::Window::len": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::Window::of": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::Window::fits": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::kept": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::window_step::opened": "rust/crates/format/src/float_xor/window_step.rs",
+    "proof::laws::a_written_value_reads_back": "verification/verus/xor_window/laws.rs"
+  },
+  "controls": {
+    "a_trailing_bit_is_lost": {
+      "defect": "A value with a bit below the open window keeps that window.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "        self.leading <= own.leading && self.trailing <= own.trailing\n",
+          "replace": "        self.leading <= own.leading\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_form_is_read": {
+      "defect": "The reader takes a new window where the open one fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "        if open.fits(xor) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loose_bounds_are_read": {
+      "defect": "The reader takes a window whose trailing bound is not its value's.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "if own.leading != window.leading || own.trailing != window.trailing",
+          "replace": "if own.leading != window.leading"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_is_wider_than_a_value": {
+      "defect": "A window past the end of a value is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "leading > MAX_LEADING || len > 64 - leading",
+          "replace": "leading > MAX_LEADING"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "named",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    }
+  }
+}

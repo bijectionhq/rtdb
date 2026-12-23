@@ -20,8 +20,8 @@
 
 use rtdb_value::error::{Anomaly, Result};
 
-/// The largest leading-zero count the 5-bit field records.
-const MAX_LEADING: u32 = 31;
+mod window_step;
+use window_step::{Coded, Window, kept, opened, step};
 
 /// Packs bits most significant first.
 #[derive(Default)]
@@ -86,24 +86,6 @@ impl BitReader<'_> {
     }
 }
 
-/// The meaningful-bit window the last opened control set: leading and trailing zero counts.
-#[derive(Clone, Copy)]
-struct Window {
-    leading: u32,
-    trailing: u32,
-}
-
-impl Window {
-    fn of(xor: u64) -> Self { Self { leading: xor.leading_zeros().min(MAX_LEADING), trailing: xor.trailing_zeros() } }
-
-    fn fits(self, xor: u64) -> bool {
-        let own = Self::of(xor);
-        own.leading >= self.leading && own.trailing >= self.trailing
-    }
-
-    fn len(self) -> u32 { 64 - self.leading - self.trailing }
-}
-
 /// A streaming encoder of one `f64` value stream.
 #[derive(Default)]
 pub struct XorFloatEncoder {
@@ -131,23 +113,17 @@ impl XorFloatEncoder {
             self.out.write(bits, 64);
             return;
         };
-        let xor = bits ^ previous;
-        if xor == 0 {
-            self.out.bit(false);
-            return;
-        }
-        self.out.bit(true);
-        match self.window {
-            Some(window) if window.fits(xor) => {
-                self.out.bit(false);
-                self.out.write(xor >> window.trailing, window.len());
+        match step(self.window, bits ^ previous) {
+            Coded::Same => self.out.bit(false),
+            Coded::Kept(window, bits) => {
+                self.out.write(0b10, 2);
+                self.out.write(bits, window.len() as u32);
             }
-            _ => {
-                let window = Window::of(xor);
-                self.out.bit(true);
-                self.out.write(u64::from(window.leading), 5);
-                self.out.write(u64::from(window.len() - 1), 6);
-                self.out.write(xor >> window.trailing, window.len());
+            Coded::Opened(window, bits) => {
+                self.out.write(0b11, 2);
+                self.out.write(window.leading, 5);
+                self.out.write(window.len() - 1, 6);
+                self.out.write(bits, window.len() as u32);
                 self.window = Some(window);
             }
         }
@@ -196,20 +172,15 @@ impl<'a> XorFloatDecoder<'a> {
         if !self.input.bit()? { return Ok(0); }
         if !self.input.bit()? {
             let window = self.window.ok_or_else(|| corrupt("a value reuses a window none opened"))?;
-            let xor = self.input.read(window.len())? << window.trailing;
-            if xor == 0 { return Err(corrupt("a changed value carries no changed bit")); }
-            return Ok(xor);
+            let bits = self.input.read(window.len() as u32)?;
+            return kept(window, bits).ok_or_else(|| corrupt("a changed value carries no changed bit"));
         }
-        let leading = self.input.read(5)? as u32;
-        let len = self.input.read(6)? as u32 + 1;
-        let trailing = 64u32.checked_sub(leading + len).ok_or_else(|| corrupt("a window is wider than a value"))?;
-        let xor = self.input.read(len)? << trailing;
-        let window = Window { leading, trailing };
-        let own = Window::of(xor);
-        if xor == 0 || own.leading != leading || own.trailing != trailing {
-            return Err(corrupt("a window's bounds are not its value's"));
-        }
-        if self.window.is_some_and(|open| open.fits(xor)) { return Err(corrupt("a window opens where the open one fits")); }
+        let leading = self.input.read(5)?;
+        let len = self.input.read(6)? + 1;
+        let window = Window::named(leading, len).ok_or_else(|| corrupt("a window is wider than a value"))?;
+        let bits = self.input.read(len as u32)?;
+        let xor = opened(self.window, window, bits)
+            .ok_or_else(|| corrupt("a window is not the one that its value opens"))?;
         self.window = Some(window);
         Ok(xor)
     }
@@ -218,21 +189,16 @@ impl<'a> XorFloatDecoder<'a> {
         if self.left != 0 { return Err(corrupt("values remain unread")); }
         self.input.finish()
     }
-
-    /// Decodes every remaining value and checks the stream ends after the last.
-    pub fn finish_into(mut self, out: &mut Vec<f64>) -> Result<()> {
-        out.reserve(self.left);
-        while let Some(bits) = self.next_bits()? { out.push(f64::from_bits(bits)); }
-        self.input.finish()
-    }
 }
 
 /// The `count` values of the encoded stream `bytes`; refuses a stream that is not their canonical encoding.
 pub fn decode(bytes: &[u8], count: usize) -> Result<Vec<f64>> {
     // A value takes at least one bit, so a count the bytes cannot carry is refused before it is allocated.
     if count.saturating_sub(64).div_ceil(8) > bytes.len() { return Err(corrupt("its value count exceeds its bytes")); }
-    let mut out = Vec::new();
-    XorFloatDecoder::new(bytes, count).finish_into(&mut out)?;
+    let mut out = Vec::with_capacity(count);
+    let mut decoder = XorFloatDecoder::new(bytes, count);
+    while let Some(bits) = decoder.next_bits()? { out.push(f64::from_bits(bits)); }
+    decoder.finish()?;
     Ok(out)
 }
 
@@ -318,13 +284,12 @@ mod tests {
 
         let mut reopened = BitWriter::default();
         reopened.write(1.0f64.to_bits(), 64);
-        let first = 1.0f64.to_bits() ^ 3.0f64.to_bits();
-        let window = Window::of(first);
+        let Coded::Opened(window, first) = step(None, 1.0f64.to_bits() ^ 3.0f64.to_bits()) else { panic!("a change opens a window") };
         for _ in 0..2 {
             reopened.write(0b11, 2);
-            reopened.write(u64::from(window.leading), 5);
-            reopened.write(u64::from(window.len() - 1), 6);
-            reopened.write(first >> window.trailing, window.len());
+            reopened.write(window.leading, 5);
+            reopened.write(window.len() - 1, 6);
+            reopened.write(first, window.len() as u32);
         }
         assert_eq!(code(decode(&reopened.bytes, 3)), crate::errors::XOR_FLOAT_STREAM, "a window opened where the open one fits");
 
