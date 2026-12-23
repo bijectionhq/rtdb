@@ -760,7 +760,7 @@ impl RecoveryWitness {
             return Err(fault("The witnessed park certificate disagrees with the Cold checkpoint"));
         }
         let family = FamilyAddress { domain: StorageDomain::new(cut.bucket.domain.as_str())?, founder: cut.bucket.founder };
-        let unmoved = self.read_index(&family).await? == Some(certified);
+        let unmoved = FamilyWitnessRead::read_index(self, &family).await? == Some(certified);
         Ok(unmoved.then_some(cut))
     }
 
