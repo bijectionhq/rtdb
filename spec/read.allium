@@ -162,6 +162,9 @@
 -- A bounded materialized right relation sorts its rows by join key in original input order, charges its keys and rows to the caller's budget before holding them, and folds every matching partner slice with exact multiplicity.
 -- A tuple predicate tests each pair after matching, and only a true one keeps it: a comparison with null is unknown, and an explicit is-null test asks for an unmatched left row. It drops rows but never creates one.
 -- A typed read's filter, a guard's predicate and a feed selection follow the same rule: each test but is-null is unknown beside a null.
+-- Admission of such a filter refuses an equality, an ordering, a membership or a containment test whose operand is of another kind than its column, or than the items of a list column for containment, as an invalid predicate that names the column and both kinds.
+-- An integer and a decimal are one kind there and compare as numbers, a null operand is of every kind, and a containment test over a column that is no list is refused.
+-- An id column takes an id for these tests, and bytes for a prefix.
 -- Negation keeps an unknown predicate unknown, so no tuple whose predicate reads a null passes both a test and its negation. Keys, groups, partitions and orders keep one canonical place for null.
 -- Safe leading conjuncts of a post-join tuple predicate may be staged as soon as every relation they name is composed, never ahead of any join step whose left key or ON predicate is fallible.
 -- Starting at the first fallible post-join conjunct, that conjunct and every subsequent conjunct wait until the final surviving-tuple stage in declared left-to-right order so errors, short-circuiting, left null extensions, and ON versus post-join semantics stay identical across every physical order and maintained declared order.
@@ -1230,7 +1233,7 @@ entity SealedSnapshotRead {
 -- A page ends before the next drop of a table that it reads, and the page after it starts at the drop.
 -- So a page holds rows of one definition of each name, read under the newest definition that it reaches, and a feed goes on over a drop and a new definition of the name.
 -- While a name is dropped, a page of it gives the schema event and the erase notices alone.
--- An interest whose projection the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns, so only a new definition after a drop can do that.
+-- An interest whose projection or filter the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns and their types, so only a new definition after a drop can do that.
 -- A live hosted feed ends that interest alone with InterestEnded and reads the page again for the others. It does the same for an interest whose table a restore undid, as an unknown table. A sealed page has one answer, so there the refusal is of the whole call.
 -- The hosted feed refuses a name that no definition ever took as an unknown table; the embedded feed gives an empty page for it.
 -- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.

@@ -736,6 +736,38 @@ fn a_wide_predicate_guard_checks_the_last_selected_place() {
     assert!(matches!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
+/// A name that is defined anew can hold a column of another kind. A filter that was admitted under the first definition is
+/// then refused by name, and never answers that no row matches.
+#[test]
+fn a_feed_whose_filter_a_new_definition_cannot_answer_ends_with_a_refusal() {
+    use rtdb_typed::{filter::{Column, Compare, Filter}, interest::ChangeProjection};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(first) = definition() else { panic!("a table definition") };
+    let with = |ty| {
+        let mut def = first.clone();
+        def.columns.push(ColumnDef { name: "n".into(), ty, nullable: true, backfill: None });
+        Mutation::Define(def)
+    };
+    apply(&mut db, 1, vec![with(ColumnType::Int64)]);
+    apply(&mut db, 2, vec![Mutation::DropTable { table: table(), permit: [7; 32] }]);
+    apply(&mut db, 3, vec![with(ColumnType::Float64), put(1, "new", b"unit/one")]);
+
+    let selection = |filter| Selection {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter, projection: ChangeProjection::Full,
+    };
+    let numbered = |value| Some(Filter::Compare { column: Column::Field("n".into()), op: Compare::Eq, value });
+    let read = |after, through, filter| {
+        db.changes(ChangeCursor::Commit(Version(after)), through, ChangeLimits::default(), &selection(filter), &ReaderScope::Unrestricted)
+    };
+    assert!(read(0, Some(1), numbered(Value::Int64(1))).is_ok(), "the first definition admits it");
+    let refused = read(1, None, numbered(Value::Int64(1))).unwrap_err();
+    assert!(refused.is(&rtdb_typed::errors::INVALID_PREDICATE.kind));
+    assert_eq!(refused.message.as_deref(), Some("The operand for column n must be Float64, and it is Int64"));
+    assert!(read(1, None, None).is_ok(), "the other feeds of the table go on");
+    assert!(read(1, None, numbered(Value::Float64(rtdb_typed::model::F64(1.0)))).is_ok());
+}
+
 #[test]
 fn an_exact_destination_union_guards_only_its_named_places() {
     use rtdb_typed::filter::{Filter, PlaceSetSelector, PlaceSetUnion};

@@ -366,6 +366,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
         Reason::InvalidReadWitness(_) => Refusal::InvalidReadWitness,
         Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
+        Reason::InvalidPredicate(reason) => Refusal::InvalidPredicate { detail: reason.detail },
         Reason::Duplicate(reason) => Refusal::Duplicate {
             table: typed::table(reason.table.as_ref())?,
             index: reason.index,

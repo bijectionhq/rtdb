@@ -381,3 +381,30 @@ fn a_fenced_engine_answers_nothing() {
     assert_eq!(db.install_decided(&decided).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(db.export_full_snapshot_bytes().is_err());
 }
+
+/// A journal can hold a batch whose guard compares a column with an operand of another kind. A record holds only the
+/// commitment to a guard, so it installs, and its key answers the same request before the judge sees the guard.
+#[test]
+fn a_batch_with_a_guard_that_admission_refuses_since_still_installs_and_answers_its_key() {
+    use rtdb_typed::filter::Filter;
+
+    let mut db = MemoryDatabase::create([1; 16], KEY);
+    apply(&mut db, 1, vec![definition()]);
+    let guarded = |time, value: Value| {
+        let mut predicate = filtered_at(b"one", "absent");
+        let Some(Filter::Compare { value: operand, .. }) = &mut predicate.filter else { panic!("one test") };
+        *operand = value;
+        Submit { retry_key: perpetual_key(time), guards: vec![Guard::Absent { predicate }], ..submission(vec![put(1, "fox", b"unit/one")]) }
+    };
+    let mistyped = guarded(2, Value::Int64(1));
+    let mut record = decide_at(&mut db.fork_snapshot(), &guarded(2, Value::Utf8("absent".into())), 2).1.expect("an applied batch");
+    record.request = crate::memory::decided::Identity::of(&mistyped).unwrap();
+    record.fingerprint = record.request.fingerprint(record.cover).unwrap();
+    let rtdb_typed::submit::Recorded::Applied { batch_digest, .. } = &mut record.recorded else { panic!("an applied batch") };
+    *batch_digest = record.fingerprint;
+    db.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();
+
+    assert!(matches!(decide_at(&mut db, &mistyped, 3).0, SubmitOrder::Settled(Evidence::Applied { .. })));
+    let fresh = db.submit(&guarded(4, Value::Int64(1)), PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(4));
+    assert_eq!(fresh, Err(Refusal::InvalidPredicate { detail: "Guard 0: The operand for column body must be Utf8, and it is Int64".into() }));
+}

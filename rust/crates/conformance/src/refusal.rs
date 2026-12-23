@@ -40,6 +40,7 @@ pub enum RefusalKind {
     ProtectedRowUnreadable,
     InvalidReadWitness,
     ErasedAggregateField,
+    InvalidPredicate,
     CapacityExceeded,
     Unauthorized,
     Unsupported,
@@ -99,6 +100,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
+            Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
             Refusal::Fence(cause) => match cause {
                 rtdb_typed::fence::FenceRefusal::Fenced { .. } => Self::FenceFenced,
                 rtdb_typed::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
@@ -240,6 +242,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         ),
         (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
         (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
+        (Kind::InvalidPredicate, Refusal::InvalidPredicate { detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into() }),
         (
             Kind::CapacityExceeded,
             Capacity::refused(table.clone(), "seats".to_owned(), vec![Value::Utf8("l".to_owned())], true, true),

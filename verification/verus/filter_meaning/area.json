@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,7 +7,9 @@
     "--verify-module",
     "meaning",
     "--verify-module",
-    "mask"
+    "mask",
+    "--verify-module",
+    "kind"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
@@ -16,7 +18,8 @@
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/seek.rs",
-    "rust/crates/typed/src/changes.rs"
+    "rust/crates/typed/src/changes.rs",
+    "rust/crates/typed/src/filter/operand.rs"
   ],
   "required_functions": {
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
@@ -41,7 +44,8 @@
     "proof::meaning::one_may": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::may_select": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::a_lost_row_is_admitted": "rust/crates/typed/src/filter/meaning.rs",
-    "proof::meaning::may_hold": "rust/crates/typed/src/filter/meaning.rs"
+    "proof::meaning::may_hold": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::kind::compares": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -193,6 +197,40 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_compare": {
+      "defect": "A text operand is admitted for a column of integers, so an ordering is true of every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "        _ => column == operand,\n",
+          "replace": "        _ => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "compares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_is_no_number": {
+      "defect": "A decimal operand is refused for a column of integers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "(Kind::Int64, Kind::Decimal) | (Kind::Decimal, Kind::Int64) => true,",
+          "replace": "(Kind::Int64, Kind::Decimal) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "compares",
           "category": "postcondition not satisfied"
         }
       ]

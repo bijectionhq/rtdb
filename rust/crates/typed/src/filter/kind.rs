@@ -1,0 +1,51 @@
+//! Which kinds of value a test may compare. The Verus area is `filter_meaning`.
+//!
+//! The canonical order puts values of two kinds in an order that says nothing about either, so a test over two kinds is
+//! refused where a filter is admitted. Evaluation does not ask, and the replay of a decision evaluates no filter.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The kind of a column, of a list item or of an operand.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub enum Kind {
+    Bool,
+    Int64,
+    Float64,
+    Utf8,
+    Binary,
+    Timestamp,
+    Id,
+    Vector,
+    Point,
+    List,
+    Struct,
+    Decimal,
+    Geometry,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `leaf::compare` orders integers and decimals of any scale as numbers.
+pub open spec fn exact_number(kind: Kind) -> bool { kind is Int64 || kind is Decimal }
+
+pub open spec fn comparable(column: Kind, operand: Kind) -> bool {
+    column == operand || exact_number(column) && exact_number(operand)
+}
+
+}
+
+/// Whether the canonical order of a `column` value and an `operand` says how they compare.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == comparable(column, operand)))]
+pub(crate) fn compares(column: Kind, operand: Kind) -> bool {
+    match (column, operand) {
+        (Kind::Int64, Kind::Decimal) | (Kind::Decimal, Kind::Int64) => true,
+        _ => column == operand,
+    }
+}

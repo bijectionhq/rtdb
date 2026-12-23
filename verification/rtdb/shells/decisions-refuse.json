@@ -54,7 +54,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| Refusal::InvalidMutation \\{ mutation: index \\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
+        "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
         "a typed guard discloses only readable places or authorized written keys": "_ if predicate\\.pinned_keys\\(\\)\\.is_some_and\\(\\|keys\\| written\\.covers\\(&predicate\\.table, &keys\\)\\) => DecisionSupport::Written,\\s*Some\\(places\\) if column == Some\\(crate::model::PLACE\\) => DecisionSupport::Labels\\(places\\),\\s*_ => DecisionSupport::Open,"
       }
     },

@@ -191,7 +191,7 @@ impl Selection {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
-        if matches!(self.projection, ChangeProjection::Columns(_)) && let Some(filter) = &self.filter {
+        if let Some(filter) = &self.filter {
             filter.check(def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         }
         Ok(())

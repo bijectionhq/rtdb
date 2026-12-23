@@ -1635,6 +1635,10 @@ pub enum Refusal {
     InvalidReadWitness,
     #[serde(skip)]
     ErasedAggregateField,
+    /// The predicate of a guard compares a column with an operand of another kind. The detail names the guard, the column
+    /// and both kinds.
+    #[serde(skip)]
+    InvalidPredicate { detail: String },
     At { site: SubmitSite, cause: Box<Self> },
     /// An embedded public submission must wait for an earlier public reservation.
     #[serde(skip)]

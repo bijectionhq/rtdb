@@ -1074,18 +1074,25 @@ mod tests {
 
     #[test]
     fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
-        use rtdb_typed::{interest::ChangeProjection, model::TableDef};
+        use rtdb_typed::{filter::{Column, Compare, Filter}, interest::ChangeProjection, model::{ColumnDef, ColumnType, TableDef, Value}};
 
         let mut index = InterestIndex::default();
         let columns = |name: &str| Selection { projection: ChangeProjection::Columns([name.to_owned()].into()), ..selection("items", &[b"home"], &[]) };
         index.register_scoped(1, columns("gone"), ReaderScope::Unrestricted, None).unwrap();
         index.register_scoped(2, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
         index.register_scoped(3, Selection { table: table("other"), ..columns("gone") }, ReaderScope::Unrestricted, None).unwrap();
+        let numbered = |value| Selection {
+            filter: Some(Filter::Compare { column: Column::Field("n".into()), op: Compare::Eq, value }),
+            ..selection("items", &[b"home"], &[])
+        };
+        index.register_scoped(4, numbered(Value::Int64(1)), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(5, numbered(Value::Utf8("one".into())), ReaderScope::Unrestricted, None).unwrap();
+        let n = ColumnDef { name: "n".into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
         let def = TableDef {
-            table: table("items"), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
         };
         let refused = index.unanswerable(&table("items"), &def);
-        assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");
+        assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_)), (4, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");
     }
 
     #[test]

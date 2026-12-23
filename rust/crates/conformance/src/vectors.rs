@@ -75,6 +75,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
+    vectors.push(f.operand_kinds());
     vectors.push(f.placement_declarations());
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
@@ -2121,6 +2122,70 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn operand_kinds(&self) -> Vector {
+        let mut def = self.def("operand_kinds");
+        def.columns.extend([
+            column("n", ColumnType::Int64, true, None),
+            column("tags", ColumnType::List(Box::new(ColumnType::Utf8)), true, None),
+        ]);
+        let field = |name: &str| Column::Field(name.into());
+        let written = |id: u8| {
+            let mut row = row(HERE, id, "kept");
+            row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
+            row.columns.insert("tags".into(), Term::Value(Value::List(vec![Value::Utf8("a".into())])));
+            put(&def, row)
+        };
+        let selected = |filter: Filter| Query {
+            predicate: Predicate { filter: Some(filter), ..predicate(&def, HERE) },
+            ..shape(&def, Shape::Count)
+        };
+        let guarded = |retry, ops, filter: Filter| Batch {
+            guards: vec![Guard::Absent { predicate: selected(filter).predicate }],
+            ..self.batch(retry, ops)
+        };
+        let compare = |column: Column, op, value| Filter::Compare { column, op, value };
+        let exact = |unscaled| Value::Decimal { scale: 1, unscaled };
+        let half = || Value::Float64(rtdb_typed::model::F64(0.5));
+        let bytes = |id: u8| Value::Binary(vec![id]);
+        let mut refused: Vec<Filter> = [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge]
+            .into_iter().map(|op| compare(field("n"), op, half())).collect();
+        refused.extend([
+            compare(field("n"), Compare::Lt, Value::Utf8("z".into())),
+            compare(Column::Id, Compare::Eq, bytes(1)),
+            Filter::In { column: Column::Id, values: vec![Value::Id(vec![1]), bytes(1)] },
+            Filter::Contains { column: field("tags"), value: Value::Int64(1) },
+            Filter::Contains { column: Column::Units, value: Value::Id(vec![1]) },
+            Filter::Contains { column: field("n"), value: Value::Int64(1) },
+            Filter::Not(Box::new(compare(field("n"), Compare::Eq, half()))),
+        ]);
+        let admitted = [
+            (Filter::Prefix { column: Column::Id, prefix: bytes(1) }, 1),
+            (Filter::Contains { column: Column::Units, value: Value::Binary(table_unit(&def.table.name)) }, 2),
+            (Filter::Contains { column: field("tags"), value: Value::Utf8("a".into()) }, 2),
+            (compare(field("n"), Compare::Lt, exact(15)), 1),
+            (Filter::In { column: field("n"), values: vec![exact(20), Value::Null] }, 1),
+            (compare(field("n"), Compare::Ne, Value::Null), 0),
+        ];
+        let mut operation: Vec<Check> = refused.into_iter()
+            .map(|filter| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::InvalidQuery))).collect();
+        operation.extend(admitted.into_iter()
+            .map(|(filter, count)| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::Count(count)))));
+        operation.extend([
+            submit(guarded(3, vec![written(3)], compare(field("n"), Compare::Lt, half())), Expected::Refused(Refusal::InvalidPredicate {
+                detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into(),
+            })),
+            applied(guarded(4, vec![written(3)], compare(field("n"), Compare::Eq, exact(30))), "guarded"),
+            read(Some("guarded"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
+        ]);
+        operation.insert(0, applied(self.batch(2, vec![written(1), written(2)]), "written"));
+        Vector {
+            name: "a filter compares a column with operands of its own kind alone",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation,
+        }
     }
 
     fn visibility_declarations(&self) -> Vector {

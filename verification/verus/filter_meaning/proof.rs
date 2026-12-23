@@ -54,6 +54,9 @@ pub mod model {
     }
 }
 
+#[path = "../../../rust/crates/typed/src/filter/kind.rs"]
+pub mod kind;
+
 #[path = "../../../rust/crates/typed/src/filter/meaning.rs"]
 pub mod meaning;
 

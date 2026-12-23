@@ -20,11 +20,13 @@ use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, Valid
 
 pub(crate) mod instants;
 mod kernels;
+mod kind;
 mod leaf;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod mask;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod meaning;
+mod operand;
 mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};
@@ -429,9 +431,11 @@ impl Filter {
         meaning::decided(self, read, true)
     }
 
+    /// Admission: every caller that takes a filter from outside asks this first.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         let mut terms = 0usize;
-        self.check_within(def, &mut terms)
+        self.check_within(def, &mut terms)?;
+        self.mistyped_operand(def).map_or(Ok(()), |operand| Err(operand.to_string()))
     }
 
     fn check_within(&self, def: &TableDef, terms: &mut usize) -> Result<(), String> {

@@ -361,7 +361,10 @@ fn guard_conflict<V: Predecessor>(
             return Err(Refusal::InvalidMutation { mutation: index });
         }
         if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
-            .map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+            .map_err(|_| match predicate.mistyped_operand(def) {
+                Some(operand) => Refusal::InvalidPredicate { detail: format!("Guard {index}: {operand}") },
+                None => Refusal::InvalidMutation { mutation: index },
+            })?;
         view.clear(predicate, written)?;
     }
     let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {

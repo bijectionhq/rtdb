@@ -1530,7 +1530,7 @@ impl MemoryDatabase {
             return Err(invalid());
         }
         // No row of a dropped table is left to project.
-        if let Some(def) = def && (def.instant_series() || matches!(rows.projection, ChangeProjection::Columns(_))) {
+        if let Some(def) = def {
             rows.check_projection(def)?;
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
