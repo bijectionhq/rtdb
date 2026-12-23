@@ -551,6 +551,14 @@ A page now holds the versions of its own commits and those that stood before the
 It still passes over the pages of the older versions, so its work grows with the history of the row.
 A row of a table with valid time holds each version of which a part still stands.
 
+=== A typed change feed reads only the rows that its page is about
+
+A page read the history of every row of a place where an erase fell into its window, and of every row of a family or a whole table.
+It now reads the rows that changed in the window and the ones that the erase named.
+It still reads the whole place if the erased row shows no key any more, because the page then ends the place and puts the rest of it again.
+Where every interest of a place tests the row id, for example by a prefix, a page no longer reads the history of rows with another id.
+Such an interest is no longer told of the delete of a row that its filter can never select.
+
 === A native change feed goes on over a row with a long history
 
 `Changes` read every earlier version of a row to find the image before a change, up to 8 MiB for one commit.

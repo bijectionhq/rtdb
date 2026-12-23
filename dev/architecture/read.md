@@ -1793,15 +1793,17 @@ Unavailable required files, missing table or routing metadata for retained files
 A selection of exact places on a single-owner history reads the owner's signed postings first.
 Every put and delete of a typed row signs a keyed route with its place digest and storage IID, so the postings name each row of the place changed in the window.
 The reader opens only those histories, and a page costs the changed rows and their retained versions instead of every row the places hold.
+An erase names its rows itself, and it can take their postings along, so the reader also opens each row that an erase after the cursor named.
 When every interest of a place pins row ids by a conjunct of its filter, the page still walks the place's postings in the window, but opens only the pinned histories and ends only by their receipts.
-The ids come from the interest index, so one interest that can select another row restores every row of the place.
+When every interest of a place tests the row id in another way, such as a prefix, the reader looks up the key of each named row in the versions that stand of it, and leaves out a row that no filter can select.
+The ids and the filters come from the interest index, so one interest that does not test the id restores every changed row of the place, and so do more than 64 interests that do not all pin ids.
 The request still names the whole place, because an unnamed erase takes its receipt from the range: a cursor stopped inside a commit stays valid when a registration changes which rows are pinned.
 A positioned page takes its end from the same postings, so changes to other places or tables neither shorten it nor make the server project the window again.
 Without exact places the slots still name their table, and only the requested table's slots count.
-An erase, restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema keeps the whole range read.
-An erase needs it because a ledger entry can change a row that no route names, and a range erase sends the surviving rows again.
-Families and whole tables keep it because no posting namespace covers them.
-Work counters report this read as `signed`.
+A restore or floor raise above the cursor, an inherited fork prefix, a placed history or a head without the address schema has no postings for the window, and no posting namespace covers families and whole tables.
+There the reader finds the changed rows by the headers in the window, and leaves closed each file whose last commit lies before it.
+A page reads its whole ranges only when it tells of an erase whose row shows no key any more, because that erase ends the range and sends every surviving row again.
+Work counters report these reads as `signed`, `changed` and `range`.
 
 A narrow walk requests predicate and delivery fields plus identity, place, units, expiry, written basis, mask inputs and visibility columns from all retained definitions.
 The reader limits owned values again on borrowed live and persisted rows. It probes applicable masks before copying a put payload.

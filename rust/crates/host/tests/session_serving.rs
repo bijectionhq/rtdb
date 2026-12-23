@@ -5878,8 +5878,8 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 
 #[tokio::test]
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
-    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, read_adapter_changes};
-    use rtdb_typed::submit::{EraseUnits, Mutation};
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
+    use rtdb_typed::{filter::{Column, Filter}, submit::{EraseUnits, Mutation}};
     use rtdb_value::{labels::ReaderScope, place::{place_key_range, row_key}, value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
@@ -5892,7 +5892,10 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    submit_typed!(&writer, epoch, 1, vec![notes_definition()]);
+    let beside = rtdb_typed::model::TableName::new("app", "beside").unwrap();
+    let Mutation::Define(definition) = notes_definition() else { unreachable!() };
+    let other = Mutation::Define(rtdb_typed::model::TableDef { table: beside.clone(), ..definition.clone() });
+    submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition), other]);
     clock.advance_by(10);
     let start = submit_typed!(&writer, epoch, 2, vec![
         at_place(b"site", b"a", Some("old")), at_place(b"site", b"b", Some("old")), at_place(b"site", b"quiet", Some("old")),
@@ -5907,7 +5910,11 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     clock.advance_by(10);
     let removed = submit_typed!(&writer, epoch, 10, vec![at_place(b"site", b"b", None)]).basis.position();
     clock.advance_by(10);
-    let quiet = submit_typed!(&writer, epoch, 11, vec![at_place(b"busy", b"last", Some("noise"))]).basis.position();
+    // Another table writes the same place and the same row id, and the feed of this table tells of neither.
+    let Mutation::Put { row, .. } = at_place(b"site", b"a", Some("other table")) else { unreachable!() };
+    let quiet = submit_typed!(&writer, epoch, 11, vec![
+        at_place(b"busy", b"last", Some("noise")), Mutation::Put { table: beside.clone(), row },
+    ]).basis.position();
 
     let seat = Seat::new(writer);
     let files = seat.handle().files();
@@ -5941,8 +5948,18 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     assert_eq!(page(&resumed).await.0, delta);
 
     let pinning = |id: &[u8]| AdapterChangesRequest {
-        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), BTreeSet::from([id.to_vec()]))]), ..site.clone()
+        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), PlaceRows::Named(BTreeSet::from([id.to_vec()])))]), ..site.clone()
     };
+    let selecting = |prefix: &[u8]| AdapterChangesRequest {
+        pinned_rows: std::collections::BTreeMap::from([(b"site".to_vec(), PlaceRows::Selected(vec![Filter::Prefix {
+            column: Column::Id, prefix: rtdb_typed::model::Value::Binary(prefix.to_vec()),
+        }]))]), ..site.clone()
+    };
+    let by_prefix: [(&[u8], &[AdapterTouch]); 4] = [(b"a", &delta[..1]), (b"b", &delta[1..]), (b"", &delta), (b"q", &[])];
+    for (prefix, expected) in by_prefix {
+        let (touches, through, through_event) = page(&selecting(prefix)).await;
+        assert_eq!((touches.as_slice(), through, through_event), (expected, quiet, None), "a row that no filter can select is left out");
+    }
     let rows: [(&[u8], &[AdapterTouch]); 4] = [(b"a", &delta[..1]), (b"b", &delta[1..]), (b"quiet", &[]), (b"absent", &[])];
     for scan_events in [None, Some(1)] {
         for (id, expected) in rows {
@@ -5963,6 +5980,8 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     let pinned = page(&AdapterChangesRequest { after: private, ..pinning(b"a") }).await;
     let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site }).await;
     assert_eq!(pinned, (erasure.clone(), through, through_event), "pinned rows never change an erase's receipts");
+    let selected = page(&AdapterChangesRequest { after: private, ..selecting(b"a") }).await;
+    assert_eq!(selected, pinned, "nor do filters");
     assert!(through >= erased);
     assert!(erasure.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Erase { .. })),
         "an erase that no keyed route names still reaches the place: {erasure:?}");

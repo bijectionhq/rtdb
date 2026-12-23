@@ -278,7 +278,7 @@ pub(super) mod tests {
         }
     }
 
-    fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(through)).unwrap() }
+    pub(crate) fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(through)).unwrap() }
 
     pub(crate) fn current(through: u64) -> TrieKey { TrieKey::new(1, None, Vec::new(), Version(through)).unwrap() }
 

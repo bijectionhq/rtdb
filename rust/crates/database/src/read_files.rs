@@ -210,19 +210,19 @@ impl DatabaseFiles {
         result
     }
 
-    /// The rows of exact places that the owner's signed postings name in a feed window.
+    /// The rows of `ranges` that a page names: by the owner's postings, by a commit of its window, or by an erase.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn feed_signed_histories(
-        &self, head: &CapturedHead, table: &TableRef, rows: &BTreeSet<Iid>, places: &[(Vec<u8>, Option<Vec<u8>>)],
-        window: persisted::FeedWindow,
+    pub(crate) async fn feed_named_histories(
+        &self, head: &CapturedHead, table: &TableRef, rows: persisted::PageRows<'_>, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
+        window: persisted::FeedWindow, cells: Option<rtdb_domain::cell::CellRange>,
         columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
-        let (storage, mut observation) = self.feed_storage(scope, "signed");
+        let (storage, mut observation) = self.feed_storage(scope, if rows.signed.is_some() { "signed" } else { "changed" });
         let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
         let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
-            reader.within(Some(window), reads).signed(rows, places).await
+            reader.within(Some(window), reads).named(rows, ranges, cells).await
         }.await;
         observation.outcome = if result.is_ok() { "complete" } else { "refused" };
         observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());

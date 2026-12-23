@@ -17,7 +17,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
-use rtdb_fold_persisted::persisted::{FeedWindow, feed_iid_bounds, feed_put_key};
+use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
@@ -79,6 +79,15 @@ pub struct AdapterTouch {
     pub latest_erasure: Option<u64>,
 }
 
+/// The rows of one place that a feed read is for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlaceRows {
+    /// The rows of these ids.
+    Named(BTreeSet<Vec<u8>>),
+    /// The rows whose id one of these filters can select. Each filter reads the id.
+    Selected(Vec<rtdb_typed::filter::Filter>),
+}
+
 /// One change-feed read: the touches of `ranges` of `table` after `after`, through `through` or the head, as `scope`
 /// reads them, or as an unscoped principal does with none.
 #[derive(Clone, Debug)]
@@ -87,9 +96,9 @@ pub struct AdapterChangesRequest {
     pub columns: Option<BTreeSet<String>>,
     pub table: TableRef,
     pub ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>,
-    /// The only row ids the caller needs of a place that `ranges` names whole.
+    /// The only rows the caller needs of a place that `ranges` names whole.
     /// The read may still return the place's other rows, and an erase keeps the bounds and the receipt of the whole range.
-    pub pinned_rows: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
+    pub pinned_rows: BTreeMap<Vec<u8>, PlaceRows>,
     pub after: u64,
     /// Resume within `after` at this inclusive writer receipt.
     /// The adapter resolves how many interests already received the receipt itself.
@@ -117,6 +126,15 @@ impl AdapterChangesRequest {
     fn retained_image(&self, cells: &StructFields<Value>, budget: &mut ReadBudget) -> Result<StructFields<Value>> {
         budget.charge(Value::projected_document_retained_bytes(cells, |name| self.keeps(name))? as u64)?;
         Ok(self.image(cells))
+    }
+
+    /// Whether the caller needs the row at `key`, by its id alone.
+    fn selects(&self, key: &[u8]) -> bool {
+        let Some((place, id)) = split_key(key) else { return true };
+        match self.pinned_rows.get(place) {
+            Some(PlaceRows::Selected(filters)) => filters.iter().any(|filter| filter.may_match_id(id)),
+            Some(PlaceRows::Named(_)) | None => true,
+        }
     }
 
     pub(super) fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
@@ -732,8 +750,10 @@ fn page_end(through: u64, frontier: Option<EventPosition>) -> WriterChangeCursor
 struct Nomination {
     /// The last receipt within the page's event allowance, when another selected receipt follows it.
     frontier: Option<EventPosition>,
-    /// The only rows of the requested places with an event through the frontier. `None` reads the whole ranges.
+    /// The only rows of the requested places with a write through the frontier. `None`: the owner signed none for the window.
     rows: Option<BTreeSet<Iid>>,
+    /// Those that a filter of the caller can leave out by their key.
+    asked: BTreeSet<Iid>,
     _scratch: Option<ReadBudget>,
 }
 
@@ -750,8 +770,8 @@ impl Nomination {
     }
 
     /// The owner signs a keyed route with every put and delete of a typed row, so its postings name each changed row of a
-    /// place. An erase can change a row that no route in the window names, and a line signs nothing below the cut a fork
-    /// inherits, nor before the schema was admitted (`activity_uncertain`): both read the whole ranges. Where the caller pins a place's rows, only their routes count.
+    /// place, and an erase names the rows it changed itself. A line signs nothing below the cut a fork inherits, nor before the
+    /// schema was admitted (`activity_uncertain`). Where the caller pins a place's rows, only their routes count.
     fn signed(
         head: &CapturedHead, order: &CapturedHead, request: &AdapterChangesRequest, through: u64, budget: &ReadBudget,
     ) -> Result<Option<Self>> {
@@ -763,7 +783,6 @@ impl Nomination {
             || !rtdb_typed::model::typed_table(&table.schema, &table.table)
             || meta.instant_series().is_instant_series_table(table)
             || crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1))
-            || RangeErasures::new(head, &order.fold().meta, table).boundaries(Iid::MIN..=Iid::MAX).any(|(_, at, _)| at >= first)
         {
             return Ok(None);
         }
@@ -775,10 +794,12 @@ impl Nomination {
         let mut scratch = budget.projection()?;
         let mut receipts = BTreeMap::new();
         let by_row = KeySelector::RowId;
+        let mut asked = BTreeSet::new();
         let row_iids = head.fold().snapshot().row_iids(table)?;
         for place in places {
+            let filtered = matches!(request.pinned_rows.get(&place), Some(PlaceRows::Selected(_)));
             let pinned = match request.pinned_rows.get(&place) {
-                Some(ids) => {
+                Some(PlaceRows::Named(ids)) => {
                     scratch.charge(ids.len().saturating_mul(4 * size_of::<Iid>()) as u64)?;
                     // A row whose key does not settle its IID leaves every route of the place in the page.
                     ids.iter().map(|id| {
@@ -788,7 +809,7 @@ impl Nomination {
                         (iids.start() == iids.end()).then(|| *iids.start())
                     }).collect::<Option<BTreeSet<_>>>()
                 }
-                None => None,
+                Some(PlaceRows::Selected(_)) | None => None,
             };
             let place = head.fold().snapshot().lineage_keys().change_place(table, &place);
             let routes = meta.index().keyed_row_addresses(table, place, every_key, &by_row, start, Version(through));
@@ -798,12 +819,13 @@ impl Nomination {
                 let position = EventPosition { at, key: row.writer_receipt };
                 let full = wanted.is_some_and(|wanted| receipts.len() == wanted);
                 match keep(full, receipts.last_key_value().is_some_and(|(last, _)| position > *last)) {
-                    Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>()) as u64)?,
+                    Keep::Add => scratch.charge((4 * size_of::<(EventPosition, Iid)>() + 4 * size_of::<Iid>()) as u64)?,
                     Keep::Replace => { receipts.pop_last(); }
                     // Each place yields its receipts in order, so none after this one can enter the page either.
                     Keep::Stop => break,
                 }
                 receipts.insert(position, row.iid);
+                if filtered { asked.insert(row.iid); }
             }
         }
         let frontier = if wanted.is_some_and(|wanted| receipts.len() == wanted) {
@@ -812,7 +834,7 @@ impl Nomination {
         } else {
             None
         };
-        Ok(Some(Self { frontier, rows: Some(receipts.into_values().collect()), _scratch: Some(scratch) }))
+        Ok(Some(Self { frontier, asked, rows: Some(receipts.into_values().collect()), _scratch: Some(scratch) }))
     }
 }
 
@@ -1074,9 +1096,35 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut scratch = budget.projection()?;
     // A cursor inside a commit still owes the rest of it.
     let told = FeedWindow { since: if request.after_event.is_some() { after.saturating_sub(1) } else { after }, through };
-    let set = match &nomination.rows {
-        Some(rows) => storage.feed_signed_histories(head, table, rows, ranges, told, request.columns.as_ref(), scope, &mut scratch).await?,
-        None => storage.feed_range_histories(head, table, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?,
+    let erasures = RangeErasures::new(head, &order.meta, table);
+    let row_iids = head.fold().snapshot().row_iids(table)?;
+    // An erase can take the postings of its row along, so each row erased after the start is read. `ended` holds the ones
+    // whose erase this page tells of.
+    let (mut erased, mut ended) = (BTreeSet::new(), BTreeSet::new());
+    for (lo, hi) in ranges {
+        if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+        for (iid, at, _) in erasures.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref())) {
+            if at <= told.since || cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(iid.cell()))) { continue; }
+            if erased.insert(iid) { scratch.charge((8 * size_of::<Iid>()) as u64)?; }
+            if includes(at) { ended.insert(iid); }
+        }
+    }
+    let of_page = if nomination.rows.is_some() || rtdb_typed::model::typed_table(&table.schema, &table.table) && !table.is_legal_hold() {
+        let selects = |key: &[u8]| request.selects(key);
+        let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
+        let set = storage.feed_named_histories(head, table, rows, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?;
+        let named = set.rows().iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
+        ended.is_subset(&named).then_some(set)
+    } else {
+        None
+    };
+    // An erase of a row that shows no key ends the whole range, and then every row that the range still holds is put again.
+    let set = match of_page {
+        Some(set) => set,
+        None => {
+            scratch = budget.projection()?;
+            storage.feed_range_histories(head, table, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?
+        }
     };
     add_closing_touches(head, request, &order.meta, page_end(through, nomination.frontier), |_| true, request.start().is_empty(), budget, &mut touches)?;
     let all = set.rows();
@@ -1085,8 +1133,6 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut erase_times = BTreeMap::new();
     let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
-    let erasures = RangeErasures::new(head, &order.meta, table);
-    let row_iids = head.fold().snapshot().row_iids(table)?;
     let withheld = false;
     for (key, events) in all {
         if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_value::cell::Cell::At(event.iid.cell())))) {

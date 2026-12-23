@@ -16,7 +16,8 @@ use witnesses::Witnesses;
 pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::{NamedPlaces, ValidSelect, WitnessSelection};
+use rtdb_database::feeds::PlaceRows;
+use rtdb_typed::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
@@ -32,6 +33,9 @@ use tonic::Status;
 
 use crate::protocol::{Outcome, proto};
 use rtdb_adapter_api::typed as typed_wire;
+
+/// The most interests of one place whose filters a page asks for each row that changed there. With more, it reads every row.
+const MAX_ID_FILTERS: usize = 64;
 
 /// The id a client gives an interest, distinct among its feed's live interests.
 pub type InterestId = u64;
@@ -608,12 +612,24 @@ impl<A> InterestIndex<A> {
         TableRead::Places(ranges)
     }
 
-    /// The row ids that a page needs of each explicit place whose every interest pins row ids: a write of another row
+    /// The rows that a page needs of each explicit place whose every interest reads row ids: a write of another row
     /// reaches none of them.
-    pub fn pinned_rows(&self, table: &TableName) -> BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>> {
+    pub fn pinned_rows(&self, table: &TableName) -> BTreeMap<Vec<u8>, PlaceRows> {
         self.tables.get(table).into_iter().flat_map(|interests| &interests.places)
-            .filter_map(|(place, interests)| Some((place.clone(), interests.pinned()?.map(<[u8]>::to_vec).collect())))
+            .filter_map(|(place, interests)| {
+                let rows = match interests.pinned() {
+                    Some(ids) => PlaceRows::Named(ids.map(<[u8]>::to_vec).collect()),
+                    None => PlaceRows::Selected(self.id_filters(&interests.all)?),
+                };
+                Some((place.clone(), rows))
+            })
             .collect()
+    }
+
+    /// The filter of each of `interests`, if they are few and every one of them reads the id of a row.
+    fn id_filters(&self, interests: &BTreeSet<InterestId>) -> Option<Vec<Filter>> {
+        if interests.len() > MAX_ID_FILTERS { return None; }
+        interests.iter().map(|&id| self.get(id)?.filter.as_ref().filter(|filter| filter.tests_id()).cloned()).collect()
     }
 
     /// Candidates for a put, including each before image so a row leaving a selection produces a delete.
@@ -947,16 +963,21 @@ mod tests {
         let id = |id: &[u8]| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) };
         let body = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("y".into()) };
         let filtered = |filter: Filter| Selection { filter: Some(filter), ..selection("items", &[b"home"], &[]) };
-        let pinned = BTreeMap::from([(b"home".to_vec(), BTreeSet::from([b"a".to_vec(), b"b".to_vec()]))]);
+        let pinned = BTreeMap::from([(b"home".to_vec(), PlaceRows::Named(BTreeSet::from([b"a".to_vec(), b"b".to_vec()])))]);
         let mut index = InterestIndex::default();
         index.register_scoped(1, filtered(id(b"b")), ReaderScope::Unrestricted, None).unwrap();
         index.register_scoped(2, filtered(Filter::And(vec![id(b"a"), body.clone()])), ReaderScope::PublicOnly, None).unwrap();
         assert_eq!(index.pinned_rows(&table("items")), pinned);
-        for (interest, wider) in [(3, Filter::Or(vec![id(b"a"), body.clone()])), (4, body)] {
+        for (interest, wider) in [(3, body.clone()), (4, Filter::Not(Box::new(body.clone())))] {
             index.register_scoped(interest, filtered(wider), ReaderScope::Unrestricted, None).unwrap();
             assert!(index.pinned_rows(&table("items")).is_empty(), "one interest can select another row");
             index.unregister(interest);
         }
+        let prefix = Filter::Prefix { column: Column::Id, prefix: Value::Binary(b"job/".to_vec()) };
+        index.register_scoped(3, filtered(prefix.clone()), ReaderScope::Unrestricted, None).unwrap();
+        let filters = PlaceRows::Selected(vec![id(b"b"), Filter::And(vec![id(b"a"), body.clone()]), prefix]);
+        assert_eq!(index.pinned_rows(&table("items")), BTreeMap::from([(b"home".to_vec(), filters)]), "every filter reads the id");
+        index.unregister(3);
         index.register_scoped(5, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(index.pinned_rows(&table("items")), pinned, "another place's interest leaves these rows pinned");
         assert_eq!(index.table_read(&table("items")), TableRead::Places(vec![place_keys(b"away").unwrap(), place_keys(b"home").unwrap()]));

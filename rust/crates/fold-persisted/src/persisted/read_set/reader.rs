@@ -252,7 +252,7 @@ impl<'a> Reader<'a> {
             self.storage.record_materialized_event(|| feed_event_bytes(&event).ok());
             event
         };
-        self.visit_source_rows(table, selected, source_columns, None, zone_map_filter, stats, |batch, row, trie| {
+        self.visit_source_rows(table, selected, source_columns, None, None, zone_map_filter, stats, |batch, row, trie| {
             let event = materialized(match trie {
                 None => batch.read_event_with_put_columns(row, source_columns)?,
                 Some(_) => batch.read_event(row)?,
@@ -288,7 +288,7 @@ impl<'a> Reader<'a> {
     ) -> Result<()> {
         let masks = self.snapshot.lineage_erasures();
         let nominating = matches!(selected, EventSelection::Intervals { .. });
-        self.visit_source_rows(table, selected, columns, Some(cold), None, None, |batch, row, trie| {
+        self.visit_source_rows(table, selected, columns, Some(cold), None, None, None, |batch, row, trie| {
             self.storage.record_feed_visit(nominating);
             let header = batch.header(row)?;
             if !self.admits_header(header)
@@ -331,11 +331,28 @@ impl<'a> Reader<'a> {
         }).await
     }
 
+    /// Gives each row of `span` that a commit of `window` changed, by the headers of its versions alone. A row can come more
+    /// than once. A file whose last commit lies before the window stays closed.
+    pub(super) async fn visit_changed(
+        &self, table: &TableRef, span: (Iid, Iid), cold: &[CatalogTrie], identity: &[String], window: super::feed::FeedWindow,
+        changed: &mut (dyn FnMut(Iid) -> Result<()> + Send + '_),
+    ) -> Result<()> {
+        let selected = EventSelection::Span(span.0, span.1);
+        self.visit_source_rows(table, selected, Some(identity), Some(cold), Some(window.since), None, None, |batch, row, trie| {
+            self.storage.record_feed_visit(true);
+            let header = batch.header(row)?;
+            if !self.admits_header(header) { return Ok(()); }
+            let Some(header) = trie.map_or(Some(header), |file| file.clip_header(header)) else { return Ok(()) };
+            if window.tells(header.position) { changed(header.iid)?; }
+            Ok(())
+        }).await
+    }
+
     /// Keep the funded source page alive while the caller opens the selected row.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn visit_source_rows(
         &self, table: &TableRef, selected: EventSelection<'_>, source_columns: Option<&[String]>,
-        captured_cold: Option<&[CatalogTrie]>,
+        captured_cold: Option<&[CatalogTrie]>, written_after: Option<u64>,
         zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
         mut visit: impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send,
@@ -399,6 +416,7 @@ impl<'a> Reader<'a> {
         for trie in self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
+            if written_after.is_some_and(|after| trie.written_through().is_some_and(|last| last.0 <= after)) { continue; }
             let files = Files::of(trie);
             let partition = match captured_cold {
                 Some(_) => Some(rtdb_format::metadata::iid_path::path_range(trie.key.part())?),

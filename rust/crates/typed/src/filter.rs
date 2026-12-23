@@ -423,9 +423,12 @@ impl Filter {
         self.matches_columns(&|column| column.read(row))
     }
 
+    /// Whether the filter reads the id of a row, so that an id alone can rule the row out.
+    pub fn tests_id(&self) -> bool { !self.references_only(&|column| *column != Column::Id) }
+
     /// A keys-only delete can lack a readable predecessor. Reject it only
     /// when the address alone rules out every possible image of that row.
-    pub(super) fn may_match_id(&self, id: &[u8]) -> bool {
+    pub fn may_match_id(&self, id: &[u8]) -> bool {
         meaning::may_select(self, &Value::Id(id.to_vec()))
     }
 
