@@ -4,7 +4,9 @@
 //! part then depends on its hash alone, so all rows of one key share a part. A join may cut its probe side finer than its
 //! build side. [`Nesting`] checks the two splits and pairs their parts: while one build part is loaded, every probe row
 //! that can match it is read, and each probe part is read once. [`Walk`] takes the pairs in turn and closes a build part
-//! only past its last probe part, so its unmatched rows are known then. `verification/verus/hash_split` mounts this file.
+//! only past its last probe part, so its unmatched rows are known then. A part that is too large is split again by
+//! [`Split::again`], unless one hash fills it, and each such split leaves fewer bits, so the splitting ends (`laws.rs`
+//! `a_step_shrinks_the_work`). `verification/verus/hash_split` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -25,6 +27,19 @@ pub struct Split {
 pub struct Nesting {
     build: Split,
     probe: Split,
+}
+
+/// Whether the rows of a part have different hashes. Rows of one hash share every part, so no split divides them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Hashes {
+    first: Option<u32>,
+    varied: bool,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Default for Hashes {
+    fn default() -> Self { Self::none() }
 }
 
 /// What a walk over the pairs does next.
@@ -49,6 +64,35 @@ pub struct Walk {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+impl Hashes {
+    /// These are the facts of the rows whose hashes are `seen`.
+    pub closed spec fn of(self, seen: Seq<u32>) -> bool {
+        match self.first {
+            None => seen.len() == 0 && !self.varied,
+            Some(first) => {
+                &&& seen.contains(first)
+                &&& self.varied == (exists|at: int| 0 <= at < seen.len() && #[trigger] seen[at] != first)
+            },
+        }
+    }
+
+    pub closed spec fn mixed(self) -> bool { self.varied }
+
+    pub proof fn mixed_rows_differ(self, seen: Seq<u32>)
+        requires self.of(seen),
+        ensures self.mixed() == (exists|a: int, b: int|
+            0 <= a < seen.len() && 0 <= b < seen.len() && #[trigger] seen[a] != #[trigger] seen[b]),
+    {
+        if let Some(first) = self.first {
+            let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+            if self.varied {
+                let other = choose|other: int| 0 <= other < seen.len() && #[trigger] seen[other] != first;
+                assert(seen[at] != seen[other]);
+            }
+        }
+    }
+}
 
 impl Walk {
     pub closed spec fn sound(self) -> bool {
@@ -88,6 +132,9 @@ impl Split {
 
     /// The lowest bit of a hash that the split reads, and the first above it that it does not.
     pub closed spec fn reads(self) -> (nat, nat) { (self.shift as nat, (self.shift + self.bits) as nat) }
+
+    /// The bits of a hash above those that the split reads.
+    pub open spec fn left(self) -> nat { (32 - self.reads().1) as nat }
 }
 
 impl Nesting {
@@ -168,6 +215,11 @@ proof fn a_pair_is_told_apart(part: u32, turn: u32, other_part: u32, other_turn:
     ensures part == other_part, turn == other_turn,
 {}
 
+proof fn several_parts_read_a_bit(width: u32) by (bit_vector)
+    requires width < 32u32, 1u32 << width > 1u32,
+    ensures width > 0u32,
+{}
+
 proof fn a_count_has_a_mask(width: u32) by (bit_vector)
     requires width < 32u32,
     ensures 1u32 << width >= 1u32,
@@ -202,9 +254,35 @@ impl Split {
         ensures out matches Some(next) ==> {
             &&& next.sound() && next.count() == self.count()
             &&& next.reads().0 == self.reads().1
+            &&& self.count() > 1 ==> next.left() < self.left()
         },
     ))]
-    pub fn next(self) -> Option<Self> { Self::of(self.parts(), self.shift + self.bits) }
+    pub fn next(self) -> Option<Self> {
+        let next = Self::of(self.parts(), self.shift + self.bits);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if let Some(split) = next {
+                if self.count() > 1 { several_parts_read_a_bit(split.bits); }
+            }
+        }
+        next
+    }
+
+    /// The split by which a part of this one is divided again, or `None` when the part is read as it is: it is `size`
+    /// large and fits into `room`, one hash fills it, or the hash has no more bits.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures out matches Some(next) ==> {
+            &&& room < size && hashes.mixed()
+            &&& next.sound() && next.count() == self.count()
+            &&& next.reads().0 == self.reads().1
+            &&& self.count() > 1 ==> next.left() < self.left()
+        },
+    ))]
+    pub fn again(self, size: usize, room: usize, hashes: Hashes) -> Option<Self> {
+        if size <= room || !hashes.varied { return None; }
+        self.next()
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures out == self.count()))]
     pub fn parts(self) -> usize { (1u32 << self.bits) as usize }
@@ -218,6 +296,79 @@ impl Split {
         #[cfg(verus_keep_ghost)]
         proof! { a_part_is_below(hash >> self.shift, self.bits); }
         ((hash >> self.shift) & self.mask) as usize
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Hashes {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.of(seq![])))]
+    pub fn none() -> Self { Self { first: None, varied: false } }
+
+    /// These rows and one more.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(seen): Ghost<Seq<u32>>
+        requires self.of(seen),
+        ensures out.of(seen.push(hash)),
+    ))]
+    pub fn with(self, hash: u32) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let more = seen.push(hash);
+            assert(more[seen.len() as int] == hash);
+            assert forall|at: int| 0 <= at < seen.len() implies #[trigger] more[at] == seen[at] by {}
+            if let Some(first) = self.first {
+                let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+                assert(more[at] == first);
+                if self.varied {
+                    let other = choose|other: int| 0 <= other < seen.len() && #[trigger] seen[other] != first;
+                    assert(more[other] != first);
+                }
+            }
+        }
+        match self.first {
+            None => Self { first: Some(hash), varied: false },
+            Some(first) => Self { first: Some(first), varied: self.varied || first != hash },
+        }
+    }
+
+    /// These rows and those of another input of the same part.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(seen): Ghost<Seq<u32>>, Ghost(also): Ghost<Seq<u32>>
+        requires self.of(seen), other.of(also),
+        ensures out.of(seen + also),
+    ))]
+    pub fn beside(self, other: Self) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let all = seen + also;
+            if self.first is None { assert(all =~= also); }
+            if other.first is None { assert(all =~= seen); }
+            if let (Some(first), Some(theirs)) = (self.first, other.first) {
+                let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+                assert(all[at] == first);
+                let place = choose|place: int| 0 <= place < also.len() && also[place] == theirs;
+                assert(all[seen.len() + place] == theirs);
+                if self.varied {
+                    let far = choose|far: int| 0 <= far < seen.len() && #[trigger] seen[far] != first;
+                    assert(all[far] != first);
+                }
+                if other.varied {
+                    let far = choose|far: int| 0 <= far < also.len() && #[trigger] also[far] != theirs;
+                    assert(all[seen.len() + far] == also[far]);
+                }
+                assert forall|far: int| 0 <= far < all.len() && #[trigger] all[far] != first implies
+                    self.varied || other.varied || first != theirs by {
+                    if far < seen.len() { assert(seen[far] != first); } else { assert(also[far - seen.len()] == all[far]); }
+                }
+            }
+        }
+        match self.first {
+            None => other,
+            Some(first) => match other.first {
+                None => self,
+                Some(theirs) => Self { first: Some(first), varied: self.varied || other.varied || first != theirs },
+            },
+        }
     }
 }
 
@@ -334,6 +485,23 @@ mod tests {
         for hash in HASHES {
             assert_eq!(depths.iter().rev().fold(0, |read, split| read << 4 | split.part(hash) as u32), hash);
         }
+    }
+
+    #[test]
+    fn a_part_is_split_again_only_while_a_split_can_divide_it() {
+        let split = Split::of(16, 0).unwrap();
+        let hashes = |hashes: &[u32]| hashes.iter().fold(Hashes::none(), |seen, &hash| seen.with(hash));
+        assert_eq!(split.again(9, 8, hashes(&[3, 3, 7])), split.next());
+        assert_eq!(split.again(8, 8, hashes(&[3, 7])), None);
+        assert_eq!(split.again(usize::MAX, 0, hashes(&[3, 3, 3])), None);
+        assert_eq!(split.again(usize::MAX, 0, hashes(&[])), None);
+        for (left, right, mixed) in [
+            (&[3][..], &[3, 3][..], false), (&[3], &[7], true), (&[], &[3], false), (&[3, 7], &[3], true), (&[3], &[3, 7], true),
+        ] {
+            assert_eq!(split.again(1, 0, hashes(left).beside(hashes(right))).is_some(), mixed, "{left:?} beside {right:?}");
+        }
+        let last = Split::of(16, 28).unwrap();
+        assert_eq!(last.again(usize::MAX, 0, hashes(&[3, 7])), None);
     }
 
     #[test]

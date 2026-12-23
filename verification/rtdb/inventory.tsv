@@ -279,6 +279,8 @@ verification/verus/gathered_parts/proof.rs	gathered_parts	verus	keep	r-w11-adapt
 rust/crates/query-operators/src/hash_split.rs	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
 verification/verus/hash_split/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
 verification/verus/hash_split/area.json	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
+verification/verus/hash_split/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
+verification/verus/hash_split/laws.rs	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
 verification/verus/hash_split/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
 verification/verus/hash_split/proof.rs	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	design	active
 verification/verus/patch_groups/area.json	-	verus	keep	r-w1-core	RTDB.Env groups of a patch: each document lies in one group, in the order it came in [spec/transaction.allium; rtdb-resolve]	design	active

@@ -1,5 +1,5 @@
 {
-  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice. A walk over the pairs closes a build part only once each of its probe parts is read, and goes on to the next.",
+  "summary": "The split of spilled rows by their hash: any admitted count of parts gives a part that the hash alone chooses, a split again reads the next bits, and a join with a finer probe side reads every probe row beside the build part of its hash and no probe part twice. A walk over the pairs closes a build part only once each of its probe parts is read, and goes on to the next. A part is split again only when it is too large and its rows have different hashes, and each such split leaves less work, so one key that fills a part is read as it is and the splitting ends.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
@@ -28,7 +28,17 @@
     "proof::hash_split::Walk::new": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Walk::part": "rust/crates/query-operators/src/hash_split.rs",
     "proof::hash_split::Walk::step": "rust/crates/query-operators/src/hash_split.rs",
-    "proof::hash_split::Walk::advance": "rust/crates/query-operators/src/hash_split.rs"
+    "proof::hash_split::Walk::advance": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::several_parts_read_a_bit": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Split::again": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Hashes::mixed_rows_differ": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Hashes::none": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Hashes::with": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::hash_split::Hashes::beside": "rust/crates/query-operators/src/hash_split.rs",
+    "proof::laws::steps_rise": "verification/verus/hash_split/laws.rs",
+    "proof::laws::work_joins": "verification/verus/hash_split/laws.rs",
+    "proof::laws::work_is_bounded": "verification/verus/hash_split/laws.rs",
+    "proof::laws::a_step_shrinks_the_work": "verification/verus/hash_split/laws.rs"
   },
   "controls": {
     "three_parts_are_admitted": {
@@ -146,6 +156,57 @@
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_key_is_split_again": {
+      "defect": "A part that one key fills is written again at every depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "if size <= room || !hashes.varied { return None; }",
+          "replace": "if size <= room { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_row_hides_a_difference": {
+      "defect": "A row with the first hash after one with another makes the part look like one key, so a part that is too large is loaded whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "varied: self.varied || first != hash }",
+          "replace": "varied: first != hash }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_inputs_hide_a_difference": {
+      "defect": "The sides of a join that each hold one hash count as one key though the hashes differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "varied: self.varied || other.varied || first != theirs }",
+          "replace": "varied: self.varied || other.varied }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "beside",
           "category": "postcondition not satisfied"
         }
       ]

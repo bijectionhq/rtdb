@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 
 use crate::{
     keys::{KeyWork, partition_hashes},
-    hash_split::Split,
+    hash_split::{Hashes, Split},
     spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
 };
 
@@ -117,8 +117,7 @@ pub(crate) async fn buffer(
 struct Inventory {
     offsets: Vec<SpillPosition>,
     estimate: usize,
-    first_hash: Option<u32>,
-    varied: bool,
+    hashes: Hashes,
 }
 
 struct Manifest {
@@ -197,8 +196,7 @@ impl HashWriter {
                 work.check_cancelled()?;
                 let inventory = &mut self.manifest.partitions[index];
                 for &(_, row) in &positions {
-                    let first = inventory.first_hash.get_or_insert(hashes[row]);
-                    inventory.varied |= *first != hashes[row];
+                    inventory.hashes = inventory.hashes.with(hashes[row]);
                 }
                 if self.frames[index].rows + positions.len() > FRAME_ROWS {
                     self.flush(index, work).await?;
@@ -360,10 +358,8 @@ impl<const INPUTS: usize> HashPartitions<INPUTS> {
         while let Some((split, inputs)) = self.pending.pop() {
             work.check_cancelled()?;
             let estimate = inputs.iter().fold(0usize, |total, input| total.saturating_add(input.inventory().estimate));
-            let first = inputs.iter().find_map(|input| input.inventory().first_hash);
-            let varied = inputs.iter().map(PartitionInput::inventory)
-                .any(|inventory| inventory.varied || inventory.first_hash.is_some_and(|hash| Some(hash) != first));
-            let Some(next) = split.next().filter(|_| estimate > self.limit && varied) else {
+            let hashes = inputs.iter().fold(Hashes::none(), |seen, input| seen.beside(input.inventory().hashes));
+            let Some(next) = split.again(estimate, self.limit, hashes) else {
                 return Ok(Some(inputs.map(|input| input.open(&self.spill, work))));
             };
             let mut files = Vec::with_capacity(INPUTS);
