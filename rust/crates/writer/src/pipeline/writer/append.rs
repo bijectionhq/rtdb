@@ -1102,33 +1102,34 @@ impl Writes<'_> {
         if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
             return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
-        self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
-        let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = match authority.append(vec![write]).await {
-            Ok(appended) => appended,
-            Err(error) => return Err(self.append_failed(error).await),
-        };
-        self.publish_staged(writer_epoch, accepted)
-            .await
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
+        self.land(writer_epoch, vec![write]).await.map(|(published, _)| published)
         }).await
     }
 
     /// Appends one ordered group of control records and applies it on read-back.
     pub(in crate::pipeline) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Published> {
         Box::pin(async move {
-        for write in &writes {
-            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
-        }
-        let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = match authority.append(writes).await {
+        self.land(writer_epoch, writes).await.map(|(published, _)| published)
+        }).await
+    }
+
+    /// Appends `writes`, which hold reserved positions, as one acknowledged group and applies it on read-back.
+    /// A refusal before the append gives the positions back, so the writer stays settled.
+    pub(super) async fn land(
+        &mut self, writer_epoch: AppendAuthority, writes: Vec<Append>,
+    ) -> Result<(Published, Option<rtdb_history::frame_header::RestoredRecordOpening>)> {
+        let mut authority = match self.database.write_view().admit_group(writer_epoch, &writes) {
+            Ok(authority) => authority,
+            Err(error) => return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error))),
+        };
+        let Appended { accepted, restore_opening } = match authority.append(writes).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
-        self.publish_staged(writer_epoch, accepted)
+        let published = self.publish_staged(writer_epoch, accepted)
             .await
-            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
-        }).await
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+        Ok((published, restore_opening))
     }
 }
 

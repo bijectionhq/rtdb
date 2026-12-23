@@ -3435,6 +3435,12 @@ impl WriteView<'_> {
         Ok(pipeline)
     }
 
+    /// The authority to append `writes`, each of which the seat's admission allows.
+    fn admit_group(&self, epoch: AppendAuthority, writes: &[Append]) -> Result<Authority> {
+        for write in writes { self.require_append_admitted(&write.entry.record, write.sections())?; }
+        self.append_authority(epoch.epoch)
+    }
+
     pub(super) fn append_authority(&self, epoch: WriterEpoch) -> Result<Authority> {
         let writer_epoch = self.database.authority()?;
         if writer_epoch.epoch != epoch {
@@ -3710,8 +3716,9 @@ impl Writes<'_> {
         if let Some((section, _)) = &census {
             sections.push(section.clone());
         }
+        let sections = rtdb_history::Entry::new(sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-        write.entry.sections = rtdb_history::Entry::new(sections)?;
+        write.entry.sections = sections;
         write.genesis = Some(genesis);
         self.commit_one(writer_epoch, write).await?;
         if let Some((_, stored)) = &census {
@@ -3822,16 +3829,7 @@ impl Writes<'_> {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
             write.rewind = rewind.map(Arc::new);
-            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
-            let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-            let Appended { accepted, restore_opening } = match authority.append(vec![write]).await {
-                Ok(appended) => appended,
-                Err(error) => return Err(self.append_failed(error).await),
-            };
-            self.publish_staged(writer_epoch, accepted)
-                .await
-                .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-            Ok(restore_opening)
+            self.land(writer_epoch, vec![write]).await.map(|(_, restore_opening)| restore_opening)
         }).await
     }
 
@@ -3920,6 +3918,11 @@ impl Writes<'_> {
             write.admit_before = until;
             writes.push(write);
         }
+        self.commit_reserved(writer_epoch, writes).await
+    }
+
+    /// Commits a group of control records and reports the position of the last.
+    async fn commit_reserved(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Lsn> {
         let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
         self.commit_group(writer_epoch, writes).await?;
         Ok(last)
@@ -3934,12 +3937,8 @@ impl Writes<'_> {
         for record in records {
             writes.push(self.reserve_control(writer_epoch, record)?);
         }
-        let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
-        self.commit_group(writer_epoch, writes).await?;
-        Ok(last)
+        self.commit_reserved(writer_epoch, writes).await
     }
-
-
 }
 
 /// A file record adds names to a catalog and a root record names the catalog, so each is appended only from a

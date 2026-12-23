@@ -493,7 +493,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the closing record installs K6 before submission to the log": "(?s)async fn commit_one\\(.*?self\\.database\\.settle_erased_staging\\(writer_epoch, &mut write\\)\\.await.*?authority\\.append\\(vec!\\[write\\]\\)\\.await"
+        "the closing record installs K6 before submission to the log": "(?s)async fn commit_one\\(.*?self\\.database\\.settle_erased_staging\\(writer_epoch, &mut write\\)\\.await\\s*\\{\\s*return Err\\([^\\n]*\\n\\s*\\}\\s*self\\.land\\(writer_epoch, vec!\\[write\\]\\)\\.await"
       }
     },
     {

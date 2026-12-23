@@ -240,3 +240,23 @@ async fn a_suspended_writer_admits_restorable_floor_raises_while_refusing_writes
     assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
     writer.flush_read().advance_history_floor(epoch).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_record_that_a_suspension_refuses_gives_its_position_back() {
+    use rtdb_format::log_record::{ContinuingRecord, ReservationEvent, ReservationRecord};
+
+    let cell = Cell::new();
+    let (mut writer, fence) = suspended_writer(&cell).await;
+    let epoch = writer.authority().unwrap();
+    let lapsed = |sequence| ContinuingRecord::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed });
+
+    let refused = writer.writes().append_control(epoch, lapsed(1)).await.unwrap_err();
+    assert_eq!(refused.code.name, SUSPENDED);
+    assert!(writer.settled_prefix().is_ok(), "one record");
+    let refused = writer.writes().append_group(epoch, vec![ContinuingRecord::Beacon, lapsed(2)]).await.unwrap_err();
+    assert_eq!(refused.code.name, SUSPENDED);
+    assert!(writer.settled_prefix().is_ok(), "a group");
+    assert_eq!(writer.head().cut().basis.position(), fence);
+
+    writer.writes().append_control(epoch, ContinuingRecord::Beacon).await.unwrap();
+}

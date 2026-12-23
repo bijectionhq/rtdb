@@ -3096,8 +3096,7 @@ class WriterShellTests(ShellCase):
             (binding.replace("RequestKind::Erasure", "RequestKind::Write"),
              binding.replace("self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        ", "")),
         )
-        append = ("for write in &writes {\n"
-                  "            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;\n        }")
+        append = "for write in writes { self.require_append_admitted(&write.entry.record, write.sections())?; }"
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
