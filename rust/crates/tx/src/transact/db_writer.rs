@@ -19,7 +19,7 @@ use rtdb_value::coord::{HOME_OWNER, TimedCut as Cut};
 use rtdb_fold_persisted::live::{TransactionBase, TransactionBuffer};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_catalog::TableCatalog;
-use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+use rtdb_fold_core::erasure::{EraseMark, LedgerBoundary, LedgerTarget, LineageErasures};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, ReadKey, ReadSet, Shown, ShownRead};
 use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
@@ -431,10 +431,42 @@ impl<'a> Reads<'a> {
     }
 
     /// The versions of a claimed row that [`claim_read`] asks for, newest first. `None` if an erase of the row came after `at`:
-    /// the versions end at an erase, so they would not tell of it.
+    /// the versions end at an erase, so they would not tell of it. The read since a cut comes without masks, so it takes them here.
     pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
         let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
-        Ok(if events.iter().any(|event| is_erase_after(event, at)) { None } else { Some(versions(events)) })
+        if self.erased_after(table, Some(iid), events, at) { return Ok(None); }
+        if !standing { return Ok(Some(versions(events))); }
+        let masks = self.head.snapshot().lineage_erasures();
+        let shown: Vec<StoredEvent> = events.iter()
+            .filter_map(|event| rtdb_fold_persisted::erasure::masked_stored_event(masks, table, event.clone())).collect();
+        Ok(Some(versions(&shown)))
+    }
+
+    /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
+    /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
+    /// An erase that closed its units and has yet to name its rows, and one whose entry is retired, may have taken any row.
+    fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
+        let since = rtdb_value::coord::Version(at.basis.position());
+        let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
+        let (rows, taken) = (masks.boundaries(table), masks.table(table));
+        let later = |boundary: &LedgerBoundary| super::adapter_resolve::ledger_erase_after(meta, boundary, since);
+        self.head.erases_named_from().is_some_and(|named| since < named)
+            || meta.closings_reaching(masks, table, |closed| closed > since.0).next().is_some()
+            || rows.is_some_and(|rows| match iid {
+                Some(iid) => rows.get(&iid).is_some_and(|named| named.iter().any(later)),
+                None => rows.values().any(|named| named.iter().any(later)),
+            })
+            || events.into_iter().any(|event| {
+                let header = event.header();
+                let mark = EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
+                // The position of an entry is that of its issuer, which `later` puts on this history.
+                let in_ledger = || rows.and_then(|rows| rows.get(&event.iid)).is_some_and(|named| named.iter().any(|boundary| {
+                    matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(&mark))
+                }));
+                is_erase_after(event, at)
+                    || taken.and_then(|taken| taken.tombstoned_at(event.iid, mark.time, mark.version, mark.ordinal))
+                        .is_some_and(|(_, erased)| erased > since.0) && !in_ledger()
+            })
     }
 
     /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
@@ -478,7 +510,7 @@ impl<'a> Reads<'a> {
     /// Whether an erase of a row of `table` committed after `at`. The versions of a row end at its erase, so a claim over the
     /// table asks this too.
     pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
-        Ok(self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
+        Ok(self.erased_after(table, None, self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events), at))
     }
 
     pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {

@@ -1017,6 +1017,9 @@ It now reads what was written since the transaction began, and what stood then.
 A version that had ended before the transaction began no longer fails the commit, when its valid time or lifetime begins or ends meanwhile.
 A statement with `FOR SYSTEM_TIME`, and one below a `SNAPSHOT_TIME`, is still checked against every version.
 
+A transaction that read a row now fails when an erase by unit takes that row before the commit.
+It committed before, and could write what it had read into another row after the erase was acknowledged.
+
 === A database whose history floor was raised can be imported
 
 A replacement in another region was refused with `rtdb.fold-persisted/invalid-section` once the history floor of its source had passed the first version.

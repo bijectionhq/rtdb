@@ -1044,6 +1044,67 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     Ok(())
 }
 
+/// Whatever a later commit writes over a claimed row fails the claim, also where no statement at the claim's instant shows it:
+/// a slice of the past, one of the future, an end of the row, and the same content once more after a delete.
+#[tokio::test]
+async fn a_row_claim_fails_after_any_later_write_of_the_row_and_holds_after_one_of_another() -> Result<()> {
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+
+    #[derive(Clone, Copy)]
+    enum Write { Put(i64, Interval), Delete(Interval), Erase }
+
+    let table = TableRef::new("public", "docs");
+    let id = EntityId::Integer(1);
+    let at = |position: u64| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(10 * position as i64) };
+    let cases = [
+        ("a slice of the past", false, vec![Write::Put(1, Interval::new(Timestamp(1), Timestamp(5))?)]),
+        ("a slice of the future", false, vec![Write::Put(1, Interval::new(Timestamp(1_000), Timestamp(2_000))?)]),
+        ("an end of the row", false, vec![Write::Delete(Interval::new(Timestamp(1_000), Interval::ALL.upper())?)]),
+        ("a delete and the same row again", false, vec![Write::Delete(Interval::ALL), Write::Put(1, Interval::ALL)]),
+        ("an erase", false, vec![Write::Erase]),
+        ("another row", true, vec![Write::Put(2, Interval::ALL)]),
+    ];
+    for (name, holds, later) in cases {
+        let store = rtdb_unit_store::memory::writer();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut head = HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        // The first version is covered at the claim's cut by the second.
+        let put = Write::Put(1, Interval::ALL);
+        let mut last = 0;
+        for write in [put, put].into_iter().chain(later) {
+            last += 1;
+            let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at(last))?, Arc::clone(&budget))?;
+            match write {
+                Write::Put(id, valid) => tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(id))]), valid)?,
+                Write::Delete(valid) => tx.delete(table.clone(), &id, valid)?,
+                Write::Erase => tx.erase(table.clone(), &id)?,
+            }
+            let live = head.live().apply(&tx.stage()?)?;
+            head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at(last))?), live, head.snapshot().lineage_keys().clone())?;
+        }
+        let iid = head.snapshot().lineage_keys().table(&table).of(&id);
+        let keys = [db_writer::claim_read(&table, iid, true, 2), db_writer::claim_read(&table, iid, false, 2), ReadKey::BatchTime { pos: 2 }].into();
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = rtdb_catalog::Admission::read(&budget)?;
+        let held = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, at(last), &mut admission).await?;
+        let reads = db_writer::Reads::new(&held, &head);
+        let view = state::View { head: &head, cut: at(last), reads: &reads };
+        for standing in [true, false] {
+            let claim = ClaimEvidence {
+                basis: at(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid, standing }]),
+                binding: Default::default(), live_at: None, valid_at: None,
+            };
+            assert_eq!(decide::claim_unchanged(&view, &claim, at(last).system_time, &DecisionVisibility::unrestricted(),
+                &decide::WrittenRows::default())?, holds, "{name}, standing: {standing}");
+        }
+    }
+    Ok(())
+}
+
 /// Holds one row at cut 10 and asserts [`decide::claim_unchanged`] for every footprint naming it. Each case is the
 /// instants the statements judged the row's lifetime and its valid time at (`None` for the claim's cut), the commit time, and
 /// whether the claim holds.

@@ -258,6 +258,59 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
     Ok(())
 }
 
+/// An erase by unit writes no version of the row, so a SQL claim asks the masks of its head and the ledger for it.
+#[tokio::test]
+async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds() -> Result<()> {
+    use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+    use rtdb_value::claim::{ClaimEvidence, ClaimFootprint, ClaimRegion};
+
+    let mut seats = named_row(5).await?;
+    let erase = Mutation::Erase(EraseUnits { units: [unit(5)].into(), permit: [7; 32], hold: None, requested_at: None });
+    let append = prepare_typed(&seats.author, &seats.buffers, &request(6, vec![], vec![erase]), 6, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let at = tx.receipt.system_time;
+    let (mut in_flight, mut entered) = (LineageErasures::default(), LineageErasures::default());
+    for effect in tx.effects() {
+        let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+        for version in versions { in_flight.erase_version(table, *iid, *version, (at, 6)); }
+        entered.record_boundaries(BoundedSeats::DATABASE.0, &ErasedSubjects {
+            t_e: at, version: 6, tables: Default::default(),
+            versions: [(table.clone(), [(*iid, versions.iter().copied().collect())].into())].into(),
+        });
+    }
+    assert_eq!(seats.adopt_and_replay_prepared(append, 6).await?.outcome, Outcome::Then);
+    let mut retired = LineageErasures::default();
+    retired.retire_through(BoundedSeats::DATABASE.0, 6);
+
+    let stored = table().table_ref();
+    for masks in [in_flight, entered, retired] {
+        let head = seats.author.head().with_lineage_erasures(Arc::new(masks));
+        let iid = head.snapshot().row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+        let cut = seats.author.cut();
+        let row = |standing| ClaimRegion::Row { table: stored.clone(), iid, standing };
+        let keys = [
+            db_writer::claim_read(&stored, iid, true, 5), db_writer::claim_read(&stored, iid, true, 6),
+            db_writer::claim_read(&stored, iid, false, 5), ReadKey::BatchTime { pos: 5 },
+            ReadKey::Range { table: stored.clone(), lo: Vec::new(), hi: Vec::new() },
+        ].into();
+        let mut budget = read_admission(4 << 20)?;
+        let held = prefetch(&head, &seats.buffers, &keys, cut, &mut budget).await?;
+        let reads = db_writer::Reads::new(&held, &head);
+        let view = state::View { head: &head, cut, reads: &reads };
+        for region in [row(true), row(false), ClaimRegion::Table(stored.clone())] {
+            for (basis, holds) in [(5, false), (6, true)] {
+                let claim = ClaimEvidence {
+                    basis: Basis::new(cut.basis.database_id(), basis), footprint: ClaimFootprint::from_regions([region.clone()]),
+                    binding: Default::default(), live_at: None, valid_at: None,
+                };
+                assert_eq!(decide::claim_unchanged(&view, &claim, cut.system_time, &DecisionVisibility::unrestricted(),
+                    &decide::WrittenRows::default())?, holds, "{region:?} from the cut {basis}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The index entries of a unit and of an expiry name the row for each version that ever carried one. The guard asks what stands.
 #[tokio::test]
 async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_index_names() -> Result<()> {

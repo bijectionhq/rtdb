@@ -104,7 +104,8 @@ use rows::{
     staged_place_changes, standing, unmasked, unmasked_generation,
 };
 pub use witness::live_witness;
-use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, ledger_erase_after, inherited_erase_since};
+use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, inherited_erase_since};
+pub(super) use witness::ledger_erase_after;
 #[cfg(test)]
 use witness::{WitnessPart, first_calibration, first_router_change, judge_unchanged_witness_parts, judge_witness_parts};
 
