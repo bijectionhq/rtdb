@@ -9,6 +9,7 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation};
 use super::batch_order::{Span, superseded};
+use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::history::require_database;
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, within};
@@ -452,7 +453,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
                     .any(|write| write.table == *table && matches!(write.event.operation, StoredOperation::Put(_))))
         })
     };
-    let ends = ends.into_iter().chain(dropped.as_ref().map(|(at, _)| *at)).min();
+    let stop = first_stop(ends, dropped.as_ref().map(|(at, _)| *at));
     let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = if descending {
         Box::new(applied.iter().rev())
     } else {
@@ -461,7 +462,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let mut page = Vec::new();
     let mut next = None;
     for batch in order {
-        if ends.is_some_and(|end| batch.cut.basis.position() >= end) { break; }
+        if stop.is_some_and(|stop| batch.cut.basis.position() >= stop.at) { break; }
         let writes: Vec<_> = batch.writes.iter()
             .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time))
             .collect();
@@ -486,19 +487,14 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
     }
-    if let (Some(end), None) = (ends, next) {
-        // The page delivers what came before the erase or the drop, and the read that resumes there meets it first.
-        if page.is_empty() {
-            return Err(match &dropped {
-                Some((at, table)) if *at == end => table_dropped(Some(table), *at),
-                _ => cursor_expired(),
-            });
-        }
-        next = Some(end);
-    }
+    let more = match page_end(stop, next.is_some(), page.is_empty()) {
+        PageEnd::Answers { more } => more,
+        PageEnd::Expired => return Err(cursor_expired()),
+        PageEnd::Dropped => return Err(dropped.as_ref().map_or_else(cursor_expired, |(at, table)| table_dropped(Some(table), *at))),
+    };
     let coverage = interval.page(match (descending, page.last()) {
         (true, _) => next,
-        (false, last) => next.and(last).map(|group| group.cut.basis.position()),
+        (false, last) => last.filter(|_| more).map(|group| group.cut.basis.position()),
     });
     Ok(ChangePage {
         restored: bound.restored,

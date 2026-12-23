@@ -14,7 +14,7 @@ use {
 };
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired, table_dropped, table_images};
+use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, PageEnd, append_change_rows, cursor_expired, first_stop, page_end, table_dropped, table_images};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -98,16 +98,16 @@ impl ServingScope {
         let dropped = if descending { None } else {
             self.drop_end(&source, request, &applied, after == 0, raw_after.position(), bound.through).await?.filter(|(_, number, _)| *number <= upper)
         };
-        let ends = ends.into_iter().chain(dropped.as_ref().map(|(at, _, _)| *at)).min();
+        let stop = first_stop(ends, dropped.as_ref().map(|(at, _, _)| *at));
         let mut groups = Vec::new();
-        let mut more = false;
+        let mut full = false;
         let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
             Box::new(applied.iter().rev())
         } else {
             Box::new(applied.iter())
         };
         for batch in ordered {
-            if ends.is_some_and(|end| batch.cut.basis.position() >= end) { break; }
+            if stop.is_some_and(|stop| batch.cut.basis.position() >= stop.at) { break; }
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
@@ -143,22 +143,17 @@ impl ServingScope {
             }
             if rows.is_empty() { continue; }
             if groups.len() == request.limit {
-                more = true;
+                full = true;
                 break;
             }
             groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
         }
-        if ends.is_some() && !more {
-            // The page delivers what came before the erase or the drop, and the read that resumes there meets it first.
-            if groups.is_empty() {
-                return Err(match &dropped {
-                    // Only a reader who named the table learns which one it was.
-                    Some((at, number, table)) if ends == Some(*at) => table_dropped(request.tables.get(table), *number),
-                    _ => cursor_expired(),
-                });
-            }
-            more = true;
-        }
+        let more = match page_end(stop, full, groups.is_empty()) {
+            PageEnd::Answers { more } => more,
+            PageEnd::Expired => return Err(cursor_expired()),
+            // Only a reader who named the table learns which one it was.
+            PageEnd::Dropped => return Err(dropped.as_ref().map_or_else(cursor_expired, |(_, number, table)| table_dropped(request.tables.get(table), *number))),
+        };
         let coverage = interval.page(groups.last().filter(|_| more).map(|group| {
             let last = group.cut.basis.position();
             if descending { last.saturating_sub(1) } else { last }

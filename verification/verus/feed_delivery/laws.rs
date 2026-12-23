@@ -6,6 +6,7 @@ use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::line_point::LinePoint;
+use crate::page_end::{FeedStop, PageEnd, first_stop, page_end};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -620,6 +621,36 @@ fn a_commit_with_two_entries_tells_no_transition(at: u64, first: Entry, second: 
     let newest = is_clear(at, None, second, Some(first), readable);
     let oldest = is_clear(at, Some(second.at), first, None, readable);
     assert(!newest && !oldest);
+}
+
+/// A feed that an erase or a drop ends never says that a page of it is whole.
+fn a_stopped_feed_is_never_whole(erase: Option<u64>, drop: Option<u64>, full: bool, empty: bool)
+    requires erase is Some || drop is Some,
+{
+    let end = page_end(first_stop(erase, drop), full, empty);
+    assert(end != (PageEnd::Answers { more: false }));
+}
+
+/// A page is refused only where it has nothing to give, so no change before the stop is lost.
+fn a_refused_page_had_nothing_to_give(stop: Option<FeedStop>, full: bool, empty: bool) {
+    let end = page_end(stop, full, empty);
+    assert(!(end is Answers) ==> empty && !full);
+}
+
+/// A reader who stands right before the stop is refused and not asked to come again for ever.
+fn a_reader_at_the_stop_is_refused(erase: Option<u64>, drop: Option<u64>)
+    requires erase is Some || drop is Some,
+{
+    let end = page_end(first_stop(erase, drop), false, true);
+    assert(!(end is Answers));
+}
+
+/// An erase before the drop is not told as the drop, and a drop before the erase is.
+fn the_first_stop_is_told(erase: u64, drop: u64)
+    requires erase != drop,
+{
+    let end = page_end(first_stop(Some(erase), Some(drop)), false, true);
+    assert(end is Dropped <==> drop < erase);
 }
 
 } // verus!
