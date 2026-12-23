@@ -1462,9 +1462,9 @@ class HistoryShellTests(ShellCase):
             (accessor + " (erase router)",
              "                let Some(own) = base.meta.own_text_partial(&key, &place)? else { continue };",
              ("                let Some(own) = base.meta.text_partials(&key, &place)?.pop().map(|(_, own)| own) else { continue };",)),
-            (counts, "    pub fn text_sample(\n",
-             ("    fn peek(&self) -> usize { self.index.erasure.kept_counts.len() }\n    pub fn text_sample(\n",
-              "    fn peek(&self) -> usize { self.erasure().absorbed_counts.len() }\n    pub fn text_sample(\n")),
+            (counts, "    pub fn text_partial_sum(\n",
+             ("    fn peek(&self) -> usize { self.index.erasure.kept_counts.len() }\n    pub fn text_partial_sum(\n",
+              "    fn peek(&self) -> usize { self.erasure().absorbed_counts.len() }\n    pub fn text_partial_sum(\n")),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
         for law, original, mutants in (

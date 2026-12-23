@@ -9,7 +9,9 @@ use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
-use super::{DbHead, HistoryCorrection};
+use super::DbHead;
+#[cfg(test)]
+use super::HistoryCorrection;
 use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}, sections::{TextEraseCorrections, TextEraseSources}};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
@@ -26,24 +28,14 @@ type PartialKey = (SectionKey, Vec<u8>, Option<PartialOrigin>);
 /// that changes hands never gives the correction a second identity.
 pub type CorrectionKey = (SectionKey, Vec<u8>, u64, u32);
 
-/// The historical corrections a head holds at the places a handoff names: those the owners of a split place owe its anchor
-/// (`owed`), and the anchor's settle-once ledger of those it applied, each with the version of the sample that applied it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MovedTextCorrections {
-    pub owed: Vec<(CorrectionKey, Arc<PublishedCorrection>)>,
-    pub settled: Vec<(CorrectionKey, Version)>,
-}
-
-impl MovedTextCorrections {
-    pub fn is_empty(&self) -> bool { self.owed.is_empty() && self.settled.is_empty() }
-}
-
 /// The text partials a head holds at the places a handoff names (SHARD-v2 R57 §3.1): each exact signed partial by projection
 /// and place, with `None` for the head's own partial and the origin of each it absorbed.
+#[cfg(test)]
 pub type MovedTextPartials = Vec<(SectionKey, Vec<u8>, Option<PartialOrigin>, Arc<OwnerPartial>)>;
 
 /// The epoch sets a head holds at the places a handoff names, by projection and place: a whole place's set, or a shared place's
 /// published history (SHARD-v2 ix-stats, R27, R57 §3.1).
+#[cfg(test)]
 pub type MovedTextEpochs = Vec<(SectionKey, Vec<u8>, Arc<PlaceEpochs>)>;
 
 /// Numeric evidence for the freshly reflected subjects of an inherited mask.
@@ -262,7 +254,7 @@ impl TextEpochs {
     }
 
     /// Drops the corrections of erases at or below the history floor `floor`: the anchor refuses to apply one there
-    /// ([`DbHead::text_sample`]), so neither side's record of it is consulted again.
+    /// ([`super::TextSamplePublished`]), so neither side's record of it is consulted again.
     fn compact_corrections(&mut self, floor: Version) {
         if floor.0 == 0 { return; }
         let below = |key: &CorrectionKey| key.2 <= floor.0;
@@ -451,6 +443,7 @@ impl DbHead {
 
     /// [`Self::with_text_erase_corrections`] for the evidence of `owner`, a shard of a placed database (SHARD-v2 R51): the one
     /// path that folds a correction into a partial, which it records as owed to the place's anchor under that owner.
+    #[cfg(test)]
     pub(crate) fn with_owner_text_erase_corrections(&self, owner: u32, evidence: TextEraseCorrections) -> Result<Self> {
         self.fold_text_erase_corrections(evidence, Some(owner))
     }
@@ -492,24 +485,6 @@ impl DbHead {
         self.fold_corrected_lineage_mask(decision, erases, evidence, None)
     }
 
-    /// Reflects one inherited mask and `owner`'s authenticated numeric evidence at the same control entry of a placed database
-    /// (SHARD-v2 R57 §3.1, R51): the owner's evidence names, at each place it keeps whole, the correction an unsharded mask
-    /// folds, and, at each place it keeps as partials, the source transition of its own partial alone, which the partial
-    /// subtracts and owes the place's anchor as a signed correction like an erase's. Applied once per (decision, owner) through
-    /// the settle-once ledger of owner corrections: a repeat folds nothing, and a mask recorded twice records its erases once.
-    pub fn with_owner_corrected_lineage_mask(
-        &self, owner: u32, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, floor: Timestamp,
-    ) -> Result<Self> {
-        if !self.placed() { return Err(invalid()); }
-        if self.index.erasure.settled_corrections.contains_key(&(decision.0, owner)) { return Ok(self.clone()); }
-        let mut next = self.fold_corrected_lineage_mask(decision, erases, evidence, Some(owner))?;
-        let time = next.head().system_time;
-        let erasure = &mut next.index_mut().erasure;
-        erasure.settled_corrections.insert((decision.0, owner), time);
-        erasure.compact_settlements(floor);
-        Ok(next)
-    }
-
     fn fold_corrected_lineage_mask(
         &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, owner: Option<u32>,
     ) -> Result<Self> {
@@ -549,6 +524,7 @@ impl DbHead {
 
     /// The epoch sets this head holds at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats, R27): a
     /// whole place's set, or a shared place's published history. Never read per label here; a set moves as one value.
+    #[cfg(test)]
     pub fn moved_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> MovedTextEpochs {
         self.index.text_epochs.images.iter().filter(|((key, place), _)| keep(&key.table, place))
             .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()
@@ -557,6 +533,7 @@ impl DbHead {
     /// The partials this owner holds in its register at the places `keep` holds, own and absorbed, as they are (SHARD-v2 R57
     /// §3.1): what a handoff of this owner's last cell of those places to a shard that held none of them carries, beside the
     /// sets ([`Self::moved_text_epochs`]). Each partial moves as one value, its origin with it.
+    #[cfg(test)]
     pub fn moved_text_partials(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> MovedTextPartials {
         self.index.text_epochs.partials.iter().filter(|((key, place, _), _)| keep(&key.table, place))
             .map(|((key, place, origin), partial)| (key.clone(), place.clone(), *origin, Arc::clone(partial))).collect()
@@ -574,6 +551,7 @@ impl DbHead {
     /// floor, and the digest of what it publishes. The caller is the owner of the place's anchor cell at `sample`; the record,
     /// appended to its stream and folded ([`DbHead::fold_control`]), is the publication. A place this head holds no
     /// history of is born split: its first sample starts from the empty history ([`super::TextSamplePublished::born`]).
+    #[cfg(test)]
     pub fn text_sample(
         &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_text_epochs::epochs::TextLabel, rtdb_text_epochs::epochs::PartitionDelta>,
         owed: Vec<HistoryCorrection>,
@@ -622,6 +600,7 @@ impl DbHead {
     /// The published histories of the places `keep` holds (SHARD-v2 R57 §3.1): a shared place's history as this head holds it,
     /// or, for a set this owner held while it owned the place whole, that set without its source records. What a handoff of a
     /// shared place's anchor cell carries to the receiver that owns the anchor cell from then on.
+    #[cfg(test)]
     pub fn moved_text_histories(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> MovedTextEpochs {
         self.index.text_epochs.images.iter().filter(|((key, place), _)| keep(&key.table, place))
             .map(|((key, place), set)| {
@@ -732,6 +711,7 @@ impl DbHead {
     /// (SHARD-v2 R27, R57 §3.1): the receiver held no cell of those places, so the giver's own partial becomes its own, each
     /// partial the giver absorbed stays under its origin, the giver's set or published history becomes its own, and none of
     /// the receiver's stale copies survives. Idempotent: a handoff repeated sets the same values again.
+    #[cfg(test)]
     pub fn with_handed_text_epochs(
         &self, keep: impl Fn(&TableRef, &[u8]) -> bool, epochs: &MovedTextEpochs, partials: &MovedTextPartials,
     ) -> Self {
@@ -751,6 +731,7 @@ impl DbHead {
     /// cell of each moves to it (SHARD-v2 R57 §3.1): its own copy, if any, is replaced, never added to, so a replayed handoff
     /// sets the same history again. Its partials stay, and a whole set it held of such a place, its share until now, becomes
     /// its own partial first ([`OwnerPartial::of_whole`]): a history never takes a share's place.
+    #[cfg(test)]
     pub fn with_text_histories(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, histories: &MovedTextEpochs) -> Result<Self> {
         let mut next = self.clone();
         let held: Vec<_> = next.index.text_epochs.images.keys().filter(|(key, place)| keep(&key.table, place)).cloned().collect();
@@ -792,6 +773,7 @@ impl DbHead {
         }
     }
 
+    #[cfg(test)]
     fn retain_text_epochs(&mut self, mut retain: impl FnMut(&SectionKey, &[u8]) -> bool) {
         let epochs = &mut self.index_mut().text_epochs;
         let partials = epochs.partials.iter().filter(|((key, place, _), _)| retain(key, place))

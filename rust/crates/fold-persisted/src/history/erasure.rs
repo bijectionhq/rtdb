@@ -168,6 +168,7 @@ impl DbHead {
     /// ([`Erasure::compact_settlements`]). Evidence the ledger holds applies
     /// nothing, so a share folded again, or its copy after its `Xact`, is a no-op. The caller authenticated the evidence as
     /// `owner`'s for this decision ([`crate::sections::TextEraseCorrections::cut`] is the decision's).
+    #[cfg(test)]
     pub fn settle_owner_corrections(&self, owner: u32, evidence: crate::sections::TextEraseCorrections, floor: Timestamp) -> Result<Self> {
         let key = (evidence.cut().basis.position(), owner);
         if self.index.erasure.settled_corrections.contains_key(&key) {
