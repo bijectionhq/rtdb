@@ -24,7 +24,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, tim
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    array, cut, cut_of, entity_id, entity_id_of, interval, interval_of, invalid, placement, placement_of, proto, required,
+    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, placement, placement_of, proto, required,
     table_of, table_ref, typed, value, value_of,
 };
 use crate::errors::invalid_record;
@@ -248,17 +248,14 @@ fn row(row: &Row) -> proto::RequestRow {
 
 fn row_of(row: proto::RequestRow) -> Result<Row> {
     use proto::request_cell::Kind;
-    let mut cells = StructFields::new();
-    for cell in row.cells {
+    let cells = each_once(row.cells, |cell| {
         let decoded = match required(cell.kind, "a cell's kind")? {
             Kind::Value(literal) => Cell::Value(value(Some(literal))?),
             Kind::TxTime(_) => Cell::TxTime,
             Kind::TxBasis(_) => Cell::TxBasis,
         };
-        if cells.insert(required(cell.name, "a cell's name")?, decoded).is_some() {
-            return Err(invalid("A tx outcome record names one cell of a row twice"));
-        }
-    }
+        Ok((required(cell.name, "a cell's name")?, decoded))
+    }, |cells: &StructFields<Cell>| cells.len(), "a row's cells")?;
     Ok(Row { id: entity_id_of(row.id)?, valid: row.valid.map(valid_time_of).transpose()?, cells })
 }
 
@@ -402,12 +399,9 @@ fn declaration_of(change: Option<proto::Declaration>) -> Result<Declaration> {
         },
         Kind::GroupedConstraint(constraint) => {
             let rule = required(constraint.rule, "a grouped constraint's rule")?;
-            let mut equals = BTreeMap::new();
-            for equal in rule.equals {
-                if equals.insert(required(equal.column, "a group equality's column")?, required(equal.value, "a group equality's value")?).is_some() {
-                    return Err(invalid("A tx outcome record names one group equality twice"));
-                }
-            }
+            let equals = each_once(rule.equals, |equal| Ok((
+                required(equal.column, "a group equality's column")?, required(equal.value, "a group equality's value")?,
+            )), BTreeMap::len, "a group's equalities")?;
             Declaration::GroupedConstraint {
                 name: required(constraint.name, "a grouped constraint's name")?,
                 rule: GroupedCount {

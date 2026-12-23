@@ -12,7 +12,7 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
@@ -36,12 +36,7 @@ pub(crate) fn set(members: &BTreeSet<Vec<u8>>) -> Vec<Vec<u8>> { members.iter().
 
 /// The set `members` carries, refusing a member carried twice.
 pub(crate) fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u8>>> {
-    let count = members.len();
-    let set: BTreeSet<_> = members.into_iter().collect();
-    if set.len() != count {
-        return Err(invalid(format!("A tx outcome record names one member of {name} twice")));
-    }
-    Ok(set)
+    each_once(members, Ok, BTreeSet::len, name)
 }
 
 pub(crate) fn value(value: &Value) -> proto::TypedValue {
@@ -89,15 +84,7 @@ pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
         },
         Kind::Geometry(wkb) => Value::Geometry(wkb),
         Kind::List(list) => Value::List(list.values.into_iter().map(|item| value_of(Some(item))).collect::<Result<_>>()?),
-        Kind::Struct(fields) => {
-            let mut decoded = BTreeMap::new();
-            for field in fields.fields {
-                if decoded.insert(required(field.name, "a struct field's name")?, value_of(field.value)?).is_some() {
-                    return Err(invalid("A tx outcome record names one typed struct field twice"));
-                }
-            }
-            Value::Struct(decoded)
-        }
+        Kind::Struct(fields) => Value::Struct(columns_of(fields.fields)?),
     })
 }
 
@@ -319,10 +306,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
 }
 
 fn uncovered_fields(fields: Vec<String>) -> Result<BTreeSet<String>> {
-    let count = fields.len();
-    let fields = fields.into_iter().collect::<BTreeSet<_>>();
-    if fields.len() != count { return Err(invalid("A definition repeats an uncovered field")); }
-    Ok(fields)
+    each_once(fields, Ok, BTreeSet::len, "a definition's uncovered fields")
 }
 
 fn column(column: &Column) -> proto::TypedColumn {
@@ -693,17 +677,14 @@ fn put_row(row: &PutRow) -> proto::PutRow {
 fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     use proto::term::Kind;
     let row = required(row, "a put's row")?;
-    let mut columns = BTreeMap::new();
-    for column in row.columns {
+    let columns = each_once(row.columns, |column| {
         let term = match required(required(column.term, "a column's term")?.kind, "a term's kind")? {
             Kind::Value(literal) => Term::Value(value_of(Some(literal))?),
             Kind::CommitTimePlusMicros(plus_micros) => Term::CommitTime { plus_micros },
             Kind::CommitPosition(_) => Term::CommitPosition,
         };
-        if columns.insert(required(column.name, "a column's name")?, term).is_some() {
-            return Err(invalid("A tx outcome record puts one column twice"));
-        }
-    }
+        Ok((required(column.name, "a column's name")?, term))
+    }, BTreeMap::len, "a put's columns")?;
     Ok(PutRow {
         bound_debits: Default::default(),
         id: required(row.id, "a put's id")?,
@@ -1643,14 +1624,11 @@ fn columns(columns: &BTreeMap<String, Value>) -> Vec<proto::typed_value::Field> 
     columns.iter().map(|(name, cell)| proto::typed_value::Field { name: Some(name.clone()), value: Some(value(cell)) }).collect()
 }
 
+/// The columns of a row, or the fields of a struct, each under its own name.
 fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> {
-    let mut decoded = BTreeMap::new();
-    for column in columns {
-        if decoded.insert(required(column.name, "a row's column name")?, value_of(column.value)?).is_some() {
-            return Err(invalid("A tx outcome record names one column of a row twice"));
-        }
-    }
-    Ok(decoded)
+    each_once(
+        columns, |column| Ok((required(column.name, "a column's name")?, value_of(column.value)?)), BTreeMap::len, "the columns",
+    )
 }
 
 pub(crate) fn row(row: &Row) -> proto::TypedRow {
@@ -1702,18 +1680,10 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
     Ok(match required(required(lineage, "a definition's lineage")?.kind, "a lineage's kind")? {
         Kind::Fresh(_) => Lineage::Fresh,
         Kind::Evolves(evolves) => {
-            let mut added = BTreeMap::new();
-            for column in evolves.added {
-                let position = required(column.position, "an added column's position")?;
-                if added.insert(required(column.column, "an added column's name")?, position).is_some() {
-                    return Err(invalid("A tx outcome record names one added column twice"));
-                }
-            }
-            let count = evolves.adds.len();
-            let adds: BTreeSet<String> = evolves.adds.into_iter().collect();
-            if adds.len() != count {
-                return Err(invalid("A tx outcome record names one column a define adds twice"));
-            }
+            let added = each_once(evolves.added, |column| Ok((
+                required(column.column, "an added column's name")?, required(column.position, "an added column's position")?,
+            )), BTreeMap::len, "the added columns")?;
+            let adds = each_once(evolves.adds, Ok, BTreeSet::len, "the columns that a define adds")?;
             let staged = evolves.staged.into_iter().map(|stage| {
                 let StageLease { owner, expires_at_micros } = stage_lease_of(stage.lease)?;
                 Ok(StagedIndex {
@@ -1726,13 +1696,9 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             if staged.iter().map(|stage| &stage.index.name).collect::<BTreeSet<_>>().len() != staged.len() {
                 return Err(invalid("A tx outcome record stages one index twice"));
             }
-            let mut bounds = BTreeMap::new();
-            for bound in evolves.bounds {
-                let position = required(bound.position, "a bound's generation")?;
-                if bounds.insert(required(bound.index, "a bound's index")?, position).is_some() {
-                    return Err(invalid("A tx outcome record names one bound twice"));
-                }
-            }
+            let bounds = each_once(evolves.bounds, |bound| Ok((
+                required(bound.index, "a bound's index")?, required(bound.position, "a bound's generation")?,
+            )), BTreeMap::len, "the bounds")?;
             Lineage::Evolves { added, adds, staged, bounds }
         }
     })

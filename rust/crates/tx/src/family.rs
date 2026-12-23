@@ -48,6 +48,18 @@ pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
     field.ok_or_else(|| invalid(format!("A tx outcome record leaves out {name}")))
 }
 
+/// The set or map that `items` carry, refusing a member or a key carried twice. `held` counts what `C` holds.
+pub(crate) fn each_once<I, T, C: FromIterator<T>>(
+    items: Vec<I>, read: impl FnMut(I) -> Result<T>, held: fn(&C) -> usize, name: &str,
+) -> Result<C> {
+    let count = items.len();
+    let once: C = items.into_iter().map(read).collect::<Result<C>>()?;
+    if held(&once) != count {
+        return Err(invalid(format!("A tx outcome record names one of {name} twice")));
+    }
+    Ok(once)
+}
+
 /// `bytes` as an array of exactly `N` bytes.
 pub(crate) fn array<const N: usize>(bytes: Vec<u8>, name: &str) -> Result<[u8; N]> {
     <[u8; N]>::try_from(bytes).map_err(|_| invalid(format!("A tx outcome record's {name} is not {N} bytes")))
@@ -177,14 +189,10 @@ pub(crate) fn fields(cells: &StructFields<Value>) -> proto::Fields {
 
 pub(crate) fn fields_of(cells: Option<proto::Fields>) -> Result<StructFields<Value>> {
     let cells = required(cells, "a struct's fields")?;
-    let count = cells.fields.len();
-    let decoded: StructFields<Value> = cells.fields.into_iter()
-        .map(|field| Ok((required(field.name, "a field's name")?, value(field.value)?)))
-        .collect::<Result<_>>()?;
-    if decoded.len() != count {
-        return Err(invalid("A tx outcome record names one struct field twice"));
-    }
-    Ok(decoded)
+    each_once(
+        cells.fields, |field| Ok((required(field.name, "a field's name")?, value(field.value)?)),
+        |fields: &StructFields<Value>| fields.len(), "a struct's fields",
+    )
 }
 
 fn values(values: impl IntoIterator<Item = impl std::ops::Deref<Target = Value>>) -> proto::Values {
