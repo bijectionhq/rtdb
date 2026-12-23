@@ -350,6 +350,30 @@ fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) 
     false
 }
 
+/// Whether the order of `left` and `right` is known to pass `op`, or known to fail it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!null(*left) && !null(*right) && admits(op, leaf::order(*left, *right)) == want),
+))]
+fn compared(left: &Value, op: Compare, right: &Value, want: bool) -> bool {
+    !is_null(left) && !is_null(right) && holds(op, leaf::compare(left, right)) == want
+}
+
+/// Whether `left` is known to be among `values`, or known not to be.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (membership(holds_null(values@), !null(*left), holds_value(values@, *left)) == Some(want)),
+))]
+fn listed(left: &Value, values: &[Value], want: bool) -> bool {
+    within(!is_null(left), leaf::contains(values, left), values, want)
+}
+
+/// Whether `left` is known to begin with `prefix`, or known not to.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!null(*left) && !null(*prefix) && leaf::prefixed(*left, *prefix) == want),
+))]
+fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
+    !is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want
+}
+
 /// Whether the truth of `filter` over the row that `read` shows is known to be `want`. An unknown truth is neither, so
 /// `Not` asks its term for the other value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -360,18 +384,15 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
     match filter {
         Filter::Compare { column, op, value } => {
             let cell = leaf::read(read, column);
-            let left = cell.value();
-            !is_null(left) && !is_null(value) && holds(*op, leaf::compare(left, value)) == want
+            compared(cell.value(), *op, value, want)
         }
         Filter::In { column, values } => {
             let cell = leaf::read(read, column);
-            let left = cell.value();
-            within(!is_null(left), leaf::contains(values.as_slice(), left), values.as_slice(), want)
+            listed(cell.value(), values.as_slice(), want)
         }
         Filter::Prefix { column, prefix } => {
             let cell = leaf::read(read, column);
-            let left = cell.value();
-            !is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want
+            begun(cell.value(), prefix, want)
         }
         Filter::IsNull(column) => {
             let cell = leaf::read(read, column);
@@ -381,7 +402,7 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             let cell = leaf::read(read, column);
             match cell.value() {
                 Value::Null => false,
-                Value::List(items) => within(!is_null(value), leaf::contains(items.as_slice(), value), items.as_slice(), want),
+                Value::List(items) => listed(value, items.as_slice(), want),
                 _ => !is_null(value) && !want,
             }
         }
@@ -404,5 +425,86 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
         }
         Filter::Not(term) => decided(term, read, !want),
         Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => false,
+    }
+}
+
+/// Whether every term may be true of a row whose id is `held`.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
+        ==> #[trigger] all_of(*terms, row, terms@.len()) != Some(true),
+    decreases *terms, 1nat,
+))]
+fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= terms@.len(),
+        decreases terms@.len() - at,
+    ))]
+    while at < terms.len() {
+        if !may_select(&terms[at], held) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
+                    implies #[trigger] all_of(*terms, row, terms@.len()) != Some(true) by {
+                    assert(truth(terms@[at as int], row) != Some(true));
+                    connectives(*terms, row, terms@.len());
+                }
+            }
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether some term may be true of a row whose id is `held`.
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
+        ==> #[trigger] any_of(*terms, row, terms@.len()) != Some(true),
+    decreases *terms, 1nat,
+))]
+fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= terms@.len(),
+            forall|i: int, row: spec_fn(Column) -> Value| 0 <= i < at && row(Column::Id) == *held
+                ==> #[trigger] truth(terms@[i], row) != Some(true),
+        decreases terms@.len() - at,
+    ))]
+    while at < terms.len() {
+        if may_select(&terms[at], held) { return true; }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
+            implies #[trigger] any_of(*terms, row, terms@.len()) != Some(true) by {
+            connectives(*terms, row, terms@.len());
+        }
+    }
+    false
+}
+
+/// Whether `filter` may be true of a row whose id is `held`, whatever its other columns hold. A filter that may not be
+/// true selects no image of that row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out ==> forall|row: spec_fn(Column) -> Value| row(Column::Id) == *held
+        ==> #[trigger] truth(*filter, row) != Some(true),
+    decreases *filter, 0nat,
+))]
+pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
+    match filter {
+        Filter::Compare { column: Column::Id, op, value } => compared(held, *op, value, true),
+        Filter::In { column: Column::Id, values } => listed(held, values.as_slice(), true),
+        Filter::Prefix { column: Column::Id, prefix } => begun(held, prefix, true),
+        Filter::IsNull(Column::Id) => is_null(held),
+        Filter::And(terms) => each_may(terms, held),
+        Filter::Or(terms) => one_may(terms, held),
+        // A term that may be true does not disprove its negation, and the id decides no other test.
+        Filter::Not(_) | Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. } | Filter::IsNull(_)
+        | Filter::Contains { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => true,
     }
 }

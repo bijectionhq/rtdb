@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -15,7 +15,8 @@
     "rust/crates/typed/src/filter/kernels.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/index_projection.rs",
-    "rust/crates/typed/src/seek.rs"
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/typed/src/changes.rs"
   ],
   "required_functions": {
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
@@ -32,7 +33,13 @@
     "proof::mask::one_more_value": "rust/crates/typed/src/filter/mask.rs",
     "proof::mask::within": "rust/crates/typed/src/filter/mask.rs",
     "proof::mask::joined": "rust/crates/typed/src/filter/mask.rs",
-    "proof::mask::masked": "rust/crates/typed/src/filter/mask.rs"
+    "proof::mask::masked": "rust/crates/typed/src/filter/mask.rs",
+    "proof::meaning::compared": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::listed": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::begun": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::each_may": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::one_may": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::may_select": "rust/crates/typed/src/filter/meaning.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -108,14 +115,14 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "!is_null(left) && !is_null(value) && holds(*op, leaf::compare(left, value)) == want",
-          "replace": "(!is_null(left) && !is_null(value) && holds(*op, leaf::compare(left, value))) == want"
+          "find": "!is_null(left) && !is_null(right) && holds(op, leaf::compare(left, right)) == want",
+          "replace": "(!is_null(left) && !is_null(right) && holds(op, leaf::compare(left, right))) == want"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "function": "decided",
+          "function": "compared",
           "category": "postcondition not satisfied"
         }
       ]
@@ -133,6 +140,40 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_is_dropped_for_one_id": {
+      "defect": "A term that no row with the id can satisfy is asked for its negation, so a delete of a selected row is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Filter::In { column: Column::Id, values } => listed(held, values.as_slice(), true),",
+          "replace": "Filter::In { column: Column::Id, values } => listed(held, values.as_slice(), false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "may_select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_disjunction_ends_at_its_first_term": {
+      "defect": "A disjunction is held to be false of a row that one of its terms selects.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "        if may_select(&terms[at], held) { return true; }\n",
+          "replace": "        if !may_select(&terms[at], held) { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "one_may",
           "category": "postcondition not satisfied"
         }
       ]
