@@ -18,7 +18,7 @@ use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_typed::changes::Reach;
 use rtdb_session::ServingScope;
-use rtdb_value::coord::{Cut as Basis, TimedCut as Cut};
+use rtdb_value::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
@@ -6629,13 +6629,39 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     assert_eq!(durable.len(), embedded.len());
 }
 
+/// Compacts and offloads until no job is offered, and gives the number of runs that were archived.
+async fn compact_and_offload(cell: &HostedCell, writer: &rtdb_writer::WriterHandle, id: Uuid) -> usize {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+
+    let cancellation = CancellationToken::new();
+    let mut offloads = 0usize;
+    for _ in 0..64 {
+        let Some(root) = writer.job_root().await.unwrap() else { break };
+        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
+        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
+        let mut applied = false;
+        for request in requests {
+            let offload = matches!(request.job, JobKind::ColdOffload { .. });
+            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
+            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
+                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
+            {
+                applied = true;
+                offloads += usize::from(offload);
+            }
+        }
+        if !applied { break; }
+    }
+    offloads
+}
+
 /// A long append-style timeline on the hosted Store: 10,000 hourly intervals of one row, written across flushes,
 /// compacted and offloaded to cold runs. A write at the present, a read at the present, a read at an old hour and an
 /// overlap probe all succeed: each reads the row by valid time (the window's closure), so it fits one row window
 /// however long the history. Only a whole-history read, which returns every slice, refuses its row window.
 #[tokio::test]
 async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes_compaction_and_offload() {
-    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy, jobs::{JobBuilder, JobKind, JobReply}};
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
     use rtdb_typed::{filter::ValidSelect, model::ValidTime, query::{Projection, Shape}, submit::{Mutation, PutRow, Term}};
     const HOUR: i64 = 3_600_000_000;
     const HOURS: i64 = 10_000;
@@ -6690,26 +6716,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     clock.advance_by(61_000_000);
     writer.flush().await.unwrap();
 
-    // Compact and offload until no job is offered.
-    let cancellation = CancellationToken::new();
-    let mut offloads = 0usize;
-    for _ in 0..64 {
-        let Some(root) = writer.job_root().await.unwrap() else { break };
-        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
-        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
-        let mut applied = false;
-        for request in requests {
-            let offload = matches!(request.job, JobKind::ColdOffload { .. });
-            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
-            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
-                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
-            {
-                applied = true;
-                offloads += usize::from(offload);
-            }
-        }
-        if !applied { break; }
-    }
+    let offloads = compact_and_offload(&cell, &writer, id).await;
     assert!(offloads > 0, "the timeline's history is offloaded to cold runs");
 
     // The write at the present, after the history went cold.
@@ -6740,7 +6747,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
 /// under a date before every commit of the page.
 #[tokio::test]
 async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
-    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy, jobs::{JobBuilder, JobKind, JobReply}};
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
     const DAY: i64 = 86_400_000_000;
 
     let wall = Arc::new(AtomicI64::new(400 * DAY));
@@ -6766,25 +6773,7 @@ async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
         writer.flush().await.unwrap();
     }
 
-    let cancellation = CancellationToken::new();
-    let mut offloads = 0usize;
-    for _ in 0..64 {
-        let Some(root) = writer.job_root().await.unwrap() else { break };
-        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
-        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
-        let mut applied = false;
-        for request in requests {
-            let offload = matches!(request.job, JobKind::ColdOffload { .. });
-            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
-            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
-                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
-            {
-                applied = true;
-                offloads += usize::from(offload);
-            }
-        }
-        if !applied { break; }
-    }
+    let offloads = compact_and_offload(&cell, &writer, id).await;
     assert!(offloads > 0, "a run of the past is archived");
 
     let database = DatabaseHandle::open(writer);
@@ -6794,6 +6783,87 @@ async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
         &head, &database.files(), &cell.memory, &BTreeSet::from([TableRef::new("public", "notes")]), after, u64::MAX,
     ).await.unwrap();
     assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), backfilled);
+}
+
+/// A window that ends at one commit names the row which that commit wrote into the past, though its run is archived under a
+/// date before every commit: in the adapter's `Changes` and in the read of an owner page, for a whole table and for a place.
+#[tokio::test]
+async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archived() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_owner_changes};
+    use rtdb_domain::cell::CellRange;
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
+    use rtdb_typed::submit::{Instant, Mutation};
+    const DAY: i64 = 86_400_000_000;
+
+    struct HeadTimes;
+    #[async_trait::async_trait]
+    impl LineClock for HeadTimes {
+        async fn time_at(&self, _: u64) -> Result<Option<Timestamp>> { Ok(None) }
+    }
+
+    let wall = Arc::new(AtomicI64::new(400 * DAY));
+    let current = Arc::clone(&wall);
+    let merge = MergeConfig::default()
+        .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
+        .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
+    let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
+    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    clock.advance_to(400 * DAY);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_mode = true.into();
+    submit_typed!(&writer, epoch, 1, vec![Mutation::Define(definition)]);
+    let mut backfilled = Vec::new();
+    for retry in 2..12u8 {
+        clock.advance_by(61_000_000);
+        let row = format!("row {retry}").into_bytes();
+        let mut past = note_write(&row, Some("past"));
+        let Mutation::Put { row: put, .. } = &mut past else { unreachable!() };
+        put.valid_from = Some(Instant::At(DAY));
+        put.valid_to = Some(Instant::At(2 * DAY));
+        let written = submit_typed!(&writer, epoch, retry, vec![past]).basis.position();
+        backfilled.push((written, rtdb_value::place::row_key(b"public", &row)));
+        writer.flush().await.unwrap();
+    }
+    assert!(compact_and_offload(&cell, &writer, id).await > 0, "a run of the past is archived");
+
+    let database = DatabaseHandle::open(Arc::clone(&writer));
+    let applied = database.applied_head().await.unwrap();
+    let table = notes().table_ref();
+    let head = database.admit_replica_read(&applied, None).await.unwrap().mask(&applied);
+    let hot = |at: u64| head.state().snapshot().trie_catalog().iter_tries(&table)
+        .any(|file| file.covers(Version(at - 1), Version(at)));
+    let archived = backfilled.into_iter().filter(|&(at, _)| !hot(at)).collect::<Vec<_>>();
+    assert!(!archived.is_empty(), "a commit lies in archived runs alone");
+
+    let files = database.files();
+    let complete = head.cut().basis.position();
+    let driver = HostedDatabase::new(database, Arc::clone(&cell.memory));
+    let place = rtdb_value::place::place_key_range(b"public").unwrap();
+    for (at, key) in archived {
+        for ranges in [vec![], vec![place.clone()]] {
+            let request = AdapterChangesRequest {
+                columns: Some(BTreeSet::new()), table: table.clone(), ranges, after: at - 1, through: Some(at),
+                after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ReaderScope::Unrestricted,
+            };
+            let owner = async |cells| read_adapter_owner_changes(&head, &head, cells, &files, &request, complete, 0, &HeadTimes).await;
+            let pages = [
+                ("the adapter's changes", driver.adapter_changes(request.clone(), &CancellationToken::new()).await.unwrap()),
+                ("an owner page", owner(None).await.unwrap()),
+                ("an owner page of every cell", owner(Some(CellRange::ALL)).await.unwrap()),
+            ];
+            for (feed, page) in pages {
+                let AdapterChanges::Touches { touches, through, markers, .. } = page else { panic!("{feed}: the window is retained") };
+                assert_eq!((through, markers.len()), (at, 0), "{feed}");
+                let [touch] = touches.as_slice() else { panic!("{feed}: one row changed: {touches:?}") };
+                assert_eq!((touch.at, &touch.key), (at, &key), "{feed}");
+                assert!(matches!(touch.change, AdapterChange::Put { .. }), "{feed}: {:?}", touch.change);
+            }
+        }
+    }
 }
 
 /// A request whose guard presented an answer is told that it was applied also after that answer ended. The same guard under

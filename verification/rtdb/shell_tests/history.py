@@ -2890,6 +2890,20 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_the_typed_feeds_read_archived_runs_of_every_date(self):
+        for law, original, replacement in (
+            ("a feed finds the changed rows in the archived runs of every date",
+             "self.table, self.reader.effective_cold_window(), rtdb_value::coord::Version(0),",
+             "self.table, crate::persisted::ColdReadWindow { from: self.reader.cut.system_time, to: self.reader.cut.system_time }, rtdb_value::coord::Version(0),"),
+            ("a reader asks for archived runs in the window it was opened with",
+             "        if let Some(window) = self.cold_window {\n            return window;\n        }\n        crate::persisted::ColdReadWindow { from",
+             "        crate::persisted::ColdReadWindow { from"),
+            ("the history of a changed row is read from the archived runs of its reader's window",
+             "table, self.effective_cold_window(), written,",
+             "table, crate::persisted::ColdReadWindow { from: self.floor(), to: self.cut.system_time }, written,"),
+        ):
+            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
     def test_a_feed_page_reads_archived_runs_by_position(self):
         for law, original, replacement in (
             ("the archived runs of a feed page are chosen by position and never by time",

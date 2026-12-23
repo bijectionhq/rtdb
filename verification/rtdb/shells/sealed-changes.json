@@ -153,6 +153,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
       ],
       "require": {
+        "a reader asks for archived runs in the window it was opened with": "(?s)fn effective_cold_window\\(&self\\) -> crate::persisted::ColdReadWindow \\{\\s*if let Some\\(window\\) = self\\.cold_window \\{\\s*return window;\\s*\\}\\s*crate::persisted::ColdReadWindow \\{ from: self\\.floor\\(\\), to: self\\.cut\\.system_time \\}\\s*\\}",
         "a history reads every file, whatever its date": "(?s)pub\\(super\\) fn history\\((?:(?!\\n    \\}).)*?reader\\.at_head = false;\\s*reader\\.valid_from = Timestamp::MIN;\\s*reader\\.cold_window = Some\\(crate::persisted::ColdReadWindow \\{\\s*from: Timestamp::MIN,\\s*to: reader\\.cut\\.system_time,\\s*\\}\\);\\s*Ok\\(reader\\).*?fn files\\(&self, table: &TableRef, iid: Option<Iid>\\) -> Result<Vec<&CatalogTrie>> \\{\\s*files_at\\(&self\\.snapshot, self\\.at_head\\.then\\(\\|\\| self\\.floor\\(\\)\\), table, iid\\)",
         "only the walk for the changed rows leaves a file closed for its last commit": "(?s)self\\.visit_source_rows\\(table, selected, source_columns, None, None, zone_map_filter, stats, \\|batch.*?self\\.visit_source_rows\\(table, selected, columns, Some\\(cold\\), None, None, None, \\|batch.*?async fn visit_changed\\((?:(?!\\n    \\}).)*?Some\\(cold\\), Some\\(window\\.since\\), None, None, \\|batch",
         "a history skips a file only by the ids it may hold": "(?s)async fn visit_source_rows\\(.*?let files = self\\.files\\(table, selected\\.point\\(\\)\\)\\?\\.into_iter\\(\\)\\.chain\\(cold_tries\\.iter\\(\\)\\)\\.map\\(\\|trie\\| \\{\\s*let partition = captured_cold\\.is_some\\(\\)\\.then\\(\\|\\| path_range\\(trie\\.key\\.part\\(\\)\\)\\)\\.transpose\\(\\)\\?;\\s*Ok::<_, Anomaly>\\(SeenFile \\{ trie, partition, evidence, pool, files: Files::of\\(trie\\) \\}\\)\\s*\\}\\)\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*let wanted = Wanted \\{ read: &selected, points: selected\\.small_points\\(\\), after: written_after \\};\\s*for SeenFile \\{ trie, files, \\.\\. \\} in kept\\(files, &wanted\\) \\{(?:(?!continue|break|return).)*?page_reader::route_pages\\([^;]*?\\|first, last\\| selected\\.meets\\(first, last\\)\\)\\.await\\?;",
@@ -162,9 +163,18 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/believed.rs"
+      ],
+      "require": {
+        "the history of a changed row is read from the archived runs of its reader's window": "let cold = matching_cold_tries\\(\\s*&self\\.snapshot, self\\.storage, &self\\.memory, table, self\\.effective_cold_window\\(\\), written,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/persisted/read_set/feed.rs"
       ],
       "require": {
+        "a feed finds the changed rows in the archived runs of every date": "(?s)async fn sources\\((?:(?!\\n    \\}).)*?let cold = crate::persisted::cold_manifests::matching_cold_tries\\(\\s*snapshot, self\\.reader\\.storage, &self\\.reader\\.memory, self\\.table, self\\.reader\\.effective_cold_window\\(\\),",
         "a feed reads its histories with the reader of every file, and gives each version of them to its row": "(?s)pub async fn open\\((?:(?!\\n    \\}).)*?let reader = Reader::history\\(head, storage, Arc::clone\\(&memory\\)\\)\\?;.*?async fn histories\\((?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?self\\.reader\\.visit_feed\\(self\\.table, selection\\(iids\\), &sources\\.cold,(?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?let index = iids\\.binary_search\\(&event\\.iid\\)\\.map_err\\(\\|_\\| inconsistent_key\\(\\)\\)\\?;\\s*numbered_mut\\(&mut histories, index\\)\\?\\.take\\(needs, event, charge, pool\\)\\s*\\}\\)\\.await\\?;"
       }
     },
