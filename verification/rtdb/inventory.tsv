@@ -4021,6 +4021,13 @@ verification/verus/birth_debt/laws.rs	-	verus	keep	r-w1-core	Which birth erases 
 verification/verus/birth_debt/laws.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 verification/verus/birth_debt/proof.rs	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 verification/verus/birth_debt/proof.rs	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
+rust/crates/typed/src/judge/woken.rs	woken_reader	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/area.json	-	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/area.json	woken_reader	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/laws.rs	-	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/laws.rs	woken_reader	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/proof.rs	-	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
+verification/verus/woken_reader/proof.rs	woken_reader	verus	keep	r-w1-core	Which commit ends an answer for its reader, for both judges of a witness (RTDB.Read.Visibility.hidden_payload_noninterference)	design	active
 rust/crates/query-scan/src/bound_tie.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 rust/crates/query-scan/src/bound_merge.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 verification/verus/bound_tie/area.json	-	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active

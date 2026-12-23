@@ -1,0 +1,68 @@
+{
+  "summary": "Which commit ends an answer for its reader. The hosted and the embedded judge of a witness both ask first_woken, which gives the first commit after the answer that ended or put an image that the answer asked for and that the reader may see. Two histories that show a reader the same images give it the same end, so an end tells nothing of a hidden row.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::woken::first_woken": "rust/crates/typed/src/judge/woken.rs",
+    "proof::laws::hidden_images_tell_nothing": "verification/verus/woken_reader/laws.rs",
+    "proof::laws::a_standing_answer_saw_nothing": "verification/verus/woken_reader/laws.rs"
+  },
+  "controls": {
+    "a_hidden_image_ends_the_answer": {
+      "defect": "A commit of a hidden row ends the answer of a reader who may not see it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "find": "        if since < image.at && image.asked && image.read {",
+          "replace": "        if since < image.at && image.asked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "function": "first_woken",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_commit_is_named": {
+      "defect": "The end names the last commit, and not the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "find": "if held <= image.at { Some(held) } else",
+          "replace": "if held >= image.at { Some(held) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "function": "first_woken",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_hidden_image_counts_in_the_contract": {
+      "defect": "The contract lets a hidden image end the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "find": "-> bool { since < image.at && image.asked && image.read }",
+          "replace": "-> bool { since < image.at && image.asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/woken.rs",
+          "function": "first_woken",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

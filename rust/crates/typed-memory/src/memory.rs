@@ -27,12 +27,12 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
-    judge::{judge_step::{RetryRoute, retry_route}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
+    judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
@@ -780,22 +780,23 @@ impl ErasedAddresses {
         }
     }
 
-    /// Whether an erase hid a row the witness may have read. It leaves no signed entry: it touches a place selection at
-    /// its own places, any other footprint, which names no places, anywhere in the table, and a membership anywhere in
-    /// its registry.
-    fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> bool {
+    /// Whether an erase hid a row that the witness read and that its reader may have seen. It leaves no signed entry. It
+    /// touches a witness at the places that the witness reads, and a membership at the place of its registry.
+    fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, state: &State, scope: &ReaderScope) -> bool {
         if self.by_table.is_empty() { return false; }
         let selection = witness.selection();
         let predicate = selection.predicate();
         let row_scope = witness.footprint().row_scope();
-        self.of(&selection.table).any(|(key, _)| match (row_scope, rtdb_value::place::split_key(key)) {
-            (Some((places, _)), Some((place, _))) => places.contains(place),
-            (None, Some((place, _))) if witness.footprint().is_place_selection() => predicate.admits_place(place),
-            _ => true,
-        }) || witness.footprint().memberships().any(|membership| {
-            let table = &membership.section.table;
-            TableName::new(&table.schema, &table.table).is_none_or(|table| self.of(&table).next().is_some())
-        })
+        let held = |table: &TableName, reads: &dyn Fn(&[u8]) -> bool| {
+            let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
+            self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
+                .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place)))
+        };
+        held(&selection.table, &|place| row_scope.map_or_else(|| predicate.admits_place(place), |(places, _)| places.contains(place)))
+            || witness.footprint().memberships().any(|membership| {
+                let table = &membership.section.table;
+                TableName::new(&table.schema, &table.table).is_none_or(|table| held(&table, &|place| place == membership.place.as_slice()))
+            })
     }
 }
 
@@ -1766,20 +1767,18 @@ impl MemoryDatabase {
             let access = scope.for_table(label.is_some());
             // A row that the reader may not see ends no answer: the end would tell of that row.
             let reads = |row: &Row| access.admits(label.and_then(|label| row.visibility_label(&label.column)));
-            let new_place = membership_tables.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
-                predicate.admits_place(&row.place) && witness.footprint().admits_member(&selection.families, &row.place) && reads(row)));
-            let place_changed = changed.is_some_and(|change| {
-                change.images.iter().any(|(_, row)| {
-                    let selected = row_scope.map_or_else(
-                        || witness.footprint().is_place_selection() && predicate.admits_place(&row.place),
-                        |(places, _)| places.contains(&row.place),
-                    );
-                    selected && predicate.valid.admits(&row.valid) && reads(row)
-                })
-            });
+            let images: Vec<_> = changed.into_iter().flat_map(|change| &change.images).map(|(_, row)| {
+                let new_place = membership_tables.is_empty() && predicate.admits_place(&row.place)
+                    && witness.footprint().admits_member(&selection.families, &row.place);
+                let selected = row_scope.map_or_else(
+                    || witness.footprint().is_place_selection() && predicate.admits_place(&row.place),
+                    |(places, _)| places.contains(&row.place),
+                );
+                woken::Image { at, asked: new_place || selected && predicate.valid.admits(&row.valid), read: reads(row) }
+            }).collect();
             let membership_replaced = membership_tables.values()
                 .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()));
-            let invalidated = place_changed || entry.erased.reach(witness) || new_place || membership_replaced
+            let invalidated = first_woken(&images, since).is_some() || entry.erased.reach(witness, &entry.state, scope) || membership_replaced
                 || changed.is_some_and(|change| change.wholesale.is_some());
             let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
                 let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {

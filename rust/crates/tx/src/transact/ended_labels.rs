@@ -78,7 +78,7 @@ pub(super) fn ended_labels(
     Ok(())
 }
 
-fn slice(valid: Interval) -> ValidTime {
+pub(super) fn slice(valid: Interval) -> ValidTime {
     ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
 }
 

@@ -865,6 +865,10 @@ entity TypedRead {
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
     -- A write that the reader may not see in such a member invalidates nothing, since the end of the answer would tell of the row.
+    -- Two histories that differ only in rows hidden from a reader end its answer at the same commit, or both leave it.
+    -- A commit ends an answer over places where it puts an image that the reader may see, or ends one that stood before it, and an older image that the row no longer shows counts for nothing.
+    -- An erase ends an answer only at the places that it read, and only for a reader who may hold the erased row.
+    -- An erase leaves no label of its row, so any reader of labels may hold it, except where the label is the place and the reader does not read that place.
     -- Every host judges that member, and every definition, erase, restore and row-history change, before folding the commit's signed entries; the first commit one fires on is the witness's first change.
     -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
     -- An indexed selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.

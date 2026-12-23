@@ -403,7 +403,7 @@ pub fn series_label<'a>(edit: &'a crate::instant::Edit, visibility: Option<&rtdb
     visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() })
 }
 
-/// Whether the reader read an erased sample of `place`, and whether it may have. The erase leaves no label of the sample, so
+/// Whether the reader read an erased row or sample of `place`, and whether it may have. The erase leaves no label of it, so
 /// a reader of any label may have read it, except where the label is the place itself.
 pub fn reads_erased_sample(
     scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
@@ -413,6 +413,15 @@ pub fn reads_erased_sample(
             (false, !labels.is_empty()),
         access => (access.admits(Some(place)), false),
     }
+}
+
+/// Whether an answer ends because an erase removed a row of `place`: its reader may hold the row. Another reader is told
+/// nothing.
+pub fn may_hold_erased(
+    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
+) -> bool {
+    let (reads, may_read) = reads_erased_sample(scope, visibility, place);
+    erase_notice(ErasedRow { reads, may_read, starts_empty: false, named: false }) == EraseNotice::End
 }
 
 impl<Image> RowChange<Image> {

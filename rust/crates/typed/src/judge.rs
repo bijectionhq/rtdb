@@ -33,6 +33,8 @@ pub mod judge_step;
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod unchanged;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod woken;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {

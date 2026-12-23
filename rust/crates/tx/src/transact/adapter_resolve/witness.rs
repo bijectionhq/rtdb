@@ -3,6 +3,8 @@
 use super::*;
 use super::live_verdict::{self, Observed, Verdict};
 use rtdb_index_witness::witness::KeptCount as KeptSummaryCount;
+use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
+use crate::transact::ended_labels::slice;
 
 /// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
 /// `None` reads every place, the unsharded evaluation.
@@ -38,6 +40,65 @@ impl WitnessPart {
 pub(super) enum WitnessCheck {
     Invalid,
     Checked { first: Option<Version>, expiry: Option<Timestamp> },
+}
+
+/// The images of one row that its commits after `at` ended or put, from its versions newest first. A commit without a
+/// position stands at `unplaced`.
+fn row_images(
+    events: &[Cow<'_, StoredEvent>], at: Cut, unplaced: u64, valid: rtdb_typed::filter::ValidSelect, reads: impl Fn(&StoredEvent) -> bool,
+) -> Vec<woken::Image> {
+    let mut images = Vec::new();
+    let mut older = events;
+    while let Some((event, rest)) = older.split_first() {
+        older = rest;
+        if !event_after(event, at) { continue; }
+        let commit = event_version(event).unwrap_or(unplaced);
+        let mut push = |shown: ValidTime, version: &StoredEvent| images.push(woken::Image {
+            at: commit, asked: valid.admits(&shown), read: reads(version),
+        });
+        let edit = if matches!(event.operation, StoredOperation::Erase) { ValidTime::ALWAYS } else { slice(event.valid_time) };
+        if matches!(event.operation, StoredOperation::Put(_)) { push(edit, event); }
+        let standing = rest.iter().take_while(|version| !matches!(version.operation, StoredOperation::Erase)).map(|version| {
+            (slice(version.valid_time), matches!(version.operation, StoredOperation::Put(_)).then_some(version))
+        });
+        for (shown, version) in prior_images(standing, ValidTime::ALWAYS) {
+            if shown.intersection(edit).is_some() { push(shown, version); }
+        }
+    }
+    images
+}
+
+#[test]
+fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
+    use rtdb_value::{position::TxId, time::EventPosition};
+    let at = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(4) };
+    let event = |position: u64, (from, to): (i64, i64), operation| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(position), ordinal: 0 }), origin: None, entity_key: None,
+        iid: rtdb_value::id::Iid([1; 16]), system_from: Timestamp(position as i64), commit_position: 0,
+        valid_time: Interval::from_micros(from, to).unwrap(), operation, recency: None,
+    };
+    let put = |position, valid, label: u8| event(position, valid, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+        ("label".into(), Value::Binary(vec![label])),
+    ])));
+    let first = |newest_first: Vec<StoredEvent>, valid| {
+        let events: Vec<_> = newest_first.iter().map(Cow::Borrowed).collect();
+        let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(cells)
+            if matches!(cells.get("label"), Some(Value::Binary(label)) if label == &[1]));
+        first_woken(&row_images(&events, at, 9, valid, reads), 4)
+    };
+    let (always, all) = ((i64::MIN, i64::MAX), rtdb_typed::filter::ValidSelect::All);
+    // The reader lost the row before the answer, and each later commit is hidden from it.
+    assert_eq!(first(vec![put(6, always, 2), put(3, always, 2), put(1, always, 1)], all), None);
+    assert_eq!(first(vec![put(7, always, 1), put(6, always, 2), put(3, always, 2)], all), Some(7));
+    assert_eq!(first(vec![put(6, always, 2), put(3, always, 1)], all), Some(6), "the row leaves the reader");
+    assert_eq!(first(vec![event(6, always, StoredOperation::DELETE), put(3, always, 1)], all), Some(6));
+    assert_eq!(first(vec![event(6, always, StoredOperation::Erase), put(3, always, 1)], all), Some(6));
+    assert_eq!(first(vec![put(6, always, 2), event(5, always, StoredOperation::Erase), put(3, always, 2), put(1, always, 1)], all), None);
+    // Only the slice that a commit changes, and only where the answer looks.
+    let at_five = rtdb_typed::filter::ValidSelect::At(5);
+    assert_eq!(first(vec![put(6, (0, 10), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], all), None);
+    assert_eq!(first(vec![put(6, (15, 20), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], at_five), None);
+    assert_eq!(first(vec![put(6, (15, 20), 2), put(1, (0, 20), 1)], at_five), Some(6), "the row that is shown ends earlier");
 }
 
 /// The first of `commits`, in version order, that adds a family member or the footprint's matcher rechecks.
@@ -481,22 +542,28 @@ fn witness_part_at(
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
     keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
-    causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at)?);
+    // An erase of a row that the reader cannot have read is not told.
+    let told = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| may_hold_erased(scope, visibility, place));
+    causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()).filter(|key| told(key)), at)?);
     if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
     let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
     let carries_at = |place: &[u8]| owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place));
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
-    let reached = |key: &[u8], events: &[StoredEvent]| {
-        rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place))
-            && events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
-                if access.admits_cell(label.and_then(|column| stored.get(column)))))
+    let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
+        if access.admits_cell(label.and_then(|column| stored.get(column))));
+    let reached = if place_selection {
+        let images: Vec<_> = histories.iter()
+            .filter(|(key, _)| rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place)))
+            .flat_map(|(_, events)| row_images(&unmasked_generation(view, &table, generation, events), at, latest.max(since + 1), predicate.valid, reads))
+            .collect();
+        first_woken(&images, since)
+    } else {
+        None
     };
-    if place_selection && histories.iter().any(|(key, events)| reached(key, events)) {
+    if let Some(first) = reached {
         if use_as == Use::Unchanged { return stale(conflict); }
-        let changes: Vec<_> = histories.iter().filter(|(key, events)| reached(key, events))
-            .flat_map(|(_, events)| events.iter()).filter(|event| event_after(event, at)).map(event_version)
-            .chain(causes).collect();
-        return stale(Version(live_verdict::cause(&changes, latest)));
+        causes.push(Some(first));
+        return stale(Version(live_verdict::cause(&causes, latest)));
     }
     // The commits from the cause on are not judged: their rows can follow another definition.
     let until = (!causes.is_empty()).then(|| named(&causes).0);
@@ -791,9 +858,10 @@ fn membership_commits(
         owns.is_none_or(|owns| owns(table, place, Some(key)))
     }));
     let histories = points(view, table, keys)?;
-    erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at)?);
-    if !erases.is_empty() { return ended(erases); }
     let visibility = view.meta().visibility(table);
+    let told = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| may_hold_erased(scope, visibility, place));
+    erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()).filter(|key| told(key)), at)?);
+    if !erases.is_empty() { return ended(erases); }
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect::<Vec<_>>();
