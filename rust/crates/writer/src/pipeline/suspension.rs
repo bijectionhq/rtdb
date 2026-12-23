@@ -140,16 +140,10 @@ impl WriteView<'_> {
         }
     }
 
-    /// [`Self::erasures_only_between`] through the head.
-    pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
-        let head = self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?.0;
-        self.erasures_only_between(after, head).await
-    }
-
     /// The head, at most `through`, through which every record this writer's log holds in `(after, through]` commits
     /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`FaultKind::NonEraseRecord`] at
     /// the first record that commits more, and raises its incident.
-    pub async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
+    pub(super) async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
         let state = self.database.require_prefix()?;
         // A version the stream holds no record at or below commits nothing here.
         let Some(through) = state.stream.lsn(Version(through)) else { return Ok(Some(after)) };

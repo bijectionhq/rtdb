@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::due::DueKey;
 use rtdb_row_deadlines::EventTimer;
 use rtdb_value::{coord::Lsn, id::TableRef};
 
@@ -527,48 +526,6 @@ fn timer_failure_counters_are_owner_held_and_isolated() {
     let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1), ("erasure", "overdue", 0)]);
     assert_eq!(second_erasure, vec![("erasure", "backoff", 0), ("erasure", "capped", 0), ("erasure", "overdue", 0)]);
-}
-
-#[tokio::test]
-async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
-    use rtdb_reclaim::{CheckedEnding, DueEvidence};
-    use rtdb_value::timestamp::Timestamp;
-
-    let exec = Arc::new(MockExecutor::default());
-    let (_registers, runner) = runner(exec);
-    let db = Uuid::from_u128(55);
-    let evidence = DueEvidence {
-        database: db,
-        owed_erases: vec![(db, Timestamp(400)), (Uuid::from_u128(56), Timestamp(250))],
-        collection_pending: true,
-        ending: Some(CheckedEnding::dropped(db, 12, Some(Timestamp(900)))),
-        disposal_remaining: true,
-    };
-
-    let outcome = runner
-        .report_reclaim(&evidence, ReportPosition::sealed(1, Lsn(5)), &crate::due::DeriveInput::default(), crate::due::Disposition::Serving)
-        .await
-        .unwrap();
-    let ApplyReportOutcome::Applied { record, .. } = outcome else {
-        panic!("expected applied report");
-    };
-    let keys = record.set.by_key();
-    assert_eq!(keys.get(&DueKey::Erase), Some(&DuePurpose::Erase { due_at_micros: Some(250) }));
-    assert_eq!(keys.get(&DueKey::Collect), Some(&DuePurpose::Collect { due_at_micros: None }));
-
-    let dropped = runner
-        .report_reclaim(
-            &evidence,
-            ReportPosition::sealed(2, Lsn(12)),
-            &crate::due::DeriveInput::default(),
-            crate::due::Disposition::Ended(crate::due::EndDisposition::Dropped),
-        )
-        .await
-        .unwrap();
-    let ApplyReportOutcome::Applied { record, .. } = dropped else {
-        panic!("expected applied dropped report");
-    };
-    assert_eq!(record.set.by_key().get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
 }
 
 #[tokio::test(start_paused = true)]

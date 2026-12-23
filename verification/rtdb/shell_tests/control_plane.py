@@ -3425,8 +3425,6 @@ class ControlPlaneShellTests(ShellCase):
              "prior.or(Some(now))", "Some(now)"),
             ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
-            ("the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
-             "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):
             count = 2 if original in ("let merged = current_set.join(&normalized);", "position: current_pos,") else 1
             self.check_rejected_replacements(shell, law, original, (replacement,), occurrences=count)

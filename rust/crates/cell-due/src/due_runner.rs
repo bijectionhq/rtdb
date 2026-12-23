@@ -794,41 +794,6 @@ impl DueRunner {
         report_due(&self.registers, &self.cell, &self.pool, self.node.as_str(), db, position, set).await
     }
 
-    /// Derives a [`DueSet`] from Pass D's pure [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`)
-    /// and applies it through [`Self::apply_report`].
-    pub async fn report_reclaim(
-        &self,
-        evidence: &rtdb_reclaim::DueEvidence,
-        position: ReportPosition,
-        extra: &crate::due::DeriveInput,
-        disposition: crate::due::Disposition,
-    ) -> Result<ApplyReportOutcome> {
-        let mut input = extra.clone();
-        for item in rtdb_reclaim::due_items(evidence) {
-            match item {
-                rtdb_reclaim::DueItem::Erase { due, .. } => {
-                    input.has_open_erase = true;
-                    input.erase_due_micros = Some(match input.erase_due_micros {
-                        Some(existing) => existing.min(due.0),
-                        None => due.0,
-                    });
-                }
-                rtdb_reclaim::DueItem::Collect { .. } => {
-                    input.needs_collect = true;
-                }
-                rtdb_reclaim::DueItem::Dispose { due, .. } => {
-                    let at = due.map_or(0, |ts| ts.0);
-                    input.dispose_at_micros = Some(match input.dispose_at_micros {
-                        Some(existing) => existing.min(at),
-                        None => at,
-                    });
-                }
-            }
-        }
-        let set = crate::due::derive(&input, disposition);
-        self.apply_report(Db(evidence.database), position, set).await
-    }
-
     /// Drains due in-memory `Reseat` and idle-park items once.
     pub async fn run_in_memory_due(&self, now: Instant) -> Result<()> {
         let (reseats, parks) = {

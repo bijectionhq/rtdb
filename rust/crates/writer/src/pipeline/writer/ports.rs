@@ -123,7 +123,6 @@ pub(super) enum WriterControl {
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
-    CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
     RestoreColdCut {
         custody_edep: Option<u64>,
         standing: Option<crate::JudgedStanding>,
@@ -139,7 +138,6 @@ pub(super) enum WriterControl {
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
-    ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -578,15 +576,6 @@ impl WriterControl {
                 let result = db.fork_history().visible_restore(&log, retry).await;
                 finish(db, status, reply, result);
             }
-            Self::CheckRestoreAtHead { log, to, reply } => {
-                let result = async {
-                    let history = db.fork_history();
-                    history.exact_restore_cut(&log, to).await?;
-                    history.at_restore_head(Version(to.position))
-                }
-                .await;
-                finish(db, status, reply, result);
-            }
             Self::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply } => {
                 let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep, standing).await;
                 finish(db, status, reply, result);
@@ -613,10 +602,6 @@ impl WriterControl {
             }
             Self::RetentionFloor { witnessed, reply } => {
                 let result = db.fork_history().retention_floor(witnessed).await;
-                finish(db, status, reply, result);
-            }
-            Self::ErasuresOnlySince { after, reply } => {
-                let result = db.write_view().erasures_only_since(after).await;
                 finish(db, status, reply, result);
             }
         }
@@ -1371,11 +1356,6 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RecordedRestore { log, retry, reply }).await
     }
 
-    pub async fn check_restore_at_head(&self, log: &DatabaseLog, to: TerminalCut) -> Result<bool> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::CheckRestoreAtHead { log, to, reply }).await
-    }
-
     pub async fn restore_cold_cut(
         &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange, custody_edep: Option<u64>,
         standing: Option<crate::JudgedStanding>,
@@ -1417,10 +1397,6 @@ impl WriterHandle {
 
     pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
         self.call_control(|reply| WriterControl::RetentionFloor { witnessed, reply }).await
-    }
-
-    pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
-        self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
     }
 }
 

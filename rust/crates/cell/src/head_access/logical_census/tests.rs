@@ -48,6 +48,7 @@ impl Fixture {
         let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is Hot") };
         let sealed = logkeeper_contract::SegmentRef::new(genesis);
         let parked = writer.park_cold().await.unwrap();
+        assert_eq!(parked.non_erase_at, None, "a suspended log commits nothing but erasure past its fence");
         let cold = writer.seal_parked(parked).await.unwrap();
         writer.drop_parked_history(&log, &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
         cold
@@ -634,8 +635,6 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     );
     assert!(child_writer.apply_lineage_masks().await.unwrap(),
         "the mask-advance path commits the inherited erase mask as an ordered erase effect");
-    let end = child_writer.erasures_only_since(fence.position).await.unwrap()
-        .expect("the lineage mask advance commits nothing but erasure");
     let after = fixture.park(&mut child_writer).await;
     drop(child_writer);
 
@@ -643,7 +642,6 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     let after_cut = recorded_cut(&observed_after);
     assert!(after.version > before.version, "parent erase masking a suspended child must advance the child head version");
     assert!(after_cut.position > fence.position);
-    assert_eq!(end, after_cut.position);
     let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
     let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0;

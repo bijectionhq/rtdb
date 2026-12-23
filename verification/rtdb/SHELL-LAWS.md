@@ -6453,6 +6453,7 @@ A law counts as superseded only when its owner already rejects every mutant the 
 | Retired shell · law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `disposal-tombstone` · CondemnedSeries is constructed only by disposal_verdict | RETIRED. Rust visibility enforces it. | The law forbade `CondemnedSeries::from_gone` in the seven other `reclaim/src` modules. Each is a sibling of `disposal` under the crate root, so a call to the module-private `from_gone`, or a `CondemnedSeries(..)` over its private field, fails to compile there. The surviving `disposal.rs` laws "CondemnedSeries has a private field and only a module-private from_gone constructor", "CondemnedSeries cannot expose a public field" and "CondemnedSeries cannot expose a public constructor" keep both items private. |
+| `due-report` · the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose | RETIRED. The function is gone. | No production code called `report_reclaim`. The law "reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose" binds the one projection, `derive_from_reclaim` in the writer. |
 
 Twenty-seven laws in nine shells pin bodies of functions that a Verus area proves in place.
 Those shells are `adapter-window`, `lifecycle-receipts`, `lost-roots`, `merge-readmission`, `reverse-birth`, `terminal-disposal`, `reclaim-kernel-step`, `membership` and `disposal-tombstone`.

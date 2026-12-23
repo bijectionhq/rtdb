@@ -206,21 +206,6 @@ impl DeadlineEdits {
     }
 }
 
-/// The custody address of the cursor of `interest` at the member place `place`, by the enrollment `enrollments` holds of
-/// it: `None` where the custody root holds none (SHARD-v2 R73).
-pub fn cursor_address(enrollments: &[ReactionEnrollment], interest: Uuid, place: &[u8]) -> Option<ReactionAddress> {
-    let entry = enrollments.iter().find(|entry| entry.interest.id == interest)?;
-    ReactionAddress::new(entry.interest.table.table_ref(), place, interest)
-}
-
-/// The event of the pending firing `slots`, a custody slot, holds: `None` where it is armed or absent (SHARD-v2 R73).
-pub fn pending_firing(slots: &Slots) -> Option<Uuid> {
-    match slots.get(REACTION_PURPOSE) {
-        Some(Slot::FiredPending(fired)) => Some(fired.armed.event_id),
-        _ => None,
-    }
-}
-
 /// One owner's edits of its automatic-expiry index (SHARD-v2 R48, R69): the tables whose deadlines all end, then the deadlines
 /// armed (`true`) or retired (`false`), and the restore marker an index first armed by them is covered at.
 ///
@@ -1193,22 +1178,6 @@ impl MemoryDeadlines {
         self.reactions.lock().unwrap_or_else(|error| error.into_inner()).enrollments.values().cloned().collect()
     }
 
-    /// The event of the pending firing this database's custody slot of the cursor of `interest` at `place` holds now
-    /// (SHARD-v2 R73), `None` where it holds none.
-    pub fn custody_firing(&self, interest: Uuid, place: &[u8]) -> Option<Uuid> {
-        let reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
-        let enrollments: Vec<ReactionEnrollment> = reactions.enrollments.values().cloned().collect();
-        let address = cursor_address(&enrollments, interest, place)?;
-        reactions.slots.get(address.row()).and_then(pending_firing)
-    }
-
-    /// Fires the custody slot at `row` armed under `event`, at `witnessed_micros`, as the pool's fire publishes it over a
-    /// Logkeeper database's index: what the memory logs of tests and the simulator fire through.
-    pub fn fire_reaction(&self, row: &RowAddress, event: Uuid, witnessed_micros: i64) -> Option<rtdb_history::row_deadline::FiredPending> {
-        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
-        reactions.slots.get_mut(row)?.fire(REACTION_PURPOSE, event, witnessed_micros)
-    }
-
     /// Rewinds reaction enrollments and slots to the exact checkpoint through `cut`.
     /// A fire above `cap` re-arms under the marker's event identity, once per marker.
     /// Returns the rearmed wakes for `target`.
@@ -1236,15 +1205,6 @@ impl MemoryDeadlines {
         *reactions = restored.clone();
         checkpoints.insert(marker, restored);
         rearmed
-    }
-
-    /// Adopts a giver's enrollments beside this database's own, as a handoff carries them (SHARD-v2 R73): an identical
-    /// enrollment is kept as it stands.
-    pub fn adopt_enrollments(&self, enrollments: Vec<ReactionEnrollment>) {
-        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
-        for entry in enrollments {
-            reactions.enrollments.entry(entry.interest.id).or_insert(entry);
-        }
     }
 
     /// Settles `edits` and answers the slots its removals ended, in row and role order.

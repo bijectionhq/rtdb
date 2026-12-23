@@ -565,11 +565,6 @@ impl SeatStatus<'_> {
         seat.writer.tenure().await.map_err(rtdb_log::log_error)
     }
 
-    pub fn writer_epoch_on(&self, segment: logkeeper_contract::SegmentId) -> Option<u64> {
-        let epoch = self.database.authority().ok()?.epoch;
-        (self.database.db_log.seat()?.segment().id == segment).then_some(epoch.0)
-    }
-
     /// The writer tick's head observation, needed only while the seat has no current lease.
     pub async fn observe_head(&self) -> Result<()> {
         if let Some(seat) = self.database.db_log.seat().filter(|seat| !seat.has_head_lease()) {
