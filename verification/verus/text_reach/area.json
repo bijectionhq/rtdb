@@ -1,0 +1,87 @@
+{
+  "summary": "How a ranked text read learns of a row that can join its answer. A row that the query takes holds an operand and is posted under it, or the query takes a document without any and the read depends on the document entries. The law speaks of the row alone, so a term that enters the dictionary with it is covered.",
+  "caller_sources": [
+    "rust/crates/text/src/query.rs",
+    "rust/crates/index-witness/src/footprint.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::expr::Expr::matches": "rust/crates/text/src/query/expr.rs",
+    "proof::reach::append": "rust/crates/index-witness/src/reach.rs",
+    "proof::reach::candidates": "rust/crates/index-witness/src/reach.rs",
+    "proof::laws::operands_decide": "verification/verus/text_reach/laws.rs",
+    "proof::laws::a_row_that_joins_is_a_candidate": "verification/verus/text_reach/laws.rs"
+  },
+  "controls": {
+    "only_the_terms_that_were_found_count": {
+      "defect": "A row brings a new term that a pattern matches, and the reader keeps its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "find": "    let mut out = append(Vec::new(), dictionary);",
+          "replace": "    let mut out: Vec<&'a R> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "function": "candidates",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_match_without_operands_is_dropped": {
+      "defect": "A row joins the answer of a negated query, and the reader keeps its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "find": "    if every_document { out = append(out, documents); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "function": "candidates",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_postings_of_a_term_are_dropped": {
+      "defect": "A row that holds a term of the query joins its answer unseen.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "find": "        out = append(out, terms[term].as_slice());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/reach.rs",
+          "function": "candidates",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_negation_is_ignored": {
+      "defect": "A query with NOT takes the documents that hold the operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/query/expr.rs",
+          "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
+          "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/query/expr.rs",
+          "function": "matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

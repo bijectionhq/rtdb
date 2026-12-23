@@ -6,7 +6,7 @@ use rtdb_text::score::stability::{TextStability, TextStatistics};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
-use crate::{cover::encloses, spans::Spans};
+use crate::{cover::encloses, reach::candidates, spans::Spans};
 use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
@@ -22,16 +22,25 @@ impl Footprint {
     }
 
     /// Each frequency axis consists of the same term's posting ranges across all selected partitions.
-    /// Additional candidates admit new pattern terms and matches supported by document entries.
+    /// `dictionary` admits new pattern terms, and `every_document` a match that holds no operand of the query.
     pub fn text(
-        documents: Vec<KeyRange>, terms: Vec<Vec<KeyRange>>, mut candidates: Vec<KeyRange>, stability: TextStability,
+        documents: Vec<KeyRange>, terms: Vec<Vec<KeyRange>>, dictionary: &[KeyRange], every_document: bool,
+        stability: TextStability,
     ) -> Self {
         assert_eq!(terms.len(), stability.center().frequencies.len());
-        candidates.extend(terms.iter().flatten().cloned());
         Self {
-            candidates: candidates.into(),
+            candidates: Self::text_candidates(&documents, &terms, dictionary, every_document),
             text: Some(TextFootprint { documents: documents.into(), terms: terms.into_iter().map(Spans::from).collect(), stability }),
         }
+    }
+
+    /// A text read whose published epochs stand for its corpus statistics.
+    pub fn published_text(documents: &[KeyRange], terms: &[Vec<KeyRange>], dictionary: &[KeyRange], every_document: bool) -> Self {
+        Self { candidates: Self::text_candidates(documents, terms, dictionary, every_document), text: None }
+    }
+
+    fn text_candidates(documents: &[KeyRange], terms: &[Vec<KeyRange>], dictionary: &[KeyRange], every_document: bool) -> Spans {
+        candidates(dictionary, documents, every_document, terms).into_iter().cloned().collect::<Vec<_>>().into()
     }
 
     /// All ranges whose writes can matter, for indexing subscriptions and loading retained evidence.
@@ -165,7 +174,8 @@ mod tests {
         Arc::new(Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],
-            Vec::new(),
+            &[],
+            false,
             TextStability::centered(center, &[strong, weak], 1),
         ))
     }
@@ -208,7 +218,7 @@ mod tests {
     fn statistics_that_do_not_fit_end_the_answer() {
         let center = TextStatistics { documents: 1, length: i128::MAX, frequencies: vec![0] };
         let footprint = Arc::new(Footprint::text(
-            vec![prefix_range(b"documents/".to_vec())], vec![Vec::new()], Vec::new(), TextStability::centered(center, &[], 0),
+            vec![prefix_range(b"documents/".to_vec())], vec![Vec::new()], &[], false, TextStability::centered(center, &[], 0),
         ));
         let added = entry(b"documents/other", Sign::Plus, 1);
         for use_as in [Use::Live, Use::Unchanged] {
@@ -222,7 +232,8 @@ mod tests {
         let footprint = Arc::new(Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],
-            Vec::new(),
+            &[],
+            false,
             TextStability::centered(center, &[], 0),
         ));
         let mut live = footprint.matcher(Use::Live);

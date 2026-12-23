@@ -188,31 +188,30 @@ impl<'r> RankedText<'r> {
         self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>,
         epochs: Option<epochs::TextEpochs>,
     ) -> DerivedFootprint<SummaryWitness> {
-        let mut candidates = Vec::new();
+        let mut dictionary = Vec::new();
+        let mut every_document = false;
         let mut documents = Vec::new();
         let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
         let mut places = BTreeMap::<_, BTreeSet<_>>::new();
         for (key, ranges) in partitions {
             places.entry(key.clone()).or_default().extend(ranges.places.iter().cloned());
-            candidates.extend(ranges.dictionary);
-            if ranges.include_documents {
-                candidates.extend_from_slice(&ranges.documents);
-            }
+            dictionary.extend(ranges.dictionary);
+            every_document |= ranges.include_documents;
             documents.extend(ranges.documents);
             for (term, posting) in terms.iter_mut().zip(ranges.postings) {
                 term.extend(posting);
             }
         }
         if let Some(epochs) = epochs {
-            candidates.extend(terms.into_iter().flatten());
-            return DerivedFootprint::new(places, Footprint::keys(candidates)).with_text_epochs(epochs);
+            let footprint = Footprint::published_text(&documents, &terms, &dictionary, every_document);
+            return DerivedFootprint::new(places, footprint).with_text_epochs(epochs);
         }
-        let footprint = if terms.is_empty() && candidates.is_empty() {
+        let footprint = if terms.is_empty() && dictionary.is_empty() && (documents.is_empty() || !every_document) {
             Footprint::keys(Vec::new())
         } else {
             let hits: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
             let stability = TextStability::centered(self.statistics, &hits, self.consumed);
-            Footprint::text(documents, terms, candidates, stability)
+            Footprint::text(documents, terms, &dictionary, every_document, stability)
         };
         DerivedFootprint::new(places, footprint)
     }

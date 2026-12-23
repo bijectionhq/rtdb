@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::error::{Anomaly, Result};
 
+use super::expr::Expr;
 use crate::{Analyzer, errors::INVALID_SEARCH_QUERY};
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -18,15 +19,6 @@ pub(super) const MAX_CLAUSES: usize = 64;
 const MAX_DEPTH: usize = 16;
 const MAX_PATTERN_CHARS: usize = 64;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum Expr {
-    Term(usize),
-    Phrase(usize),
-    And(Box<Self>, Box<Self>),
-    Or(Box<Self>, Box<Self>),
-    Not(Box<Self>),
-}
-
 impl Expr {
     fn join(
         left: Option<Self>,
@@ -37,21 +29,6 @@ impl Expr {
             (Some(left), Some(right)) => Some(combine(Box::new(left), Box::new(right))),
             (Some(value), None) | (None, Some(value)) => Some(value),
             (None, None) => None,
-        }
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "The parser gave this query's expression only indexes of its own terms and phrases, and the slices hold one item for each.")]
-    pub(super) fn matches(&self, frequencies: &[u32], phrases: &[bool]) -> bool {
-        match self {
-            Self::Term(index) => frequencies[*index] != 0,
-            Self::Phrase(index) => phrases[*index],
-            Self::And(left, right) => {
-                left.matches(frequencies, phrases) && right.matches(frequencies, phrases)
-            },
-            Self::Or(left, right) => {
-                left.matches(frequencies, phrases) || right.matches(frequencies, phrases)
-            },
-            Self::Not(operand) => !operand.matches(frequencies, phrases),
         }
     }
 

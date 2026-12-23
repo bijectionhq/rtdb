@@ -9,6 +9,8 @@ mod cover;
 pub use cover::clipped;
 mod count;
 pub mod footprint;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod reach;
 mod spans;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod touch;

@@ -1,5 +1,6 @@
 //! Text query matching shared by predicates and ranked reads.
 
+mod expr;
 mod syntax;
 
 use std::collections::VecDeque;
@@ -74,7 +75,7 @@ impl Query {
 
     /// The SQL posting intersection can answer exact conjunctions and phrases.
     pub fn supports_postings_intersection(&self) -> bool {
-        !self.has_patterns() && self.syntax.expr.as_ref().is_none_or(syntax::Expr::requires_all_terms)
+        !self.has_patterns() && self.syntax.expr.as_ref().is_none_or(expr::Expr::requires_all_terms)
     }
 
     /// Conjuncts can share occurrences. Only repetitions within a single
