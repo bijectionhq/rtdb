@@ -93,6 +93,7 @@
 -- RTE carries opaque raw bytes. RTZ carries a four-byte expanded length and Zstd data.
 -- The first record byte follows the 16-byte header and the 24 bytes of each folded witness in order.
 -- Each witness carries its original position and signed lower and upper bounds.
+-- An entry cannot say that an upper bound is unknown, so a witness without one is refused and never written with its lower bound in that place.
 -- Only a strictly shorter representation including its length word replaces a raw record.
 -- Compression is attempted from half the append byte budget through the 64 MiB input ceiling.
 -- Opening a compressed entry requires a positive declared length within that ceiling and exactly that many recovered bytes.
@@ -1523,6 +1524,7 @@ invariant DeclaredLossCoversSuffix {
 -- Every residual send requires the same head observation including the register tag, birth, restore evidence, cut and writer epoch even if the hot segment did not change.
 -- A destructive walk consumes every authenticated link exactly once through the barrier parent and requires keeper puncture or quorum absence at the tombstoned barrier.
 -- Logkeeper's reader decides a tombstone quorum once, by the key home's Settlement verdict (`law::tombstone_cause`), for history reads.
+-- The witness of a drop refuses an End whose last segment or checkpoint names another database.
 -- Disposal independently samples the exact key again after a live parked read returns a page, advancing trim, Punctured, Lapsed or NotFound.
 -- Only a newly confirmed regional tombstone makes this race terminal.
 -- A contradictory puncture or missing page retries, preserving key-home errors, while a lapsed segment remains a drop obligation.

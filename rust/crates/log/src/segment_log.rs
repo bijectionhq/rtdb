@@ -2442,10 +2442,10 @@ pub fn write_error(error: WriteError) -> SegmentLogError {
 fn encode_entry(
     epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8], compressed: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    record_frame::encode(epoch, witnessed, |folded| {
-        let (lo, hi) = folded.wire_bounds();
-        (folded.through.0, lo, hi)
-    }, record, compressed).ok_or_else(invalid_entry)
+    let rows: Vec<_> = witnessed.iter()
+        .map(|folded| folded.wire_bounds().map(|(lo, hi)| (folded.through.0, lo, hi)))
+        .collect::<Option<_>>().ok_or_else(invalid_entry)?;
+    record_frame::encode(epoch, &rows, |row| *row, record, compressed).ok_or_else(invalid_entry)
 }
 
 fn invalid_entry() -> Anomaly {
@@ -4001,7 +4001,9 @@ mod tests {
         let folded = unframe_frame_payload(&plain, &decoded).unwrap().witnessed;
         assert_eq!(folded.iter().map(|witness| witness.safe_lower().as_micros()).collect::<Vec<_>>(), vec![widened_lo]);
         assert_eq!(folded[0].durable_fact().widened_under(), bounds);
-        let duplicate = encode_entry(7, &folded, b"record", None).unwrap();
+        assert!(encode_entry(7, &folded, b"record", None).is_err(), "the entry format cannot say that an upper bound is unknown");
+        let bounded = [crate::FoldedWitness::from_persisted(folded[0].through, widened_lo, widened_lo).unwrap()];
+        let duplicate = encode_entry(7, &bounded, b"record", None).unwrap();
         assert!(unframe_frame_payload(&duplicate, &decoded).is_err());
     }
 

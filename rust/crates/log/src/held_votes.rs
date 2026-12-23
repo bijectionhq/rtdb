@@ -95,10 +95,12 @@ impl VoteLedger {
         bytes.into()
     }
 
+    /// The sets that [`Self::encode`] wrote. `None` for anything else, also for more sets than a ledger keeps.
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes.strip_prefix(TAG)?;
         let mut sets = Vec::new();
         while !rest.is_empty() {
+            if sets.len() == MAX_SEGMENTS { return None; }
             let (segment, tail) = rest.split_first_chunk::<16>()?;
             let (last, tail) = tail.split_first_chunk::<8>()?;
             let (length, tail) = tail.split_first_chunk::<4>()?;
@@ -195,6 +197,8 @@ mod tests {
         assert_eq!(reopened().of(SegmentId(2)), Some(kept(20)));
         assert_eq!(VoteLedger::decode(&bytes[..bytes.len() - 1]), None);
         assert_eq!(VoteLedger::decode(b""), None);
+        let over = VoteLedger((0..=MAX_SEGMENTS as u128).map(|segment| (SegmentId(segment), kept(20))).collect());
+        assert_eq!(VoteLedger::decode(&over.encode()), None, "no ledger keeps that many sets");
     }
 
     #[test]

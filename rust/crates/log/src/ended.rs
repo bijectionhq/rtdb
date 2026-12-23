@@ -1,7 +1,7 @@
 //! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
 //! that names a successor, for the release of its roots.
 
-use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, UnbornFenceReceipt};
+use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, RootBasis, UnbornFenceReceipt};
 use rtdb_store::register::{Cell, Db};
 
 use crate::{lost_end::LostEnd, terminal_register::{Registers, TerminalDropped}};
@@ -49,8 +49,11 @@ pub enum EndKind {
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
     /// decision's: a pool move's database lives on, a declared loss's successor forks from its roots, and a decision
-    /// whose database was not dropped stays readable.
+    /// whose database was not dropped stays readable. A head whose last segment or checkpoint is another database's is
+    /// refused too. A head with neither names no database, so its caller answers for that one.
     pub fn checked(db: Uuid, witness: EndWitness<'_>) -> Result<Self> {
+        let (EndWitness::Drop(head) | EndWitness::Terminal { head, .. }) = witness;
+        if !names_no_other(db, head) { return Err(not_ended(db)); }
         match witness {
             EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {
                 Ok(Self { db, end: *end, last_masking: *last_masking, kind: EndKind::Dropped, certified_from: None, retain_until: None })
@@ -171,6 +174,20 @@ impl From<LostEnd> for Ended {
     fn from(lost: LostEnd) -> Self { Self::Lost(lost) }
 }
 
+/// Whether every database that an ended `head` names as its own is `db`.
+fn names_no_other(db: Uuid, head: &Head) -> bool {
+    let Head::End { basis, cause, .. } = head else { return true };
+    let last = match cause {
+        EndCause::Terminal { last: Some(last), .. } => Some(&last.db),
+        _ => None,
+    };
+    let checkpoint = match basis {
+        RootBasis::Checkpoint(checkpoint) => Some(&checkpoint.db),
+        _ => None,
+    };
+    last.into_iter().chain(checkpoint).all(|named| crate::log_address::database(named) == db)
+}
+
 fn not_ended(db: Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::NOT_ENDED, format!("{db} has not ended in a drop, so it is not disposed"))
 }
@@ -180,7 +197,7 @@ mod tests {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use logkeeper_contract::{DbId, RootBasis};
+    use logkeeper_contract::DbId;
     use rtdb_store::register::CasOutcome;
     use rtdb_value::coord::TerminalCut;
     use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
@@ -240,6 +257,16 @@ mod tests {
         for head in [cold, lost, end(EndCause::Lost { successor: None }), decided_head()] {
             assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED, "{head:?}");
         }
+    }
+
+    #[test]
+    fn a_drop_of_another_database_witnesses_no_disposal() {
+        let genesis = crate::seal_pack::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[7; 32]), Lsn(1));
+        let owner = crate::log_address::database(&genesis.db);
+        let head = end(EndCause::Terminal { last: Some(Box::new(genesis)), held: None, memo: Bytes::new() });
+        assert_eq!(LogEnded::checked(owner, EndWitness::Drop(&head)).unwrap().db(), owner);
+        let other = Uuid::from_u128(owner.as_u128() + 1);
+        assert_eq!(LogEnded::checked(other, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED);
     }
 
     #[tokio::test]

@@ -88,14 +88,13 @@ impl FoldedWitness {
         WitnessedLower::from_durable_fact(self.fact)
     }
 
-    /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x04` or `RTZ\x04`.
-    pub const fn wire_bounds(&self) -> (i64, i64) {
-        let lo = self.fact.safe_lower_us();
-        let hi = match self.fact.safe_upper_us() {
-            Some(hi) => hi,
-            None => lo,
-        };
-        (lo, hi)
+    /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x04` or `RTZ\x04`. `None` where no upper bound is known,
+    /// which the entry format cannot say.
+    pub const fn wire_bounds(&self) -> Option<(i64, i64)> {
+        match self.fact.safe_upper_us() {
+            Some(hi) => Some((self.fact.safe_lower_us(), hi)),
+            None => None,
+        }
     }
 
     /// Widens raw pre-sync or fresh keeper `stamps` ONCE using each stamp's
@@ -437,7 +436,7 @@ mod tests {
         time.witnessed(Lsn(6), test_stamps(Lsn(6), 1_500, 1_900), 1, bounds);
         let folded = time.unfolded(Lsn(7));
         assert_eq!(
-            folded.iter().map(|folded| (folded.through, folded.wire_bounds().1)).collect::<Vec<_>>(),
+            folded.iter().map(|folded| (folded.through, folded.wire_bounds().unwrap().1)).collect::<Vec<_>>(),
             vec![(Lsn(4), 1_200), (Lsn(6), 1_900)],
         );
         time.committed(Lsn(7), Lsn(7));
@@ -561,7 +560,7 @@ mod tests {
         }
         let folded = time.unfolded_under(Lsn(6), wider);
         for (item, expected) in folded.iter().zip([8_500_000, 10_500_000]) {
-            let (lo, hi) = item.wire_bounds();
+            let (lo, hi) = item.wire_bounds().unwrap();
             let restored = FoldedWitness::from_persisted(item.through, lo, hi).unwrap();
             assert_eq!(restored.safe_lower().as_micros(), expected);
         }
@@ -586,7 +585,7 @@ mod tests {
         assert_eq!(strengthened.len(), 1);
         assert_eq!(strengthened[0].through, Lsn(4));
         assert_eq!(strengthened[0].safe_lower().as_micros(), 6_000_000);
-        assert_eq!(strengthened[0].wire_bounds(), (6_000_000, 12_200_000));
+        assert_eq!(strengthened[0].wire_bounds(), Some((6_000_000, 12_200_000)));
     }
 }
 
