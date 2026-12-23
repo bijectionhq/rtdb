@@ -1,5 +1,5 @@
 {
-  "summary": "The two time rules of a session's claim (Lean RTDB.Writer.SessionClaim). crosses_boundary says whether a version's valid time begins or ends after the first instant and no later than the second; without such a boundary the version is valid at both instants or at neither, and two adjacent spans together miss none. written_after places a version after the claim's cut by its log position, and by its system time where it has no position.",
+  "summary": "The two time rules of a session's claim (Lean RTDB.Writer.SessionClaim). crosses_boundary says whether a version's valid time begins or ends after the first instant and no later than the second; without such a boundary the version is valid at both instants or at neither, and two adjacent spans together miss none. written_after places a version after the claim's cut by its log position, and by its system time where it has no position. unchanged asks both rules and the lifetime of each version of a history, so a claim that holds reads the same rows at the commit.",
   "caller_sources": [
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/record_effect.rs"
@@ -11,7 +11,10 @@
     "proof::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
     "proof::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
     "proof::laws::a_quiet_span_shows_the_same_version": "verification/verus/claim_step/laws.rs",
-    "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs"
+    "proof::laws::spans_compose": "verification/verus/claim_step/laws.rs",
+    "proof::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
+    "proof::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
+    "proof::laws::a_claim_that_holds_reads_the_same_rows": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
     "a_version_that_ends_in_the_span_is_missed": {
@@ -62,6 +65,23 @@
           "file": "rust/crates/tx/src/claim_step.rs",
           "function": "written_after",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lifetime_that_ends_is_missed": {
+      "defect": "A claimed row that expired before the commit still holds the claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "find": "            || expiry_live_at(version.expires, claim.live_at) != expiry_live_at(version.expires, claim.now)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/claim_step.rs",
+          "function": "unchanged",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

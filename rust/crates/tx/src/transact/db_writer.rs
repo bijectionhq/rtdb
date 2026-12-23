@@ -150,10 +150,6 @@ impl Version {
         Some(Self { system_from: event.system_from, position: event_version(event), valid: event.valid_time, cells })
     }
 
-    pub(crate) fn written_after(&self, cut: Cut) -> bool {
-        written_after(self.position, self.system_from, cut)
-    }
-
     pub(crate) fn written(&self) -> Option<Basis> {
         match self.cells.as_ref()?.get(SystemColumn::WrittenBasis.name())? {
             Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),

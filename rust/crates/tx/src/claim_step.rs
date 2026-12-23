@@ -2,13 +2,36 @@
 //!
 //! A claim read some row versions at one instant and the commit judges them at another. A version changes the claim if it
 //! was written after the claim's cut (`written_after`), or if its valid time begins or ends between the two instants
-//! (`crosses_boundary`). `verification/verus/claim_step` mounts this file; the link area `claim_step` proves `crosses`,
+//! (`crosses_boundary`), or if its lifetime does. [`unchanged`] asks this of each version that a claim covers.
+//! `verification/verus/claim_step` mounts this file; the link area `claim_step` proves `crosses`,
 //! `boundary` and `later` equal to those of Lean `RTDB.Writer.SessionClaim`.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use rtdb_typed::model::live;
+
+use rtdb_typed::model::expiry_live_at;
+
+/// The cut of a claim, the instants its statements judged rows at, and the commit time.
+pub struct Judged {
+    pub position: u64,
+    pub time: i64,
+    pub live_at: i64,
+    pub valid_at: i64,
+    pub now: i64,
+}
+
+/// The times of one stored version.
+pub struct Seen {
+    pub written: Option<u64>,
+    pub written_at: i64,
+    pub lower: i64,
+    pub upper: i64,
+    pub expires: Option<i64>,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -32,6 +55,15 @@ pub open spec fn later(position: u64, time: i64, written: Option<u64>, written_a
     }
 }
 
+/// Nothing about the version differs between what the claim read and what the commit finds: it was not written after the
+/// cut, its valid time neither begins nor ends between the two instants, whichever is later, and its lifetime does not.
+pub open spec fn stands(claim: Judged, version: Seen) -> bool {
+    let (first, last) = if claim.valid_at <= claim.now { (claim.valid_at, claim.now) } else { (claim.now, claim.valid_at) };
+    &&& !later(claim.position, claim.time, version.written, version.written_at)
+    &&& !boundary(first, last, version.lower, version.upper)
+    &&& live(version.expires, claim.live_at) == live(version.expires, claim.now)
+}
+
 } // verus!
 
 /// Whether an end of the valid time `[lower, upper)` lies after `start` and no later than `end`.
@@ -51,4 +83,34 @@ pub fn written_after(position: u64, time: i64, written: Option<u64>, written_at:
         Some(place) => place > position,
         None => written_at > time,
     }
+}
+
+/// Whether the claim still holds over every one of `versions`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> forall|i: int| 0 <= i < versions@.len() ==> stands(*claim, #[trigger] versions@[i]),
+))]
+pub fn unchanged(claim: &Judged, versions: &[Seen]) -> bool {
+    let (first, last) = if claim.valid_at <= claim.now { (claim.valid_at, claim.now) } else { (claim.now, claim.valid_at) };
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= versions.len(),
+            first == (if claim.valid_at <= claim.now { claim.valid_at } else { claim.now }),
+            last == (if claim.valid_at <= claim.now { claim.now } else { claim.valid_at }),
+            forall|j: int| 0 <= j < i ==> stands(*claim, #[trigger] versions@[j]),
+        decreases versions.len() - i,
+    ))]
+    while i < versions.len() {
+        let version = &versions[i];
+        if written_after(claim.position, claim.time, version.written, version.written_at)
+            || crosses_boundary(first, last, version.lower, version.upper)
+            || expiry_live_at(version.expires, claim.live_at) != expiry_live_at(version.expires, claim.now)
+        {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!stands(*claim, versions@[i as int])); }
+            return false;
+        }
+        i += 1;
+    }
+    true
 }

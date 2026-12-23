@@ -6,6 +6,7 @@
 pub mod floor;
 pub mod founder_authority;
 pub(crate) mod model;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod claim_step;
 pub mod decide;
 pub mod family;

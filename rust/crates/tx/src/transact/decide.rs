@@ -4,7 +4,7 @@ use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
 use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::{DecisionSupport, DecisionVisibility}};
-use crate::record_effect::Effect;
+use crate::{claim_step, record_effect::Effect};
 use super::state::{Input, Rows, View};
 use super::*;
 
@@ -368,20 +368,20 @@ pub(super) fn claim_unchanged(
     }
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
-    let live_at = claim.live_at.unwrap_or(cut.system_time);
-    let valid_at = claim.valid_at.unwrap_or(cut.system_time);
-    let (first, last) = (valid_at.min(now), valid_at.max(now));
+    let judged = claim_step::Judged {
+        position: cut.basis.position(), time: cut.system_time.0, now: now.0,
+        live_at: claim.live_at.unwrap_or(cut.system_time).0, valid_at: claim.valid_at.unwrap_or(cut.system_time).0,
+    };
     let meta = rows.meta();
     let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
         }
-        for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
-            if crosses_expiry(live_at, now, cells)? { return Ok(true); }
-        }
-        Ok(history.iter().any(|version| {
-            version.written_after(cut) || crosses_valid_boundary(first, last, version.valid)
-        }))
+        let seen = history.iter().map(|version| Ok(claim_step::Seen {
+            written: version.position, written_at: version.system_from.0, lower: version.valid.lower().0, upper: version.valid.upper().0,
+            expires: version.cells.as_ref().map(rtdb_fold_persisted::persisted::stored_expiry).transpose()?.flatten(),
+        })).collect::<Result<Vec<_>>>()?;
+        Ok(!claim_step::unchanged(&judged, &seen))
     };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));
     let Some(regions) = claim.footprint.regions() else {
