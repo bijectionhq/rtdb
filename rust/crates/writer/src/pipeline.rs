@@ -254,6 +254,8 @@ struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: SpeculativeHead,
     keeper_time: rtdb_log::KeeperTime,
+    /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
+    census_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: logkeeper_contract::effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
@@ -284,6 +286,9 @@ impl sequencer::Fault {
 }
 
 impl Speculation {
+    /// The least census moment that this writer grants to its next batch.
+    fn census_floor(&self) -> Timestamp { self.pipeline.meta().census_floor().max(self.census_fence) }
+
     /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
@@ -683,8 +688,11 @@ impl WriterCore {
     /// its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, writer_epoch: AppendAuthority, serving: writer::Serving, first: Option<seat::FirstRecord>, birth_at: Option<Lsn>) -> Result<()> {
-        self.writes().install_writer(writer_epoch, serving)?;
+    async fn start_writer(
+        &mut self, writer_epoch: AppendAuthority, serving: writer::Serving, census_fence: Timestamp,
+        first: Option<seat::FirstRecord>, birth_at: Option<Lsn>,
+    ) -> Result<()> {
+        self.writes().install_writer(writer_epoch, serving, census_fence)?;
         let started = async {
             // Nothing precedes the first record on the segment.
             let cut_boundary = match first {
@@ -1044,32 +1052,15 @@ impl WriterCore {
         ).await
     }
 
-    /// Reads this database's durable census read fence, if a census fence reader is attached.
-    pub(super) async fn read_census_fence(&self) -> Result<Timestamp> {
-        let Some(reader) = self.options.census_fence_reader.as_ref() else {
-            return Ok(Timestamp::MIN);
-        };
-        let Some(seat) = self.db_log.seat() else {
-            return Ok(Timestamp::MIN);
-        };
-        let cell = rtdb_store::register::Cell::new(seat.log.db.cell.as_str());
-        let db = rtdb_store::register::Db(self.options.database);
-        Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
-    }
-
     /// The next census moment, bounded by the keeper witness, the prior moments and witnesses of the log, and the census read fence.
     pub async fn census_moment(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
-        self.census_moment_at(witnessed).await
+        self.census_moment_at(witnessed)
     }
 
-    async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
-        let fence = self.read_census_fence().await?;
-        let previous = match self.seat.phase.writer() {
-            Some(writer) => writer.pipeline.meta().census_floor(),
-            None => self.require_prefix()?.transactions.head().meta.census_floor(),
-        };
-        Ok(witnessed.max(fence).max(previous))
+    fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
+        let writer = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?;
+        Ok(witnessed.max(writer.census_floor()))
     }
 }
 

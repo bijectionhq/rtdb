@@ -175,7 +175,7 @@ impl GroupTime {
         };
         let census_moment = match sample.as_ref() {
             Some(time) => time.census_moment.max(witnessed.upper()),
-            None => database.census_moment_at(witnessed.upper()).await?,
+            None => database.census_moment_at(witnessed.upper())?,
         };
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
         database.require_live_seat()?;
@@ -223,18 +223,16 @@ impl MemberClock {
     }
 }
 
-/// Shared witness and census-fence cache scoped to one closed `decide_group` pass.
+/// Shared witness scoped to one closed `decide_group` pass.
 #[derive(Default)]
 struct GroupClock {
     time: Option<GroupTime>,
-    census_fence: Option<(WriterEpoch, Timestamp)>,
 }
 
 impl GroupClock {
     /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
     fn invalidate(&mut self) {
         self.time = None;
-        self.census_fence = None;
     }
 
     async fn acquire_for_member(
@@ -264,17 +262,8 @@ impl GroupClock {
                 seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
             );
             let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-            let fence = match self.census_fence {
-                Some((cached_epoch, fence)) if cached_epoch == epoch => fence,
-                _ => {
-                    let fence = database.read_census_fence().await?;
-                    if database.authority()?.epoch != epoch { return Err(no_writer()); }
-                    self.census_fence = Some((epoch, fence));
-                    fence
-                }
-            };
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_floor());
+            let census_moment = proposed.max(lower).max(writer.census_floor());
             let window = rtdb_tx::time_window::TimeWindow::of(request);
             let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
                 WindowCheck::Open => true,
@@ -486,7 +475,7 @@ impl Writes<'_> {
         self.database.erasure().require_predecessor_told().await?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
@@ -610,14 +599,14 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let census_moment = if let Some(cutoff) = request.publication_live_until() {
             Box::pin(async {
-                let at = self.database.publication_decision_time(witnessed.upper()).await?;
+                let at = self.database.publication_decision_time(witnessed.upper())?;
                 self.database.require_live_publication_time(at, cutoff).await?;
                 Ok::<_, Anomaly>(at)
             }).await?
         } else if request.has_generation_lease() {
-            Box::pin(self.database.publication_decision_time(witnessed.upper())).await?
+            self.database.publication_decision_time(witnessed.upper())?
         } else {
-            self.database.census_moment_at(witnessed.upper()).await?
+            self.database.census_moment_at(witnessed.upper())?
         };
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
@@ -1396,7 +1385,6 @@ impl WriterCore {
     pub(in crate::pipeline) async fn apply_serial_transaction(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
-        let mut attempts = 0usize;
         let started = self.monotonic().now();
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, premises)).await {
@@ -1404,10 +1392,6 @@ impl WriterCore {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
-                    if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
-                        attempts += 1;
-                        continue;
-                    }
                     if error.code == rtdb_budget::errors::ERASE_RESERVE_LENT && self.waits_for_reserve(started).await { continue; }
                     if error.code == rtdb_budget::errors::ERASE_READS_TOO_LONG { return Err(self.erase_too_long(&error)); }
                     return Err(error);
@@ -2362,7 +2346,7 @@ pub(super) mod tests {
             write.materialize_entry().unwrap();
             assert_eq!(write.at, Lsn(next.0 + offset));
             if offset == 1 {
-                let Some(EntryBatch::Application(tx)) = EntryBatch::read(
+                let Some(rtdb_tx::transact::EntryBatch::Application(tx)) = rtdb_tx::transact::EntryBatch::read(
                     &write.entry.sections,
                 ).unwrap() else { panic!("expected a transaction") };
                 assert_eq!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
@@ -2461,24 +2445,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn decide_group_hoists_census_fence_and_rebinds_multi_row_batches_identically_to_fresh_dispatch() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        struct CountingFence {
-            reads: Arc<AtomicUsize>,
-            value: i64,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::opener::CensusFenceReader for CountingFence {
-            async fn read(
-                &self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db,
-            ) -> Result<Option<i64>> {
-                self.reads.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(self.value))
-            }
-        }
-
+    async fn decide_group_rebinds_multi_row_batches_identically_to_fresh_dispatch() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
@@ -2486,10 +2453,7 @@ pub(super) mod tests {
         // Seed the table so column types exist before pre-resolution.
         let seed = put(1, 1, "seed");
         database.apply_transaction(&seed).await.unwrap();
-        let fence_reads = Arc::new(AtomicUsize::new(0));
-        database.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::clone(&fence_reads), value: 15_000,
-        }));
+        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
 
         // Build 16 disjoint requests mixing 1-row and 8-row SQL-style puts, all prefetched at the same snapshot.
@@ -2529,7 +2493,6 @@ pub(super) mod tests {
             claims: &claims,
         }).collect();
         let decisions = database.writes().decide_group(inputs).await;
-        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
         assert_eq!(decisions.len(), 16);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
@@ -2549,9 +2512,7 @@ pub(super) mod tests {
         let mut fresh_db = fresh_cell.writer(DATABASE, 1).await;
         fresh_cell.at(10_000);
         fresh_db.apply_transaction(&seed).await.unwrap();
-        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
-        }));
+        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..16).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
@@ -2631,22 +2592,8 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use rtdb_index::total::Overflow;
         use rtdb_typed::submit::{BoundedAdd, HistoryWindow, Mutation};
-
-        struct CountingFence {
-            reads: Arc<AtomicUsize>,
-            value: i64,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::opener::CensusFenceReader for CountingFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
-                self.reads.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(self.value))
-            }
-        }
 
         async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
@@ -2673,10 +2620,7 @@ pub(super) mod tests {
         let cell = Cell::new();
         let (mut database, epoch) = seed_db(&cell).await;
         let db_id = database.database_id();
-        let fence_reads = Arc::new(AtomicUsize::new(0));
-        database.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::clone(&fence_reads), value: 15_000,
-        }));
+        database.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         let claims = VerifiedClaims::default();
         let vis = DecisionVisibility::unrestricted();
 
@@ -2751,7 +2695,6 @@ pub(super) mod tests {
             claims: &claims,
         }).collect();
         let decisions = database.writes().decide_group(inputs).await;
-        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
         assert_eq!(decisions.len(), 12);
         let mut fast_entries = Vec::new();
         for (offset, decision) in decisions.into_iter().enumerate() {
@@ -2768,9 +2711,7 @@ pub(super) mod tests {
         // Compare bit-for-bit against fresh non-preresolved dispatch on an identical database state.
         let fresh_cell = Cell::new();
         let (mut fresh_db, _) = seed_db(&fresh_cell).await;
-        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
-            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
-        }));
+        fresh_db.seat.phase.writer_mut().unwrap().census_fence = Timestamp(15_000);
         fresh_cell.at(20_000);
         let mut slow_none: Vec<Option<Prefetched>> = (0..12).map(|_| None).collect();
         let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {

@@ -26,12 +26,13 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    async fn new() -> Self { Self::over(DueStore::in_memory()).await }
+
+    async fn over(registers: DueStore) -> Self {
         let database = Uuid::from_u128(42);
         let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
         cell.create(database).await;
         let log = cell.logs().observer(database);
-        let registers = DueStore::in_memory();
         let access = HeadAccess::new(registers, Arc::new(TestPool(log.pool())), None, Cell::new("cell"));
         let inventory = FootprintInventory::new(cell.storage().clone());
         Self { cell, log, access, inventory }
@@ -824,4 +825,149 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     writer.transact(put(3, 3, "after resume")).await.unwrap();
     assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= suspended_as_of,
         "first batch after Resume must be timed at or after issued as_of");
+}
+
+/// Where a census of a parked head stands still beside the write of its fence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeldAt { BeforeTheWrite, AfterTheWrite }
+
+/// A register store that holds the first write of a census fence until it is told to go on.
+struct HeldFence {
+    inner: Arc<dyn rtdb_blob::BlobStore>,
+    at: HeldAt,
+    reached: tokio::sync::Notify,
+    go: tokio::sync::Notify,
+}
+
+impl HeldFence {
+    async fn hold(&self) {
+        self.reached.notify_one();
+        self.go.notified().await;
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_blob::BlobStore for HeldFence {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+    async fn create(&self, key: &rtdb_blob::ObjectKey, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
+        let fence = key.to_string().contains("census-fence");
+        if fence && self.at == HeldAt::BeforeTheWrite { self.hold().await; }
+        let created = self.inner.create(key, bytes).await;
+        if fence && self.at == HeldAt::AfterTheWrite { self.hold().await; }
+        created
+    }
+    async fn replace(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag, bytes: bytes::Bytes) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+    async fn delete_tagged(&self, key: &rtdb_blob::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
+    async fn read(&self, key: &rtdb_blob::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<bytes::Bytes> { self.inner.read(key, range, ctx).await }
+    async fn head(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> { self.inner.head(key, ctx).await }
+    async fn get_tagged(&self, key: &rtdb_blob::ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+    async fn list_page(
+        &self, prefix: Option<&rtdb_blob::ObjectKey>, continuation: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+    ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, continuation, limit, ctx).await }
+    async fn stage(&self, key: &rtdb_blob::ObjectKey, payload: rtdb_blob::StagePayload) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> { self.inner.stage(key, payload).await }
+    async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
+    async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
+    fn certifies_tagged_absence(&self) -> bool { self.inner.certifies_tagged_absence() }
+}
+
+/// A census of a head parked at 10_000 reads the time 50_000. While it is held `at`, keepers that witness only 20_000 give the
+/// database a new writer, which commits one row. The answer of the census, and the census moment of that row.
+async fn census_overtaken_by_a_wake(at: HeldAt) -> (Census, Timestamp) {
+    let mut held = None;
+    let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ns-census-fence")
+        .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| {
+            let fence = Arc::new(HeldFence { inner, at, reached: tokio::sync::Notify::new(), go: tokio::sync::Notify::new() });
+            held = Some(Arc::clone(&fence));
+            fence
+        }).unwrap();
+    let held = held.unwrap();
+    let fixture = Fixture::over(DueStore::new(opened.registers)).await;
+    let database = fixture.log.database();
+    let shared_logs = fixture.cell.logs().with_storage(fixture.cell.storage().reattached(|ports| {
+        ports.census_fence_reader = Some(Arc::new(fixture.access.registers.control_records()));
+    }));
+    shared_logs.set_time(10_000);
+    let writer = shared_logs.writer(database, 1).await.unwrap();
+    writer.transact(put(1, 1, "before the park")).await.unwrap();
+    fixture.park(&writer).await;
+    drop(writer);
+
+    shared_logs.set_time(50_000);
+    let wake = async {
+        held.reached.notified().await;
+        shared_logs.replace_keepers(20_000);
+        let writer = shared_logs.writer(database, 1).await.unwrap();
+        writer.transact(put(2, 2, "after the wake")).await.unwrap();
+        let moment = writer.applied_head().await.unwrap().meta.census_fold().moment_time();
+        held.go.notify_one();
+        (writer, moment)
+    };
+    let (census, (_writer, moment)) = tokio::join!(fixture.ask(CensusAsk::default(), &fixture.inventory), wake);
+    (census.unwrap(), moment)
+}
+
+#[tokio::test]
+async fn a_census_whose_fence_a_writer_did_not_read_answers_nothing_from_the_parked_head() {
+    let (census, moment) = census_overtaken_by_a_wake(HeldAt::BeforeTheWrite).await;
+    assert!(moment < Timestamp(50_000), "no fence was there when the writer opened");
+    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
+    assert_eq!(live_docs(&aggregate), 2, "the totals are those of the log and hold the new row");
+    assert!(as_of <= moment);
+}
+
+#[tokio::test]
+async fn a_writer_that_opens_after_the_fence_is_durable_holds_it_before_the_census_answers() {
+    let (census, moment) = census_overtaken_by_a_wake(HeldAt::AfterTheWrite).await;
+    assert!(moment >= Timestamp(50_000), "the writer read the fence, whatever its keepers witness");
+    let Census::At(CensusAt { as_of, contents: CensusContents::Exact(aggregate), .. }) = census else { panic!("expected exact totals") };
+    assert_eq!(live_docs(&aggregate), 2);
+    assert!(as_of <= moment);
+}
+
+/// A writer that is about to read the fence is already named by the head, so a census at that instant reads the log.
+#[tokio::test]
+async fn a_census_while_a_writer_reads_the_fence_writes_none() {
+    struct CensusFirst {
+        access: HeadAccess,
+        inventory: FootprintInventory,
+        log: DatabaseLog,
+        answered: std::sync::Mutex<Option<Timestamp>>,
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_writer::CensusFenceReader for CensusFirst {
+        async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>> {
+            assert!(matches!(self.log.head().await.unwrap().value, Head::Hot { .. }), "the head names the writer");
+            let census = self.access.logical_census("pool", AdmittedDatabase::unasked(db.0), CensusAsk::default(), Some(&self.inventory))
+                .await?.split().0;
+            let Census::At(CensusAt { as_of, .. }) = census else { panic!("expected totals") };
+            *self.answered.lock().unwrap() = Some(as_of);
+            self.access.registers.control_records().read_census_fence(cell, db).await
+        }
+    }
+
+    let fixture = Fixture::new().await;
+    let database = fixture.log.database();
+    fixture.cell.logs().set_time(10_000);
+    let writer = fixture.cell.writer(database, 1).await;
+    writer.transact(put(1, 1, "before the park")).await.unwrap();
+    fixture.park(&writer).await;
+    drop(writer);
+
+    let first = Arc::new(CensusFirst {
+        access: HeadAccess::new(fixture.access.registers.clone(), Arc::new(TestPool(fixture.log.pool())), None, Cell::new("cell")),
+        inventory: FootprintInventory::new(fixture.cell.storage().clone()),
+        log: fixture.log.clone(),
+        answered: std::sync::Mutex::new(None),
+    });
+    let shared_logs = fixture.cell.logs().with_storage(fixture.cell.storage().reattached(|ports| {
+        ports.census_fence_reader = Some(Arc::clone(&first) as Arc<dyn rtdb_writer::CensusFenceReader>);
+    }));
+    shared_logs.set_time(50_000);
+    let writer = shared_logs.writer(database, 1).await.unwrap();
+    let as_of = first.answered.lock().unwrap().take().expect("the opening writer read the fence");
+    assert_eq!(fixture.access.registers.control_records().read_census_fence(&Cell::new("cell"), Db(database)).await.unwrap(), None);
+    writer.transact(put(2, 2, "after the wake")).await.unwrap();
+    assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= as_of);
 }

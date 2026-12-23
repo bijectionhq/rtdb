@@ -3248,6 +3248,12 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     let forged = recorded(put_tx, &emptied, put_tx.effects.clone());
     assert!(super::checked::Checked::after(seats.follower.head(), 3, &forged).is_err(), "the check compares the rows with the batch");
 
+    assert!(!super::checked::is_early(put_tx), "a grant starts at the census moment");
+    let mut early = put_tx.clone();
+    early.census_moment = Timestamp(early.receipt.system_time.0 + 1);
+    assert!(super::checked::is_early(&early));
+    super::checked::Checked::after(seats.follower.head(), 3, &early)?;
+
     for (ops, mutation) in [(vec![put(b"")], 0), (vec![put(b"team"), dropped()], 1)] {
         let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &typed(3, ops), 3, None).await?
             else { panic!("the judge refuses it now") };

@@ -549,7 +549,6 @@
    "rtdb.census/masks-changed",
    "rtdb.census/missing-snapshot",
    "rtdb.census/moment-regressed",
-   "rtdb.census/read-fence",
    "rtdb.census/register",
    "rtdb.census/register-mismatch",
    "rtdb.census/register-version",

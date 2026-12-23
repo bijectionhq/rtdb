@@ -348,7 +348,7 @@ impl WriterCore {
             return Err(release_refusal(prior));
         }
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-        let at = self.publication_decision_time(witnessed.upper()).await?;
+        let at = self.publication_decision_time(witnessed.upper())?;
         let position = self.require_prefix()?.stream.version(pages.next)?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
         pages.finish().await?;
@@ -580,7 +580,7 @@ impl WriterCore {
                         "A leased Stage must bind its ordered cutoff"));
                 }
                 let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-                let at = self.publication_decision_time(witnessed.upper()).await?;
+                let at = self.publication_decision_time(witnessed.upper())?;
                 if let Some(cutoff) = lease_cutoff {
                     self.require_live_publication_time(at, cutoff).await?;
                 }
@@ -596,8 +596,8 @@ impl WriterCore {
         self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await
     }
 
-    pub(super) async fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
-        let assigned = self.census_moment_at(witness_upper).await?;
+    pub(super) fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
+        let assigned = self.census_moment_at(witness_upper)?;
         Ok(assigned.max(self.durable_transactions()?.head().meta.publication_order_time()))
     }
 

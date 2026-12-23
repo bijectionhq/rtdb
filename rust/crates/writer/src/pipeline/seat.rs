@@ -13,7 +13,6 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, checked_head, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
-#[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -475,6 +474,19 @@ impl SeatPhase {
             _ => {}
         }
     }
+}
+
+/// The time that the last census of the parked database promised to the batches after it.
+///
+/// One read holds for the whole tenure, but only a read after the head names this writer. A census makes its fence durable and
+/// answers from a parked head only if it sees that head again afterwards. So the fence of every such answer precedes the write
+/// that moved the head, and this read finds it. Behind a head that names a writer a census writes no fence
+/// (`RTDB.Read.CensusFence.every_promise_is_read`).
+async fn census_fence(
+    reader: Option<Arc<dyn crate::CensusFenceReader>>, cell: rtdb_store::register::Cell, db: rtdb_store::register::Db,
+) -> Result<Timestamp> {
+    let Some(reader) = reader else { return Ok(Timestamp::MIN) };
+    Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
 }
 
 /// The refusal of a claim whose fresh round found another writer's head, or a head below the predecessor's sealed end.
@@ -976,8 +988,12 @@ impl SeatLifecycle<'_> {
         ).await?;
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
         let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+        let census_fence = census_fence(
+            self.database.options.census_fence_reader.clone(),
+            rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
+        );
         let observed = self.database.db_log.observe();
-        let (state, claim, ledgers_preloaded) = if clean_cold {
+        let (state, claim, ledgers_preloaded, census_fence) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -1007,12 +1023,15 @@ impl SeatLifecycle<'_> {
                 }
             };
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-            let reservation_fut = async {
-                match reservation_reader {
-                    Some(reader) => reader.read(&cell, db_reg).await.map(Some),
-                    None => Ok(None),
-                }
-            };
+            let policy_fut = logkeeper_contract::effects::join2(
+                async {
+                    match reservation_reader {
+                        Some(reader) => reader.read(&cell, db_reg).await.map(Some),
+                        None => Ok(None),
+                    }
+                },
+                census_fence,
+            );
             let ledger_fut = async {
                 if !preload_own_ledgers {
                     return Ok(false);
@@ -1045,17 +1064,17 @@ impl SeatLifecycle<'_> {
             };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, limits), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
-                logkeeper_contract::effects::join3(state_fut, claim_fut, reservation_fut),
+            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
+                logkeeper_contract::effects::join3(state_fut, claim_fut, policy_fut),
                 logkeeper_contract::effects::join3(ledger_fut, parked_fut, cold_put_fut),
             ).await;
-            let (state, claim, limits) = (state?, claim?.ok_or_else(fenced_claim)?, limits?);
+            let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
             let (ledgers_preloaded, parked, ()) = (ledgers_preloaded?, parked?, cold_put?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
             parked_checked = Some(parked);
-            (state, claim, ledgers_preloaded)
+            (state, claim, ledgers_preloaded, census_fence)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -1063,7 +1082,10 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let claim = claim_head(&self.database.db_log, writer_epoch.epoch).await?.ok_or_else(fenced_claim)?;
+            let (claim, census_fence) = logkeeper_contract::effects::join2(
+                claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
+            ).await;
+            let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
             let through = Lsn(claim.head());
             let own_look = prewarmed_root.as_ref().is_some_and(|opening| opening.looked);
             let prewarmed = match take_reusable_prewarmed(
@@ -1086,7 +1108,7 @@ impl SeatLifecycle<'_> {
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base).await?,
             };
-            (state, claim, false)
+            (state, claim, false, census_fence)
         };
         let through = Lsn(claim.head());
         // The preload took the database for a founder. A root of its own does not say that it succeeds a loss, its fold does.
@@ -1222,7 +1244,7 @@ impl SeatLifecycle<'_> {
         let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
-        self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
+        self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
         self.database.start_fence_open()?;
         let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;

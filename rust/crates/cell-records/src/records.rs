@@ -1239,6 +1239,9 @@ impl ControlRecords {
     }
 
     /// Advances `db`'s census read fence to at least `at` by bounded monotone CAS and returns the resulting fence.
+    ///
+    /// Only a parked head needs it: nothing in its log carries the keeper time that its census promised, and keepers that lost
+    /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it.
     pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
         let key = self.census_fence_key(cell, db)?;
         match self

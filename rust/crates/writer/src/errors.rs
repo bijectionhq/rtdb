@@ -98,7 +98,6 @@ pub const PIN_POSITION: Code = Code::new("rtdb/pin-position", Kind::Fault(FaultK
 pub const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(BusyKind::Busy));
 pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_UNSETTLED: Code = Code::new("rtdb/publish-unsettled", Kind::Busy(BusyKind::Busy));
-pub const READ_FENCE: Code = Code::new("rtdb.census/read-fence", Kind::Conflict(ConflictKind::ReadFenceAdvanced));
 pub const RECORDED_CUT: Code = Code::new("rtdb.multi/recorded-cut", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_AWAKE: Code = Code::new("rtdb/restore-awake", Kind::Conflict(ConflictKind::Conflict));
 pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));

@@ -2353,18 +2353,19 @@ mod tests {
     async fn burst_groups_arrivals_during_decision_up_to_the_first_barrier() {
         use std::sync::Mutex;
 
+        /// Hands in the queued submissions at the first reading of the clock, which the decision of the first write takes.
         struct Arrivals {
+            wall: Arc<dyn logkeeper_contract::effects::WallClock>,
             input: mpsc::Sender<Submission>,
             queued: Mutex<Vec<Submission>>,
         }
 
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for Arrivals {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
+        impl logkeeper_contract::effects::WallClock for Arrivals {
+            fn now(&self) -> logkeeper_contract::effects::WallTime {
                 for submission in self.queued.lock().unwrap().drain(..) {
                     self.input.try_send(submission).unwrap();
                 }
-                Ok(None)
+                self.wall.now()
             }
         }
 
@@ -2380,14 +2381,15 @@ mod tests {
         let (third, mut third_reply) = work(put(3, 3, "third"), epoch, basis);
         let (input, mut receive) = mpsc::channel(3);
         let (_control, mut controls) = mpsc::channel(1);
-        writer.options.census_fence_reader = Some(Arc::new(Arrivals {
+        let arrivals = Arc::new(Arrivals {
+            wall: writer.wall(),
             input,
             queued: Mutex::new(vec![
                 Submission::Write(second),
                 Submission::Flush(oneshot::channel().0),
                 Submission::Write(third),
             ]),
-        }));
+        });
         let status = Observations {
             status: watch::channel(WriterStatus::of(&writer)).0,
             fresh: Arc::new(Mutex::new(None)),
@@ -2396,6 +2398,7 @@ mod tests {
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
         let mut barrier = None;
+        writer.options.wall = arrivals;
         burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first, Turn::Foreground(None)).await;
 
         assert!(matches!(barrier, Some(Submission::Flush(_))));
@@ -2824,35 +2827,12 @@ mod tests {
 
     #[tokio::test]
     async fn pipelined_preparation_commits_groups_in_order_and_handles_retry_with_preparing_batch() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Duration;
-
-        struct GatedFence {
-            armed: AtomicBool,
-            entered: tokio::sync::Notify,
-            release: tokio::sync::Notify,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for GatedFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
-                if self.armed.swap(false, Ordering::SeqCst) {
-                    self.entered.notify_one();
-                    self.release.notified().await;
-                }
-                Ok(None)
-            }
-        }
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        let fence = Arc::new(GatedFence {
-            armed: AtomicBool::new(false),
-            entered: tokio::sync::Notify::new(),
-            release: tokio::sync::Notify::new(),
-        });
-        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let database = cell.writer(DATABASE, 1).await;
+        let preparations = Arc::clone(&database.write_state.preparations);
         let writer = WriterHandle::new(database);
 
         let (r1_tx, r1_rx) = oneshot::channel();
@@ -2861,11 +2841,10 @@ mod tests {
         writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(r1_tx))]).await;
         let first = tokio::time::timeout(Duration::from_secs(5), r1_rx).await.unwrap().unwrap().unwrap();
 
-        fence.armed.store(true, Ordering::SeqCst);
-        let release = Arc::clone(&fence);
+        preparations.arm();
         let releaser = tokio::spawn(async move {
-            release.entered.notified().await;
-            release.release.notify_one();
+            preparations.started.subscribe().wait_for(|started| *started >= 1).await.unwrap();
+            preparations.release();
         });
         writer.enqueue_ready_writes([
             (put(2, 2, "second"), Origin::Local(r2_tx)),
@@ -2884,35 +2863,16 @@ mod tests {
     /// preparation ends, so neither write is prepared again before that.
     #[tokio::test]
     async fn a_refused_group_is_decided_again_only_after_the_group_in_preparation_ended() {
-        use std::{num::NonZeroUsize, sync::atomic::{AtomicBool, Ordering}, time::Duration};
+        use std::{num::NonZeroUsize, time::Duration};
         use crate::pipeline::test_support::gated::Gate;
-
-        struct HeldFence {
-            armed: AtomicBool,
-            reads: watch::Sender<usize>,
-            release: tokio::sync::Notify,
-        }
-
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for HeldFence {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
-                if self.armed.load(Ordering::SeqCst) {
-                    let mut held = false;
-                    self.reads.send_modify(|reads| { held = *reads == 0; *reads += 1; });
-                    if held { self.release.notified().await; }
-                }
-                Ok(None)
-            }
-        }
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let gate = Gate::new();
         let mut sent = gate.sent.subscribe();
-        let mut database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
-        let fence = Arc::new(HeldFence { armed: AtomicBool::new(false), reads: watch::channel(0).0, release: tokio::sync::Notify::new() });
-        let mut reads = fence.reads.subscribe();
-        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let database = cell.logs.gated_writer(DATABASE, 1, NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+        let preparations = Arc::clone(&database.write_state.preparations);
+        let mut started = preparations.started.subscribe();
         let seat = database.db_log.seat().unwrap().clone();
         let writer = WriterHandle::new(database);
         cell.at(1_000);
@@ -2924,17 +2884,17 @@ mod tests {
         let (second, second_reply) = oneshot::channel();
         writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(first))]).await;
         tokio::time::timeout(Duration::from_secs(5), sent.wait_for(|groups| *groups >= 1)).await.unwrap().unwrap();
-        fence.armed.store(true, Ordering::SeqCst);
+        preparations.arm();
         writer.enqueue_ready_writes([(put(2, 2, "second"), Origin::Local(second))]).await;
-        tokio::time::timeout(Duration::from_secs(5), reads.wait_for(|reads| *reads >= 1)).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), started.wait_for(|started| *started >= 1)).await.unwrap().unwrap();
 
         gate.open();
-        assert!(tokio::time::timeout(Duration::from_millis(100), reads.wait_for(|reads| *reads >= 2)).await.is_err(),
+        assert!(tokio::time::timeout(Duration::from_millis(100), started.wait_for(|started| *started >= 2)).await.is_err(),
             "nothing is prepared again while the second group is");
-        fence.release.notify_one();
+        preparations.release();
         let first = tokio::time::timeout(Duration::from_secs(5), first_reply).await.unwrap().unwrap().unwrap();
         let second = tokio::time::timeout(Duration::from_secs(5), second_reply).await.unwrap().unwrap().unwrap();
-        assert!(*reads.borrow() >= 2);
+        assert!(*started.borrow() >= 2);
         assert!(first.system_time >= rtdb_value::timestamp::Timestamp(500_000), "the first group was refused and decided again");
         assert!(second.basis.position() > first.basis.position());
     }

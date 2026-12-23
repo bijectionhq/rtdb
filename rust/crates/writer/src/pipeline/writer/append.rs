@@ -80,7 +80,6 @@ pub(in crate::pipeline) struct Authority {
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
     pub(super) restore: u64,
-    pub(super) census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
@@ -99,6 +98,8 @@ pub(in crate::pipeline) struct Authority {
     /// large group is sealed by tasks the port runs beside the writer; a port without an executor (a paused
     /// current-thread runtime) runs none and the writer seals on its own task (RTDB #10).
     pub(super) runtime: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    #[cfg(test)]
+    pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
 }
 
 /// Keep the acknowledged packets through the Log → Apply handoff. Each names the physical writer that sent it and its
@@ -293,12 +294,14 @@ impl Authority {
         Ok(())
     }
 
-    /// Encodes the next group without claiming positions and checks its clock, byte budget and census fence.
+    /// Encodes the next group without claiming positions and checks its clock and byte budget.
     /// Deadline transitions remain ordered alongside the sealed frames until the exact keeper group is sent.
     pub(in crate::pipeline) async fn prepare(
         &mut self,
         writes: Vec<Append>,
     ) -> std::result::Result<Prepared, AttemptError> {
+        #[cfg(test)]
+        self.preparations.enter().await;
         let before_next = self.next;
         let result = self.prepare_inner(writes).await;
         if result.is_err() && let Some(seat) = self.db_log.seat() {
@@ -390,24 +393,12 @@ impl Authority {
                 captures.push((write, capture));
             }
         }
-        let fence_read = self.db_log.seat().and_then(|seat| {
-            let reader = Arc::clone(self.census_fence_reader.as_ref()?);
-            let cell = Cell::new(seat.log.db.cell.as_str());
-            let db = Db(self.db_log.database);
-            Some(async move { reader.read(&cell, db).await })
-        });
         let runtime = Arc::clone(&self.runtime);
-        let (sealed, fence, reactions) = logkeeper_contract::effects::join3(
+        let (sealed, reactions) = logkeeper_contract::effects::join2(
             async {
                 match special {
                     Some(frame) => Ok(vec![*frame]),
                     None => Box::pin(encode_group(runtime.as_ref(), captures, expected)).await,
-                }
-            },
-            async {
-                match fence_read {
-                    Some(read) => read.await,
-                    None => Ok(None),
                 }
             },
             async {
@@ -475,22 +466,6 @@ impl Authority {
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
         let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
-        if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
-            let fence = Timestamp(fence);
-            for Frame { write, .. } in &frames {
-                let earliest = if let Some(tx) = write.transaction()
-                    && matches!(write.entry.record, Record::Beacon)
-                {
-                    Some(tx.census_moment())
-                } else {
-                    record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
-                        .map_err(AttemptError::BeforeAppend)?
-                };
-                if earliest.is_some_and(|ts| ts < fence) {
-                    return Err(AttemptError::BeforeAppend(census_fence_advanced()));
-                }
-            }
-        }
         reactions.map_err(AttemptError::BeforeAppend)?;
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
             &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
@@ -792,10 +767,6 @@ impl AppendFailed {
 
 fn missed_deadline() -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")
-}
-
-fn census_fence_advanced() -> Anomaly {
-    Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
 }
 
 /// What the installed replay prefix supplies to the writer after the evidence barriers.
@@ -1424,29 +1395,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_fence_read_keeps_both_the_cursor_and_the_prior_charge() {
-        struct Unavailable;
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for Unavailable {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
-                Err(no_writer())
-            }
-        }
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let first = authority.next;
-        authority.budget.retained_bytes = 17;
-        authority.census_fence_reader = Some(Arc::new(Unavailable));
-        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        assert!(matches!(authority.prepare(vec![write]).await, Err(AttemptError::BeforeAppend(_))));
-        assert_eq!(authority.next, first);
-        assert_eq!(authority.budget.retained_bytes, 17);
-    }
-
-    #[tokio::test]
     async fn a_decided_write_is_refused_before_its_append_under_a_suspension() {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
@@ -1464,32 +1412,6 @@ mod tests {
         };
         assert!(matches!(authority.prepare(vec![write]).await,
             Err(AttemptError::BeforeAppend(error)) if error.code.name == rtdb_value::error::SUSPENDED));
-        assert_eq!(authority.next, first);
-    }
-
-    #[tokio::test]
-    async fn an_entry_without_a_readable_census_moment_is_refused_under_a_fence() {
-        struct Issued;
-        #[async_trait::async_trait]
-        impl crate::CensusFenceReader for Issued {
-            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
-                Ok(Some(i64::MAX))
-            }
-        }
-        let cell = TestCell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap();
-        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-        let first = authority.next;
-        authority.census_fence_reader = Some(Arc::new(Issued));
-        // A dependency qualifier belongs to a transaction batch, and this entry has none.
-        let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        write.entry.sections = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(
-            &rtdb_fold_persisted::history::custody_edep::CustodyEdep(1),
-        ).unwrap()]).unwrap();
-        assert!(matches!(authority.prepare(vec![write]).await,
-            Err(AttemptError::BeforeAppend(error)) if error.code == rtdb_tx::errors::ENTRY_METADATA));
         assert_eq!(authority.next, first);
     }
 

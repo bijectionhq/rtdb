@@ -85,10 +85,18 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "an entry whose census moment cannot be read is refused": "if let Some\\(EntryBatch::Application\\(tx\\)\\) = EntryBatch::read\\(sections\\)\\? \\{\\s*return Ok\\(Some\\(tx\\.census_moment\\(\\)\\)\\);\\s*\\}[\\s\\S]*?TransactionRecord::from_carried\\(transaction\\.as_ref\\(\\)\\)\\?;"
+        "a writer reads the census fence only after the head names it": "Seat::leased\\(&log, &observed, writer, tail,[\\s\\S]*?let census_fence = census_fence\\(\\s*self\\.database\\.options\\.census_fence_reader\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "every census moment that a writer grants lies at or above the fence": "fn census_floor\\(&self\\) -> Timestamp \\{ self\\.pipeline\\.meta\\(\\)\\.census_floor\\(\\)\\.max\\(self\\.census_fence\\) \\}[\\s\\S]*?Ok\\(witnessed\\.max\\(writer\\.census_floor\\(\\)\\)\\)"
       }
     },
     {

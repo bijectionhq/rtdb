@@ -56,13 +56,12 @@ use logkeeper_contract::effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_row_deadlines::DeadlineStore;
-use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_catalog::PublishRecord;
-use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, EntryBatch, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, TransactionRecord, read_until};
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, WriteAuthority, GuardedWrite, Lookup, TransactState, read_until};
 use rtdb_tx::ledger::TxKey;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::durable_roots::publication::{FileRecords, PublishableNow, Stored};
@@ -1666,24 +1665,6 @@ pub(super) use recovery::{Serving, claim_head, opened_from};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 
-/// The earliest census moment `record` and `sections` commit at, which the append holds to the census fence it read. A
-/// transaction that cannot be read has no known moment, so it refuses.
-pub fn record_min_census_moment(
-    record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
-) -> Result<Option<Timestamp>> {
-    let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {
-        return Ok(Some(tx.census_moment()));
-    }
-    let mut earliest = None;
-    for transaction in projection.transactions() {
-        let TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::from_carried(transaction.as_ref())?;
-        let moment = tx.census_moment();
-        earliest = Some(earliest.map_or(moment, |held: Timestamp| held.min(moment)));
-    }
-    Ok(earliest)
-}
-
 /// The append attempt failure that the deadline port shares with its caller.
 #[derive(Debug)]
 pub enum AttemptError {
@@ -3181,6 +3162,8 @@ pub(super) struct WriteState {
     leave: leave::LeaveAsks,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
 }
 
 #[cfg(test)]
@@ -3210,6 +3193,8 @@ impl WriteState {
             leave: leave::LeaveAsks::default(),
             #[cfg(test)]
             waiting_held: Arc::default(),
+            #[cfg(test)]
+            preparations: crate::pipeline::test_support::gated::Preparations::new(),
         }
     }
 }
@@ -3405,7 +3390,7 @@ impl Writes<'_> {
         let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
-        let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
+        let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
@@ -3497,7 +3482,6 @@ impl WriteView<'_> {
             reaction_head: Some(self.database.applied_head()?),
             owner_reactions: None,
             restore: self.database.applied_head()?.meta.newest_incarnation(),
-            census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
             row_expiry: self.database.row_expiry.clone(),
@@ -3511,6 +3495,8 @@ impl WriteView<'_> {
             wal_schemas: Arc::clone(self.database.require_prefix()?.wal_schemas()),
             wal_emitted: Arc::clone(self.database.require_prefix()?.wal_emitted()),
             runtime: Arc::clone(&self.database.options.monotonic),
+            #[cfg(test)]
+            preparations: Arc::clone(&self.database.write_state.preparations),
         })
     }
 }
@@ -3518,7 +3504,9 @@ impl WriteView<'_> {
 impl Writes<'_> {
     /// Seats a writer that acknowledges exactly the head `serving` claimed and replayed. The first writer of a seat takes
     /// it from the same token as one that recovers. Lean `RTDB.System.Multi.SuccessionTokens.own_head_serves`.
-    pub(in crate::pipeline) fn install_writer(&mut self, writer_epoch: AppendAuthority, serving: Serving) -> Result<()> {
+    pub(in crate::pipeline) fn install_writer(
+        &mut self, writer_epoch: AppendAuthority, serving: Serving, census_fence: Timestamp,
+    ) -> Result<()> {
         let state = self.database.require_prefix()?;
         let head = Lsn(serving.head());
         let pipeline = self.database.write_view().new_pipeline()?;
@@ -3529,6 +3517,7 @@ impl Writes<'_> {
             writer_epoch,
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
+            census_fence,
             idle_since: self.database.options.monotonic.now(),
             answered: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,

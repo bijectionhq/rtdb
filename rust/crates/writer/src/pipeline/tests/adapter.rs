@@ -2229,58 +2229,56 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), brute_counter as u128);
 }
 
+/// The register's fence is read once, when a writer opens, and holds for every batch of that writer.
 #[tokio::test]
-async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
+async fn a_writer_reads_the_census_fence_when_it_opens_and_never_again() {
+    use std::sync::atomic::{AtomicI64, AtomicUsize};
     use rtdb_store::register::{Cell as DirectoryCell, Db};
 
     #[derive(Default)]
-    struct TestCensusFence(Mutex<BTreeMap<(DirectoryCell, Db), i64>>);
-
-    impl TestCensusFence {
-        fn advance(&self, cell: DirectoryCell, db: Db, at: i64) {
-            let mut map = self.0.lock().unwrap();
-            let entry = map.entry((cell, db)).or_insert(at);
-            *entry = (*entry).max(at);
-        }
-    }
+    struct Fence { at: AtomicI64, reads: AtomicUsize }
 
     #[async_trait::async_trait]
-    impl crate::CensusFenceReader for TestCensusFence {
+    impl crate::CensusFenceReader for Fence {
         async fn read(&self, cell: &DirectoryCell, db: Db) -> Result<Option<i64>> {
-            Ok(self.0.lock().unwrap().get(&(cell.clone(), db)).copied())
+            assert_eq!((cell.as_str(), db), ("cell", Db(DATABASE)));
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(self.at.load(Ordering::SeqCst)))
         }
     }
 
     let cell = Cell::new();
-    let fence = Arc::new(TestCensusFence::default());
+    let fence = Arc::new(Fence::default());
     let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>)));
     shared_logs.create(DATABASE).await.unwrap();
-    let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
-    let epoch = define_rows(&cell, &mut writer).await;
     shared_logs.set_time(10_000);
-    let first = submission_with_current_clocks(&writer, 1, vec![], vec![put_value(b"k1", b"one")]);
-    submit(&mut writer, epoch, first).await;
-    assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10_000));
-
-    // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
-    let second = submission_with_current_clocks(&writer, 2, vec![], vec![put_value(b"k2", b"two")]);
-    let request = GuardedWrite::adapter(PRINCIPAL, second);
-    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
-        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
-    ).await;
-    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
-        else { panic!("expected append plan") };
-    let writer_epoch = writer.authority().unwrap();
-    fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
-    let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
-    assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadFenceAdvanced)), "{refused:?}");
-    writer.writes().recover_after_failure().await;
-
-    // Retrying the transaction re-decides at or above the durable fence even while keeper time stays at 10_000.
-    writer.apply_transaction(&request).await.unwrap();
+    fence.at.store(75_000, Ordering::SeqCst);
+    let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(75_000));
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    assert!(writer.head().meta.census_fold().moment_time() >= Timestamp(75_000));
+    assert_eq!(fence.reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn no_writer_opens_over_a_census_fence_that_it_cannot_read() {
+    use rtdb_store::register::{Cell as DirectoryCell, Db};
+
+    struct Unavailable;
+
+    #[async_trait::async_trait]
+    impl crate::CensusFenceReader for Unavailable {
+        async fn read(&self, _: &DirectoryCell, _: Db) -> Result<Option<i64>> {
+            Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The register does not answer"))
+        }
+    }
+
+    let cell = Cell::new();
+    let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::new(Unavailable))));
+    shared_logs.create(DATABASE).await.unwrap();
+    let refused = shared_logs.writer(DATABASE, 1).await.err().expect("the fence is unknown");
+    assert_eq!(refused.code, rtdb_value::errors::FOLLOWER_UNAVAILABLE);
 }
 
 #[tokio::test]

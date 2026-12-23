@@ -1765,10 +1765,11 @@ class WriterShellTests(ShellCase):
             "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),",
             ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), true,"))
         self.check_rejected_replacements(
-            "group-commit", "an entry whose census moment cannot be read is refused",
-            "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {",
-            ("if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections).ok().flatten() {",),
-        )
+            "group-commit", "a writer reads the census fence only after the head names it",
+            "Seat::leased(&log, &observed, writer, tail,", ("Seat::new(writer, tail,",))
+        self.check_rejected_replacements(
+            "group-commit", "every census moment that a writer grants lies at or above the fence",
+            "Ok(witnessed.max(writer.census_floor()))", ("Ok(witnessed)", "Ok(witnessed.max(writer.pipeline.meta().census_floor()))"))
         self.check_rejected_replacements(
             "group-commit", "a burst that drained resolves the family erase it met",
             "pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await", ("pending.is_none()",))
@@ -3084,7 +3085,7 @@ class WriterShellTests(ShellCase):
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.start_writer(writer_epoch, serving, first, birth_at).await?;\n        " + catch_up),
+            ("", "self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",

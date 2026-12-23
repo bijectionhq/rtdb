@@ -70,6 +70,10 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
     if effects.iter().all(is_posted) { Ok(()) } else { Err(invalid_record()) }
 }
 
+/// Whether the batch committed before its census moment. A grant starts at that moment, so no writer makes one, and
+/// [`crate::model::RecordOrder`] compares the moments of two records and not the two times of one.
+pub(super) fn is_early(tx: &ResolvedTransact) -> bool { tx.receipt.system_time < tx.census_moment }
+
 /// One record that the log holds and that passed every check a holder without its read set can make, over one head.
 pub(super) struct Checked<'a> {
     tx: &'a ResolvedTransact,
@@ -79,7 +83,13 @@ pub(super) struct Checked<'a> {
 impl<'a> Checked<'a> {
     /// The record that the log holds at `position`, right after `before`.
     pub(super) fn after(before: &HeadState, position: u64, tx: &'a ResolvedTransact) -> Result<Self> {
-        Ok(Self { tx, records: check(before, position, tx, Occasion::Recorded)? })
+        let records = check(before, position, tx, Occasion::Recorded)?;
+        if is_early(tx) {
+            crate::unexplained::report_early(
+                tx.receipt.basis.database_id(), position, tx.receipt.system_time, tx.census_moment,
+            );
+        }
+        Ok(Self { tx, records })
     }
 
     pub(super) fn tx(&self) -> &'a ResolvedTransact { self.tx }

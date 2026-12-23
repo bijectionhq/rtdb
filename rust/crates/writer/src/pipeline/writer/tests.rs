@@ -1520,7 +1520,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     for (decision, (position, time)) in decisions.into_iter().zip(expected) {
         let decisions::GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected an append"); };
         write.materialize_entry().unwrap();
-        let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections).unwrap() else {
+        let Some(rtdb_tx::transact::EntryBatch::Application(tx)) = rtdb_tx::transact::EntryBatch::read(&write.entry.sections).unwrap() else {
             panic!("expected a transaction record");
         };
         let version = stream.version(position).unwrap();

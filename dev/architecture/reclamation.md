@@ -792,6 +792,9 @@ The Beacon is ordered with nothing in flight, and `DbHead::census_floor` starts 
 If no writer can be reached, or if it wrote less than a second ago, the answer is `NotFinal` without totals, and the caller asks again.
 For a parked or suspended database `as_of` is the keeper time of the read.
 Nothing in its log carries that time, so the census writes it as a durable fence that the next writer reads.
+The census first makes the fence durable and then looks at the head again, and it answers only if the head is still parked at the same version.
+The next writer first moves the head and then reads the fence, once for its whole tenure, so it finds the fence of every census that answered (`RTDB.Read.CensusFence`).
+A batch in a log whose commit time lies before its census moment would break the promise. Every replay looks for one and logs an incident with its position, but does not refuse it.
 The retained size of the files is not read at the same cut: a cut of an awake database lies above its newest root, and only a root names files.
 
 

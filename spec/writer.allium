@@ -711,7 +711,7 @@ entity WriterState {
 
     invariant CommitTimeRespectsCensusAndWitness {
         -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up.
-        -- Each assigned instant covers both witnessed bounds and every census as_of fence issued before the grant.
+        -- Each assigned instant covers both witnessed bounds and every census as_of that the fence held when the writer opened.
         -- Its census moment covers the moment of the predecessor and the lower bound that the log has witnessed, a Beacon's included, in this writer and in each later one.
         last_commit_time_micros >= census_read_fence_micros
     }
@@ -1599,7 +1599,7 @@ invariant SpeculativeReadObservesDecided {
 -- An arm is gated when it carries a source-consuming edit (a keyed Advance or CheckFiring, or a non-keyed Advance) and any other effect-bearing mutation, a reaction registry edit included.
 -- A bare consume, whose only mutations are source-consuming edits and guards, is not gated.
 -- A fresh decision runs the exact-retry dedupe, then request admission, then the structural lane check against the ordered predecessor, then the gate, then arm judgment, and an exact retry never reaches the gate.
--- Every attempt gates again: a read-fence retry, a lost-key re-decision and a displaced reservation never reuse a verdict.
+-- Every attempt gates again: a lost-key re-decision and a displaced reservation never reuse a verdict.
 -- All sources of one gated decision are decided against one grant-root observation, which never predates the Submit's own recorded admission.
 -- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, a bound reclamation, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
 -- A recorded source is Admitted, Revoked (by a terminal tombstone, or by a recorded policy revision whose effective policy no longer gives Write over its labels) or Lagging.
@@ -1704,14 +1704,33 @@ invariant ALogkeeperQuotaBackstopsTheLimit {
         database.cell_quota >= database.unpublished
 }
 
-entity CensusFencedAppend {
-    checked_fence_time: Integer
+-- The read of the census fence that a writer makes once, after the head names it. It holds for the whole tenure.
+entity CensusFencedTenure {
+    fence_durable_at: Integer
+    seen_parked_again_at: Integer
+    head_moved_at: Integer
+    fence_read_at: Integer
+    promised_time: Integer
+    fence_time: Integer
     earliest_commit_time: Integer
     appended: Boolean
 
-    -- A batch whose earliest commit time cannot be read is refused: it is not known to lie at or above the fence.
+    -- A census answers from a parked head only if it finds the same version again after its fence is durable.
+    -- A wake, a takeover, a resume and a move each open a new writer, which moves the head first and then reads the fence.
+    -- A writer that read before it moved the head could miss the promise of a census in between.
+    -- Behind a head that names a writer a census writes no fence: the order of the log proves its moment.
+    invariant TheFenceIsReadAfterTheHeadMoved {
+        head_moved_at < fence_read_at
+    }
+
+    invariant NoDecisionBelowThePromisedCensusTime {
+        (appended and fence_durable_at < seen_parked_again_at and seen_parked_again_at < head_moved_at)
+            implies earliest_commit_time >= promised_time
+    }
+
+    -- No writer opens over a fence that it cannot read.
     invariant NoDecisionBelowTheCheckedCensusFence {
-        appended implies earliest_commit_time >= checked_fence_time
+        appended implies earliest_commit_time >= fence_time
     }
 }
 
