@@ -1711,7 +1711,7 @@ class LogShellTests(ShellCase):
             ("a loss gives a restore up only by Logkeeper's own rule",
              "certificate.verify(segment, version, verifier).map(|()| Self(()))", "Ok(Self(()))"),
             ("a settled restore is given up only where its key records that it was",
-             "if self.database.fork_history().given_up(committed.retry).await? {", "if true {"),
+             "Some(StoredReceipt::GivenUp) => {", "_ => {"),
             ("RTDB asks Logkeeper's own client for the key probe and the wake of its worker",
              "log.probe_keys(&self.db, segment).await", "log.drop_orphan_key(&orphan).await"),
             ("a writer that asks the keepers for space appends a Beacon as a control",

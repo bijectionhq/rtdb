@@ -389,8 +389,7 @@ struct HeldRestore<'a> {
     base: Versioned<Head>,
     working: Versioned<Head>,
     claim: Option<rtdb_log::scoped_head::RestoreClaim<'a>>,
-    saved: Option<RecordedRestore>,
-    saved_head: Option<RecordedHeadRestore>,
+    saved: Option<SavedRestore>,
     /// `None` where the caller judged no standing, which keeps the one of the parked base.
     standing: Option<JudgedStanding>,
 }
@@ -801,7 +800,10 @@ impl Forks<'_> {
     pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<JudgedStanding>) -> Result<Option<RecordedRestore>> {
         let Some(retry) = log.standing_retry().await? else { return Ok(None) };
         let history = self.database.fork_history();
-        let decided = history.given_up(retry).await? || history.recorded_restore(retry).await?.is_some();
+        let decided = match history.stored_receipt(retry).await? {
+            Some(StoredReceipt::GivenUp | StoredReceipt::Saved(SavedRestore::Rewind(_))) => true,
+            Some(StoredReceipt::Saved(SavedRestore::Stamp(_))) | None => false,
+        };
         let Some(committed) = log.end_unrecorded_restore(decided.then_some(retry)).await? else { return Ok(None) };
         let party = self.database.take_restore_hold_party().await?;
         let finished = Box::pin(self.finish_committed_restore(log, committed, standing)).await;
@@ -862,30 +864,32 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
         self.database.check_quarantine(log).await?;
-        if self.database.fork_history().given_up(committed.retry).await? {
-            committed.finish_giving_up().await?;
-            return Ok(None);
-        }
+        let saved = match self.database.fork_history().stored_receipt(committed.retry).await? {
+            Some(StoredReceipt::GivenUp) => {
+                committed.finish_giving_up().await?;
+                return Ok(None);
+            }
+            Some(StoredReceipt::Saved(saved)) => Some(saved),
+            None => None,
+        };
         let rtdb_log::CommittedRestore { retry, predecessor_epoch, base, working, claim, .. } = committed;
-        let saved = self.database.fork_history().recorded_restore(retry).await?;
-        let saved_head = self.database.fork_history().recorded_stamped_head(retry).await?;
         // The record names the target, the times and the kept fork. The exposure compares the rest with it.
         let scope = RestoreScopeChange {
             database: log.database().into_bytes(), retry_digest: retry, predecessor_epoch,
             successor_epoch: successor_epoch(base.version)?, pool: log.db.pool.name.as_str().into(),
             cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None, kept_database: None,
         };
-        let (to, custody_edep) = match (&saved, &saved_head, working.value.segment()) {
-            (Some(recorded), _, _) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
+        let (to, custody_edep) = match (&saved, working.value.segment()) {
+            (Some(SavedRestore::Rewind(recorded)), _) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
             // Its head is parked, and its exposure compares only the epochs.
-            (None, Some(recorded), None) => (TerminalCut { position: recorded.at, time_micros: None }, None),
-            (None, _, Some(segment)) => {
+            (Some(SavedRestore::Stamp(recorded)), None) => (TerminalCut { position: recorded.at, time_micros: None }, None),
+            (Some(SavedRestore::Stamp(_)) | None, Some(segment)) => {
                 let private = log.for_restore(&claim).map_err(log_anomaly)?;
                 self.committed_order(&private, &base, &segment).await?
             }
-            (None, None, None) => return Err(invalid_restore()),
+            (None, None) => return Err(invalid_restore()),
         };
-        let held = HeldRestore { base, working, claim: Some(claim), saved, saved_head, standing };
+        let held = HeldRestore { base, working, claim: Some(claim), saved, standing };
         self.restore_held(log, held, to, scope, custody_edep).await.map(|(_, recorded)| recorded)
     }
 
@@ -929,27 +933,26 @@ impl Forks<'_> {
         }
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
-        let saved = self.database.fork_history().recorded_restore(retry).await?;
-        let saved_head = self.database.fork_history().recorded_stamped_head(retry).await?;
+        let saved = self.database.fork_history().saved_restore(retry).await?;
         let (base, working, claim) = if let Some(registers) = &log.scoped_heads {
             let pending = registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?;
             let (base, working, claim) = match pending {
                 Some(heads) => heads,
-                None if saved.is_some() || saved_head.is_some() => return self.shown_restore(log, saved, saved_head).await,
                 None => {
+                    if let Some(saved) = saved { return self.shown_restore(log, saved).await; }
                     self.settle_restore_base(log, &log.head().await.map_err(log_anomaly)?).await?;
                     self.begin_restore(log, registers, expected, retry, scope.predecessor_epoch).await?
                 }
             };
             (base, working, Some(claim))
         } else {
-            if saved.is_some() || saved_head.is_some() { return self.shown_restore(log, saved, saved_head).await; }
+            if let Some(saved) = saved { return self.shown_restore(log, saved).await; }
             let head = log.head().await.map_err(log_anomaly)?;
             if head.version != expected { return Err(head_moved()); }
             self.settle_restore_base(log, &head).await?;
             (head.clone(), head, None)
         };
-        self.restore_held(log, HeldRestore { base, working, claim, saved, saved_head, standing }, to, scope, custody_edep).await
+        self.restore_held(log, HeldRestore { base, working, claim, saved, standing }, to, scope, custody_edep).await
     }
 
     /// Hides the parked head for this restore. Its due is armed after the head was read and before the mark, and that order
@@ -980,20 +983,19 @@ impl Forks<'_> {
     /// The answer to a restore whose receipt is stored and whose mark is gone: the head as it is now. A receipt that no head
     /// showed is refused.
     async fn shown_restore(
-        &mut self, log: &DatabaseLog, saved: Option<RecordedRestore>, saved_head: Option<RecordedHeadRestore>,
+        &mut self, log: &DatabaseLog, saved: SavedRestore,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let observed = log.observe_head().await.map_err(log_anomaly)?;
-        let shown = match (&saved, &saved_head) {
-            (Some(recorded), _) => recorded.shown_by(log, &observed)?,
-            (None, Some(recorded)) => recorded.shown_by(&observed),
-            (None, None) => return Err(invalid_restore()),
+        let shown = match &saved {
+            SavedRestore::Rewind(recorded) => recorded.shown_by(log, &observed)?,
+            SavedRestore::Stamp(recorded) => recorded.shown_by(&observed),
         };
         if !shown {
             return Err(Anomaly::from_code(
                 crate::errors::RESTORE_EVIDENCE, "The head does not show the restore that this key recorded; a new order needs a new key",
             ));
         }
-        Ok((observed.head, saved))
+        Ok((observed.head, saved.into_rewind()))
     }
 
     /// A restore whose claim is held, from its working head to its exposure. Once the record is committed, every error says
@@ -1002,18 +1004,18 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, held: HeldRestore<'_>, to: TerminalCut, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        let HeldRestore { base, working, claim, saved, saved_head, standing } = held;
+        let HeldRestore { base, working, claim, saved, standing } = held;
         let ordinary_log = log;
         let bound = claim.as_ref().map(|held| log.for_restore(held)).transpose().map_err(log_anomaly)?;
         let log = bound.as_ref().unwrap_or(ordinary_log);
         // The record is committed and parked. This attempt stands, and only its exposure is left.
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
-            return self.expose_parked_restore(log, base, working, to, scope, saved, saved_head).await
+            return self.expose_parked_restore(log, base, working, to, scope, saved).await
                 .map_err(Anomaly::with_prior_use_unknown);
         }
 
-        if let Some(recorded) = saved {
-            return self.finish_from_receipt((ordinary_log, log), &base, working, recorded, to, scope, standing).await
+        if let Some(SavedRestore::Rewind(recorded)) = saved {
+            return self.finish_from_receipt((ordinary_log, log), &base, working, *recorded, to, scope, standing).await
                 .map_err(Anomaly::with_prior_use_unknown);
         }
 
@@ -1024,30 +1026,30 @@ impl Forks<'_> {
     }
 
     /// Exposes a restore whose private head is parked already.
-    #[allow(clippy::too_many_arguments)]
     async fn expose_parked_restore(
         &mut self, log: &DatabaseLog, base: Versioned<Head>, working: Versioned<Head>, to: TerminalCut, scope: RestoreScopeChange,
-        mut saved: Option<RecordedRestore>, saved_head: Option<RecordedHeadRestore>,
+        saved: Option<SavedRestore>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let retry = scope.retry_digest;
         // The private park already wrote the standing.
         let Placed { scope, epoch, at, .. } = Placed::over(&base, scope, None)?;
         let admission = self.admit_restored_head(log, epoch, at).await?;
-        if let Some(recorded) = &saved_head {
-            if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
-                return Err(invalid_restore());
+        let recorded = match saved {
+            Some(SavedRestore::Stamp(recorded)) => {
+                if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
+                    return Err(invalid_restore());
+                }
+                self.expose_stamped_head(log, epoch, &working, &recorded, admission).await?;
+                return Ok((working, None));
             }
-            self.expose_stamped_head(log, epoch, &working, recorded, admission).await?;
-            return Ok((working, None));
-        }
-        if saved.is_none() {
-            saved = self.database.fork_history().recorded_restore(retry).await?;
-        }
-        let recorded = saved.as_ref().ok_or_else(invalid_restore)?;
+            Some(SavedRestore::Rewind(recorded)) => *recorded,
+            // The writer of the restore can store its receipt after this caller looked for it.
+            None => self.database.fork_history().recorded_restore(retry).await?.ok_or_else(invalid_restore)?,
+        };
         let bound = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         if !matches_restore(&scope, to, recorded.restore.position, bound) { return Err(invalid_restore()); }
-        self.expose_restore(log, epoch, &working, recorded, admission).await?;
-        Ok((working, saved))
+        self.expose_restore(log, epoch, &working, &recorded, admission).await?;
+        Ok((working, Some(recorded)))
     }
 
     /// Finishes a rewind from its receipt. The receipt is stored only once the fence closed the private segment over the
@@ -1863,6 +1865,42 @@ impl GivenUpRestore {
     }
 }
 
+/// What the key of a restore holds. It is written once.
+enum StoredReceipt {
+    Saved(SavedRestore),
+    /// A declared loss gave the restore up.
+    GivenUp,
+}
+
+/// The receipt of a restore whose record is committed.
+enum SavedRestore {
+    Rewind(Box<RecordedRestore>),
+    /// A restore to the head undoes nothing and only stamps it.
+    Stamp(RecordedHeadRestore),
+}
+
+impl SavedRestore {
+    fn into_rewind(self) -> Option<RecordedRestore> {
+        match self {
+            Self::Rewind(recorded) => Some(*recorded),
+            Self::Stamp(_) => None,
+        }
+    }
+}
+
+impl StoredReceipt {
+    fn decode(
+        bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts,
+        replication: logkeeper_contract::Replication,
+    ) -> Result<Self> {
+        if GivenUpRestore::names(bytes, database, retry)? { return Ok(Self::GivenUp); }
+        Ok(Self::Saved(match RecordedHeadRestore::decode(bytes, database, retry)? {
+            Some(stamp) => SavedRestore::Stamp(stamp),
+            None => SavedRestore::Rewind(Box::new(RecordedRestore::decode(bytes, database, retry, facts, replication)?)),
+        }))
+    }
+}
+
 /// What the key of a restore that hides a head holds, for a Drop that would end the database under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HiddenReceipt {
@@ -1894,20 +1932,13 @@ impl HiddenReceipt {
                 return Ok(Self::Unreadable),
             Err(error) => return Err(error),
         };
-        if bytes.starts_with(GIVEN_UP_FORMAT) {
-            return Ok(if GivenUpRestore::names(&bytes, database, retry).is_ok() { Self::Settles } else { Self::Unreadable });
-        }
-        if bytes.starts_with(STAMPED_HEAD_FORMAT) {
-            return Ok(match RecordedHeadRestore::decode(&bytes, database, retry) {
-                Ok(_) if parked => Self::Settles,
-                Ok(_) => Self::Stamp,
-                Err(_) => Self::Unreadable,
-            });
-        }
-        let Ok(recorded) = RecordedRestore::decode(&bytes, database, retry, log.facts(), log.verifier.replication()) else {
-            return Ok(Self::Unreadable);
+        let recorded = match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.replication()) {
+            Err(_) => return Ok(Self::Unreadable),
+            Ok(StoredReceipt::GivenUp) => return Ok(Self::Settles),
+            Ok(StoredReceipt::Saved(_)) if parked => return Ok(Self::Settles),
+            Ok(StoredReceipt::Saved(SavedRestore::Stamp(_))) => return Ok(Self::Stamp),
+            Ok(StoredReceipt::Saved(SavedRestore::Rewind(recorded))) => recorded,
         };
-        if parked { return Ok(Self::Settles); }
         // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
         let Some(segment) = hidden.working.value.segment() else { return Ok(Self::Settles) };
         let through = hidden.base.head.value.recorded();
@@ -2339,30 +2370,31 @@ impl ForkHistory<'_> {
 
     /// The restore that `retry` recorded. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
     pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
-        let options = &self.database.options;
-        let stored = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?;
-        let Some(bytes) = stored.filter(|bytes| !bytes.starts_with(STAMPED_HEAD_FORMAT)) else { return Ok(None) };
-        if GivenUpRestore::names(&bytes, options.database, retry)? { return Err(given_up_restore()); }
-        RecordedRestore::decode(
-            &bytes, options.database, retry, self.database.db_log.facts(), self.database.db_log.replication(),
-        ).map(Some)
+        Ok(self.saved_restore(retry).await?.and_then(SavedRestore::into_rewind))
     }
 
-    /// Whether a declared loss gave up the restore of `retry`.
-    async fn given_up(&self, retry: [u8; 32]) -> Result<bool> {
+    async fn stored_receipt(&self, retry: [u8; 32]) -> Result<Option<StoredReceipt>> {
         let options = &self.database.options;
-        match receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await? {
-            Some(bytes) => GivenUpRestore::names(&bytes, options.database, retry),
-            None => Ok(false),
+        let stored = receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?;
+        stored.map(|bytes| StoredReceipt::decode(
+            &bytes, options.database, retry, self.database.db_log.facts(), self.database.db_log.replication(),
+        )).transpose()
+    }
+
+    /// The receipt of `retry`. One that a declared loss gave up answers [`crate::errors::RESTORE_GIVEN_UP`].
+    async fn saved_restore(&self, retry: [u8; 32]) -> Result<Option<SavedRestore>> {
+        match self.stored_receipt(retry).await? {
+            Some(StoredReceipt::Saved(saved)) => Ok(Some(saved)),
+            Some(StoredReceipt::GivenUp) => Err(given_up_restore()),
+            None => Ok(None),
         }
     }
 
     pub async fn recorded_stamped_head(&self, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
-        let options = &self.database.options;
-        match receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await? {
-            Some(bytes) => RecordedHeadRestore::decode(&bytes, options.database, retry),
-            None => Ok(None),
-        }
+        Ok(match self.stored_receipt(retry).await? {
+            Some(StoredReceipt::Saved(SavedRestore::Stamp(recorded))) => Some(recorded),
+            Some(StoredReceipt::Saved(SavedRestore::Rewind(_)) | StoredReceipt::GivenUp) | None => None,
+        })
     }
 
     /// The stamp that `retry` recorded, if the head shows it. A pending restore hides the head, and the answer is unknown then.
