@@ -23,7 +23,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
-use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
 use rtdb_history::row_deadline::RowAddress;
@@ -188,6 +188,41 @@ pub(crate) fn keep_only_name(
     for other in statistics_names(key, projection) {
         if other != *name { meta.begin_text_statistics(&other); }
     }
+}
+
+/// The places whose text statistics `evidence` corrects and `meta` does not hold.
+pub(crate) fn unheld_corrections<'a>(
+    meta: &'a rtdb_fold_persisted::history::DbHead, evidence: &'a TextEraseCorrections,
+) -> impl Iterator<Item = &'a (SectionKey, Vec<u8>)> {
+    evidence.source_transitions().keys()
+        .filter(move |(key, place)| meta.text_epochs(key, place).is_none() && !meta.holds_text_partials(key, place))
+}
+
+/// The part of a replayed record's `evidence` that `meta` can fold.
+///
+/// An erase of rows that no statistics count makes each build count the place under its own name, and the record keeps no
+/// numbers. So a later record of another build corrects numbers that this build never saw. They are left out, and what is held
+/// of that index under this build's name misses the erase and is forgotten.
+pub(crate) fn foldable_corrections(
+    write: &StagedWrite, histories: &dyn RowHistories, meta: &mut rtdb_fold_persisted::history::DbHead,
+    evidence: &TextEraseCorrections,
+) -> Result<TextEraseCorrections> {
+    let unheld: BTreeSet<_> = unheld_corrections(meta, evidence).cloned().collect();
+    if unheld.is_empty() { return Ok(evidence.clone()); }
+    let time = write.tx_key().system_time.0;
+    let mut foreign = BTreeSet::new();
+    for (name, defined) in &definitions(write, histories)? {
+        let table = name.table_ref();
+        let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+        for target in index_targets(defined, generation, time) {
+            for other in statistics_names(&target.key, &target.projection).into_iter().skip(1) {
+                if !unheld.iter().any(|(key, _)| *key == other) { continue; }
+                keep_only_name(meta, &target.key, &target.projection, &other);
+                foreign.insert(other);
+            }
+        }
+    }
+    evidence.without(|key, place| foreign.contains(key) && unheld.contains(&(key.clone(), place.to_vec())))
 }
 
 /// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
@@ -420,6 +455,10 @@ pub(crate) fn derive_write(
                         for (place, edit) in places {
                             if text_erase.is_some_and(|evidence| evidence.covers(&name, place)) {
                                 return Err(crate::errors::invalid_record());
+                            }
+                            // Another build counted this place at an erase, so its record moves numbers that no record tells.
+                            if name != target.key && matches!(edit, TextWriteEdit::Advance(_)) && meta.text_epochs(&name, place).is_none() {
+                                continue;
                             }
                             publish_text_edit(meta, &name, place, visibility_column, edit.clone())?;
                         }

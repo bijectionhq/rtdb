@@ -3,9 +3,11 @@
 //!
 //! [`BoundedSeats::adopt_and_replay_prepared`] compares the two sides: a decision reaches it only through the check before an
 //! append, and the follower replays the entry from the predecessor's head and must reach the same rows and the same head.
+//! A second follower reads each record as a build with another text analyzer wrote it, which names the statistics of a text index
+//! by another identity. It must reach the same rows, and then it takes over as the writer.
 //! A series has a table of its own kind, so its own tests cover it.
 //!
-//! The second test runs seeds, and a failure names its seed. `RTDB_PAIRS_SEED=<n>` repeats that one:
+//! The seeded test runs many batches, and a failure names its seed. `RTDB_PAIRS_SEED=<n>` repeats that one:
 //! `RTDB_PAIRS_SEED=<n> cargo test --locked -p rtdb-tx a_seeded_run_of_batches -- --nocapture`.
 //! `RTDB_PAIRS_FIRST=<n>` and `RTDB_PAIRS_SEEDS=<count>` choose other seeds than the first 48.
 //! The simulation of a whole cell takes the same batches (`rust/crates/host/tests/sim_model.rs`).
@@ -18,7 +20,10 @@ use rtdb_typed::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, DescendantBindingProbe},
     submit::{BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
 };
-use rtdb_value::place::row_key;
+use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
+use rtdb_history::admission::SchemaAdmitted;
+use rtdb_index::section::SectionKey;
+use rtdb_value::{place::row_key, schema::Schema};
 
 /// The evidence that the writer reads from the descendant that `ops` name: it holds each unit, bound after its birth.
 fn descendant_evidence(ops: &[Mutation]) -> AdoptionEvidence {
@@ -52,6 +57,27 @@ struct Pairs {
     requests: u8,
     /// Every ledger row that a record put.
     ledger: BTreeSet<LedgerRow>,
+    /// The follower of the other build's log, and whether that log goes on.
+    other: TransactState,
+    other_build: bool,
+}
+
+/// `record` as a build with another analyzer wrote it. `names` gives its identity of each text index.
+fn of_another_build(mut record: ResolvedTransact, names: &BTreeMap<[u8; 32], [u8; 32]>) -> Result<ResolvedTransact> {
+    let named = |key: SectionKey| SectionKey { identity: *names.get(&key.identity).expect("a text index of the table"), ..key };
+    let Some(sections) = &mut record.appended else { return Ok(record) };
+    if let Some(updates) = sections.text_writes.take() {
+        let projections = updates.projections().iter().map(|(key, places)| (named(key.clone()), places.clone())).collect();
+        sections.text_writes = Some(TextWriteUpdates::new(updates.cut(), projections, updates.sql_projections().clone())?);
+    }
+    if let Some(evidence) = sections.text_erase.take() {
+        let cut = evidence.cut();
+        let (places, sources) = evidence.into_transitions();
+        let places = places.into_iter().map(|((key, place), labels)| ((named(key), place), labels)).collect();
+        let sources = sources.into_iter().map(|((key, place), edit)| ((named(key), place), edit)).collect();
+        sections.text_erase = Some(TextEraseCorrections::from_transitions(cut, places, sources)?);
+    }
+    Ok(record)
 }
 
 impl Pairs {
@@ -86,12 +112,14 @@ impl Pairs {
             Resolved::Answered(_) => return Ok(None),
             Resolved::NeedReads(_) | Resolved::NotYet { .. } => panic!("the request has its reads and no lower time bound"),
         };
+        self.follow_other_build(&append, at).await?;
         let TransactionRecord::Tx(tx) = append.record();
         let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().expect("a typed record has its frame"))?;
         let receipt = self.seats.adopt_and_replay_prepared(append, at).await?;
         self.position = at;
         let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(None) };
         assert_eq!(receipt.outcome, Outcome::Then);
+        assert_eq!(self.other.cut(), self.seats.author.cut());
         self.ledger.extend(writes.iter().filter_map(|write| match write {
             Write::Put { table, row } => rtdb_typed::bound::end_key(table, &row.key()).map(|_| LedgerRow { table: table.clone(), key: row.key() }),
             _ => None,
@@ -99,11 +127,40 @@ impl Pairs {
         Ok(Some(writes.clone()))
     }
 
+    /// The other follower stages the rows of `append` from its record as the other build wrote it.
+    async fn follow_other_build(&mut self, append: &PreparedAppend, at: u64) -> Result<()> {
+        let Some(EntryBatch::Application(mut record)) = EntryBatch::read(&append.entry()?)? else { panic!("an application entry") };
+        if self.other_build {
+            let def = self.batches.with_staged_text();
+            let names = def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
+                .filter_map(|projection| Some((projection.identity(), *projection.other_identities().first()?))).collect();
+            record = of_another_build(record, &names)?;
+        }
+        let staged = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record)).await?.staged;
+        assert_same_rows(append.write(), &staged.expect("a new record stages its rows"))
+    }
+
+    /// The follower of the other build's log takes over as the writer.
+    fn succeed(&mut self) {
+        let head = self.other.head().clone();
+        let memory = Arc::clone(self.other.memory());
+        self.seats.author = TransactState::new(head.clone(), Arc::clone(&memory));
+        self.seats.follower = TransactState::new(head.clone(), Arc::clone(&memory));
+        self.other = TransactState::new(head, memory);
+        self.other_build = false;
+    }
+
     /// A defined table whose row 1 is past its lifetime at the next record, where it has one, and whose row 2 is live then.
     async fn opened(run: String, on: BTreeSet<Feature>) -> Result<Self> {
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let meta = DbHead::genesis(BoundedSeats::DATABASE.0)
+            .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
+            .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
+        let seats = BoundedSeats::opened(meta, false).await?;
+        let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
-            seats: BoundedSeats::new().await?, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1,
-            ledger: Default::default(),
+            seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
+            other, other_build: true,
         };
         let request = pairs.submission(Batches::define_bindings());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings have their tables");
@@ -200,6 +257,32 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
     Ok(())
 }
 
+/// An erase of rows that no statistics count makes each build count their place under its own name, and its record tells no
+/// numbers. Each later record of the other build moves or corrects numbers that this one never saw.
+#[tokio::test]
+async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes_on() -> Result<()> {
+    let on = BTreeSet::from([Feature::Units, Feature::Text]);
+    for log in [
+        &[Batch::Put, Batch::Erase, Batch::Put][..],
+        &[Batch::Put, Batch::Bind, Batch::Unbind],
+        &[Batch::Erase, Batch::Put, Batch::Delete],
+        &[Batch::Erase, Batch::Bind, Batch::Unbind, Batch::Put],
+        &[Batch::BindAdd, Batch::Erase, Batch::Unbind, Batch::Put],
+        &[Batch::StageText, Batch::BindAdd, Batch::Erase, Batch::Put, Batch::Unbind],
+    ] {
+        let mut pairs = Pairs::opened("a log of another build".into(), on.clone()).await?;
+        for &batch in log { assert!(pairs.run(batch).await?, "{batch:?} applies in {log:?}"); }
+        pairs.succeed();
+        for batch in [Batch::Put, Batch::Bind, Batch::Unbind, Batch::Put] {
+            assert!(pairs.run(batch).await?, "{batch:?} applies after {log:?}");
+        }
+        let table = Batches::table().table_ref();
+        let meta = &pairs.seats.author.head().meta;
+        assert!(meta.text_checkpoints_at(&table, PLACE).next().is_some(), "the new writer counts the place after {log:?}");
+    }
+    Ok(())
+}
+
 /// The check of a record looks each binding up by its key. A walk over all of them for each one would stop the writer here.
 #[tokio::test]
 async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result<()> {
@@ -247,7 +330,8 @@ async fn a_seeded_run_of_batches_keeps_the_judge_the_check_and_the_replay_togeth
         };
         let on = possible(Feature::ALL.into_iter().filter(|_| draw(2) == 0).collect());
         let mut pairs = Pairs::opened(format!("RTDB_PAIRS_SEED={seed}"), on).await?;
-        for _ in 0..10 {
+        for nth in 0..12 {
+            if nth == 8 { pairs.succeed(); }
             let batch = Batch::ALL[draw(Batch::ALL.len())];
             if !pairs.batches.applies(batch) { continue; }
             // The batches name themselves and the seed when this panics.

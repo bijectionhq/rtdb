@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use rtdb_typed::{
     erase::{binding::{self, BindingIntent, BindingRef, BoundUnit}, hold_unit},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TotalBound, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, Value},
     submit::{
         BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, EraseUnits, FieldDelta, Hold, HoldAt, Key, Mutation, PutRow,
         RowDeadlineAddress, RowDeadlineEdit, Term,
@@ -34,11 +34,12 @@ pub(super) enum Feature {
     KeepsErased,
     Placed,
     Deadline,
+    Text,
 }
 
 impl Feature {
-    pub(super) const ALL: [Self; 8] = [
-        Self::Lifetime, Self::Bound, Self::Period, Self::Units, Self::Folds, Self::KeepsErased, Self::Placed, Self::Deadline,
+    pub(super) const ALL: [Self; 9] = [
+        Self::Lifetime, Self::Bound, Self::Period, Self::Units, Self::Folds, Self::KeepsErased, Self::Placed, Self::Deadline, Self::Text,
     ];
 }
 
@@ -64,6 +65,8 @@ pub(super) enum Batch {
     DropThenDefine,
     EndBound,
     StageBound,
+    /// The stage of a second text index over rows that nothing has counted for it.
+    StageText,
     Arm,
     /// A put that binds a new unit to the subject.
     Bind,
@@ -82,10 +85,10 @@ pub(super) enum Batch {
 }
 
 impl Batch {
-    pub(super) const ALL: [Self; 22] = [
+    pub(super) const ALL: [Self; 23] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::Add, Self::Delta, Self::Erase,
-        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::Arm, Self::Bind, Self::BindAdd,
-        Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift,
+        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Arm, Self::Bind,
+        Self::BindAdd, Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt, Self::Hold, Self::Lift,
     ];
 
     /// Whether the decision needs the evidence of a descendant.
@@ -138,6 +141,13 @@ impl Batches {
 
     fn expires(&self) -> bool { self.has(Feature::Lifetime) || self.has(Feature::Folds) }
 
+    /// A text index of a table with [`Feature::Text`]: `simple` is defined with the table, and [`Batch::StageText`] stages `standard`.
+    fn text_index(analyzer: &str) -> IndexDef {
+        IndexDef { name: format!("words_{analyzer}"), kind: IndexKind::Text {
+            column: "body".into(), analyzer: TextAnalyzer::try_from(analyzer.to_owned()).unwrap(), filter_fields: Vec::new(),
+        } }
+    }
+
     fn definition(&self, bounded: bool) -> TableDef {
         let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
         let total = |name: &str, sums: &[&str], keeps_erased, on_expire, bound| IndexDef {
@@ -153,11 +163,23 @@ impl Batches {
         }
         if self.has(Feature::Folds) { indexes.push(total("folded", &[], false, OnExpire::Fold, None)); }
         if self.has(Feature::KeepsErased) { indexes.push(total("kept", &[], true, OnExpire::Drop, None)); }
+        let mut columns = vec![column("amount"), column("note")];
+        if self.has(Feature::Text) {
+            columns.push(ColumnDef { ty: ColumnType::Utf8, ..column("body") });
+            indexes.push(Self::text_index("simple"));
+        }
         TableDef {
-            table: Self::table(), columns: vec![column("amount"), column("note")], indexes,
+            table: Self::table(), columns, indexes,
             valid_mode: self.has(Feature::Period).into(), expires: self.expires(),
             place_by: self.has(Feature::Placed).then(PlaceBy::place), domain: None,
         }
+    }
+
+    /// The table with both text indexes, where it has text.
+    pub(super) fn with_staged_text(&self) -> TableDef {
+        let mut def = self.definition(self.has(Feature::Bound));
+        if self.has(Feature::Text) { def.indexes.push(Self::text_index("standard")); }
+        def
     }
 
     /// Defines the table.
@@ -172,7 +194,8 @@ impl Batches {
     /// The key of the subject in the table of the live bindings.
     pub(super) fn subject_key() -> Vec<u8> { row_key(SUBJECTS, &SUBJECT) }
 
-    /// Row 1, which expires before the next batch where rows expire, and row 2, which outlives it.
+    /// Row 1, which expires before the next batch where rows expire, and row 2, which outlives it. They have no text, so until a
+    /// later put no statistics count their place.
     pub(super) fn refill(&mut self) -> Vec<Mutation> {
         let mut ops = vec![self.put(1, 1, 1, true), self.put(2, 5, 5, true)];
         if self.has(Feature::Deadline) { ops.extend([1, 2].map(|id| self.arm(id))); }
@@ -192,13 +215,16 @@ impl Batches {
         expires
     }
 
-    fn put(&mut self, id: u8, amount: i64, quarters: i64, units: bool) -> Mutation {
+    fn put(&mut self, id: u8, amount: i64, quarters: i64, first: bool) -> Mutation {
         let expires = self.expiry(id, quarters);
+        let mut columns: std::collections::BTreeMap<String, Term> =
+            [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into();
+        if self.has(Feature::Text) && !first { columns.insert("body".into(), Term::Value(Value::Utf8(format!("row {id} holds {amount}")))); }
         Mutation::Put { table: Self::table(), row: PutRow {
             bound_debits: self.debits(), id: vec![id], place: PLACE.to_vec(),
-            units: if units && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
+            units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
             valid_from: None, valid_to: None, expires: expires.map(rtdb_typed::submit::Instant::At),
-            columns: [("amount".into(), Term::Value(Value::Int64(amount))), ("note".into(), Term::Value(Value::Int64(1)))].into(),
+            columns,
         } }
     }
 
@@ -240,6 +266,7 @@ impl Batches {
             Batch::Retract => self.has(Feature::Period),
             Batch::EndBound => self.has(Feature::Bound),
             Batch::StageBound => !self.has(Feature::Bound),
+            Batch::StageText => self.has(Feature::Text),
             Batch::Bind | Batch::BindAdd | Batch::Attach => matches!(self.subject, Subject::Vacant),
             Batch::Rebind => matches!(self.subject, Subject::Live(_)),
             Batch::Unbind => !matches!(self.subject, Subject::Vacant),
@@ -280,6 +307,10 @@ impl Batches {
                 def: self.definition(true),
                 lease: rtdb_index::lifecycle::StageLease { owner: b"pairs".to_vec(), expires_at_micros: self.now + 9 * self.quarter },
             }],
+            Batch::StageText => vec![Mutation::PrepareIndex {
+                def: self.with_staged_text(),
+                lease: rtdb_index::lifecycle::StageLease { owner: b"pairs/text".to_vec(), expires_at_micros: self.now + 40 * self.quarter },
+            }],
             Batch::Arm => vec![self.arm(2)],
             Batch::Bind => { let unit = self.offered(); self.put_bound(BindingIntent::Propose(unit)) }
             Batch::BindAdd => { let unit = self.offered(); vec![self.add(3, vec![Self::binding(BindingIntent::Propose(unit))])] }
@@ -302,7 +333,8 @@ impl Batches {
             Batch::Adopt => if let Subject::Attached(unit) = self.subject { self.subject = Subject::Live(unit); },
             Batch::Unbind => self.subject = Subject::Vacant,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::Add | Batch::Delta
-            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::Arm | Batch::Rebind | Batch::Lift => {}
+            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Arm | Batch::Rebind
+            | Batch::Lift => {}
         }
     }
 }

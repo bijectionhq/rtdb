@@ -1602,7 +1602,8 @@ impl TransactState {
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
         }
-        let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));
+        let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))
+            || tx.text_erase().is_some_and(|evidence| crate::typed::derive::unheld_corrections(&self.head.meta, evidence).next().is_some());
         if typed_writes || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }

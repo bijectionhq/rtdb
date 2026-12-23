@@ -34,7 +34,7 @@ impl TextEraseCorrections {
         Self::from_transitions(cut, places, TextEraseSources::new())
     }
 
-    pub(crate) fn from_transitions(cut: TimedCut, places: TextErasePartitions, sources: TextEraseSources) -> Result<Self> {
+    pub fn from_transitions(cut: TimedCut, places: TextErasePartitions, sources: TextEraseSources) -> Result<Self> {
         let version = cut.basis.version();
         if version.0 == 0 || cut.system_time == Timestamp::MAX || places.iter().any(|(place, labels)| {
             (labels.is_empty() && !sources.contains_key(place)) || labels.values().any(|label| {
@@ -72,6 +72,14 @@ impl TextEraseCorrections {
 
     pub fn into_transitions(self) -> (TextErasePartitions, TextEraseSources) {
         (self.places, self.sources)
+    }
+
+    /// This evidence without the places that `leaves` names.
+    pub fn without(&self, leaves: impl Fn(&SectionKey, &[u8]) -> bool) -> Result<Self> {
+        let (mut places, mut sources) = self.clone().into_transitions();
+        places.retain(|(key, place), _| !leaves(key, place));
+        sources.retain(|(key, place), _| !leaves(key, place));
+        Self::from_transitions(self.cut, places, sources)
     }
 
     fn decode_frame(frame: proto::TextEraseCorrections) -> Result<Self> {

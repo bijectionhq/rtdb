@@ -1016,9 +1016,10 @@ fn stage_over(
     }
     crate::text_erase::retain_held(&meta, &mut retiring);
     let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;
+    let foldable = text_erase.map(|evidence| crate::typed::derive::foldable_corrections(&write, histories, &mut meta, evidence)).transpose()?;
     let evidence = text_erase.or(authored_erase.as_ref());
-    if let Some(evidence) = evidence {
-        if text_erase.is_some() && evidence.has_sources() {
+    if let Some(evidence) = foldable.as_ref().or(evidence) {
+        if text_erase.is_some_and(TextEraseCorrections::has_sources) {
             let planned = crate::text_erase::plan_held(base, &meta, &write, effects)?;
             if evidence.source_transitions().len() != planned.len() || evidence.source_transitions().iter().any(|(place, edit)| {
                 planned.get(place).is_none_or(|expected| expected.retired != edit.retired)

@@ -1268,6 +1268,9 @@ class TransactionShellTests(ShellCase):
              "planned.get(place).is_none_or(|expected| expected.retired != edit.retired)",
              ("false",)),
             ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
+             "if text_erase.is_some_and(TextEraseCorrections::has_sources) {",
+             ("if foldable.as_ref().is_some_and(TextEraseCorrections::has_sources) {",)),
+            ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
              "before.prepare_text_erase(cut, retiring)",
              ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
             ("same-cut writes at a corrected place join the source evidence before publication",
@@ -3278,8 +3281,8 @@ class TransactionShellTests(ShellCase):
              ("        if self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }\n"
               "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
             (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
-             "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",
-             ("let erase_statistics = self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",)),
+             "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",
+             ("let erase_statistics = self.head.meta.shard_placement().is_absent() && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
