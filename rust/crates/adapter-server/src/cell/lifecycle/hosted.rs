@@ -34,6 +34,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
 use super::reach_step::Wants;
+use super::verb_step::{Gate, Verb};
 use super::suspension_step::{MoreForks, ScopeAnswer, Stands, more_forks, scope_answer};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
@@ -204,19 +205,35 @@ impl LifecycleApi {
         }
     }
 
+    /// Whether a grant that only copies may copy `parent`. False when disposal has deleted what says so: the birth record or the
+    /// route.
     pub(super) async fn authorize_copy_parent(
-        &self, capability: &rtdb_trust::trust_roots::AdmittedCapability, actor: &rtdb_domain::tenant::TenantSelector, parent: Db,
-    ) -> Reply<()> {
+        &self, capability: &AdmittedCapability, actor: &TenantSelector, parent: Db,
+    ) -> Reply<bool> {
         let denied = || Reason::Forbidden(Empty {});
         let cell = self.desk.cell();
         let records = self.desk.records();
-        let binding = records.binding(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
+        let Some(binding) = records.binding(cell, parent).await.map_err(|error| refusal(&error))? else { return Ok(false) };
         if !reaches_born(Some(capability), Some(actor), parent, Some(&binding), Wants::Source) { return Err(denied()); }
-        let route = records.read_route(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
+        let Some(route) = records.read_route(cell, parent).await.map_err(|error| refusal(&error))? else { return Ok(false) };
         if route.value.pool != self.pool { return Err(denied()); }
         capability.authorize_copy_export(self.pool.as_str(), parent.0.into_bytes(), &binding.birth.feed_key,
             binding.access.explicit_ceilings(), actor.clone(), self.wall.now()).map_err(|_| denied())?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// Refuses a fork, and the discard of one, to a grant that only copies and may not copy `parent`. Once disposal has deleted
+    /// the records of `parent`, only a repeat of the caller's own order passes, as in [`Self::require_reach_or_own_order`].
+    /// A fresh Attach names no parent, so only Control asks for its parent.
+    async fn require_copy_parent(
+        &self, verb: Verb, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, parent: Db,
+        key: &ReceiptKey, order: OwnOrder<'_>,
+    ) -> Reply<()> {
+        let Gate::AtParent = super::admit(verb, capability, self.wall.as_ref())? else { return Ok(()) };
+        let (Some(capability), Some(actor)) = (capability, actor) else { return Err(Reason::Forbidden(Empty {})) };
+        if !capability.may_cover_database(parent.0.into_bytes()) { return Err(Reason::Forbidden(Empty {})); }
+        if self.authorize_copy_parent(capability, actor, parent).await? { return Ok(()); }
+        self.require_own_order(key, order).await
     }
 
     /// [`LifecycleReads::require_reach`] for an order that keeps a receipt. Disposal deletes the birth record, so a repeat of the
@@ -442,6 +459,7 @@ impl LifecycleApi {
                     audience: req.audience,
                     purpose: req.purpose,
                 };
+                self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut).await?;
@@ -518,6 +536,7 @@ impl LifecycleApi {
                     order,
                     target,
                 };
+                self.require_copy_parent(Verb::DiscardFork, capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;
                 self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;
                 self.recorded_source(capability, child, parent, cut).await?;
                 match self.desk.admit(caller, &key, now, cell_req).await {

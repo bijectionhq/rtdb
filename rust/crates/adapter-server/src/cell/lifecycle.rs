@@ -122,12 +122,8 @@ impl BoundLifecycle {
     fn admit(&self, verb: Verb) -> Reply<Gate> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
     async fn run(&self, request: Request) -> Reply<Done> {
-        let gate = self.admit(request.verb())?;
+        self.admit(request.verb())?;
         if let Some(capability) = &self.capability {
-            // Only Control can resolve the prepared parent of a fresh Attach.
-            if let (Gate::AtParent, Request::Fork(fork) | Request::DiscardFork(fork)) = (gate, &request) {
-                self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
-            }
             // An inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
             if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
                 && !copies_to_fresh_audience(FreshCopy {

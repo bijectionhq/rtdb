@@ -81,6 +81,9 @@ impl ActDispatcher for RecordingDispatcher {
                     fence_sealed: None, sealed: None,
                 }),
             }),
+            LifecycleAct::PrepareFork { parent, child, .. } => Ok(LifecycleOutcome::Forked {
+                child, parent, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
+            }),
             LifecycleAct::DiscardFork { child, .. } => Ok(LifecycleOutcome::ForkDiscarded {
                 child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(b"fence".to_vec()),
             }),
@@ -1217,7 +1220,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     // Recover over the source would end it too, so a grant that only copies must not carry it.
     let recover = leaf(Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT));
     assert!(recover.admit(Verb::Drop).is_ok() && recover.admit(Verb::Attach).is_ok());
-    api.authorize_copy_parent(&capability, &actor, source).await.unwrap();
+    assert!(api.authorize_copy_parent(&capability, &actor, source).await.unwrap());
     let replay = |parent, child| crate::protocol::decode::cell::DecodedFork {
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut: TerminalCut { position: 7, time_micros: None },
         filter: None, mode: Some(proto::LifecycleMode::ReplayOnly), feed_key: vec![9],
@@ -1226,6 +1229,65 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     assert!(matches!(bound.fork(replay(other, source)).await, Err(Reason::Forbidden(_))));
     assert!(matches!(bound.fork(replay(source, other)).await, Err(Reason::Forbidden(_))));
     assert!(matches!(api.authorize_copy_parent(&capability, &actor, other).await, Err(Reason::Forbidden(_))));
+}
+
+#[tokio::test]
+async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_parent_is_disposed() {
+    use crate::protocol::decode::cell::DecodedFork;
+    use rtdb_cell_records::records::{ForkRetryKey, NamedRecord};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let (parent, child) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+    let leaf = |seed, rights, access| assigned(
+        &api, seed, rights, access, Coverage::Database { id: parent.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All },
+    );
+    let copies = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+    let exports = Access::READ.union(Access::SHAPE).union(Access::EXPORT);
+    let bound = leaf(8, copies, exports);
+    let audience = TenantSelectors::provision(bound.creator.clone(), None).unwrap();
+    let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {
+        identity: bound.creator.clone(), rights: ExtendedRights { erase: false, export: true },
+    }], &audience).unwrap();
+    let birth = NamedRecord {
+        feed_key: vec![9], birth_access: Some(TenantAccess::restricted(audience, ceilings)),
+        ..NamedRecord::new(parent.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    };
+    let cell = Cell::new("cell-1");
+    records.create_named(&cell, parent, &birth).await.unwrap();
+    records.publish_unnamed_route(&cell, &api.pool, parent).await.unwrap();
+
+    let fork = |nonce: u8| {
+        let issued = api.now_millis().to_be_bytes();
+        DecodedFork {
+            custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch,
+            child, parent, cut: TerminalCut { position: 7, time_micros: None }, filter: None,
+            mode: Some(proto::LifecycleMode::Order), feed_key: vec![9],
+            retry_key: ForkRetryKey::from_wire(&[issued, [nonce; 8], [nonce; 8], [nonce; 8]].concat()).unwrap(), evidence: vec![],
+        }
+    };
+    let ordered = fork(1);
+    let discarded = bound.discard_fork(ordered.clone()).await.unwrap();
+    // The test pool signs no birth, so the recorded fork is answered by one and the same refusal.
+    let forked = bound.fork(ordered.clone()).await.unwrap_err();
+    assert!(!matches!(forked, Reason::Forbidden(_)), "{forked:?}");
+
+    records.forget_named(&cell, parent).await.unwrap();
+    assert_eq!(bound.discard_fork(ordered.clone()).await.unwrap(), discarded, "its receipt answers");
+    assert_eq!(bound.fork(ordered.clone()).await.unwrap_err(), forked);
+    assert_eq!(dispatcher.acts.lock().len(), 2, "a repeat orders nothing");
+
+    let forbidden = Reason::Forbidden(Empty {});
+    assert_eq!(bound.discard_fork(fork(2)).await.unwrap_err(), forbidden, "a new order under a new key");
+    assert_eq!(bound.fork(fork(2)).await.unwrap_err(), forbidden);
+    assert_eq!(bound.discard_fork(DecodedFork { child: Db(Uuid::from_u128(9)), ..ordered.clone() }).await.unwrap_err(), forbidden);
+    let other = Db(Uuid::from_u128(10));
+    assert_eq!(bound.discard_fork(DecodedFork { parent: other, ..ordered.clone() }).await.unwrap_err(), forbidden,
+        "the grant names another parent");
+    assert_eq!(leaf(9, copies, exports).discard_fork(ordered).await.unwrap_err(), forbidden, "another caller has no receipt");
+    assert_eq!(dispatcher.acts.lock().len(), 2);
 }
 
 #[tokio::test]

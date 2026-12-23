@@ -20,6 +20,8 @@
 -- A held route returns an empty page when the deadline and a page notification become ready together.
 -- The node polls its joined services in declaration order, and a membership probe polls authority before the direct read on each turn.
 -- For a Copy leaf without cell coverage, preparation, replay and discard require full Read and Export at the requested parent birth in the serving pool.
+-- Once disposal has deleted the birth record or the route of that parent, only a repeat of the caller's own order is answered, from its receipt. A repeat whose receipt may be gone is refused KeyExpired, and any other order Forbidden.
+-- A register that cannot be read refuses the order with its own error and never as Forbidden.
 -- A confined replay also requires the named child to record the requested parent and cut.
 -- Fresh Attach resolves the parent from the prepared child and rechecks the signed leaf against that exact birth in its current pool.
 -- Inherited Attach requires lifecycle access over the cell, or over the parent that the prepared child records. It requires no Read. Control checks it again by the caller's chain.
