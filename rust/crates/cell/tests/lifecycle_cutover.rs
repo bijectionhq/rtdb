@@ -175,7 +175,7 @@ impl HeadAuthority for FakeHeads {
         match op {
             SealOp::Park { .. } => { entry.0 += 1; }
             SealOp::CommitStanding { next_standing, .. } | SealOp::BeginResume { next_standing, .. }
-            | SealOp::FinishResume { next_standing, .. } => {
+            | SealOp::FinishResume { next_standing, .. } | SealOp::WithdrawResume { next_standing, .. } => {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }

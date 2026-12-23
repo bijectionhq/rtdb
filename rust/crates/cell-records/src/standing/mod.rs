@@ -222,6 +222,21 @@ impl ResumeSelection {
             && self.successor_epoch < u64::MAX
             && identity.writer_epoch <= retired && retired < self.successor_epoch
     }
+
+    /// The suspension that this Resume selected, given back over the same parked cut before a writer was seated. What the
+    /// Resume retired stays retired. An admitted Resume ended what relied on the suspension.
+    fn withdrawn(&self, identity: &SuspensionId, retired_through: u64, next_head_version: u64) -> Service {
+        Service::Suspended {
+            identity: identity.clone(),
+            fence: self.fence,
+            cut: SuspensionCut { head_version: next_head_version, ..self.cut },
+            verified_through: self.verified_through,
+            non_erase_at: None,
+            retired_through,
+            fence_sealed: self.fence_sealed.clone(),
+            relied_on: false,
+        }
+    }
 }
 
 /// Completion retained with otherwise-serving standing until the desk can replay it.
@@ -382,6 +397,9 @@ pub enum StandingEvent {
     Restore { replaced_epoch: u64 },
     /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
     QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
+    /// Give the parked suspension back from a Resume that seated no writer and cannot be finished. The caller compares the
+    /// parked head that the selection stands on, so a writer that is seated at the same time wins or loses to it.
+    WithdrawResume { next_head_version: u64 },
     /// Advance the verified recovery bound.
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
@@ -511,6 +529,7 @@ impl Standing {
             && !matches!(&event, StandingEvent::CompleteResume { .. }
                 | StandingEvent::RecordQuarantine(_)
                 | StandingEvent::QuarantineUnseatedResume { .. }
+                | StandingEvent::WithdrawResume { .. }
                 | StandingEvent::RaiseFloor { .. }
                 | StandingEvent::PoolMove { .. })
         {
@@ -698,18 +717,19 @@ impl Standing {
                     return Err(StandingRefusal::InvalidState { expected: "resuming" });
                 };
                 Ok(Self::Live {
-                    service: Service::Suspended {
-                        identity: identity.clone(),
-                        fence: selected.fence,
-                        cut: SuspensionCut { head_version: next_head_version, ..selected.cut },
-                        verified_through: selected.verified_through,
-                        non_erase_at: None,
-                        retired_through: *retired_through,
-                        fence_sealed: selected.fence_sealed.clone(),
-                        // An admitted Resume ended what relied on the suspension.
-                        relied_on: false,
-                    },
+                    service: selected.withdrawn(identity, *retired_through, next_head_version),
                     quarantine: Some(quarantine.unwrap_or(mark)),
+                    retired_move: *retired_move,
+                })
+            }
+
+            StandingEvent::WithdrawResume { next_head_version } => {
+                let Service::Resuming { identity, retired_through, selected } = service else {
+                    return Err(StandingRefusal::InvalidState { expected: "resuming" });
+                };
+                Ok(Self::Live {
+                    service: selected.withdrawn(identity, *retired_through, next_head_version),
+                    quarantine: *quarantine,
                     retired_move: *retired_move,
                 })
             }
@@ -1025,6 +1045,18 @@ mod tests {
         let busy = StandingRefusal::ResumeBusy { fingerprint: [2; 32] };
         assert_eq!(resuming.step(StandingEvent::RaiseFloor { next_head_version: 11 }), Err(busy.clone()));
         assert_eq!(resuming.step(StandingEvent::PoolMove { next_head_version: 11 }), Err(busy));
+
+        let withdrawn = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9 }).unwrap();
+        assert_eq!(withdrawn, Standing::Live {
+            service: Service::Suspended {
+                identity: id(), fence: parked_cut, cut: cut(10, 9), verified_through: 10, non_erase_at: None,
+                retired_through: 5, fence_sealed: Some(vec![5]), relied_on: false,
+            },
+            quarantine: None, retired_move: None,
+        });
+        assert_eq!(Standing::decode(&withdrawn.encode().unwrap()).unwrap(), withdrawn);
+        assert!(withdrawn.step(StandingEvent::WithdrawResume { next_head_version: 10 }).is_err(), "nothing is left to withdraw");
+        withdrawn.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap();
 
         let mark = Quarantine { evidence_digest: [9; 32], verified_through: None };
         let unseated = resuming.step(StandingEvent::QuarantineUnseatedResume { mark, next_head_version: 9 }).unwrap();

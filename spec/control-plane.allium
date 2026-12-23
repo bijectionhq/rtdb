@@ -1948,6 +1948,7 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- An incident that records no held batch is never cleared: no submitted seal matches it.
     -- A head that already continues the held batch, Hot or Cold, carries the certificate of its end, so its keepers are not asked for the disputed segment again.
     -- Clearing a suspended database seats no writer, and its Resume does.
+    -- Clearing any other one arms the due that seats a writer before the clearance wakes the database itself. So a wake that fails leaves no database whose readers wait for somebody else's request.
     -- Clearance and a recovery roll alone never authorize disposal.
     -- A parked Drop retains its root and binds its predecessor.
     -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
@@ -2047,6 +2048,7 @@ rule SuspendDatabase {
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
     -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.
     -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.
+    -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one.
     -- Suspending is transient planning state and cannot be published by an annex update.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
     -- The standing keeps the exact seal of the batch holding the fence, taken before the suspension is published. For a head that parked earlier the archive has it. Every receipt and the selected Resume carry it.
@@ -2123,6 +2125,10 @@ rule ResumeDatabaseWithCas {
     -- A later head revision cannot supply a missing step in the retained completion.
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
     -- A pending Resume whose caller left is finished by the next wake of the database, by its next due, and by the next Suspend, Resume, Restore or Drop before it reads the head.
+    -- No act leaves a database that no act can end.
+    -- A Resume that cannot be finished before its writer is seated, such as one over an erase ledger that lost an entry since, is withdrawn by the next Suspend or Drop. The suspension stands again, nobody has read or written at the selected epoch, and a seat still under way loses the compare of the head.
+    -- A withdrawn Resume can be ordered again. A wake, a due, a Resume and a Restore withdraw nothing, because their callers want the database to run.
+    -- A Resume whose writer is seated is completed without opening that writer, and a Drop then ends the Hot head.
     -- The expiry of the original order's key does not matter for that, because the head holds the whole order.
     -- An order under another key gets the finished Resume as its receipt, under its own key, if it names the same suspension and the same cut and its party could have ended that suspension. It changes nothing.
     -- Any other late order finds no suspension to resume or the one that stands, so it never ends a suspension that was ordered after the Resume.

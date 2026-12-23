@@ -110,13 +110,14 @@ impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
     /// database is dropped only in [`DropScope::Quarantined`]. `lost` is the operator's evidence of lost keepers, which is
-    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first.
+    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first,
+    /// or withdrawn if it cannot be finished.
     pub async fn drop_database(
         &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope, lost: Option<LossEvidence>,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let hidden = match self.settle_left(db, &tenancy).await {
+        let hidden = match self.settle_or_withdraw(db, &tenancy).await {
             Ok(()) => None,
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.
@@ -479,7 +480,10 @@ impl LifecycleActs {
         let (version, _, current) = self.heads.read_standing(db).await?;
         let quarantine = match &current {
             Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
-            Standing::Live { quarantine: None, .. } => return Ok(LifecycleOutcome::QuarantineCleared { database: db }),
+            Standing::Live { quarantine: None, .. } => {
+                self.seat_after_clearance(db, tenancy, &current).await?;
+                return Ok(LifecycleOutcome::QuarantineCleared { database: db });
+            }
             Standing::Ended(decision) => return Err(over(db, decision)),
         };
         let evidence = self.records.read_quarantine_evidence(&self.cell, db, &quarantine.evidence_digest).await?;
@@ -513,10 +517,25 @@ impl LifecycleActs {
             return Err(quarantined_during("quarantine clearance"));
         }
         // A suspended database holds no idle seat, so its clearance ends here and its Resume seats the writer.
-        if !suspended {
-            self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?;
-        }
+        if !suspended { self.wake_cleared(db, tenancy).await?; }
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
+    }
+
+    /// Seats the writer that an earlier clearance did not get to. Only a head whose own epoch is retired shows that: a Resume
+    /// had seated the quarantined writer, and until another one is seated no epoch is in force that a caller could name.
+    async fn seat_after_clearance(&self, db: Db, tenancy: &Tenancy, cleared: &Standing) -> Result<()> {
+        let Standing::Live { service: Service::Serving { retired_through, .. }, .. } = cleared else { return Ok(()) };
+        match self.heads.head_view(db).await? {
+            Some(view) if view.standing == *cleared && view.writer_epoch <= *retired_through => self.wake_cleared(db, tenancy).await,
+            _ => Ok(()),
+        }
+    }
+
+    /// Wakes a database whose quarantine is cleared. Its due is armed first, so the pool seats the writer if this wake fails or
+    /// its caller leaves. A caller that only reads wakes nothing itself.
+    async fn wake_cleared(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+        self.due_reporter.arm_hold_takeover(db.0, db.0).await?;
+        self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await.map(drop)
     }
 
     /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3), including an abandoned

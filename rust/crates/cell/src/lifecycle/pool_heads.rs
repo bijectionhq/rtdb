@@ -305,6 +305,15 @@ pub(super) fn only_ends(head: &Versioned<Head>) -> bool {
         )
 }
 
+/// The writes of the head annex that a Resume makes beside its seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ResumeWrite {
+    Select,
+    Complete,
+    /// Take the selection back. Only the parked head that it stands on allows that: no writer was seated under it.
+    Withdraw,
+}
+
 /// Why no writer can park a `Hot` head, so that a Drop has to end it directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unparkable {
@@ -973,7 +982,7 @@ impl PoolHeads {
     }
 
     pub(super) async fn resume_control(
-        &self, db: Db, expected_version: u64, next: &Standing, finishing: bool,
+        &self, db: Db, expected_version: u64, next: &Standing, write: ResumeWrite,
     ) -> Result<SealOutcome> {
         let log = self.log(db);
         let observed = log.observe_head().await.map_err(log_error)?;
@@ -982,16 +991,25 @@ impl PoolHeads {
         if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
         let current = Standing::read_live(&log, &observed.head).await?;
         current.require_unquarantined(db)?;
-        let changed = if finishing {
-            let Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } = &current else {
-                return Err(terminal_unsettled());
-            };
-            if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
-                return Err(head_moved(db, "the selected Resume successor is not installed"));
+        let selected = match &current {
+            Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } => Some(selected),
+            _ => None,
+        };
+        let changed = match write {
+            ResumeWrite::Select => log.begin_resume(&observed, next.encode()?).await,
+            ResumeWrite::Complete => {
+                let selected = selected.ok_or_else(terminal_unsettled)?;
+                if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+                    return Err(head_moved(db, "the selected Resume successor is not installed"));
+                }
+                log.complete_resume(&observed, next.encode()?).await
             }
-            log.complete_resume(&observed, next.encode()?).await
-        } else {
-            log.begin_resume(&observed, next.encode()?).await
+            ResumeWrite::Withdraw => {
+                if selected.is_none() || !matches!(&observed.head.value, Head::Cold(_)) {
+                    return Err(head_moved(db, "no Resume without a writer is selected"));
+                }
+                log.quarantine_resume(&observed, next.encode()?).await
+            }
         }.map_err(rtdb_log::write_error)?;
         Ok(SealOutcome::Sealed {
             version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
@@ -2475,13 +2493,10 @@ mod tests {
         (world, db, log, segment, seals)
     }
 
-    /// The writer that a Resume seated equivocates before the Resume completes, and no keeper reported a held batch, so
-    /// no Clear can verify one. The mark releases the Resume's selection of the head, and the Drop ends the database.
-    #[tokio::test(start_paused = true)]
-    async fn a_resume_marked_before_it_completes_is_dropped_without_a_held_batch() {
+    /// A suspended database whose Resume is selected and not seated, with the standing of the selection.
+    async fn selected_resume() -> (World, Db, DatabaseLog, Standing) {
         use rtdb_cell_records::records::ReceiptKey;
-        use rtdb_cell_records::standing::{ExpectedHead, ResumeOrder, ResumeSelection, Service, StandingEvent};
-        use rtdb_log::database_scope::ResumeSeat;
+        use rtdb_cell_records::standing::{ExpectedHead, ResumeOrder, ResumeSelection, StandingEvent};
 
         let world = World::new();
         let db = Db(uuid::Uuid::from_u128(21));
@@ -2508,7 +2523,54 @@ mod tests {
             }),
         }).unwrap();
         log.begin_resume(&parked, resuming.encode().unwrap()).await.unwrap();
+        (world, db, log, resuming)
+    }
+
+    /// A Resume that no writer can finish is withdrawn over the head that it selected. The seat that was still under way loses,
+    /// and a Drop ends the database at the suspended epoch. After the seat nothing is withdrawn.
+    #[tokio::test(start_paused = true)]
+    async fn a_resume_is_withdrawn_only_before_its_seat_and_a_drop_then_ends_the_database() {
+        use rtdb_cell_records::standing::StandingEvent;
+        use rtdb_log::database_scope::ResumeSeat;
+
+        let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
+        for seated in [false, true] {
+            let (_world, db, log, resuming) = selected_resume().await;
+            let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records.clone());
+            let selected = log.observe_head().await.unwrap();
+            if seated {
+                let ResumeSeat::Installed { .. } = log.resume_seat_at(&selected).await.unwrap() else { panic!() };
+            }
+            let version = log.head().await.unwrap().version.0;
+            let next = resuming.step(StandingEvent::WithdrawResume { next_head_version: version + 1 }).unwrap();
+            let withdrawn = heads.resume_control(db, version, &next, ResumeWrite::Withdraw).await;
+            if seated {
+                assert_eq!(withdrawn.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+                assert_eq!(heads.read(db).await.unwrap().unwrap().standing, resuming);
+                continue;
+            }
+            withdrawn.unwrap();
+            assert_eq!(heads.read(db).await.unwrap().unwrap().standing, next);
+            assert!(log.resume_seat_at(&selected).await.is_err(), "the late seat loses the compare of the head");
+            let mut record = Disputed::drop_record(77);
+            record.origin.scope_epoch = Some(0);
+            heads.drop_selected(db, version + 1, DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+            }, unmarked()).await.unwrap();
+            assert!(matches!(log.head().await.unwrap().value, Head::End { .. }));
+        }
+    }
+
+    /// The writer that a Resume seated equivocates before the Resume completes, and no keeper reported a held batch, so
+    /// no Clear can verify one. The mark releases the Resume's selection of the head, and the Drop ends the database.
+    #[tokio::test(start_paused = true)]
+    async fn a_resume_marked_before_it_completes_is_dropped_without_a_held_batch() {
+        use rtdb_cell_records::standing::Service;
+        use rtdb_log::database_scope::ResumeSeat;
+
+        let (world, db, log, _) = selected_resume().await;
         let selected = log.observe_head().await.unwrap();
+        let successor = selected.head.version.0 + 1;
         let ResumeSeat::Installed { writer, .. } = log.resume_seat_at(&selected).await.unwrap() else { panic!() };
         let segment = writer.segment().clone();
         let seals = commit_two_frames(writer.as_ref()).await;
@@ -2519,7 +2581,7 @@ mod tests {
         assert!(matches!(marked, Standing::Live {
             service: Service::Serving { retired_through, resumed: None }, quarantine: Some(_),
             ..
-        } if retired_through == version + 2));
+        } if retired_through == successor));
 
         Disputed::silence().await;
         disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();

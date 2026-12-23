@@ -687,7 +687,8 @@ pub trait DueReporter: Send + Sync {
 
     /// Arms the `Awake` due of `database`, whose family hold lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6), now and in the
     /// pool that holds it. Its live writer then brings the lease up to date, and a successor is seated over a writer that is
-    /// gone. `asker` is the issuer that waits. Arming it again arms the same due.
+    /// gone. `asker` is the issuer that waits. A database whose quarantine was cleared asks for itself, until a writer is seated.
+    /// Arming it again arms the same due.
     fn arm_hold_takeover(&self, database: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
         let set = DueSet::from_iter([DuePurpose::Awake { at_micros: 0 }]);

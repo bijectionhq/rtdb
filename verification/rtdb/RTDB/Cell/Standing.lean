@@ -90,6 +90,7 @@ inductive Event where
   | completeResume (successorEpoch : Nat)
   | recordQuarantine (mark : Quarantine)
   | quarantineUnseatedResume (mark : Quarantine) (nextVersion : Nat)
+  | withdrawResume (nextVersion : Nat)
   | verifyQuarantine (verifiedThrough : Nat)
   | clearQuarantine
   | finish (decision : Decision)
@@ -256,6 +257,11 @@ def liveStep (service : Service) (quarantine : Option Quarantine) : Event → Ou
     | .resuming identity retired selected =>
       .ok (.live (.suspended identity { selected.cut with version := nextVersion } selected.verifiedThrough none retired)
         (some (quarantine.getD mark)))
+    | _ => .refused .invalidState
+  | .withdrawResume nextVersion =>
+    match service with
+    | .resuming identity retired selected =>
+      .ok (.live (.suspended identity { selected.cut with version := nextVersion } selected.verifiedThrough none retired) quarantine)
     | _ => .refused .invalidState
   | .verifyQuarantine verifiedThrough =>
     match quarantine with
@@ -621,6 +627,16 @@ theorem a_mark_before_the_seat_keeps_the_suspension (identity : SuspensionId) (r
     liveStep (.resuming identity retired selected) quarantine (.quarantineUnseatedResume mark version) =
       .ok (.live (.suspended identity ⟨selected.cut.position, version⟩ selected.verifiedThrough none retired)
         (some (quarantine.getD mark))) := rfl
+
+/-- **A resume that seated no writer can be taken back, and the database can then be ended.** The suspension stands again with
+its identity and its position, and every decision that ends a database is admitted over it. -/
+theorem a_withdrawn_resume_gives_the_suspension_back (identity : SuspensionId) (retired version : Nat)
+    (selected : Selected) (decision : Decision) :
+    liveStep (.resuming identity retired selected) none (.withdrawResume version) =
+        .ok (.live (.suspended identity ⟨selected.cut.position, version⟩ selected.verifiedThrough none retired) none) ∧
+      liveStep (.suspended identity ⟨selected.cut.position, version⟩ selected.verifiedThrough none retired) none
+        (.finish decision) = .ok (.ended decision) :=
+  ⟨rfl, by simp [liveStep]⟩
 
 /-- What `Standing::decode` requires of a sealed standing: no resume stays selected under a mark. The register refuses every
 other seal over a selected resume, so such a database could be neither dropped nor cleared. -/

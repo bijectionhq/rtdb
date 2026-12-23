@@ -1,5 +1,5 @@
 {
-  "summary": "What is left of a Resume that the head has recorded. Whoever finds it goes on from the head that stands: exactly one successor is seated at the selected epoch and completed, whatever replies are lost and whoever sends the writes, and a head that another act moved is left alone.",
+  "summary": "What is left of a Resume that the head has recorded. Whoever finds it goes on from the head that stands: exactly one successor is seated at the selected epoch and completed, whatever replies are lost and whoever sends the writes, a head that another act moved is left alone, and a Resume whose writer never opens still ends.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/suspension.rs"
   ],
@@ -9,7 +9,9 @@
   "required_functions": {
     "proof::pending_resume::left": "rust/crates/cell/src/lifecycle/acts/pending_resume.rs",
     "proof::laws::every_caller_goes_on_to_the_one_successor": "verification/verus/pending_resume/laws.rs",
-    "proof::laws::a_foreign_head_is_left_alone": "verification/verus/pending_resume/laws.rs"
+    "proof::laws::a_foreign_head_is_left_alone": "verification/verus/pending_resume/laws.rs",
+    "proof::laws::a_resume_whose_writer_never_opens_still_ends": "verification/verus/pending_resume/laws.rs",
+    "proof::laws::a_withdrawn_resume_is_never_continued": "verification/verus/pending_resume/laws.rs"
   },
   "controls": {
     "a_writer_of_another_epoch_is_completed": {

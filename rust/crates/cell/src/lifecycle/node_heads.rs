@@ -22,7 +22,7 @@ use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
-use super::pool_heads::{PoolHeads, RetireOutcome};
+use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
 use super::seats::{KeptLook, Reopening, Rolled, Seats};
 use super::tenure::Permit;
 use crate::PoolLogs;
@@ -130,10 +130,13 @@ impl HeadAuthority for NodeHeads {
         match op {
             SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
             SealOp::BeginResume { expected_version, next_standing } => {
-                self.heads.resume_control(db, expected_version, &next_standing, false).await
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Select).await
             }
             SealOp::FinishResume { expected_version, next_standing } => {
-                self.heads.resume_control(db, expected_version, &next_standing, true).await
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Complete).await
+            }
+            SealOp::WithdrawResume { expected_version, next_standing } => {
+                self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Withdraw).await
             }
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await

@@ -104,8 +104,8 @@ impl SealOp {
     fn ends(&self) -> bool {
         match self {
             Self::End { .. } | Self::Drop { .. } | Self::DropUnderRestore { .. } | Self::DeclareLost { .. } => true,
-            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. } | Self::CommitStanding { .. }
-            | Self::Seat { .. } | Self::Park { .. } | Self::Suspend { .. } | Self::Restore { .. } | Self::PrepareMove { .. }
+            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. } | Self::WithdrawResume { .. }
+            | Self::CommitStanding { .. } | Self::Seat { .. } | Self::Park { .. } | Self::Suspend { .. } | Self::Restore { .. } | Self::PrepareMove { .. }
             | Self::Adopt { .. } => false,
         }
     }
@@ -117,6 +117,8 @@ pub enum SealOp {
     RecordQuarantine { mark: Quarantine },
     BeginResume { expected_version: u64, next_standing: Standing },
     FinishResume { expected_version: u64, next_standing: Standing },
+    /// Give the suspension back from a selected Resume over the parked head, if no writer was seated under it.
+    WithdrawResume { expected_version: u64, next_standing: Standing },
     /// Update `Standing` in the head annex (with or without a head transition).
     CommitStanding { expected_version: u64, next_standing: Standing },
     /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
