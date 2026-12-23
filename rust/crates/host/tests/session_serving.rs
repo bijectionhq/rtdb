@@ -5329,6 +5329,85 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     }
 }
 
+/// A restore, a birth and a drop hide rows without writing them, so no version in a window names them. A window never lies
+/// over a restore of its own database, and a fork's window over a restore of its parent shows what the fork inherited. The
+/// feed of the table finds its rows by the versions in the window and the feed of a place by its addresses, and both agree.
+#[tokio::test]
+async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock, _, seat) = clocked_writer().await;
+    let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let cancel = CancellationToken::new();
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+        submit_typed!(seat.handle(), epoch, retry, ops)
+    };
+    let defined = commit(1, vec![notes_definition()]).await.basis.position();
+    let kept = commit(2, vec![note_write(b"changed", Some("one")), note_write(b"still", Some("one"))]).await;
+    let cap = kept.basis.position();
+    let undone = commit(3, vec![note_write(b"changed", Some("two")), note_write(b"new", Some("two"))]).await.basis.position();
+    clock.advance_by(10);
+    seat.maintenance().restore_to(kept.system_time).await.unwrap();
+
+    let request = |after, after_event, ranges| AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    };
+    let place = || vec![rtdb_value::place::place_key_range(b"public").unwrap()];
+    let page = async |database: &HostedDatabase, after, after_event| {
+        let mut pages = Vec::new();
+        for ranges in [Vec::new(), place()] {
+            let answer = database.adapter_changes(request(after, after_event, ranges), &cancel).await.unwrap();
+            let AdapterChanges::Touches { touches, through, .. } = answer else { panic!("({after}, {after_event:?}): {answer:?}") };
+            let rows = touches.iter().filter(|touch| touch.change != AdapterChange::Schema)
+                .map(|touch| (touch.at, touch.key.clone())).collect::<Vec<_>>();
+            pages.push((through, rows));
+        }
+        let of_place = pages.pop().unwrap();
+        assert_eq!(pages, [of_place.clone()], "the table and its only place");
+        of_place
+    };
+    let key = |id: &[u8]| rtdb_value::place::row_key(b"public", id);
+    let sorted = |mut page: (u64, Vec<(u64, Vec<u8>)>)| { page.1.sort(); page };
+
+    let own = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    assert_eq!(sorted(page(&own, defined, None).await), (cap, vec![(cap, key(b"changed")), (cap, key(b"still"))]),
+        "a page below a restore ends at its cap");
+    let mut marker = 0;
+    for after in [cap, undone] {
+        for ranges in [Vec::new(), place()] {
+            let answer = own.adapter_changes(request(after, None, ranges), &cancel).await.unwrap();
+            let AdapterChanges::Restored { past, .. } = answer else { panic!("{after} lies in the undone interval: {answer:?}") };
+            assert_eq!(past.cap(), cap);
+            marker = past.at();
+        }
+    }
+    assert!(page(&own, marker, Some([0; 32])).await.1.is_empty(), "the commit of the restore writes no row");
+    let later = commit(4, vec![note_write(b"later", Some("three"))]).await.basis.position();
+    assert_eq!(page(&own, marker, Some([0; 32])).await, (later, vec![(later, key(b"later"))]), "nor does a cursor inside it name one");
+
+    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child, parent, at, root).await;
+    let beyond = commit(5, vec![note_write(b"still", Some("parent"))]).await.basis.position();
+    let fork = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.writer(child, 1).await)), Arc::clone(&cell.memory));
+    let inherited = vec![(cap, key(b"changed")), (cap, key(b"still")), (later, key(b"later"))];
+    let (_, rows) = sorted(page(&fork, defined, None).await);
+    assert_eq!(rows, inherited, "neither the undone versions nor the parent's later one");
+
+    let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await.basis.position();
+    let again = commit(7, vec![notes_definition(), note_write(b"again", Some("four"))]).await.basis.position();
+    for ranges in [Vec::new(), place()] {
+        let AdapterChanges::Touches { touches, .. } = own.adapter_changes(request(beyond, None, ranges), &cancel).await.unwrap()
+            else { panic!("no restore lies after the drop") };
+        let told = touches.iter().map(|touch| (touch.at, touch.change == AdapterChange::Schema)).collect::<Vec<_>>();
+        assert_eq!(told, [(dropped, true), (again, true), (again, false)], "the drop is told as one event, and no row of it");
+        assert!(touches.last().unwrap().before.is_empty());
+    }
+}
+
 /// A reader at the cap of a restore holds a row that an erase removed. The restore undid the batch of the erase and not the
 /// erase, and the feed resumes after the marker, so the reader is told to rebuild. The answer names the restore.
 #[tokio::test]

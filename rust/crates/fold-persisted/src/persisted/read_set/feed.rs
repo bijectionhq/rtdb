@@ -751,19 +751,56 @@ mod tests {
         StoredEvent { iid: Iid([iid; 16]), ..version(at, Interval::ALL, operation) }
     }
 
+    fn over<'a>(store: &'a Store, files: Vec<CatalogTrie>, storage: &'a BufferPool, admission: &'a mut Admission) -> FeedReader<'a> {
+        FeedReader {
+            reader: Reader::whole(store.snapshot(files), storage, Arc::clone(&store.memory)), table: &store.table,
+            columns: None, identity: vec!["_id".to_owned()], needs: Needs::default(), _projection: store.memory.reserve(0).unwrap(),
+            charge: Charge { admission, bytes: 0 },
+        }
+    }
+
+    fn histories_of(set: &FeedRanges) -> Vec<(Vec<u8>, Vec<i64>)> {
+        set.rows().iter().map(|(key, events)| (key.clone(), times(events))).collect()
+    }
+
     /// The keys and versions that a page over `(since, through]` reads of the rows it names, with the versions it decoded.
     async fn named_of(
         store: &Store, files: Vec<CatalogTrie>, window: FeedWindow, rows: PageRows<'_>, bounds: &[(Vec<u8>, Option<Vec<u8>>)],
     ) -> (Vec<(Vec<u8>, Vec<i64>)>, u64) {
         let (storage, io) = store.storage.observe_io();
         let mut admission = Admission::typed_read(&store.memory).unwrap();
-        let reader = FeedReader {
-            reader: Reader::whole(store.snapshot(files), &storage, Arc::clone(&store.memory)), table: &store.table,
-            columns: None, identity: vec!["_id".to_owned()], needs: Needs::default(), _projection: store.memory.reserve(0).unwrap(),
-            charge: Charge { admission: &mut admission, bytes: 0 },
-        };
-        let set = reader.within(Some(window), None).named(rows, bounds, None).await.unwrap();
-        (set.rows().iter().map(|(key, events)| (key.clone(), times(events))).collect(), io.history_rows())
+        let set = over(store, files, &storage, &mut admission).within(Some(window), None).named(rows, bounds, None).await.unwrap();
+        (histories_of(&set), io.history_rows())
+    }
+
+    /// A page tells only of versions in its window, so a row without one is of no page, whatever took its later versions away.
+    /// The read of every row is the reference: the page has each row of it with a version in the window, with the same history.
+    /// Row 2 lost its newest version to one cap and row 3 to another.
+    #[tokio::test]
+    async fn a_page_misses_no_row_of_the_wide_read_with_a_version_in_its_window() {
+        fn every_key(_: &[u8]) -> bool { true }
+        let store = Store::new();
+        let capped = async |segment, last, at, position, rows| store.file(segment, TrieKey::l0(Version(last)).unwrap(), vec![rows]).await
+            .with_fork_cap(Some(ForkCap { at, position, system_time: Timestamp(position as i64), valid_time: None }));
+        let files = vec![
+            capped(1, 9, 12, 5, vec![row(1, 4, Some(b"a")), row(2, 9, Some(b"b")), row(2, 3, Some(b"b"))]).await,
+            capped(2, 17, 20, 15, vec![row(3, 17, Some(b"c")), row(3, 14, Some(b"c")), row(4, 13, Some(b"d"))]).await,
+            store.file(3, TrieKey::l0(Version(30)).unwrap(), vec![vec![row(1, 25, Some(b"a")), row(5, 30, Some(b"e")), row(5, 22, None)]]).await,
+        ];
+        let (none, whole) = (BTreeSet::new(), [(Vec::new(), None)]);
+        for since in 0..=30 {
+            for through in since..=30 {
+                let window = FeedWindow { since, through };
+                let mut admission = Admission::typed_read(&store.memory).unwrap();
+                let wide = over(&store, files.clone(), &store.storage, &mut admission).within(Some(window), None).ranges(&whole, None).await.unwrap();
+                let told = histories_of(&wide).into_iter()
+                    .filter(|(_, at)| at.iter().any(|&at| since < at as u64 && at as u64 <= through)).collect::<Vec<_>>();
+                let rows = PageRows { signed: None, asked: &none, selects: &every_key, erased: &none };
+                let (page, _) = named_of(&store, files.clone(), window, rows, &whole).await;
+                assert_eq!(page, told, "({since}, {through}]");
+                assert!(!page.iter().any(|(_, at)| at.contains(&9) || at.contains(&17)), "no page holds what the caps hide");
+            }
+        }
     }
 
     /// Row 1 changes in the window, row 2 ends in it, and row 3 has a history of 500 versions before it. Negative control: a
