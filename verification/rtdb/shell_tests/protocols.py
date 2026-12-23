@@ -151,7 +151,7 @@ class ProtocolsShellTests(ShellCase):
     def test_copy_publication_mutants(self):
         for law, original, mutant in (
             ("the two Attach dispositions are mutually exclusive",
-             "request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none()", "true"),
+             "request.tenant_disposition.is_some(), Bound::Excludes,", "request.tenant_disposition.is_some(), Bound::Needs,"),
             ("first attachment requires explicit Export before resolving a fresh source",
              "exports: capability.held_rights().contains(rtdb_auth::Right::Export)", "exports: capability.held_rights().contains(rtdb_auth::Right::Read)"),
             ("Control verifies the source route and signed chain before admitting Export",
@@ -1812,15 +1812,15 @@ class ProtocolsShellTests(ShellCase):
              ("row_key: vec![1; MAX_ROW_DEADLINE_KEY_BYTES],", "row_key: vec![0; 128],")),
             (bounds, "let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;",
              ("let overhead = 0;",)),
-            (admission, "bytes.len() <= cursor_bytes", ("bytes.len() <= 256", "bytes.len() < cursor_bytes")),
-            (admission, "bytes.len() <= watermark_bytes", ("bytes.len() <= 256", "bytes.len() < watermark_bytes")),
+            (admission, "request.continuation.as_ref(), cursor_bytes,", ("request.continuation.as_ref(), 256,", "request.continuation.as_ref(), cursor_bytes - 1,")),
+            (admission, "request.watermark.as_ref(), watermark_bytes,", ("request.watermark.as_ref(), 256,", "request.watermark.as_ref(), watermark_bytes - 1,")),
         ):
             self.check_rejected_replacements("resumable-tokens", law, original, mutants)
 
     def test_register_and_watch_resume_bounds_match_their_encodings(self):
         register = "route and deadline continuations include register key bytes and protobuf framing (R83)"
         for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES", "ARMED_DEADLINES_CURSOR_BYTES", "FIRED_DEADLINES_CURSOR_BYTES"):
-            self.check_rejected_replacements("resumable-tokens", register, f"bytes.len() <= *{expression}", ("bytes.len() <= 1024",))
+            self.check_rejected_replacements("resumable-tokens", register, f"request.continuation.as_ref(), *{expression},", ("request.continuation.as_ref(), 1024,",))
         admission = "database watch admission derives its cursor ceiling from the full frame and credentials (R83)"
         self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len() > watch_resume_bytes()",
                                          ("request.resume_cursor.len() > 64 << 10",))
@@ -1868,9 +1868,9 @@ class ProtocolsShellTests(ShellCase):
             ("read ingress checks the whole request byte budget before charging memory",
              "body.check_bytes(body.encoded_len())?;", ("body.check_bytes(body.queries.len())?;",)),
             ("read byte overflow carries the typed limit and the maximum",
-             "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
-             ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
-              "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::BatchSize,")),
+             "require_at_most(bytes, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
+             ("require_at_most(0, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
+              "require_at_most(bytes, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::BatchSize,")),
             ("both read RPCs use the byte-budgeted wire codec",
              "server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },\n                ReadCodec::default()",
              ("server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },\n                ProstCodec::default()",)),

@@ -3,6 +3,9 @@
 
 use std::collections::BTreeSet;
 
+mod shape_step;
+pub(crate) use shape_step::Bound;
+
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
@@ -24,15 +27,33 @@ pub fn require(valid: bool, message: &'static str) -> Result<(), Status> {
         .ok_or_else(|| invalid_request_status(message))
 }
 
-pub(crate) fn require_limit(
-    valid: bool,
-    kind: proto::refusal::LimitKind,
-    limit: u64,
-    message: &'static str,
+/// Refuses a `size` past `most`, and names `most` as the limit.
+pub(crate) fn require_at_most(
+    size: usize, most: usize, kind: proto::refusal::LimitKind, message: &'static str,
 ) -> Result<(), Status> {
+    within(shape_step::at_most(size, most), most, kind, message)
+}
+
+/// Refuses a `size` of zero or past `most`, and names `most` as the limit.
+pub(crate) fn require_one_to(
+    size: usize, most: usize, kind: proto::refusal::LimitKind, message: &'static str,
+) -> Result<(), Status> {
+    within(shape_step::one_to(size, most), most, kind, message)
+}
+
+fn within(valid: bool, most: usize, kind: proto::refusal::LimitKind, message: &'static str) -> Result<(), Status> {
     valid
         .then_some(())
-        .ok_or_else(|| limit_exceeded_status(kind, Some(limit), message))
+        .ok_or_else(|| limit_exceeded_status(kind, Some(most as u64), message))
+}
+
+/// A continuation or watermark, which is at most as long as the longest that the server issues.
+pub(crate) fn require_token(token: Option<&bytes::Bytes>, most: usize, message: &'static str) -> Result<(), Status> {
+    require(shape_step::token(token.map(bytes::Bytes::len), most), message)
+}
+
+pub(crate) fn require_pair(first: bool, bound: Bound, second: bool, message: &'static str) -> Result<(), Status> {
+    require(shape_step::pair(first, bound, second), message)
 }
 
 /// A request's page size, admitted by the verified `rtdb_typed::request_limit::admitted_limit` (Lean
@@ -271,19 +292,15 @@ pub(crate) fn feed_component(name: &str) -> bool {
 pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
     require(feed_component(pool), "adapter pool feed requires a pool name")?;
     require(!intervals.is_empty(), "invalid adapter pool feed intervals")?;
-    require_limit(
-        intervals.len() <= rtdb_log::feed_key::MAX_FEED_INTERVALS,
-        proto::refusal::LimitKind::FeedIntervals,
-        rtdb_log::feed_key::MAX_FEED_INTERVALS as u64,
+    require_at_most(
+        intervals.len(), rtdb_log::feed_key::MAX_FEED_INTERVALS, proto::refusal::LimitKind::FeedIntervals,
         "invalid adapter pool feed intervals",
     )?;
     let mut seen = BTreeSet::new();
     for interval in intervals {
-        require_limit(
-            interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-                && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY),
-            proto::refusal::LimitKind::FeedKeyBytes,
-            rtdb_log::feed_key::MAX_FEED_KEY as u64,
+        require_at_most(
+            interval.end.as_ref().map_or(0, |end| end.len()).max(interval.start.len()),
+            rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes,
             "invalid adapter pool feed intervals",
         )?;
         require(
@@ -329,4 +346,26 @@ pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
         .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
     require(!id.is_nil(), "adapter provisioning requires nonzero UUIDs")?;
     Ok(Db(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_size_names_the_limit_that_judged_it() {
+        let kind = proto::refusal::LimitKind::BatchSize;
+        assert!(require_at_most(0, 4, kind, "size").is_ok());
+        assert!(require_one_to(4, 4, kind, "size").is_ok());
+        for refused in [require_at_most(5, 4, kind, "size"), require_one_to(0, 4, kind, "size"), require_one_to(5, 4, kind, "size")] {
+            let refusal = crate::protocol::status::decode_status_refusal(&refused.unwrap_err()).unwrap();
+            let Some(proto::refusal::Reason::LimitExceeded(exceeded)) = refusal.reason else { panic!("a typed limit") };
+            assert_eq!((exceeded.kind(), exceeded.limit), (kind, Some(4)));
+        }
+        let token = bytes::Bytes::from_static(b"next");
+        assert!(require_token(None, 4, "token").is_ok());
+        assert!(require_token(Some(&token), 4, "token").is_ok());
+        assert!(require_token(Some(&token), 3, "token").is_err());
+        assert!(require_token(Some(&bytes::Bytes::new()), 4, "token").is_err());
+    }
 }

@@ -1,0 +1,74 @@
+{
+  "summary": "The shapes that the request decoders ask of their fields. A size stays within its limit, a returned token is absent or neither empty nor longer than any that the server issued, and one field needs or excludes another. The limit that a refusal states is the one that was judged, because one argument carries both. Which fields a decoder binds is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/fields.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::shape_step::at_most": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+    "proof::shape_step::one_to": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+    "proof::shape_step::token": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+    "proof::shape_step::pair": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+    "proof::laws::a_limit_only_grows": "verification/verus/field_shape/laws.rs",
+    "proof::laws::an_empty_token_is_refused": "verification/verus/field_shape/laws.rs",
+    "proof::laws::the_longest_token_is_admitted": "verification/verus/field_shape/laws.rs",
+    "proof::laws::exclusion_is_symmetric": "verification/verus/field_shape/laws.rs",
+    "proof::laws::a_needed_field_is_present": "verification/verus/field_shape/laws.rs",
+    "proof::laws::an_empty_list_is_refused": "verification/verus/field_shape/laws.rs"
+  },
+  "controls": {
+    "an_empty_token_passes": {
+      "defect": "An empty continuation is taken for a token.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "find": "    size != 0 && at_most(size, most)\n",
+          "replace": "    at_most(size, most)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "function": "one_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_size_past_its_limit": {
+      "defect": "A size one past its limit passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "find": "    size <= most\n}",
+          "replace": "    size <= most || size - 1 == most\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "function": "at_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_exclusive_fields_pass": {
+      "defect": "Two fields that exclude each other pass together.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "find": "        Bound::Excludes => !second,\n    }\n}",
+          "replace": "        Bound::Excludes => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/fields/shape_step.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

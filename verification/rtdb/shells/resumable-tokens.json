@@ -12,13 +12,13 @@
       "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
       "require": {
         "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD \\+ 1;\\s*\\(cursor\\.encoded_len\\(\\) \\+ overhead, watermark\\.encoded_len\\(\\) \\+ overhead\\)",
-        "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require\\(request\\.continuation\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= cursor_bytes\\).*?require\\(request\\.watermark\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= watermark_bytes\\)"
+        "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require_token\\(request\\.continuation\\.as_ref\\(\\), cursor_bytes,.*?require_token\\(request\\.watermark\\.as_ref\\(\\), watermark_bytes,"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/protocol/decode/cell.rs"],
       "require": {
-        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ROUTE_SNAPSHOT_CURSOR_BYTES.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\),.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ARMED_DEADLINES_CURSOR_BYTES.*?bytes\\.len\\(\\) <= \\*FIRED_DEADLINES_CURSOR_BYTES"
+        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*ROUTE_SNAPSHOT_CURSOR_BYTES,.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\),.*?\\.encoded_len\\(\\).*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*ARMED_DEADLINES_CURSOR_BYTES,.*?require_token\\(request\\.continuation\\.as_ref\\(\\), \\*FIRED_DEADLINES_CURSOR_BYTES,"
       }
     },
     {

@@ -18,7 +18,7 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef}
 use tonic::Status;
 
 use crate::protocol::proto;
-use crate::protocol::fields::{MAX_HEADS, admit_page_limit, require, require_limit, retry_key};
+use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
 
 /// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
 pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
@@ -82,12 +82,7 @@ impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
     type Error = Status;
 
     fn try_from(request: &proto::HeadsRequest) -> Result<Self, Status> {
-        require_limit(
-            request.databases.len() <= MAX_HEADS,
-            crate::protocol::proto::refusal::LimitKind::BatchSize,
-            MAX_HEADS as u64,
-            "an adapter heads read names at most 1024 databases",
-        )?;
+        require_at_most(request.databases.len(), MAX_HEADS, crate::protocol::proto::refusal::LimitKind::BatchSize, "an adapter heads read names at most 1024 databases")?;
         let mut seen = BTreeSet::new();
         let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
@@ -163,8 +158,7 @@ impl TryFrom<proto::ConfirmScopesRequest> for DecodedConfirmScopes {
 
     fn try_from(request: proto::ConfirmScopesRequest) -> Result<Self, Status> {
         const MESSAGE: &str = "Confirm scopes requires 1 to 1024 distinct database ids";
-        require_limit(request.database_ids.len() <= MAX_HEADS,
-            crate::protocol::proto::refusal::LimitKind::BatchSize, MAX_HEADS as u64, MESSAGE)?;
+        require_at_most(request.database_ids.len(), MAX_HEADS, crate::protocol::proto::refusal::LimitKind::BatchSize, MESSAGE)?;
         require(!request.database_ids.is_empty(), MESSAGE)?;
         let mut seen = BTreeSet::new();
         let mut database_ids = Vec::with_capacity(request.database_ids.len());
@@ -213,8 +207,7 @@ impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
     fn try_from(request: proto::RouteSnapshotRequest) -> Result<Self, Status> {
         let pool = route_pool(request.pool.as_deref())?;
         let limit = route_limit(request.limit, "invalid route snapshot page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *ROUTE_SNAPSHOT_CURSOR_BYTES),
-            "invalid route snapshot continuation")?;
+        require_token(request.continuation.as_ref(), *ROUTE_SNAPSHOT_CURSOR_BYTES, "invalid route snapshot continuation")?;
         Ok(Self { pool, continuation: request.continuation, limit })
     }
 }
@@ -464,8 +457,7 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
         require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
         require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
         let limit = admit_page_limit(request.limit, 64, 128, "invalid armed deadline page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *ARMED_DEADLINES_CURSOR_BYTES),
-            "invalid armed deadline continuation")?;
+        require_token(request.continuation.as_ref(), *ARMED_DEADLINES_CURSOR_BYTES, "invalid armed deadline continuation")?;
         Ok(Self {
             pool: Pool::new(request.pool),
             table,
@@ -529,8 +521,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
         };
         let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
             "invalid fired deadline page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *FIRED_DEADLINES_CURSOR_BYTES),
-            "invalid fired deadline continuation")?;
+        require_token(request.continuation.as_ref(), *FIRED_DEADLINES_CURSOR_BYTES, "invalid fired deadline continuation")?;
         Ok(Self {
             pool: Pool::new(request.pool),
             selection,
@@ -636,8 +627,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         use LifecycleDecodeError::{Invalid, Malformed};
         let database = crate::protocol::fields::reserved_uuid(&request.database_id).map_err(Malformed)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
-        require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
-            bound as u64, "adapter feed key is too long").map_err(Malformed)?;
+        require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long").map_err(Malformed)?;
         let census = census_register(request.census_register.as_ref())
             .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
         let class = match proto::DatabaseClass::try_from(request.class) {
@@ -773,8 +763,7 @@ impl DecodedFork {
 
         let child = reserved_uuid(&request.child_database_id)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
-        require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
-            bound as u64, "adapter feed key is too long")?;
+        require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
         let retry_key = ForkRetryKey::from_wire(&request.retry_key)
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
@@ -788,7 +777,7 @@ impl DecodedFork {
             Ok(proto::ForkPurpose::Unspecified) | Err(_) =>
                 return Err(invalid_request_status("adapter fork requires a purpose: continue the database or branch from it")),
         };
-        require(purpose == ForkPurpose::Branch || filter.is_none(), "a fork that continues its parent takes no filter")?;
+        require_pair(filter.is_some(), Bound::Needs, purpose == ForkPurpose::Branch, "a fork that continues its parent takes no filter")?;
         let invalid = || invalid_request_status("adapter fork requires the parent's committed Exact seal with inline genesis");
         let seal = request.parent_seal.as_ref()
             .ok_or_else(|| invalid_request_status("adapter fork requires exactly one parent cut proof"))?;
@@ -863,7 +852,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
-        require(request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none(),
+        require_pair(request.tenant_disposition.is_some(), Bound::Excludes, request.fresh_tenant_disposition.is_some(),
             "inherited and fresh tenant dispositions are mutually exclusive").map_err(Malformed)?;
         let invalid = |error| Invalid { database: child, error };
         let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
@@ -931,8 +920,7 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
     fn try_from(request: proto::DropRequest) -> Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
         let bound = rtdb_cell_records::records::MAX_DROP_CALLER_LABEL_BYTES;
-        require_limit(request.caller_label.len() <= bound,
-            proto::refusal::LimitKind::CallerLabelBytes, bound as u64, "drop caller label exceeds 256 bytes")?;
+        require_at_most(request.caller_label.len(), bound, proto::refusal::LimitKind::CallerLabelBytes, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
         let holds = hold_decision(request.holds)?;
         Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label, holds })
@@ -1046,8 +1034,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
                 let min_children = if split_source.is_some() { 1 } else { 2 };
                 require(split.children.len() >= min_children, "adapter split has an invalid number of children").map_err(Malformed)?;
                 let limit = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
-                require_limit(split.children.len() <= limit, proto::refusal::LimitKind::SplitChildren,
-                    limit as u64, "adapter split has an invalid number of children").map_err(Malformed)?;
+                require_at_most(split.children.len(), limit, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children").map_err(Malformed)?;
                 let mut ids = BTreeSet::new();
                 let mut children = Vec::with_capacity(split.children.len());
                 for child in &split.children {

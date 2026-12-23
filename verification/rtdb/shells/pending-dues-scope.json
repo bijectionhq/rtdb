@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
-        "a pending read resumes from a continuation or a watermark, never both (R78)": "require\\(request\\.continuation\\.is_none\\(\\)\\ \\|\\|\\ request\\.watermark\\.is_none\\(\\),"
+        "a pending read resumes from a continuation or a watermark, never both (R78)": "require_pair\\(request\\.continuation\\.is_some\\(\\), Bound::Excludes, request\\.watermark\\.is_some\\(\\),"
       }
     },
     {

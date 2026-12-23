@@ -3989,6 +3989,13 @@ verification/verus/kept_page/area.json	-	verus	keep	r-w2-fold	RTDB.Catalog: a ca
 verification/verus/kept_page/area.json	kept_page	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active
 verification/verus/kept_page/proof.rs	-	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active
 verification/verus/kept_page/proof.rs	kept_page	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active
+rust/crates/adapter-server/src/protocol/fields/shape_step.rs	field_shape	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/area.json	-	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/area.json	field_shape	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/laws.rs	-	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/laws.rs	field_shape	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/proof.rs	-	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
+verification/verus/field_shape/proof.rs	field_shape	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-server]	design	active
 rust/crates/writer/src/pipeline/seat/warm_prefix.rs	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
 verification/verus/warm_prefix/area.json	-	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active
 verification/verus/warm_prefix/area.json	warm_prefix	verus	keep	r-w1-core	The replayed prefix that an opening writer goes on from (warm_prefix)	design	active

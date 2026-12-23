@@ -16,7 +16,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Cod
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
-use crate::protocol::fields::{MAX_HEADS, admit_page_limit, require, require_limit, table};
+use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status};
 use rtdb_adapter_api::data::v1 as proto;
@@ -38,8 +38,7 @@ pub(crate) fn with_scratch<T>(use_buffer: impl FnOnce(&mut Vec<u8>) -> T) -> T {
 }
 
 pub fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
-    require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
-        READ_ENVELOPE_BYTES as u64, "the request exceeds the typed read byte budget")
+    require_at_most(bytes, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes, "the request exceeds the typed read byte budget")
 }
 
 /// A framed read checks its receive ceiling before decoding and charges the original size, including discarded bytes.
@@ -97,8 +96,7 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M
 
 fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result::Result<(), Status> {
     let limit = READ_ENVELOPE_BYTES + resume_budget;
-    require_limit(bytes <= limit, proto::refusal::LimitKind::ReadRequestBytes,
-        limit as u64, "the encoded read and its continuations exceed the receive budget")
+    require_at_most(bytes, limit, proto::refusal::LimitKind::ReadRequestBytes, "the encoded read and its continuations exceed the receive budget")
 }
 
 pub trait ReadFrame: Name + Default {
@@ -189,12 +187,7 @@ impl ReadFrame for proto::PlanJoinOrderRequest {
 
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
         let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
-        require_limit(
-            bytes <= limit,
-            proto::refusal::LimitKind::ReadRequestBytes,
-            limit as u64,
-            "the join-order plan request exceeds its receive budget",
-        )
+        require_at_most(bytes, limit, proto::refusal::LimitKind::ReadRequestBytes, "the join-order plan request exceeds its receive budget")
     }
 
     fn check_bytes(&self, bytes: usize) -> std::result::Result<(), Status> {
@@ -485,10 +478,10 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
         require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
-        require(open.cursor_account.is_none() || open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
-        require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
+        require_pair(open.cursor_account.is_some(), Bound::Needs, open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
+        require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
-        require(owner_scope.is_none() || open.cursor_pin_id.is_none(), "an owner feed uses an already admitted named pin")?;
+        require_pair(owner_scope.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "an owner feed uses an already admitted named pin")?;
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -587,10 +580,10 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
             None => (ReadAt::from_wire(request.selector.as_ref()), request.database_id.as_deref().map(database).transpose()?),
         };
-        require(database.is_some() || at == ReadAt::Head, "a selected typed read cut requires a database id")?;
+        require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
         let bound = rtdb_typed::model::MAX_QUERIES;
-        require_limit(query_count <= bound, proto::refusal::LimitKind::BatchSize, bound as u64, "a read names at most 64 queries")?;
+        require_at_most(query_count, bound, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let mut describes = false;
         for query in &request.queries {
             match &query.shape {
@@ -611,12 +604,12 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             }
         }
         let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
-        require(!redeems_count || (query_count == 1 && at.exact().is_some()),
+        require_pair(redeems_count, Bound::Needs, query_count == 1 && at.exact().is_some(),
             "count contributor redemption requires one query at its exact cut")?;
-        require(request.record_answers || !redeems_count,
+        require_pair(redeems_count, Bound::Needs, request.record_answers,
             "count contributor redemption is a transactional read and records answers")?;
         let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
-        require(!strict_scan || (query_count == 1 && at != ReadAt::Speculative),
+        require_pair(strict_scan, Bound::Needs, query_count == 1 && at != ReadAt::Speculative,
             "a strict scan requires one committed query")?;
         let has_staged = request.queries.iter().any(|query| {
             query.staged.is_some()
@@ -642,7 +635,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let cut_evidence = strict_scan || at.exact().is_some() || request.require_audit_proof || request.require_cut_evidence;
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
-        require(epochs.is_none() || at != ReadAt::Speculative, "an epoch expectation requires a committed read")?;
+        require_pair(epochs.is_some(), Bound::Excludes, at == ReadAt::Speculative, "an epoch expectation requires a committed read")?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
         Ok(Self {
             name: request.database.clone(),
@@ -783,8 +776,8 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
             "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
         let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
-        require(owner_scope.is_none() || request.writer_epoch.is_none(), "an owner archive has no writer epoch")?;
-        require(owner_scope.is_none() || !interests.is_indexed(), "an owner archive selects rows in one table")?;
+        require_pair(owner_scope.is_some(), Bound::Excludes, request.writer_epoch.is_some(), "an owner archive has no writer epoch")?;
+        require_pair(owner_scope.is_some(), Bound::Excludes, interests.is_indexed(), "an owner archive selects rows in one table")?;
         require(request.expected_registry_digest.as_ref().is_none_or(|digest| interests.is_indexed() && digest.len() == 32),
             "a registry digest names an indexed selection and is 32 bytes")?;
         let expected_registry_digest = request.expected_registry_digest.map(|digest| {
@@ -807,9 +800,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
         request.check_bytes(request.encoded_len()).map_err(Malformed)?;
         let database = database(&request.database_id).map_err(Malformed)?;
         require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
-        require_limit(request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
-            proto::refusal::LimitKind::BatchSize, rtdb_typed::model::MAX_QUERIES as u64,
-            "a read names at most 64 queries").map_err(Malformed)?;
+        require_at_most(request.queries.len(), rtdb_typed::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries").map_err(Malformed)?;
         for query in &request.queries {
             match &query.shape {
                 Some(proto::query::Shape::Fuse(fuse)) => {
@@ -859,8 +850,7 @@ impl TryFrom<&proto::LogicalCensusRequest> for DecodedCensusRequest {
     fn try_from(request: &proto::LogicalCensusRequest) -> std::result::Result<Self, Status> {
         const SIZE: &str = "a logical census names 1 to 1024 databases";
         require(!request.databases.is_empty(), SIZE)?;
-        require_limit(request.databases.len() <= MAX_HEADS,
-            proto::refusal::LimitKind::BatchSize, MAX_HEADS as u64, SIZE)?;
+        require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, SIZE)?;
         let mut ids = BTreeSet::new();
         let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
@@ -888,8 +878,7 @@ impl TryFrom<&proto::RetainedFootprintRequest> for DecodedFootprintRequest {
     type Error = Status;
 
     fn try_from(request: &proto::RetainedFootprintRequest) -> std::result::Result<Self, Status> {
-        require_limit(request.databases.len() <= MAX_HEADS,
-            proto::refusal::LimitKind::BatchSize, MAX_HEADS as u64, "a retained footprint read names at most 1024 databases")?;
+        require_at_most(request.databases.len(), MAX_HEADS, proto::refusal::LimitKind::BatchSize, "a retained footprint read names at most 1024 databases")?;
         let mut ids = BTreeSet::new();
         let mut queries = Vec::with_capacity(request.databases.len());
         for query in &request.databases {
@@ -971,11 +960,9 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         let limit = admit_page_limit(request.limit, DEFAULT_PENDING_DUE_PAGE, MAX_PENDING_DUE_PAGE,
             "invalid pending row due page size")?;
         let (cursor_bytes, watermark_bytes) = *PENDING_DUE_RESUME_BYTES;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= cursor_bytes),
-            "invalid pending row due continuation")?;
-        require(request.watermark.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= watermark_bytes),
-            "invalid pending row due watermark")?;
-        require(request.continuation.is_none() || request.watermark.is_none(),
+        require_token(request.continuation.as_ref(), cursor_bytes, "invalid pending row due continuation")?;
+        require_token(request.watermark.as_ref(), watermark_bytes, "invalid pending row due watermark")?;
+        require_pair(request.continuation.is_some(), Bound::Excludes, request.watermark.is_some(),
             "a pending row due read resumes from a continuation or a watermark, not both")?;
         let place_hash = request.place_hash
             .map(|window| rtdb_domain::cell::KeyHashRange::new(window.start, window.end))
