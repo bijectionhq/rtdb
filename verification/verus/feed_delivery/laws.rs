@@ -4,6 +4,7 @@
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
+use crate::line_point::LinePoint;
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -570,6 +571,31 @@ pub fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, eras
     let origin = commit.origin(false, false);
     let settled = commit.is_settled();
     assert(origin is Unstated && !settled);
+}
+
+/// `at` and `end` are the versions of two points, recorded or not. Times do not fall along the line
+/// (`a_later_batch_is_no_older`).
+pub open spec fn on_one_line(event: LinePoint, at: u64, cut: LinePoint, end: u64) -> bool {
+    &&& match event.version { Some(version) => version == at, None => true }
+    &&& match cut.version { Some(version) => version == end, None => true }
+    &&& (at <= end ==> event.time <= cut.time)
+    &&& (end <= at ==> cut.time <= event.time)
+}
+
+/// An erase that puts again what a row holds at its cut leaves out no event through the cut, so a follower lacks no slice.
+pub fn no_event_through_the_cut_is_left_out(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
+    requires on_one_line(event, at, cut, end), at <= end,
+{
+    let kept = event.is_through(cut);
+    assert(kept);
+}
+
+/// An image counts as earlier only if it is, so no reader is told of an erase by a later image that it can read.
+pub fn no_later_image_counts_as_earlier(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
+    requires on_one_line(event, at, cut, end), end <= at,
+{
+    let earlier = event.is_before(cut);
+    assert(!earlier);
 }
 
 } // verus!

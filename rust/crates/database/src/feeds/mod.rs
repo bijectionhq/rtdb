@@ -6,6 +6,7 @@ mod adapter_read;
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
 mod definitions;
+mod line_point;
 mod page_start;
 mod row_commit;
 mod window_events;

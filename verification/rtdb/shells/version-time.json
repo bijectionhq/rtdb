@@ -114,7 +114,7 @@
       "require": {
         "an expired feed reports the first version at its time floor or the raised version": "(?s)let min_floor = min_floor\\.max\\(owner\\.floor_version\\(\\)\\.0\\)\\.max\\(home\\.floor_version\\(\\)\\.0\\)\\.max\\(named\\.map_or\\(0, \\|at\\| at\\.0\\)\\);\\s*let floor_time = owner\\.history_floor\\(\\)\\.max\\(home\\.history_floor\\(\\)\\);.*?storage\\.first_surviving_version_at_or_after\\(home, floor_time\\)\\.await\\?\\s*\\.unwrap_or\\(home\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.min\\(seen\\)\\.max\\(min_floor\\)",
         "a feed window over a version that records its position is a window over positions": "(?s)let includes = \\|position\\| rtdb_typed::changes::within\\(position, after, through, request\\.after_event\\.is_some\\(\\)\\);.*?let in_window = match recorded \\{\\s*Some\\(position\\) => includes\\(position\\),",
-        "a scoped feed finds earlier positioned puts by version": "(?s)let is_earlier = \\|event: &&StoredEvent\\| match \\(recorded_position\\(event\\), position\\) \\{\\s*\\(Some\\(written\\), Some\\(boundary\\)\\) => written < boundary,.*?events\\.iter\\(\\)\\.filter\\(is_earlier\\)",
+        "a scoped feed finds earlier positioned puts by version": "(?s)let is_earlier = \\|event: &&StoredEvent\\| point_of\\(event\\)\\.is_before\\(LinePoint \\{ version: position, time: time\\.0 \\}\\);.*?events\\.iter\\(\\)\\.filter\\(is_earlier\\)",
         "a positioned row change selects its visibility declaration by version": "Some\\(position\\) => crate::visibility::visibility_at_cut\\(head, table, Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), position\\)\\)"
       }
     },
@@ -287,7 +287,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for \\(at, line\\) in range_erases \\{\\s*let t_e = erase_time\\(&mut erase_times, &mut\\s*scratch,\\s*time_at, at\\)\\.await\\?;\\s*let position = Some\\(at\\);.*?reads_range\\(head, table, scope, lo, within_one_place, t_e, position\\).*?erasures\\.surviving\\(events, \\|event\\| event_at_or_before\\(event, t_e, position\\) && of_generation\\(event, generation\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?fn reads_range\\(.*?readable_address\\(head, table, lo, time, position, scope\\).*?visibility_at_change\\(head, table, time, position\\).*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
+        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for \\(at, line\\) in range_erases \\{\\s*let t_e = erase_time\\(&mut erase_times, &mut\\s*scratch,\\s*time_at, at\\)\\.await\\?;\\s*let position = Some\\(at\\);.*?reads_range\\(head, table, scope, lo, within_one_place, t_e, position\\).*?erasures\\.surviving\\(events, \\|event\\| event_at_or_before\\(event, t_e, position\\) && of_generation\\(event, generation\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?fn reads_range\\(.*?readable_address\\(head, table, lo, time, position, scope\\).*?visibility_at_change\\(head, table, time, position\\).*?point_of\\(event\\)\\.is_through\\(LinePoint \\{ version: position, time: time\\.0 \\}\\)"
       }
     },
     {

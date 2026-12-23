@@ -1955,8 +1955,9 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a scoped feed finds earlier positioned puts by version",
-            "(Some(written), Some(boundary)) => written < boundary,",
-            ("(Some(written), Some(boundary)) => written <= boundary,", "(Some(_), Some(_)) => event.system_from < time,"),
+            "point_of(event).is_before(LinePoint { version: position, time: time.0 });",
+            ("point_of(event).is_through(LinePoint { version: position, time: time.0 });",
+             "point_of(event).is_before(LinePoint { version: None, time: time.0 });"),
         )
         self.check_rejected_replacements(
             shell, "a positioned row change selects its visibility declaration by version",

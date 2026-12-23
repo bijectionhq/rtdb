@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart, row_commit::RowCommit};
+use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -1705,10 +1705,7 @@ use crate::visibility::readable_cells;
 /// A restricted feed sees a deletion only if it could read an earlier put of the key.
 fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
     let access = scope.for_table(visibility_at_change(head, table, time, position).is_some());
-    let is_earlier = |event: &&StoredEvent| match (recorded_position(event), position) {
-        (Some(written), Some(boundary)) => written < boundary,
-        _ => event.system_from < time,
-    };
+    let is_earlier = |event: &&StoredEvent| point_of(event).is_before(LinePoint { version: position, time: time.0 });
     match access {
         RowAccess::Hidden => false,
         RowAccess::All if !matches!(scope, ReaderScope::Scoped { .. }) => true,
@@ -1728,11 +1725,10 @@ pub(super) fn recorded_position(event: &StoredEvent) -> Option<u64> {
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
 
+fn point_of(event: &StoredEvent) -> LinePoint { LinePoint { version: recorded_position(event), time: event.system_from.0 } }
+
 fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64>) -> bool {
-    match (recorded_position(event), position) {
-        (Some(written), Some(boundary)) => written <= boundary,
-        _ => event.system_from <= time,
-    }
+    point_of(event).is_through(LinePoint { version: position, time: time.0 })
 }
 
 /// Whether the histories have lost a version after the cursor. Every feed asks here, so no path has a rule of its own.
