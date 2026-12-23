@@ -1281,6 +1281,8 @@ entity SealedSnapshotRead {
 -- It is not owed for a change of storage alone: an index, an index stage, a placement, a dependency domain or a column bound.
 -- Where the history no longer holds the definition before the commit, or an owner archive holds no table registry, the event is given.
 -- The event carries the commit's receipt and the table, and no place, row identifier or image.
+-- A follower reads the table again on a definition that adds a column with a backfill: rows written before the definition show the backfill from it on, no event names them, and the schema event does not carry the value.
+-- An image that a later event shows of such a row has the backfill.
 -- Its receipt depends on the table alone, so every page and every owner that gives the event gives the same one.
 -- Every interest on the table gets it, whatever its places, filter, key, projection and label scope.
 -- A label-restricted reader learns from it only that the table's definition changed at that commit, which the catalog it may read also shows.
