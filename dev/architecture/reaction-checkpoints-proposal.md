@@ -25,19 +25,31 @@ So one woken lane keeps thousands of rows that did not change.
 
 ## The form
 
-**1. An entry for each version that changed the reaction state.**
-It lists the changed keys with their new values, or says that a key was removed.
-Only reaction state enters: the registry and its stock, the wakes of reactions, and the progress, origin and debt of lanes and places.
+Three kinds of rows in the slot tree that exists today. There is no new kind of object and no list to keep.
+
+| Row | Holds |
+|---|---|
+| **Edit**, one for each changed key and version | the new value of the key, or that it was removed |
+| **Cut**, one for each version that changed the reaction state | how many bytes of edits were written up to it |
+| **Copy**, one from time to time | the root of a tree that holds the whole reaction state at that version, and its weight |
+
+**1. An edit is written with the change itself.**
+Only reaction state enters: the registry and its stock, the wakes of reactions, and the progress and origin of lanes and places.
 Timers of the application never enter, so an erase no longer has to take them out of old checkpoints.
+Debt is worked out from the rest, so it does not enter either.
 
-**2. A full copy of the reaction state from time to time.**
-It is written when the entries since the last one weigh as much as that copy did.
-So all full copies together weigh about as much as all entries, and the total stays within about twice the edits.
+**2. A change without a version waits under its key.**
+The due runner fires a wake between two commits, and no version belongs to that. The next cut takes such changes with it.
 
-**3. No extra object for a small commit.**
-The newest entries lie in one value of the slot tree. When they reach 64 KiB, they are sealed as a page of a list, and the value names the list and the full copies.
+**3. A copy is due when the edits since the last copy weigh as much as that copy, and at least 64 KiB.**
+A new copy weighs at most as much as the copy before it and the edits since, which is at most twice those edits.
+So all copies together weigh at most twice as much as all edits, and all three kinds of rows about three times. It is less in fact, because a copy shares every page with the one before it that no edit touched.
 
-The state at a version is the last full copy at or below it, with the entries after it up to that version applied in order.
+The state at a version is the last copy at or below it, with the edits after it up to that version. For each key the newest edit counts.
+
+This replaces the first draft of this page, which sealed edits into pages of a list.
+Edits as rows need no second structure, and a trim or a sweep reads them as it reads every other row.
+The price is that an edit row repeats its key. It is estimated, not measured.
 
 ## The questions
 
@@ -45,28 +57,29 @@ The state at a version is the last full copy at or below it, with the entries af
 One case wakes every lane of a place: an erase of a row whose images had more than one key value. Its feed names no lane, so each lane has to hear of it.
 That is at most 256 edits for a place, and it happens at an erase and not at an ordinary commit.
 
-**How does an erase clear it?** The review writes one full copy at its bar and drops everything before it.
-An erased place can stand in the full copy and in an entry, so the search for a place goes through both.
-A control leaves the entries out and has to be found by the test.
+**How does an erase clear it?** The review writes one copy at its bar and drops every cut and copy before it and every edit up to it.
+An erased place can stand in the copy, in an edit and in a change that waits for its version, so the search for a place goes through all three.
+A control leaves the edits out and has to be found by the test.
 
-**What may be trimmed?** Only whole stretches from one full copy to the next.
-The anchor of a floor is the last full copy at or below it, and neither it nor an entry after it goes.
-So no kept version ever lies between a missing full copy and its entries.
-The page sweep follows the list, the newest entries and every full copy. If one of them cannot be read, it deletes nothing in that round.
+**What may be trimmed?** Only what lies before a copy.
+The anchor of a floor is the last copy at or below the newest cut that the floor still needs. Neither it nor an edit after it goes.
+So no kept version ever lies between a missing copy and its edits. Where there is no copy yet, nothing is trimmed.
+The page sweep follows the slot tree, which holds the edits, and the tree of every copy. If one of them cannot be read, it deletes nothing in that round.
 
-**What if a writer stops between the entry and the commit?** Nothing changes against today.
-The entry is part of the new slot tree. The tree is staged, reserved and named by the head with the same append as the commit, so either both count or neither does.
+**What if a writer stops between the edit and the commit?** Nothing changes against today.
+The edit is part of the new slot tree. The tree is staged, reserved and named by the head with the same append as the commit, so either both count or neither does.
 
-**How much does a reader read?** One full copy and the entries after it. The entries weigh less than that copy plus one commit, so a restore, a fork, an image and a successor read at most about twice the reaction state.
-A restore then writes only the keys that an entry after its version named.
+**How much does a reader read?** One copy and the edits after it. The edits weigh less than that copy, or less than 64 KiB, plus one commit.
+So a restore, a fork, an image and a successor read at most twice the weight of the last copy, or that copy and 64 KiB, and the edits of one commit.
+A restore then writes only the keys whose value differs from the state it returns to.
 
-**What has to be proved?** One statement in Lean: the full copy with the entries up to a version equals the fold of the reaction transitions up to that version.
-One pure function applies entries, where the last value of a key counts. Writer and readers both call it, and Verus holds it to that model.
-The present law of the trim (`RTDB.Reclaim.CheckpointTrim`) is stated again for full copies with entries.
+**What has to be proved?** One statement in Lean: the copy with the edits up to a version equals the fold of the reaction transitions up to that version.
+One pure function applies edits, where the newest value of a key counts. The writer calls it to make a copy, every reader calls it to read a version, and Verus holds it to that model.
+The present law of the trim (`RTDB.Reclaim.CheckpointTrim`) is stated again for copies with edits.
 
 ## What stays open
 
-**A full copy of a large state is written by one commit.** With 100,000 waiting places it is about 20 MB, so that one commit takes longer.
+**A copy is written by one commit.** It writes only the pages that changed since the copy before, but with edits spread over 100,000 waiting places that can be all of them, about 20 MB. So that one commit takes longer.
 It could be written ahead in the background instead, over several commits. I would build the simple form first and measure it.
 
 ## The other ways
@@ -82,8 +95,8 @@ It could be written ahead in the background instead, over several commits. I wou
 
 | | |
 |---|---|
-| New | an entry format, a list page, and the value that names them |
-| Gone | the checkpoint rows, the checkpoint in the summary of a slot root, and the scrub of application rows |
+| New | the edit rows, the copy rows, the rows of changes that wait for a version, and another value in the cut rows |
+| Gone | the root digest in the cut rows, the checkpoint in the summary of a slot root, and the scrub of application rows |
 | An older build with a new index | refuses it by the number of its format and writes nothing |
 | The new build with an old index | refuses it with `behind-schema` and converts nothing |
 
