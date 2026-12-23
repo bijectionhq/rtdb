@@ -1,5 +1,5 @@
 {
-  "summary": "The containers of a serialized bitmap (bloom). Runs are admitted exactly where they ascend, stand apart, end within the low values and hold as many values as their header says, and then a probe answers for a value exactly when a run covers it. A list is admitted exactly where it ascends, and then a probe answers for a value exactly when it is listed. A bitmap answers by the bit of the value. So a Bloom filter that is probed in its stored bytes denies no value of a run or of a list. That the bitmap has as many bits as its header says is a check of the caller.",
+  "summary": "The containers of a serialized bitmap (bloom). Runs are admitted exactly where they ascend, stand apart, end within the low values and hold as many values as their header says, and then a probe answers for a value exactly when a run covers it. A list is admitted exactly where it ascends, and then a probe answers for a value exactly when it is listed. A bitmap answers by the bit of the value. A walk of the containers, whose keys ascend, denies a probe only where some place stands in none of them. So a Bloom filter that is probed in its stored bytes denies no value of a run or of a list. That the bitmap has as many bits as its header says is a check of the caller. That each container is read where its header says is read off the caller, which answers maybe for any filter of another form.",
   "caller_sources": [
     "rust/crates/format/src/bloom.rs"
   ],
@@ -16,7 +16,11 @@
     "proof::low_values::Lows::admit": "rust/crates/format/src/bloom/low_values.rs",
     "proof::low_values::Lows::holds": "rust/crates/format/src/bloom/low_values.rs",
     "proof::low_values::is_marked": "rust/crates/format/src/bloom/low_values.rs",
-    "proof::laws::no_value_of_a_list_is_denied": "verification/verus/run_container/laws.rs"
+    "proof::laws::no_value_of_a_list_is_denied": "verification/verus/run_container/laws.rs",
+    "proof::place_walk::PlaceWalk::over": "rust/crates/format/src/bloom/place_walk.rs",
+    "proof::place_walk::PlaceWalk::take": "rust/crates/format/src/bloom/place_walk.rs",
+    "proof::place_walk::PlaceWalk::all": "rust/crates/format/src/bloom/place_walk.rs",
+    "proof::laws::a_denied_probe_has_a_place_in_no_container": "verification/verus/run_container/laws.rs"
   },
   "controls": {
     "touching_runs_are_admitted": {
@@ -117,6 +121,57 @@
         {
           "file": "rust/crates/format/src/bloom/low_values.rs",
           "function": "is_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_sought_in_every_container": {
+      "defect": "A place counts as found in a container under another key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "(place >> 16) as u16 == key && container",
+          "replace": "container"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "function": "take",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_repeated_key_is_taken": {
+      "defect": "Two containers may have one key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "if last >= key { return false; }",
+          "replace": "if last > key { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_place_is_not_asked": {
+      "defect": "A probe holds although its last place was not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "while i < K {\n            if !self.found[i] {",
+          "replace": "while i + 1 < K {\n            if !self.found[i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "function": "all",
           "category": "postcondition not satisfied"
         }
       ]

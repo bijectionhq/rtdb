@@ -4058,6 +4058,7 @@ verification/verus/decimal_join/proof.rs	-	verus	keep	r-w4-query	Common type of 
 verification/verus/decimal_join/proof.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 rust/crates/format/src/bloom/run_step.rs	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 rust/crates/format/src/bloom/low_values.rs	run_container	verus	keep	r-w1-core	Lists and bitmaps of a serialized bitmap: a probe finds exactly the values that stand in them (run_container)	design	active
+rust/crates/format/src/bloom/place_walk.rs	run_container	verus	keep	r-w1-core	Containers of a serialized bitmap: a probe is denied only where a place stands in none of them (run_container)	design	active
 verification/verus/run_container/area.json	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 verification/verus/run_container/area.json	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 verification/verus/run_container/laws.rs	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active

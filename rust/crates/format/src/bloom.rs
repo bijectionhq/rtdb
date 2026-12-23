@@ -11,11 +11,14 @@ use crate::field::{self, take};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod low_values;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod place_walk;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_step;
 
 use low_values::{Lows, is_marked};
+use place_walk::{Container, PlaceWalk};
 use probe_step::{Marks, all_marked, mark_all};
 use run_step::Runs;
 
@@ -125,11 +128,12 @@ impl BloomFilter {
         all_marked(&self.bitmap, positions)
     }
 
+    /// Whether a serialized filter may hold a value of these positions. A filter that is not laid out as written denies
+    /// nothing, and one that the checked decoder cannot read is refused.
     pub fn contains_serialized_positions(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Result<bool> {
         match probe_serialized(bytes, positions) {
             Some(matches) => Ok(matches),
-            // The checked decoder reads bodies in sequence and derives run cardinality from the intervals.
-            None => Ok(Self::from_bytes(bytes)?.contains_positions(positions)),
+            None => Self::from_bytes(bytes).map(|_| true),
         }
     }
 
@@ -159,6 +163,7 @@ impl BloomFilter {
     pub fn cardinality(&self) -> u64 { self.bitmap.len() }
 }
 
+/// Whether every position stands in the filter, or `None` where the bytes are not the one form a writer gives them.
 fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option<bool> {
     const NO_RUN_COOKIE: u32 = 12346;
     const RUN_COOKIE: u16 = 12347;
@@ -187,13 +192,9 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
         &[]
     };
 
-    let mut matched = 0;
-    let mut previous_key = None;
+    let mut walk = PlaceWalk::over(positions);
     for (index, &[key_lo, key_hi, card_lo, card_hi]) in descriptions.iter().enumerate() {
         let key = u16::from_le_bytes([key_lo, key_hi]);
-        if previous_key.replace(key).is_some_and(|previous| previous >= key) {
-            return None;
-        }
         if let Some(offset) = offsets.get(index)
             && u32::from_le_bytes(*offset) as usize != bytes.len() - body.len()
         {
@@ -202,11 +203,9 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
         let cardinality = usize::from(u16::from_le_bytes([card_lo, card_hi])) + 1;
         let is_run = run_flags.get(index / 8).is_some_and(|&flags| flags & (1 << (index % 8)) != 0);
         let container = SerializedContainer::read(&mut body, cardinality, is_run)?;
-        matched += positions.iter()
-            .filter(|&&position| (position >> 16) as u16 == key && container.contains(position as u16))
-            .count();
+        if !walk.take(key, &container) { return None; }
     }
-    body.is_empty().then_some(matched == positions.len())
+    body.is_empty().then(|| walk.all())
 }
 
 enum SerializedContainer<'a> {
@@ -230,7 +229,9 @@ impl<'a> SerializedContainer<'a> {
             (bits == cardinality).then_some(Self::Bitmap(bitmap))
         }
     }
+}
 
+impl Container for SerializedContainer<'_> {
     fn contains(&self, low: u16) -> bool {
         match self {
             Self::Array(values) => values.holds(low),
@@ -408,16 +409,17 @@ mod bulk_tests {
     }
 
     #[test]
-    fn noncanonical_headers_use_the_existing_sequential_decoder() {
+    fn a_filter_that_is_not_laid_out_as_written_denies_nothing() {
         let mut bitmap = BloomFilter::default();
         bitmap.insert_sorted_positions([1, 65_538]);
         let mut wrong_offset = bitmap.to_bytes().unwrap();
         wrong_offset[16..20].copy_from_slice(&26u32.to_le_bytes());
         let wrong_run_cardinality = [59, 48, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 4, 0];
         for bytes in [wrong_offset.as_slice(), &wrong_run_cardinality] {
-            let positions = [1; 5];
-            assert_eq!(probe_serialized(bytes, &positions), None);
-            assert!(BloomFilter::contains_serialized_positions(bytes, &positions).unwrap());
+            for positions in [[1; 5], [77_777; 5]] {
+                assert_eq!(probe_serialized(bytes, &positions), None);
+                assert!(BloomFilter::contains_serialized_positions(bytes, &positions).unwrap());
+            }
         }
     }
 

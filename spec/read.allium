@@ -1305,6 +1305,7 @@ entity SealedSnapshotRead {
 -- Content pruning retains newer dependencies that can erase, shadow or split any possible match.
 -- Leaf extrema rounded to doubles admit equality even for strict comparisons.
 -- Neither leaf tests nor join Blooms compare stored bounds against resolved valid edges or system ends.
+-- A leaf test passes over a page on its Bloom filter only where the filter is laid out as a writer gives it: any other filter that can be read denies nothing, and one that cannot be read fails the read.
 -- Delegation carries the full portable conjunction or leaves the entire predicate at the coordinator.
 -- Filtering retains precisely the true occurrences in each delivered group, including repetitions, in input order.
 -- A false or unknown winner still displaces its predecessor.

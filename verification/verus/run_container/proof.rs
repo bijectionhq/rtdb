@@ -9,6 +9,9 @@ mod run_step;
 #[path = "../../../rust/crates/format/src/bloom/low_values.rs"]
 mod low_values;
 
+#[path = "../../../rust/crates/format/src/bloom/place_walk.rs"]
+mod place_walk;
+
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
