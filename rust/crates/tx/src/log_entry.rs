@@ -800,6 +800,20 @@ pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &
     Ok(beyond)
 }
 
+/// Whether a server from before [`commits_beyond_erasure`] told turn events and staging edits apart counts the entry as more
+/// than erasure. It took every one of either for a commit.
+pub fn commits_beyond_erasure_to_an_older_server(record: &Record, sections: &HistoryEntry) -> Result<bool> {
+    let turn = match record {
+        Record::Reservation(_) => true,
+        Record::Beacon | Record::Extension(_) => false,
+    };
+    let staging = match EntryBatch::read(sections)? {
+        Some(EntryBatch::Application(_)) => false,
+        Some(EntryBatch::Trust(_)) | None => sections.section(StagingRootEdit::NAME).is_some(),
+    };
+    Ok(turn || staging)
+}
+
 /// Whether the entry erases at least one version this database stores. An erase that closes a unit with no stored version
 /// does not, so nothing else in its submit counts as erasure on its account.
 pub fn erases_stored_versions(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
@@ -1160,7 +1174,10 @@ mod tests {
         use rtdb_fold_persisted::history::StagingRoot;
         let beyond = |entry: &Entry<Record>| commits_beyond_erasure(&entry.record, &entry.sections, &AlignedRecordFacts).unwrap();
         let turn = |event| entry_of(Record::Reservation(ReservationRecord { sequence: 1, event }));
+        let older = |entry: &Entry<Record>| commits_beyond_erasure_to_an_older_server(&entry.record, &entry.sections).unwrap();
         assert!(!beyond(&turn(ReservationEvent::Lapsed)));
+        assert!(older(&turn(ReservationEvent::Lapsed)), "an older server seals the lapse as more than erasure");
+        assert!(!older(&entry_of(Record::Beacon)));
         assert!(beyond(&turn(ReservationEvent::Ended)));
         assert!(beyond(&turn(ReservationEvent::Reserved { principal: [1; 32], lapse: 5, footprint: vec![1] })));
         assert!(beyond(&turn(ReservationEvent::Redeemed {
@@ -1178,6 +1195,7 @@ mod tests {
         let held = || root(Some(3), 2048, Some(4));
         assert!(!beyond(&section_entry(&edit(held(), root(Some(3), 2048, Some(5))))), "some releases expired");
         assert!(!beyond(&section_entry(&edit(held(), root(Some(3), 2048, None)))), "every release expired");
+        assert!(older(&section_entry(&edit(held(), root(Some(3), 2048, None)))), "an older server takes that for a commit too");
         for (other, why) in [
             (edit(held(), root(Some(6), 2048, Some(5))), "a staged part changed"),
             (edit(held(), root(Some(3), 1024, Some(5))), "its charge changed"),

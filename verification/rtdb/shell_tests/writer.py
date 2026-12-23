@@ -3521,6 +3521,15 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "suspension", "the scan classifies resolved writes history windows and restores", original, (replacement,))
+        # An older server would seal the record as more than erasure, and nothing clears that mark.
+        self.check_rejected_replacements(
+            "suspension", "a record that an older server counts as more than erasure is refused until every server reads it as erasure",
+            "commits_beyond_erasure_to_an_older_server(record, sections)?", ("false",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "no gate over a pool tells what every server reads, so a suspended writer leaves lapses",
+            "const LAPSES_COUNT_AS_ERASURE_EVERYWHERE: bool = false;", ("const LAPSES_COUNT_AS_ERASURE_EVERYWHERE: bool = true;",),
+        )
         self.check_rejected_replacements(
             "suspension", "of the turn events only a lapse is recorded under a suspension",
             "ReservationEvent::Lapsed => false,", ("ReservationEvent::Lapsed | ReservationEvent::Ended => false,",),

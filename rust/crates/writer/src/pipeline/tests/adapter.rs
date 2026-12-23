@@ -2741,10 +2741,20 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
-/// An erase waits for a root without the turns from before it. A suspended database cuts that root too, and its seat parks.
+fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
+    crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
+        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch },
+        fence: Some(rtdb_value::coord::TerminalCut { position, time_micros: None }),
+        retired_through: 0,
+    })
+}
+
+/// An older server takes the lapse of a turn for more than erasure, and its park would block the resume for good. So a
+/// suspended writer records none. It still flushes and parks, tells the operator, and the first flush after the resume
+/// records the lapse.
 #[tokio::test]
-async fn a_suspended_database_records_a_lapsed_turn_and_cuts_a_root_without_it() {
-    use crate::{ScopeRef, SeatGrant, WriterAdmission};
+async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its_resume() {
+    use rtdb_format::log_record::{ContinuingRecord, ReservationEvent, ReservationRecord};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2754,23 +2764,62 @@ async fn a_suspended_database_records_a_lapsed_turn_and_cuts_a_root_without_it()
     let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
-    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 1);
     let fence = writer.head().cut().basis.position();
     drop(writer);
 
     cell.reach(grant.lapse.0);
-    let mut suspended = cell.writer_with_grant(DATABASE, 2, SeatGrant::from_admission(WriterAdmission::Suspended {
-        scope: ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
-        fence: Some(rtdb_value::coord::TerminalCut { position: fence, time_micros: None }),
-        retired_through: 0,
-    })).await;
-    suspended.flush_writer().flush().await.unwrap().expect("a root replaces the one that holds the lapsed turn");
-    assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 0);
-    assert!(!suspended.root_holds_lapsed_turn().unwrap());
-    let head = suspended.require_prefix().unwrap().head;
-    assert_eq!(suspended.write_view().non_erase_through(head).await.unwrap(), None, "the scan finds the lapse clean");
+    let left = || cell.incidents.count(crate::incidents::SUSPENSION_LAPSE_LEFT_TOTAL);
+    let before = left();
+    let mut suspended = cell.writer_with_grant(DATABASE, 2, suspended_at(epoch, fence)).await;
+    suspended.flush_writer().flush().await.unwrap();
+    assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 1, "the turn stays");
+    assert!(left() > before, "an operator learns that a purge can wait for the resume");
+    let authority = suspended.authority().unwrap();
+    let lapse = ContinuingRecord::Reservation(ReservationRecord { sequence: grant.ticket.sequence(), event: ReservationEvent::Lapsed });
+    let refused = suspended.writes().append_control(authority, lapse).await.unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "no other path records it either");
     let parked = suspended.seat_lifecycle().park_cold().await.unwrap();
+    assert_eq!(parked.non_erase_at, None);
     suspended.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(suspended);
+
+    let mut resumed = cell.writer(DATABASE, 3).await;
+    resumed.flush_writer().flush().await.unwrap().expect("a root replaces the one that holds the lapsed turn");
+    assert_eq!(resumed.head().meta.reservation_register().reservations().count(), 0);
+    assert!(!resumed.root_holds_lapsed_turn().unwrap());
+}
+
+/// A suspension never blocks an erase, one that its client ordered under a dedicated turn included. The record is the plain
+/// erase, and the turn stays until it lapses.
+#[tokio::test]
+async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn_to_lapse() {
+    use rtdb_typed::reservation::Turn;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = long_turns();
+    submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)])).await;
+    let conflict = conflict_over(&writer, b"other");
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 60_000_000);
+    let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    let fence = writer.head().cut().basis.position();
+    drop(writer);
+
+    let mut suspended = cell.writer_with_grant(DATABASE, 2, suspended_at(epoch, fence)).await;
+    suspended.options.reservation_policy = long_turns();
+    let ticketed = |write| rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
+        .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
+    let erase = ticketed(submission(&cell, &suspended, 2, vec![], vec![erase_unit(UNIT)]));
+    let erased = suspended.apply_transaction(&erase).await.unwrap();
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })) && !erased.replayed, "{erased:?}");
+    assert!(suspended.apply_transaction(&erase).await.unwrap().replayed, "a retry reads its receipt");
+    assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 1);
+    let write = ticketed(submission(&cell, &suspended, 3, vec![], vec![put_value(b"k", b"v")]));
+    assert_eq!(suspended.apply_transaction(&write).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
+    let head = suspended.require_prefix().unwrap().head;
+    assert_eq!(suspended.write_view().non_erase_through(head).await.unwrap(), None);
 }
 
 /// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while

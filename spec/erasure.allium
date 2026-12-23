@@ -1253,8 +1253,9 @@ rule PurgeWaitsForTurns {
     -- The erase does not edit a live turn: its footprint is what makes a later write yield to it, until its lapse.
     -- A turn that lapsed serves nothing. Its late commit is refused with or without it, and its redemption receipt, which holds no footprint, answers a lost reply.
     -- So a writer records every lapsed turn before it cuts a root (history.allium), and a member retires its images only once no kept root holds a turn issued at or before the erase (ImagesHeld::Turns).
-    -- A suspended database does the same: the lapse of a turn and the expiry of staging releases are the only turn event and the only staging edit outside an erase that it records, and its scan counts both as erasure (RTDB.Writer.Suspension.only_the_lapse_of_a_turn_is_admitted).
-    -- A server from before this rule counts such a record as more than erasure, and a park that it seals over one blocks the resume. So every server that can seat a suspended database is upgraded before an erase there relies on the rule.
+    -- The scan of a suspended database counts the lapse of a turn and the expiry of staging releases as erasure, and no other turn event and no other staging edit outside an erase (RTDB.Writer.Suspension.only_the_lapse_of_a_turn_is_admitted).
+    -- An older server counts both as more than erasure, and a park that it seals over one blocks the resume for good. No gate over a pool says yet what every server reads, so a suspended writer records neither.
+    -- It cuts its roots with the lapsed turn in them and parks, and its first flush after the resume records the lapse. Until then the purge of an erase from after the turn waits, and `rtdb_suspension_lapse_left_total` tells an operator to resume the database.
     -- Turns are compared by age, never by key, since a range can cover an erased key without spelling it.
     -- A quiet member publishes nothing by itself. While its newest root is what holds the review, the review wakes or flushes it, without waiting for the deadline margin.
     -- A conflict decided before the erase and redeemed after it would record a footprint from before the erase in a turn from after it. The order in the log decides.

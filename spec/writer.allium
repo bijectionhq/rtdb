@@ -507,6 +507,7 @@ use "./read.allium" as read
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
+-- An erase on a suspended database is the exception. Its record is the erase alone, since an older server counts the end of a turn as more than erasure, and the turn stays until it lapses. A recorded or answered refusal there ends no turn either.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
@@ -1666,7 +1667,8 @@ entity CensusFencedAppend {
 -- A suspension scan classifies the exact entries already applied through its bound and reads the retained log when those entries are outside the replay prefix.
 -- Before each drop, a writer under a decided suspension scans the segments it rolled past, from the later of the fence and what it already released.
 -- They may drop once a root covers them only if that scan found nothing but erasure.
--- The lapse of a turn counts as erasure, as does a staging edit that only expires releases: neither commits anything for a client, and a root cannot be cut without them.
+-- The lapse of a turn counts as erasure, as does a staging edit that only expires releases: neither commits anything for a client.
+-- An older server does not count them so, and a suspended writer therefore records neither (erasure.allium `PurgeWaitsForTurns`).
 -- A segment that could not be read waits for the next drop, and one that holds any other record stays as evidence, so the park refuses while either is held.
 -- A segment that is kept keeps its key, and so keeps erased plaintext readable to the holder of that key.
 -- Each scan that keeps records while an erase is open therefore raises the incident `rtdb_erasure_suspended_segment_unread_total`, from seven days before the earliest legal deadline of the open erases, or where keeper time cannot be read.

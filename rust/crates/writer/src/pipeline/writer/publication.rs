@@ -367,7 +367,7 @@ impl WriterCore {
         const BATCH: usize = 128;
 
         let meta = &self.durable_transactions()?.head().meta;
-        if meta.staging_root().release_ledger().is_none() || !self.flush_read().settled_for_flush(epoch)? {
+        if self.leaves_lapses() || meta.staging_root().release_ledger().is_none() || !self.flush_read().settled_for_flush(epoch)? {
             return Ok(());
         }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;

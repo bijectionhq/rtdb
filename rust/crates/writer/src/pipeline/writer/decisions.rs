@@ -637,6 +637,7 @@ impl Writes<'_> {
         }
         if let Planned::Append(write) = &mut planned
             && let Some(ticket) = request.ticket()
+            && !self.database.is_suspended()
         {
             write.admit_before = Some(ticket.lapse());
             write.entry.record = Record::Reservation(ReservationRecord {
@@ -1679,7 +1680,9 @@ impl WriterCore {
                 ))) {
                     return Ok(SerialReceipt { receipt, new_position: None });
                 }
-                if !receipt.replayed && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref()) {
+                if !receipt.replayed && !self.is_suspended()
+                    && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
+                {
                     if self.reservation_now() >= ticket.lapse() {
                         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
                     }

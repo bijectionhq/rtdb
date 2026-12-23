@@ -14,7 +14,7 @@
       ],
       "require": {
         "A head checkpoint opens past every lapsed turn": "\\.append_control\\(writer_epoch,\\s+rtdb_format::log_record::ContinuingRecord::Beacon\\)\\.await,\\s+\\}\\?;\\s+self\\.database\\.record_lapsed_turns\\(writer_epoch\\)\\.await\\s+\\}",
-        "A quiet writer replaces a root that holds a lapsed turn": "if\\s+flushed\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.root_holds_lapsed_turn\\(\\)\\?\\s+\\{\\s+flushed\\s+=\\s+self\\.publish_catalog\\(writer_epoch\\)\\.await\\?;\\s+\\}"
+        "A quiet writer replaces a root that holds a lapsed turn": "if\\s+flushed\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.root_holds_lapsed_turn\\(\\)\\?\\s+\\{\\s+if\\s+self\\.database\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.database\\.report_lapse_left\\(\\);\\s+\\}\\s+else\\s+\\{\\s+flushed\\s+=\\s+self\\.publish_catalog\\(writer_epoch\\)\\.await\\?;\\s+\\}\\s+\\}"
       }
     },
     {
@@ -103,7 +103,7 @@
       "require": {
         "a hosted Submit compares its retained receipt before fresh ticket admission": "(?s)async fn decide_one\\([^)]*\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order, premises, prefetched\\.as_ref\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(Unsent::Current\\(receipt\\)\\)\\);\\s*\\}\\s*Box::pin\\(self\\.decide_fresh_gated\\(request, order, claims, prefetched, premises,\\s*None\\)\\)\\.await\\s*\\}\\s*(?:///[^\\n]*\\n\\s*)*pub\\(super\\) async fn decide_fresh_gated\\([^)]*\\) -> Result<Planned> \\{\\s*let scope = order\\.authority\\(\\);\\s*self\\.database\\.require_fresh_premises\\(premises\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_keyed_turn\\(turn\\)\\?;",
         "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Reservation\\(ReservationRecord \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
-        "the local decision checks the turn and judges the candidate before taking the grant": "(?s)let checked = self\\.database\\.check_local_turn.*?let \\(decision, admission\\) = resolve_reads\\(.*?checked\\.as_ref\\(\\),\\s*&kernel,\\s*context,\\s*None,\\s*Preparation::Pinned,\\s*\\)\\.await\\?\\.pinned\\(\\)\\?;\\s*let mut planned = stage_ordered\\(writer, decision, grant, writer_epoch, stream, family_mask_read\\)\\?\\.holding\\(admission\\);"
+        "the local decision checks the turn and judges the candidate before taking the grant": "(?s)let checked = self\\.database\\.check_local_turn.*?let \\(decision, admission\\) = resolve_reads\\(.*?checked\\.as_ref\\(\\),\\s*&kernel,\\s*context,\\s*None,\\s*Preparation::Pinned,\\s*\\)\\.await\\?\\.pinned\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*if request\\.plans_held_copies\\(\\) && let SpeculationDecision::Append\\(candidate\\) = &decision \\{[^}]*\\}\\s*let mut planned = stage_ordered\\(writer, decision, grant, writer_epoch, stream, family_mask_read\\)\\?\\.holding\\(admission\\);"
       }
     },
     {
@@ -510,7 +510,7 @@
       ],
       "require": {
         "Redemption records the lapsed turns before its grant": "reservations\\.lapsed_turns\\(now,\\s+incarnation\\)\\.take\\(room\\)\\.map\\(lapsed\\)\\.collect\\(\\);\\s+records\\.push\\(Record::Reservation\\(ReservationRecord\\s+\\{\\s+sequence:\\s+grant\\.ticket\\.sequence\\(\\),",
-        "Every stored turn that ended is recorded, however many": "let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
+        "Every stored turn that ended is recorded, however many": "let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+if\\s+!turns\\.is_empty\\(\\)\\s+&&\\s+self\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.report_lapse_left\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
       }
     },
     {

@@ -242,10 +242,15 @@ impl super::WriterCore {
     }
 
     /// Records the end of every stored turn that lapsed, so that the root cut next holds no footprint of one. A footprint names
-    /// keys, and an erase does not edit it: the turn has to leave (spec/erasure.allium `PurgeWaitsForTurns`).
+    /// keys, and an erase does not edit it: the turn has to leave (spec/erasure.allium `PurgeWaitsForTurns`). A writer that
+    /// [leaves lapses](super::WriterCore::leaves_lapses) reports them instead.
     pub(super) async fn record_lapsed_turns(&mut self, writer: super::AppendAuthority) -> Result<()> {
         let head = self.applied_head()?;
         let turns: Vec<_> = head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).collect();
+        if !turns.is_empty() && self.leaves_lapses() {
+            self.report_lapse_left();
+            return Ok(());
+        }
         let group = self.write_view().burst_capacity().max(1);
         for turns in turns.chunks(group) {
             self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;

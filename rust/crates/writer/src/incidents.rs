@@ -10,6 +10,9 @@ use rtdb_value::error::Code;
 pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
 /// Records past a suspension's fence that commit more than erasure, which no write path admits.
 pub const SUSPENSION_NON_ERASE_RECORD_TOTAL: &str = "rtdb_suspension_non_erase_record_total";
+/// Roots or flushes of a suspended database that keep a turn that lapsed, whose footprint can name an erased key. The purge of
+/// a later erase waits until an operator resumes the database.
+pub const SUSPENSION_LAPSE_LEFT_TOTAL: &str = "rtdb_suspension_lapse_left_total";
 
 /// A boundary root that did not publish, pinning the sealed segments below it and their keys (retire-root Q5).
 pub const BOUNDARY_ROOT_PENDING_TOTAL: &str = "rtdb_boundary_root_pending_total";
@@ -59,9 +62,10 @@ pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 14] = [
+pub const METRICS: [(&str, Code); 15] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
+    (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
     (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),

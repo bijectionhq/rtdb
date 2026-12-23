@@ -1163,7 +1163,11 @@ impl FlushWriter<'_> {
         let mut flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
         // With no write to flush, only a catalog root drops the footprint of a lapsed turn.
         if flushed.is_none() && self.database.root_holds_lapsed_turn()? {
-            flushed = self.publish_catalog(writer_epoch).await?;
+            if self.database.leaves_lapses() {
+                self.database.report_lapse_left();
+            } else {
+                flushed = self.publish_catalog(writer_epoch).await?;
+            }
         }
         self.cover_rolled(writer_epoch).await?;
         Ok(flushed)
@@ -1931,7 +1935,7 @@ impl FlushWriter<'_> {
                     withheld: self.database.withheld_root().is_some(),
                     current: state.names_newest_root(),
                     leaves_tail: uncovered_tail,
-                    lapsed_turn: self.database.holds_lapsed_turn()?,
+                    lapsed_turn: !self.database.leaves_lapses() && self.database.holds_lapsed_turn()?,
                     unusable: self.database.unnamed_root == Some(newest.at)
                         || self.database.damaged_root == Some(registered(&newest.root_publish)),
                 });

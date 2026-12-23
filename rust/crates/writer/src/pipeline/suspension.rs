@@ -8,11 +8,43 @@ use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 
-use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
+use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasure_to_an_older_server};
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
+/// Whether every server that can seat a database here counts the lapse of a turn and the expiry of staging releases as erasure.
+///
+/// A server that does not seals the record as more than erasure when it parks the suspended database. Nothing clears that
+/// mark, so the resume is refused for good. A writer cannot know today what the other servers of its pool read, so the
+/// answer is no, and a suspended writer leaves both for its first flush after the resume. A purge that waits is recoverable.
+/// Only a gate over the whole pool may turn this on.
+const LAPSES_COUNT_AS_ERASURE_EVERYWHERE: bool = false;
+
 impl WriterCore {
+    /// Whether this writer keeps the turns that lapsed and the staging releases that expired, and cuts its roots with them.
+    pub(super) fn leaves_lapses(&self) -> bool {
+        !LAPSES_COUNT_AS_ERASURE_EVERYWHERE && self.is_suspended()
+    }
+
+    pub(super) fn is_suspended(&self) -> bool {
+        match self.admission() {
+            WriterAdmission::Suspended { .. } => true,
+            WriterAdmission::Serving { .. } => false,
+        }
+    }
+
+    /// Tells an operator that a root keeps a turn that lapsed. An erase from after that turn is not purged before the resume.
+    pub(super) fn report_lapse_left(&self) {
+        let database = self.options.database;
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::SUSPENSION_LAPSE_LEFT_TOTAL,
+            crate::errors::SUSPENDED.name,
+            "The root of this suspended database keeps a turn that lapsed. An erase ordered after the turn is purged only once the database is resumed and flushes".to_owned(),
+        ).with_database(database.to_string()));
+        tracing::warn!(metric = crate::incidents::SUSPENSION_LAPSE_LEFT_TOTAL, %database,
+            "A suspended database keeps a lapsed turn until it is resumed, and so does the purge of a later erase wait");
+    }
+
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
 
     /// Refuses [`rtdb_value::error::SUSPENDED`] any request kind other than [`rtdb_tx::request::RequestKind::Erasure`]
@@ -228,6 +260,8 @@ impl WriteView<'_> {
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
             WriterAdmission::Suspended { .. } if commits_beyond_erasure(record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),
+            WriterAdmission::Suspended { .. } if !LAPSES_COUNT_AS_ERASURE_EVERYWHERE
+                && commits_beyond_erasure_to_an_older_server(record, sections)? => self.database.require_unsuspended(),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }
