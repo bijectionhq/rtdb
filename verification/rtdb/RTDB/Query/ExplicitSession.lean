@@ -16,8 +16,8 @@ inductive Hold (Basis : Type) where
 /-- The basis of a write: its first one, or a confirmed one at which the writes were staged again. -/
 def Hold.opened : Hold Basis → Basis → Bool → Hold Basis
   | .confirmed held shown, _, _ => .confirmed held shown
-  | .optimistic held, basis, confirmed => if confirmed then .confirmed basis false else .optimistic held
-  | .unopened, basis, confirmed => if confirmed then .confirmed basis false else .optimistic basis
+  | .optimistic held, basis, isConfirmed => if isConfirmed then .confirmed basis false else .optimistic held
+  | .unopened, basis, isConfirmed => if isConfirmed then .confirmed basis false else .optimistic basis
 
 /-- The basis at which a client sees rows, if `fresh` is a confirmed one. -/
 def Hold.basisAt : Hold Basis → Basis → Basis

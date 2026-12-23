@@ -86,12 +86,13 @@ theorem one_run_owns_it {Out : Type} (own : Nat) (entries : List Out) :
           apply apart.1
           rw [← here, same]
           exact among
-        exact if_neg (by simp [differs])
+        exact ite_eq_right (fun h => absurd (of_decide_eq_true h) differs)
       rw [none, List.append_nil]
-      exact if_pos (decide_eq_true here)
+      exact by simp [here]
     · have later : own ∈ rest := (List.mem_cons.mp held).resolve_left here
       rw [one_run_owns_it own entries rest apart.2 later]
-      have absent : (if decide (own = run) then entries else []) = [] := if_neg (by simp [here])
+      have absent : (if decide (own = run) then entries else []) = [] :=
+        ite_eq_right (fun h => absurd (of_decide_eq_true h) here)
       exact (congrArg (· ++ entries) absent).trans (List.nil_append entries)
 
 /-- Where each event belongs to one of the runs, the runs together emit what the whole fold emits. -/

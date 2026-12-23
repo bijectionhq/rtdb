@@ -1,6 +1,5 @@
 import RTDB.Read.FileReach
 import RTDB.Repr.Summary
-import RTDB.System.Multi.RecoveredImage
 
 set_option autoImplicit false
 
@@ -190,15 +189,6 @@ theorem build_described {erases : Event → Bool} {chunks : List Event → List 
   obtain ⟨rows, chunk, built⟩ := List.mem_filterMap.mp member
   exact page_described built (fun e inRows => addressable e ((partition events e).mpr ⟨rows, chunk, inRows⟩))
     (fun _ d dated => by cases dated)
-
-/-! ## The checkpoint catalog's files -/
-
-open RTDB.System.Multi.RecoveredImage (Material)
-
-/-- The pages a checkpoint's catalog lists: each live record of its hot catalog names one stored file, and `opens` gives
-the pages of that file (read under its digest). A flushed file has a page for each leaf of its table's trie. -/
-def listed (opens : RTDB.Repr.Catalog.File → List File) (m : Material) : List File :=
-  m.catalog.hot.live.flatMap opens
 
 #print axioms page_described
 #print axioms build_keeps

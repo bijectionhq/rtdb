@@ -107,7 +107,7 @@ impl Keyset {
     /// kind, as an absent value has a place in every order.
     pub(crate) fn mistyped(&self, order: &[OrderKey], def: &TableDef) -> Option<MistypedOperand> {
         order.iter().map(|key| &key.column).chain([&Column::Id]).zip(&self.0).find_map(|(column, value)| {
-            operand(&column.shown(def)?, value).map(|fault| MistypedOperand { column: column.clone(), fault })
+            operand(column.shown(def)?.as_ref(), value).map(|fault| MistypedOperand { column: column.clone(), fault })
         })
     }
 }
@@ -117,18 +117,19 @@ impl Filter {
     /// as its test is unknown for each row.
     pub(crate) fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
         let (column, fault) = match self {
-            Self::Compare { column, op: Compare::Eq | Compare::Ne, value } => (column, operand(&column.shown(def)?, value)),
+            Self::Compare { column, op: Compare::Eq | Compare::Ne, value } =>
+                (column, operand(column.shown(def)?.as_ref(), value)),
             Self::Compare { column, op: Compare::Lt | Compare::Le | Compare::Gt | Compare::Ge, value } =>
-                (column, kind::ranged(Kind::of_type(&column.shown(def)?), Kind::of_value(value))),
+                (column, kind::ranged(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(value))),
             Self::In { column, values } => {
                 let ty = column.shown(def)?;
                 (column, values.iter().find_map(|value| operand(&ty, value)))
             }
-            Self::Contains { column, value } => (column, contained(&column.shown(def)?, value)),
+            Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
             Self::And(terms) | Self::Or(terms) => return terms.iter().find_map(|term| term.mistyped_operand(def)),
             Self::Not(term) => return term.mistyped_operand(def),
             Self::Keyset { order, key, .. } => return key.mistyped(order, def),
-            Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(&column.shown(def)?), Kind::of_value(prefix))),
+            Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
             Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })

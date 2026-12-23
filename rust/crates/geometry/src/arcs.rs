@@ -375,7 +375,6 @@ pub(crate) fn coplanar(
 
 /// The exact sign of det[a, b, c]: 0 whenever the three directions are
 /// coplanar.
-#[cfg(test)]
 pub fn exact_sign(
     a: Vector,
     b: Vector,

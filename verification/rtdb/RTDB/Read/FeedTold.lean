@@ -140,16 +140,16 @@ theorem next_commit {α : Type} (c : Nat) : ∀ {log : List (Nat × α)}, (log.P
     by_cases low : x.1 ≤ c
     · have reached : x.1 ≤ c + 1 := by omega
       have other : ¬ x.1 = c + 1 := by omega
-      rw [upTo, upTo, own, ite_cond_eq_true _ _ (eq_true reached), ite_cond_eq_true _ _ (eq_true low),
-        ite_cond_eq_false _ _ (eq_false other), tail, List.cons_append]
+      rw [upTo, upTo, own, ite_eq_left_of_eq_true _ _ (eq_true reached), ite_eq_left_of_eq_true _ _ (eq_true low),
+        ite_eq_right_of_eq_false _ _ (eq_false other), tail, List.cons_append]
     · have none_ : upTo rest c = [] := none_yet fun y mem => by have := least y mem; omega
       by_cases same : x.1 = c + 1
       · have reached : x.1 ≤ c + 1 := by omega
-        rw [upTo, upTo, own, ite_cond_eq_true _ _ (eq_true reached), ite_cond_eq_false _ _ (eq_false low),
-          ite_cond_eq_true _ _ (eq_true same), tail, none_, List.nil_append, List.nil_append]
+        rw [upTo, upTo, own, ite_eq_left_of_eq_true _ _ (eq_true reached), ite_eq_right_of_eq_false _ _ (eq_false low),
+          ite_eq_left_of_eq_true _ _ (eq_true same), tail, none_, List.nil_append, List.nil_append]
       · have beyond : ¬ x.1 ≤ c + 1 := by omega
-        rw [upTo, upTo, own, ite_cond_eq_false _ _ (eq_false beyond), ite_cond_eq_false _ _ (eq_false low),
-          ite_cond_eq_false _ _ (eq_false same), tail]
+        rw [upTo, upTo, own, ite_eq_right_of_eq_false _ _ (eq_false beyond), ite_eq_right_of_eq_false _ _ (eq_false low),
+          ite_eq_right_of_eq_false _ _ (eq_false same), tail]
 
 theorem rows_step {log : List (Nat × Event K V)} (sorted : log.Pairwise fun a b => a.1 ≤ b.1) {c : Nat} (first : 0 < c) :
     rowsAt log c = rows (rowsAt log (c - 1)) (own log c) := by
@@ -280,18 +280,18 @@ theorem own_lined {p : Nat} : ∀ {log : List (Nat × Item K V)} (v : View K V),
     show atPosition ((x.1, (v, x.2)) :: lined (v.step x.2) rest) (p + 1) = _
     by_cases low : x.1 ≤ p
     · have other : ¬ x.1 = p + 1 := by omega
-      have before : upTo (x :: rest) p = x.2 :: upTo rest p := by rw [upTo, ite_cond_eq_true _ _ (eq_true low)]
-      have here : own (x :: rest) (p + 1) = own rest (p + 1) := by rw [own, ite_cond_eq_false _ _ (eq_false other)]
+      have before : upTo (x :: rest) p = x.2 :: upTo rest p := by rw [upTo, ite_eq_left_of_eq_true _ _ (eq_true low)]
+      have here : own (x :: rest) (p + 1) = own rest (p + 1) := by rw [own, ite_eq_right_of_eq_false _ _ (eq_false other)]
       rw [at_other other, before, here, after_cons, tail]
     · have none_ : upTo rest p = [] := none_yet fun y mem => by have := least y mem; omega
-      have before : upTo (x :: rest) p = [] := by rw [upTo, ite_cond_eq_false _ _ (eq_false low), none_]
+      have before : upTo (x :: rest) p = [] := by rw [upTo, ite_eq_right_of_eq_false _ _ (eq_false low), none_]
       rw [none_, after_nil] at tail
       by_cases same : x.1 = p + 1
       · have here : own (x :: rest) (p + 1) = x.2 :: own rest (p + 1) := by
-          rw [own, ite_cond_eq_true _ _ (eq_true same)]
+          rw [own, ite_eq_left_of_eq_true _ _ (eq_true same)]
         rw [at_here same, before, here, after_nil, traces_cons, tail]
       · have empty : own rest (p + 1) = [] := none_own fun y mem => by have := least y mem; omega
-        have here : own (x :: rest) (p + 1) = [] := by rw [own, ite_cond_eq_false _ _ (eq_false same), empty]
+        have here : own (x :: rest) (p + 1) = [] := by rw [own, ite_eq_right_of_eq_false _ _ (eq_false same), empty]
         rw [empty, traces_nil] at tail
         rw [at_other same, before, here, traces_nil, tail]
 
@@ -369,14 +369,14 @@ theorem leaving_count {S : V → Bool} {whole : Bool} {e : Event K V} (held : Op
     (live : ∀ v, S v = true → e.live v = true) (n : Int) : step n (leaving S whole e held) = n - count S held := by
   have images := shown_count held clear live
   by_cases was : (readable e held).any S = true
-  · rw [leaving, ite_cond_eq_true _ _ (eq_true was), step, images]
+  · rw [leaving, ite_eq_left_of_eq_true _ _ (eq_true was), step, images]
   · have none_ : count S held = 0 := by
       cases held with
       | none => rfl
       | some v =>
         have denied : ¬ S v = true := by simpa [readable, clear] using was
         simp [count, denied]
-    rw [leaving, ite_cond_eq_false _ _ (eq_false was), none_]
+    rw [leaving, ite_eq_right_of_eq_false _ _ (eq_false was), none_]
     cases e.after <;> cases whole <;> simp [clear, step]
 
 omit [DecidableEq K] in

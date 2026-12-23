@@ -37,3 +37,7 @@ import RTDB.System.Compose.BornFork
 import RTDB.System.Compose.RecoveryStore
 import RTDB.System.Compose.CapSettlement
 import RTDB.System.Compose.HeldLedger
+import RTDB.System.Compose.CatalogHistory
+import RTDB.System.Compose.FeedLog
+import RTDB.System.Compose.FeedCopy
+import RTDB.System.Compose.ErasedCopy

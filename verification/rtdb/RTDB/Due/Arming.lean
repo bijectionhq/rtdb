@@ -193,7 +193,7 @@ theorem good_finish (ceiling : Nat) (everyEnd : Bool) (e : Ending) (later : Nat)
           | true => exact nomatch marked rfl
         | true =>
           have now_ : again everyEnd true true true = true := by cases everyEnd <;> rfl
-          simp only [finish, now_, if_true]
+          simp only [finish, now_, ite_true]
           exact ⟨rfl, Or.inl rfl, fun _ => Nat.le_add_right _ _⟩
       | waits =>
         have near : (if again everyEnd false true rearmed = true then now else min later (now + ceiling)) ≤ now + ceiling := by

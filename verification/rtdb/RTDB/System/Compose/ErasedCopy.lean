@@ -1,4 +1,4 @@
-import RTDB.Read.FeedCopy
+import RTDB.System.Compose.FeedCopy
 
 set_option autoImplicit false
 
@@ -129,24 +129,24 @@ theorem a_page_adds_the_window (own : Own ver) {after through n : Nat} (forward 
 the head of the last page. A page is served by the same head or a later one. -/
 inductive Given (ver : Nat → List (Nat × α)) : Nat → Nat → List (Nat × (Nat × α)) → Prop where
   | start : Given ver 0 0 []
-  | page {after last through n : Nat} {given : List (Nat × (Nat × α))} (before : Given ver after last given)
+  | page {after last through n : Nat} {got : List (Nat × (Nat × α))} (before : Given ver after last got)
       (forward : after ≤ through) (reaches : through ≤ n) (later : last ≤ n) :
-      Given ver through n (given ++ ((log ver n).filter (window after through)).map fun x => (n, x))
+      Given ver through n (got ++ ((log ver n).filter (window after through)).map fun x => (n, x))
 
 /-- **The pages are the log**, with a head for each version that is no older than the version. -/
-theorem the_pages_are_the_log (own : Own ver) {through n : Nat} {given : List (Nat × (Nat × α))}
-    (read : Given ver through n given) :
-    ∃ head : Nat → Nat, given = (log ver through).map (fun x => (head x.1, x)) ∧ (∀ p, p ≤ head p) ∧
+theorem the_pages_are_the_log (own : Own ver) {through n : Nat} {got : List (Nat × (Nat × α))}
+    (read : Given ver through n got) :
+    ∃ head : Nat → Nat, got = (log ver through).map (fun x => (head x.1, x)) ∧ (∀ p, p ≤ head p) ∧
       (∀ p q, p ≤ q → head p ≤ head q) ∧ through ≤ n ∧ ∀ p, p ≤ through → head p ≤ n := by
   induction read with
   | start => exact ⟨id, rfl, fun p => Nat.le_refl p, fun _ _ le => le, Nat.le_refl 0, fun _ le => le⟩
-  | @page after last through n given before forward reaches later same =>
+  | @page after last through n got before forward reaches later same =>
     obtain ⟨head, made, ahead, rising, _, bound⟩ := same
     have joined := a_page_adds_the_window own forward reaches
     have over : ∀ p, ¬ p ≤ after → (if p ≤ after then head p else max p n) = max p n :=
-      fun p out => ite_cond_eq_false _ _ (eq_false out)
+      fun p out => ite_eq_right_of_eq_false _ _ (eq_false out)
     have under : ∀ p, p ≤ after → (if p ≤ after then head p else max p n) = head p :=
-      fun p inside => ite_cond_eq_true _ _ (eq_true inside)
+      fun p inside => ite_eq_left_of_eq_true _ _ (eq_true inside)
     refine ⟨fun p => if p ≤ after then head p else max p n, ?_, fun p => ?_, fun p q le => ?_, reaches, fun p le => ?_⟩
     · have first : (log ver after).map (fun x => (head x.1, x)) =
           (log ver after).map fun x => (if x.1 ≤ after then head x.1 else max x.1 n, x) :=
@@ -159,7 +159,7 @@ theorem the_pages_are_the_log (own : Own ver) {through n : Nat} {given : List (N
             have both := Bool.and_eq_true_iff.1 inside
             exact ⟨by simpa using both.1, of_decide_eq_true both.2⟩
           rw [over x.1 bounds.1, Nat.max_eq_right (Nat.le_trans bounds.2 reaches)]
-      show given ++ ((log ver n).filter (window after through)).map (fun x => (n, x)) =
+      show got ++ ((log ver n).filter (window after through)).map (fun x => (n, x)) =
         (log ver through).map fun x => (if x.1 ≤ after then head x.1 else max x.1 n, x)
       rw [made, first, second, ← List.map_append, joined]
     · show p ≤ if p ≤ after then head p else max p n
@@ -305,7 +305,7 @@ theorem a_named_row_has_a_marker {e : Entry V} (member : e ∈ entries) (named :
     List.any_eq_true.2 ⟨e, member, by simp [own, named]⟩
   refine holds (i := i) (List.mem_append_left _ ?_) (by omega)
   unfold marks
-  rw [ite_cond_eq_true _ _ (eq_true found), own]
+  rw [ite_eq_left_of_eq_true _ _ (eq_true found), own]
   exact List.mem_singleton.2 rfl
 
 /-- **An entry that hides a row by its name leaves a marker of the row at its own version.** -/
@@ -369,14 +369,14 @@ theorem the_newest_event_is_the_newest_write : ∀ n : Nat,
     exact newest_over _ ((newest_past_markers _ _).trans (the_newest_event_is_the_newest_write n))
 
 /-- What the reader holds at the row after these pages. -/
-def held (S : V → Bool) (whole : Bool) (given : List (Nat × (Nat × Line V))) : Option V :=
-  copy S whole (given.map fun x => (x.1, x.2.2)).reverse
+def held (S : V → Bool) (whole : Bool) (got : List (Nat × (Nat × Line V))) : Option V :=
+  copy S whole (got.map fun x => (x.1, x.2.2)).reverse
 
 /-- **Whoever applies every page holds the selected row, or an erase of the row is not named yet.** The row is its newest
 write through the last version read, as the head of the last page reads it. -/
 theorem every_page_gives_the_rows_or_an_erase_is_unnamed (S : V → Bool) (whole : Bool) (placed : Positioned 0 h)
-    {through n : Nat} {given : List (Nat × (Nat × Line V))} (read : Given (events entries table h iid) through n given) :
-    held S whole given = kept S ((newestWrite entries table h iid through).shown n) ∨
+    {through n : Nat} {got : List (Nat × (Nat × Line V))} (read : Given (events entries table h iid) through n got) :
+    held S whole got = kept S ((newestWrite entries table h iid through).shown n) ∨
       ∃ c g, c ∈ written table h through ∧ goneAt entries iid c = some g ∧ g ≤ n ∧
         ∀ m, (m, Line.erase) ∈ log (events entries table h iid) through → c.1 < m → m < g := by
   have own : Own (events entries table h iid) := events_own placed
@@ -384,7 +384,7 @@ theorem every_page_gives_the_rows_or_an_erase_is_unnamed (S : V → Bool) (whole
   have all : (log (events entries table h iid) through).reverse.filter (fun x => decide (x.1 ≤ through)) =
       (log (events entries table h iid) through).reverse :=
     List.filter_eq_self.2 fun x mem => decide_eq_true (below own through x (List.mem_reverse.1 mem)).2
-  have same : (given.map fun x => (x.1, x.2.2)).reverse =
+  have same : (got.map fun x => (x.1, x.2.2)).reverse =
       served head (log (events entries table h iid) through).reverse through := by
     unfold served
     rw [all, made, List.map_reverse]
@@ -422,8 +422,8 @@ structure Kept (entries : List (Entry V)) (iid : RTDB.Core.Iid) (n : Nat) : Prop
 
 /-- **Whoever applies every page up to the head holds the selected rows of the table, with erases and all.** -/
 theorem at_the_head_every_page_gives_the_rows (S : V → Bool) (whole : Bool) (placed : Positioned 0 h) {n : Nat}
-    (kept_ : Kept entries iid n) {given : List (Nat × (Nat × Line V))} (read : Given (events entries table h iid) n n given) :
-    held S whole given = kept S ((newestWrite entries table h iid n).shown n) := by
+    (kept_ : Kept entries iid n) {got : List (Nat × (Nat × Line V))} (read : Given (events entries table h iid) n n got) :
+    held S whole got = kept S ((newestWrite entries table h iid n).shown n) := by
   rcases every_page_gives_the_rows_or_an_erase_is_unnamed S whole placed read with exact_ | ⟨c, g, _, gone, within, none_⟩
   · exact exact_
   · obtain ⟨e, found, own⟩ := Option.map_eq_some_iff.1 gone

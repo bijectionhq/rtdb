@@ -87,6 +87,9 @@ private theorem step_applied (command : Database.Command) (replica : Database.Re
     cases stepped : Writer.Session.step replica.writer event with
     | mk writer effects =>
       rw [stepped] at moved
+      dsimp only
+      rw [stepped]
+      dsimp only
       rcases moved with same | ⟨through, applies, moved⟩
       · exact Or.inl same
       · exact Or.inr ⟨through, congrArg some applies, moved⟩

@@ -336,7 +336,7 @@ variable {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X} {c 
 /-- **The induction.** Each event follows its rule, because the images that it uses were judged against the run that
 the events before it build. `held` may use the same run, so what Logkeeper's code owes for the calls of an instant can be
 derived from the events before it. -/
-theorem in_order (performed : Performed policy H d0 t c Produces) (hash : ChainInjective H)
+theorem in_order (performed : Performed policy H d0 t c Produces) (_hash : ChainInjective H)
     (held : ∀ n, n ≤ t.length → NativeTo H d0 t n → HeldTo H d0 t c n)
     (early : ∀ n, n < t.length → Act policy H d0 t c n → Act policy H d0 t (present c (By c shown n)) n)
     (evidence : ∀ j p, j ≤ t.length → shown j p → Evidence H d0 t c step origin init j p) :

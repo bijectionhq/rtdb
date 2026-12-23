@@ -106,7 +106,7 @@ theorem nothing_is_said_of_a_new_row (whole again : Bool) (S : V → Bool) (imag
             cases held : i.masked with
             | false => rfl
             | true => simp [List.any_cons, held] at clear
-          simp [readable, List.filter_cons, own] at none_
+          simp [readable, own] at none_
       · intro ⟨_, _, empty⟩
         subst empty
         rfl

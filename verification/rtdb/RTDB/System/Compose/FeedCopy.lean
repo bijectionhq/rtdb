@@ -1,4 +1,4 @@
-import RTDB.Read.FeedLog
+import RTDB.System.Compose.FeedLog
 import RTDB.Read.FeedTold
 
 set_option autoImplicit false
@@ -118,10 +118,10 @@ theorem hidden_by {w : Write V} {n : Nat} (hides : w.hidden n = true) : ∃ g, w
 theorem leaving_clears {S : V → Bool} {whole : Bool} {e : FeedTold.Event Unit V} {held c : Option V}
     (exact_ : c = kept S (readable e held)) : heed c (leaving S whole e held) = none := by
   by_cases was : (readable e held).any S = true
-  · rw [leaving, ite_cond_eq_true _ _ (eq_true was)]
+  · rw [leaving, ite_eq_left_of_eq_true _ _ (eq_true was)]
     rfl
   · have empty : c = none := exact_.trans (not_kept was)
-    rw [leaving, ite_cond_eq_false _ _ (eq_false was), empty]
+    rw [leaving, ite_eq_right_of_eq_false _ _ (eq_false was), empty]
     split
     · rfl
     · split <;> rfl
@@ -215,7 +215,7 @@ theorem exact_or_awaits (S : V → Bool) (whole : Bool) : ∀ (events : List (Na
             show (if w.hidden h = true then copy S whole older
               else heed (copy S whole older) (told S whole ⟨(), w.image, (newest older).hidden h, w.live⟩ (newest older).image)) =
                 kept S (if w.hidden h = true then none else w.image)
-            rw [ite_cond_eq_false _ _ (eq_false hides), ite_cond_eq_false _ _ (eq_false hides)]
+            rw [ite_eq_right_of_eq_false _ _ (eq_false hides), ite_eq_right_of_eq_false _ _ (eq_false hides)]
             exact told_row (alive h w List.mem_cons_self) exact_
           · exact Or.inr (awaits_write due)
     rcases here with exact_ | due
@@ -362,9 +362,9 @@ theorem placed_within : ∀ (h : List (Database.Slot V)) (n : Nat), Positioned n
     ∀ f, f ∈ batchFrames h → n < f.pos ∧ f.pos ≤ n + h.length
   | [], _, _, f, mem => by simp [batchFrames] at mem
   | none :: rest, n, placed, f, mem => by
-    have := placed_within rest (n + 1) (positioned_tail placed) f mem
+    obtain ⟨hlo, hhi⟩ := placed_within rest (n + 1) (positioned_tail placed) f mem
     simp only [List.length_cons]
-    omega
+    exact ⟨Nat.lt_of_succ_lt hlo, by rw [Nat.add_comm rest.length 1, ← Nat.add_assoc]; exact hhi⟩
   | some g :: rest, n, placed, f, mem => by
     have own := positioned_head placed
     have tail := placed_within rest (n + 1) (positioned_tail placed) f
@@ -372,12 +372,12 @@ theorem placed_within : ∀ (h : List (Database.Slot V)) (n : Nat), Positioned n
     unfold batchFrames at mem
     split at mem
     · rcases List.mem_cons.1 mem with same | there
-      · rw [same]
-        omega
-      · have := tail there
-        omega
-    · have := tail mem
-      omega
+      · rw [same, own]
+        exact ⟨Nat.lt_succ_self n, Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le _)) n⟩
+      · obtain ⟨hlo, hhi⟩ := tail there
+        exact ⟨Nat.lt_of_succ_lt hlo, by rw [Nat.add_comm rest.length 1, ← Nat.add_assoc]; exact hhi⟩
+    · obtain ⟨hlo, hhi⟩ := tail mem
+      exact ⟨Nat.lt_of_succ_lt hlo, by rw [Nat.add_comm rest.length 1, ← Nat.add_assoc]; exact hhi⟩
 
 theorem write_position {f : RTDB.Core.Framed V} {c : Nat × RTDB.Core.Op V} (mem : c ∈ writesOf table f) : c.1 = f.pos := by
   unfold writesOf at mem
@@ -400,10 +400,12 @@ theorem a_later_head_adds_later_writes (placed : Positioned 0 h) {m n : Nat} (le
       split at found
       · exact placed i f found
       · cases found
-    have := (placed_within _ 0 first f fm).2
-    have := List.length_take_le m h
+    have hpos : f.pos ≤ (h.take m).length := by
+      have := (placed_within (h.take m) 0 first f fm).2
+      simpa using this
+    have hlen : (h.take m).length ≤ m := List.length_take_le m h
     rw [write_position made]
-    omega
+    exact Nat.le_trans hpos hlen
   · obtain ⟨f, fm, made⟩ := List.mem_flatMap.1 mem
     have second : Positioned m ((h.drop m).take d) := fun i f found => by
       rw [List.getElem?_take] at found
@@ -419,10 +421,10 @@ theorem a_later_head_adds_later_writes (placed : Positioned 0 h) {m n : Nat} (le
 of `FeedLog.a_page_is_the_writes`. -/
 inductive Applied (table : RTDB.Core.TableRef) (h : List (Database.Slot V)) : Nat → List (Nat × RTDB.Core.Op V) → Prop where
   | start : Applied table h 0 []
-  | page {after through n : Nat} {given page : List (Nat × RTDB.Core.Op V)} (before : Applied table h after given)
+  | page {after through n : Nat} {acc pg : List (Nat × RTDB.Core.Op V)} (before : Applied table h after acc)
       (forward : after ≤ through) (reaches : through ≤ n)
-      (serves : page = (written table h n).filter fun c => !decide (c.1 ≤ after) && decide (c.1 ≤ through)) :
-      Applied table h through (given ++ page)
+      (serves : pg = (written table h n).filter fun c => !decide (c.1 ≤ after) && decide (c.1 ≤ through)) :
+      Applied table h through (acc ++ pg)
 
 /-- **The pages from the start are the log.** -/
 theorem every_page_is_the_log (placed : Positioned 0 h) {through : Nat} {given : List (Nat × RTDB.Core.Op V)}

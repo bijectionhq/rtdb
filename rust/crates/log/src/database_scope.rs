@@ -1466,7 +1466,7 @@ impl DatabaseLog {
         };
         let covered = match logkeeper_contract::admit_covered_keys(
             self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
-            self.verifier.as_ref(),
+            &[], self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,
             Err(Refusal::Corrupted) => return Err(crate::log_error(Refusal::Corrupted)),
@@ -3283,7 +3283,7 @@ mod history_holding_tests {
             async move {
                 logkeeper_contract::admit_covered_keys(
                     log.head_reads.as_ref(), log.segments.as_ref(), keys.as_ref(), &log.db, through, &named,
-                    log.verifier.as_ref(),
+                    &[], log.verifier.as_ref(),
                 ).await
             }
         };

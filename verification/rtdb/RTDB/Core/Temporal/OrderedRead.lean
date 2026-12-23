@@ -306,6 +306,10 @@ theorem outranks_iff_later (a b : NativeOrdinal) (x y : Key) (s t : Int) (op nex
       simp only [Outranks, NativeOrdinal.rank, NativeOrdinal.event, positionedEvent, Event.time, Event.ordinal]
       omega
 
+theorem NativeOrdinal.rank_sound (a b : NativeOrdinal) (x y : Key) (s t : Int) (op next : Operation Value) :
+    Outranks (a.rank s) (b.rank t) ↔ (b.event y t next).earlier (a.event x s op) = true :=
+  outranks_iff_later a b x y s t op next
+
 /-- The version one instant shows: of those that define it, the one of the greatest recorded time, then transaction, then
 ordinal. Only pieces of one write share a rank, and of those the first listed wins. -/
 def Wins (ranks : List Rank) (defines : Nat → Bool) (i : Nat) : Prop :=

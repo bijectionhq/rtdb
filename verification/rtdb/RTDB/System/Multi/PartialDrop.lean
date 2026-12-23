@@ -59,7 +59,7 @@ theorem swept_is_covered {limit : Nat} {tail : List TailSegment} {act : Act} (sw
   | cons segment rest further =>
     rw [sweep] at swept
     by_cases fits : segment.«end» ≤ limit
-    · rw [if_pos fits] at swept
+    · rw [ite_eq_left fits] at swept
       rcases List.mem_append.mp swept with inRecords | after
       · unfold records at inRecords
         obtain ⟨position, there, same⟩ := List.mem_map.mp inRecords
@@ -69,7 +69,7 @@ theorem swept_is_covered {limit : Nat} {tail : List TailSegment} {act : Act} (sw
         · exact ⟨segment, by simp, fits, .inr same⟩
         · obtain ⟨other, there, covered⟩ := further later
           exact ⟨other, List.mem_cons_of_mem _ there, covered⟩
-    · rw [if_neg fits] at swept
+    · rw [ite_eq_right fits] at swept
       cases swept
 
 /-- The sealed segments so far, the end of the newest root, and the keys that are gone. -/
@@ -171,10 +171,10 @@ theorem a_recovery_from_the_root_finds_all {tail : List TailSegment} {active : T
   cases checked with
   | true =>
     refine ⟨floor, ?_, low, reads⟩
-    rw [firstReplayed, if_neg reached, if_pos rfl]
+    rw [firstReplayed, ite_eq_right reached, ite_eq_left rfl]
   | false =>
     refine ⟨root + 1, ?_, Nat.le_refl _, fun position from_ to => reads position (by omega) to⟩
-    rw [firstReplayed, if_neg reached, if_neg Bool.false_ne_true]
+    rw [firstReplayed, ite_eq_right reached, ite_eq_right Bool.false_ne_true]
 
 /-- A segment that the pass reports as dropped has lost its key. The converse fails: a segment can have lost its key under
 an unknown answer, which is reported as `pending`. -/
@@ -188,8 +188,8 @@ theorem reported_is_swept {covered through segment : Nat} {attempt : TailSegment
   | cons oldest rest further =>
     rw [dropTail] at reported
     by_cases fits : oldest.«end» ≤ min covered through
-    · rw [if_pos fits] at reported
-      rw [sweep, if_pos fits]
+    · rw [ite_eq_left fits] at reported
+      rw [sweep, ite_eq_left fits]
       cases answer : attempt oldest with
       | dropped =>
         simp only [answer] at reported
@@ -203,7 +203,7 @@ theorem reported_is_swept {covered through segment : Nat} {attempt : TailSegment
       | pending =>
         simp only [answer] at reported
         cases reported
-    · rw [if_neg fits] at reported
+    · rw [ite_eq_right fits] at reported
       cases reported
 
 /-- **Control.** Two sealed segments, 1 to 3 and 4 to 6, under a newest root that ends at 6. The pass stops after the first

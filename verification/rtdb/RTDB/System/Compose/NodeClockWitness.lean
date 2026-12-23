@@ -170,7 +170,7 @@ theorem moves : ∀ n, Next (states n) (actions n) (states (n + 1))
   | 7 => Next.crash (s := s7) (node := 1) rfl
   | 8 => Next.log (s := s8) (log := j4) rfl rfl
   | 9 => Next.replica (s := s9) running_caught last_replay (fun _ => Nat.zero_le _)
-  | n + 10 => Next.idle s10
+  | _n + 10 => Next.idle s10
 
 def run : Compose.Run (Compose.machine log) where
   state := states

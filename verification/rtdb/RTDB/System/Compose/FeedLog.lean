@@ -1,4 +1,4 @@
-import RTDB.Read.CatalogHistory
+import RTDB.System.Compose.CatalogHistory
 import RTDB.Read.FeedPage
 
 set_option autoImplicit false
@@ -235,8 +235,7 @@ theorem a_live_cursor_is_admitted {frames : List (RTDB.Core.Framed V)} {floor : 
   · rw [← same]
     exact reaches
   · exact Int.le_trans reaches up.1
-  · have := down.2
-    omega
+  · exact False.elim (Nat.lt_irrefl _ (Nat.lt_trans later (Nat.lt_of_lt_of_le down.2 below)))
 
 /-! ## The page -/
 

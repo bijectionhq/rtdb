@@ -87,6 +87,22 @@ theorem covers_antisymm {a b : Option Int} (ab : covers a b) (ba : covers b a) :
     | none => exact False.elim ba
     | some b => exact congrArg some (Int.le_antisymm ba ab)
 
+theorem never_open (h : assign lead previous request = .ok t) : Addressable t := by
+  cases request with
+  | observed observation | hint observation =>
+    obtain ⟨valid, rfl⟩ := finish_ok.mp h
+    exact valid
+  | explicit requested observation =>
+    simp only [assign] at h
+    split at h
+    next =>
+      split at h
+      next =>
+        obtain ⟨valid, rfl⟩ := finish_ok.mp h
+        exact valid
+      next => contradiction
+    next => contradiction
+
 /-- **A time assigned over a covering predecessor is one that `assign` gives over the covered time itself.** -/
 theorem assign_covered {granted prior : Option Int} {lead : Option Nat} {request : TimeReq} {t : Int}
     (covered : covers granted prior) (assigned : assign lead granted request = .ok t) :
@@ -152,22 +168,6 @@ theorem hint_stepped :
     assign lead previous (.hint hint observation) =
       finish (stepPast previous (min hint (bound lead observation))) :=
   rfl
-
-theorem never_open (h : assign lead previous request = .ok t) : Addressable t := by
-  cases request with
-  | observed observation | hint observation =>
-    obtain ⟨valid, rfl⟩ := finish_ok.mp h
-    exact valid
-  | explicit requested observation =>
-    simp only [assign] at h
-    split at h
-    next =>
-      split at h
-      next =>
-        obtain ⟨valid, rfl⟩ := finish_ok.mp h
-        exact valid
-      next => contradiction
-    next => contradiction
 
 theorem bounded_lead
     (h : assign (some allowance) (some previous) request = .ok t) :

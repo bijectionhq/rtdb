@@ -74,6 +74,7 @@ theorem runs_other {t : T} {log : List (Nat × Record T D)} {s e : T → D} (run
 /-- What the tables show: their stored rows, as each one's definition lets them. -/
 def shown {R S : Type} (reads : D → R → S) (shapes : T → D) (stored : T → R) (t : T) : S := reads (shapes t) (stored t)
 
+omit [DecidableEq T] in
 theorem a_definition_changes_no_row_of_another_table {R S : Type} (reads : D → R → S) {t u : T} {shape : D}
     {s m : T → D} {stored after : T → R} (step : moves (.define t shape) s m) (kept : after = stored) (other : u ≠ t) :
     shown reads m after u = shown reads s stored u := by
