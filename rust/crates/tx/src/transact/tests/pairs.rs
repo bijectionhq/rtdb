@@ -15,11 +15,11 @@
 mod batches;
 
 use super::*;
-use batches::{ACTOR, Batch, Batches, FENCE, Feature, ISSUER, PLACE, possible};
+use batches::{ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
 use rtdb_typed::{
-    erase::binding::{self, AdoptionBirth, AdoptionEvidence, DescendantBindingProbe},
+    erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
     fence::FenceRegister,
-    submit::{Alternative, BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
+    submit::{Alternative, BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
@@ -67,7 +67,7 @@ struct Pairs {
     other: TransactState,
     other_build: bool,
     /// What the last request that wrote nothing was answered.
-    answered: String,
+    answered: Option<Evidence>,
 }
 
 /// `record` as a build with another analyzer wrote it. `names` gives its identity of each text index.
@@ -119,15 +119,37 @@ impl Pairs {
         GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionVisibility::unrestricted())
     }
 
+    /// The cause of the last refusal, where the last request that wrote nothing was refused.
+    fn refusal(&self) -> Option<&Refusal> {
+        match self.answered.as_ref()? {
+            Evidence::Refused(refusal) | Evidence::Unrecorded(refusal) => Some(refusal.site_and_cause().1),
+            Evidence::Applied { .. } | Evidence::Validated { .. } => None,
+        }
+    }
+
+    /// A unit that `subject` can bind at [`PLACE`].
+    fn unit(&self, subject: [u8; 32], random: [u8; 10]) -> Result<BoundUnit> {
+        let place = crate::typed::placer::place_row(self.seats.author.head(), &binding::table(), &row_key(PLACE, &subject))?;
+        let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
+        Ok(BoundUnit::new_dated(cell, 0, random).expect("a dated unit"))
+    }
+
+    /// Decides `ops` with the evidence of the descendant that they name.
+    async fn land(&mut self, ops: Vec<Mutation>) -> Result<Option<Vec<Write>>> {
+        let evidence = descendant_evidence(&ops);
+        let request = self.submission(ops).with_binding_adoption(evidence);
+        self.decide(&request).await
+    }
+
     /// Decides `request`, and answers the writes of its record where it applied.
     async fn decide(&mut self, request: &GuardedWrite) -> Result<Option<Vec<Write>>> {
         let at = self.position + 1;
         let append = match resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await? {
             Resolved::Decided(append) => append,
             Resolved::Answered(receipt) => {
-                self.answered = format!("{:?}", receipt.adapter);
+                self.answered = receipt.adapter;
                 // The test holds all that the judge can ask for. Evidence that is missing was not read by the engine.
-                assert!(!self.answered.contains("EvidenceUnavailable"), "the judge lacks a read at {at}: {}", self.answered);
+                assert!(self.refusal() != Some(&Refusal::EvidenceUnavailable), "the judge lacks a read at {at}");
                 return Ok(None);
             }
             Resolved::NeedReads(_) | Resolved::NotYet { .. } => panic!("the request has its reads and no lower time bound"),
@@ -138,7 +160,7 @@ impl Pairs {
         let receipt = self.seats.adopt_and_replay_prepared(append, at).await?;
         self.position = at;
         let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
-            self.answered = format!("{:?}", receipt.adapter);
+            self.answered = receipt.adapter;
             return Ok(None);
         };
         assert_eq!(receipt.outcome, Outcome::Then);
@@ -214,7 +236,7 @@ impl Pairs {
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
             seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
-            other, other_build: true, answered: String::new(),
+            other, other_build: true, answered: None,
         };
         let request = pairs.submission(Batches::define_shared());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
@@ -306,7 +328,7 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
             let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
             if !pairs.batches.applies(batch) { continue; }
             for &batch in std::iter::once(&batch).chain(followers(batch)) {
-                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}: {}", pairs.answered);
+                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}: {:?}", pairs.answered);
             }
         }
     }
@@ -342,11 +364,75 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
     Ok(())
 }
 
+/// A branch attaches the units of its rows first, and its landing adopts them. `Attach` and `Adopt` name one descendant.
+#[tokio::test]
+async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_beside_ordinary_puts() -> Result<()> {
+    /// What the writes do to the live bindings and to the attachments: the subjects bound, the units attached and the ends.
+    fn bindings(writes: &[Write]) -> [usize; 3] {
+        let count = |of: &dyn Fn(&Write) -> bool| writes.iter().filter(|&write| of(write)).count();
+        [
+            count(&|write| matches!(write, Write::Put { table, .. } if *table == binding::table())),
+            count(&|write| matches!(write, Write::Put { table, .. } if *table == binding::attachment_table())),
+            count(&|write| matches!(write, Write::Delete { table, .. } if *table == binding::attachment_table())),
+        ]
+    }
+    let adopt = |unit| BindingIntent::Adopt { unit, descendant: DESCENDANT };
+    let attach = |unit| BindingIntent::Attach { unit, descendant: DESCENDANT };
+    let named = |subject: u8, intent| BindingRef { place: PLACE.to_vec(), subject: [subject; 32], intent };
+
+    for on in [BTreeSet::new(), BTreeSet::from([Feature::Bound, Feature::Units, Feature::Deadline])] {
+        let mut pairs = Pairs::opened("a landing".into(), on.clone()).await?;
+        let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
+        let put = |id: u8| Mutation::Put { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() } };
+        let bound = |id: u8, bindings| {
+            Mutation::PutBound { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() }, bindings }
+        };
+        let [first, second, third, fourth, fifth] = [1, 2, 3, 4, 5].map(|n: u8| pairs.unit([n; 32], [n; 10]).expect("a unit"));
+
+        // Two rows carry the first unit, and one row carries two units.
+        let attached = pairs.land(vec![
+            bound(1, vec![named(1, attach(first)), named(2, attach(second))]), bound(2, vec![named(1, attach(first))]),
+        ]).await?;
+        assert_eq!(attached.as_deref().map(bindings), Some([0, 2, 0]), "over {on:?}: {:?}", pairs.answered);
+
+        // The third unit was never attached. The rows are also put without a unit, before and after.
+        let landed = pairs.land(vec![
+            put(1), bound(1, vec![named(1, adopt(first)), named(3, adopt(third)), named(2, adopt(second))]),
+            bound(2, vec![named(1, adopt(first))]), put(2),
+        ]).await?;
+        assert_eq!(landed.as_deref().map(bindings), Some([3, 0, 2]), "over {on:?}: {:?}", pairs.answered);
+
+        // Another key adopts what stands, and changes no binding.
+        let again = pairs.land(vec![bound(1, vec![named(1, adopt(first)), named(2, adopt(second))])]).await?;
+        assert_eq!(again.as_deref().map(bindings), Some([0, 0, 0]), "over {on:?}: {:?}", pairs.answered);
+        // Another unit of a bound subject is told the unit that stands.
+        let rival = named(1, adopt(pairs.unit([1; 32], [9; 10])?));
+        assert!(pairs.land(vec![bound(1, vec![rival.clone()])]).await?.is_none(), "the subject has a unit over {on:?}");
+        assert_eq!(pairs.refusal(), Some(&Refusal::BindingConflict {
+            mutation: 0, current: first, binding_ref_index: 0, binding_ref: rival,
+        }));
+
+        // An erase closes an attached unit, so no later adoption brings it back. Another unit of the subject can follow it.
+        assert!(pairs.land(vec![bound(3, vec![named(4, attach(fourth))])]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
+        let erase = rtdb_typed::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], hold: None, requested_at: None };
+        assert!(pairs.land(vec![Mutation::Erase(erase)]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
+        let closed = named(4, adopt(fourth));
+        assert!(pairs.land(vec![bound(3, vec![closed.clone()])]).await?.is_none(), "the unit is erased over {on:?}");
+        assert_eq!(pairs.refusal(), Some(&Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: closed }));
+        let next = pairs.unit([4; 32], [8; 10])?;
+        let landed = pairs.land(vec![bound(3, vec![named(4, adopt(next))])]).await?;
+        assert_eq!(landed.as_deref().map(bindings), Some([1, 0, 0]), "over {on:?}: {:?}", pairs.answered);
+
+        // One batch attaches a unit and adopts it.
+        let both = pairs.land(vec![bound(4, vec![named(5, attach(fifth))]), bound(5, vec![named(5, adopt(fifth))])]).await?;
+        assert_eq!(both.as_deref().map(bindings), Some([1, 1, 1]), "over {on:?}: {:?}", pairs.answered);
+    }
+    Ok(())
+}
+
 /// The check of a record looks each binding up by its key. A walk over all of them for each one would stop the writer here.
 #[tokio::test]
 async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result<()> {
-    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-
     let mut pairs = Pairs::opened("many bindings".into(), BTreeSet::new()).await?;
     // The 6,400 bindings need more than the pairs have. A state whose memory grew with their square would fill this too.
     let Pairs { seats: BoundedSeats { author, follower, .. }, other, .. } = &mut pairs;
@@ -361,10 +447,7 @@ async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result
             let (mut subject, mut random) = ([0; 32], [0; 10]);
             subject[..2].copy_from_slice(&[carrier, nth]);
             random[..2].copy_from_slice(&[carrier, nth]);
-            let key = row_key(PLACE, &subject);
-            let place = crate::typed::placer::place_row(pairs.seats.author.head(), &binding::table(), &key)?;
-            let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
-            let unit = BoundUnit::new_dated(cell, 0, random).expect("a dated unit");
+            let unit = pairs.unit(subject, random)?;
             bindings.push(BindingRef { place: PLACE.to_vec(), subject, intent: BindingIntent::Propose(unit) });
         }
         let row = rtdb_typed::submit::PutRow { id: vec![carrier, 0], ..row.clone() };
