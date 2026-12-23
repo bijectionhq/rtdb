@@ -810,6 +810,7 @@ impl WriterCore {
                 memory: self.options.memory.clone(),
                 unpublished_bytes: self.options.limits.unpublished_bytes,
                 erasure_reader: self.erasure_reader.clone(),
+                domain_objects: Arc::clone(&self.options.domain_objects),
             }),
         })
     }
@@ -1078,9 +1079,23 @@ pub struct FollowedServices {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,
     pub erasure_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
+    /// Where the lineage of the database is read.
+    pub domain_objects: Arc<UnitStore>,
 }
 
 impl FollowedServices {
+    /// Whether the ledgers read here hold the erase that the database's own log records at `erase`.
+    pub fn masks_own_erase(&self, erase: rtdb_value::coord::Version) -> bool {
+        self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], erase.0))
+    }
+
+    /// Reads the erase ledgers of the database of `head` and of its ancestors afresh.
+    pub async fn refresh_masks(&self, head: &HeadState) -> Result<()> {
+        let database = Uuid::from_bytes(head.cut().basis.database_id());
+        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), database, head.meta.descent()).await?;
+        self.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)
+    }
+
     pub fn masked(&self, head: &HeadState) -> Result<HeadState> {
         erasure::mask_applied_head(head, &self.erasure_reader)
     }

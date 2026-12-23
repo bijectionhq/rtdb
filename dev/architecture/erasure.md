@@ -425,6 +425,7 @@ A parked database takes no write, so nothing wakes it for this.
 The same metric counts failed attempts to publish an erase that its writer could not publish at its commit.
 Its rows still stand in the writer's masks, so the writer refuses every fresh write with `rtdb/erase-unfinished` (`ErasureWork::mask_own_erase`) and shows no exact mirror and no speculative head until an attempt succeeds.
 It repeats the attempt by itself, with a pause that doubles from 1 to 32 seconds.
+What readers elsewhere see meanwhile stands in [`read.md`](read.md#followed-reads).
 What an operator does for each code stands beside the alert in `monitoring/README.adoc`.
 
 - **Deadline.** Every part takes the legal deadline of the first record. A part that lands later is due at once.

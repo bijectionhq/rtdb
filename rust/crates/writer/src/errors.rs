@@ -22,7 +22,8 @@ pub const EVIDENCE_FULL: Code = Code::new("rtdb/evidence-full", Kind::Busy(BusyK
 pub const ERASE_HISTORY_TOO_LONG: Code = Code::new("rtdb.erasure/history-too-long", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault(FaultKind::Internal));
 /// The writer has not published an erase of its own log yet, so its masks still show the erased rows. Nothing was decided, and
-/// the same request is decided once the erase is published. The writer goes on trying by itself.
+/// the same request is decided once the erase is published. The writer goes on trying by itself. A seat without a writer refuses
+/// its head by the same code.
 pub const ERASE_UNFINISHED: Code = Code::new("rtdb/erase-unfinished", Kind::Busy(BusyKind::ErasurePending));
 /// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
 /// writer to resolve it: retried once its writer resolves.

@@ -1365,6 +1365,15 @@ A caller-bounded or writer-certified pool read may be served from a followed han
 The replica waits on the database's log for a record past the position it applied, folds the log through the one replay fold, and publishes an `AppliedHead` Monitor with the database's erase masks applied; no reader drives it.
 A read naming the least cut it must see (`ReadRequest.min_cut`) is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, and a read naming an exact position (`ReadRequest.at`) at that position once the replica has applied it; either waits at most the read's `wait_millis` (30 s at most), and is never answered below its cut: a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
 The follower folds the same head a writer does, visibility history included, so it serves every database.
+An erase stages no event for its rows, and the masks hide them only once its ledger entry is there, which the writer writes after the commit.
+So a replica that folded an erase of its database publishes no new head before its masks hold that erase, and reads the ledgers for it itself.
+Until then readers get the last cut before the erase: right, only older, for milliseconds as a rule and for as long as the writer cannot reach the ledger.
+A read that asks for a later cut waits, and is then refused `rtdb/basis-ahead`.
+A follower's reported lag stays true, because it compares the writer's head with the cut that answers.
+The older cut holds rows that an erase took, so it lasts at most ten minutes.
+Then the replica ends and drops its rows, and every read of the database at a follower is refused `rtdb/follower-unavailable` until the entry is there, because a new replica opens over the erase and has no cut before it.
+Reads at the writer are refused for the same time.
+A cut view and a dormant fork member read a seat without a writer, and refuse with `rtdb/erase-unfinished` at once.
 `rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
 A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
 `rtdb-cell::pool_reads::PoolReads` (Passive Object) is a pool member's reads of databases it may not write: the name's `name/` binding or the database's id, the tenant's provisioned access, the birth feed key a capability must cover, and the `Followers` that serve them.

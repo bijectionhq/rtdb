@@ -10,6 +10,10 @@
 //! (retryable) when it has not applied the cut by then; it never answers below the cut it was asked for. A database's
 //! visibility history is part of the head the follower folds, so a follower serves every database a writer serves.
 //!
+//! An erase stages no event for the rows it takes, and only its ledger entry lets the masks hide them. So the replica shows
+//! no cut that holds an erase of its database before its masks hold it too: until then it answers at the cut before, where
+//! the rows stood, and asks for the entry itself ([`HeldBack`]).
+//!
 //! A replica follows the one writer segment its read-only seat was opened on. Once a successor writer fences that
 //! segment, or when it was opened on a parked database whose head names no segment, it follows no further and
 //! publishes that it [ended](AppliedHead::ended): its holder opens the database afresh for the next read.
@@ -365,6 +369,11 @@ const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
 const _: () = assert!(CLAIM_RENEW_AFTER.as_secs() + 2 * LOG_POLL.as_secs() < SERVED_CLAIM_LEASE.as_secs());
 
+/// The pauses between two looks for the ledger entry of an erase that the replica folded. In normal operation the writer
+/// writes it right after the commit.
+const MASKS_AGAIN_FIRST: Duration = Duration::from_millis(50);
+const MASKS_AGAIN_MOST: Duration = Duration::from_secs(5);
+
 /// Immutable snapshot published by the replica to its watchers.
 #[derive(Clone)]
 pub struct AppliedHead {
@@ -399,6 +408,11 @@ impl AppliedHead {
             standing,
             ended,
         }
+    }
+
+    /// A replica that has no cut to show: what it opened at holds an erase that no mask here hides.
+    fn none(epoch: WriterEpoch, ended: bool, standing: ServedStanding) -> Self {
+        Self { position: Lsn(0), epoch, head: None, fault: None, opening: None, standing, ended }
     }
 
     /// This head as a reader may see it now on `clock`: a lapsed claim withdraws the head and its opening, never the
@@ -466,10 +480,12 @@ struct Replica {
     push: Option<PushSubscription>,
     ended: bool,
     claimed: Claimed,
+    /// Set while the masks lack an erase that the follower folded.
+    held_back: Option<HeldBack>,
     /// The last read of the log's end.
     last_seen: LastSeen,
-    /// The read that the published head shows. A claim that is refused keeps the head before it, which gets no younger
-    /// while the follower reads on.
+    /// The read that the published head shows. A claim that is refused, or an erase that no mask hides yet, keeps the head
+    /// before it, which gets no younger while the follower reads on.
     shown: LastSeen,
 }
 
@@ -480,6 +496,20 @@ enum Turn {
     Promoted(oneshot::Sender<Follower>),
     /// The published head shows no read of the log's end since [`UNREAD_FOR`].
     Unread,
+}
+
+/// The replica folded an erase that its masks lack. Whether it did follows from the two positions and never from this value,
+/// which only says when to read the ledgers again.
+#[derive(Clone, Copy)]
+struct HeldBack {
+    ask_at: Tick,
+    pause: Duration,
+}
+
+/// Whether `follower` folded an erase of its own database that the masks of `services` lack.
+fn unmasked(follower: &Follower, services: &FollowedServices) -> bool {
+    follower.committed().and_then(|state| state.transactions.owed_notice())
+        .is_some_and(|owed| !services.masks_own_erase(owed.at()))
 }
 
 /// The claim last kept for the replica: the position it covers, how long it stands and when to ask again.
@@ -505,11 +535,46 @@ impl Claimed {
 }
 
 impl Replica {
+    /// Whether the folded head may not be shown yet. Asks for the missing ledger entry once its pause is over.
+    async fn holds_back(&mut self) -> bool {
+        if !unmasked(&self.follower, &self.services) {
+            self.held_back = None;
+            return false;
+        }
+        let due = self.held_back.is_none_or(|held| held.ask_at <= self.monotonic.now());
+        // An ended replica shows nothing new, and its holder opens the database afresh.
+        if !due || self.ended { return true; }
+        if let Some(head) = self.follower.head().cloned()
+            && let Err(error) = self.services.refresh_masks(&head).await
+        {
+            tracing::debug!(code = %error.code.name, "The replica could not read the erase ledgers; it reads them again shortly");
+        }
+        if !unmasked(&self.follower, &self.services) {
+            self.held_back = None;
+            return false;
+        }
+        let before = self.held_back.map(|held| held.pause);
+        let pause = before.map_or(MASKS_AGAIN_FIRST, |pause| pause.saturating_mul(2).min(MASKS_AGAIN_MOST));
+        if pause == MASKS_AGAIN_MOST && before != Some(MASKS_AGAIN_MOST) {
+            tracing::warn!("The replica folded an erase whose ledger entry is still missing; it goes on answering at the cut before the erase");
+        }
+        self.held_back = Some(HeldBack { ask_at: self.monotonic.now().saturating_add(pause), pause });
+        true
+    }
+
     async fn publish(&mut self) {
         if rtdb_effects::buggify!("database::stall_read_progress") {
             rtdb_effects::yield_now().await;
         }
-        let mut snapshot = AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing);
+        // A head that is held back leaves the one before it published. Its claim is renewed as for any other head, so readers
+        // keep it, but it gets no younger: `shown` stays.
+        let held_back = self.holds_back().await;
+        let mut snapshot = if held_back {
+            let shown = self.applied.borrow().clone();
+            AppliedHead { ended: self.ended, fault: self.follower.regressed().cloned(), ..shown }
+        } else {
+            AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing)
+        };
         // Once ended the replica serves nothing new and asks for no claim: its holder reopens the database, and the claim
         // it has runs out. The turn that met the fence may have folded further first, or a turn before it folded a
         // position whose claim was refused, so the end alone is published over the head the claim covers. Before that, the
@@ -540,7 +605,7 @@ impl Replica {
                 }
             }
         }
-        self.shown = self.last_seen;
+        if !held_back { self.shown = self.last_seen; }
         let _ = self.applied.send_replace(snapshot);
     }
 
@@ -578,7 +643,7 @@ impl Replica {
     /// holder follows the database afresh.
     fn let_go(self) {
         if !self.ended {
-            tracing::warn!("The replica could not read its log, or keep a claim on what it read, for ten minutes; it drops its rows and follows no further");
+            tracing::warn!("For ten minutes the replica could not read its log, keep a claim on what it read, or hide the rows of an erase; it drops its rows and follows no further");
         }
         self.applied.send_modify(|applied| {
             applied.ended = true;
@@ -599,6 +664,13 @@ impl Replica {
             }
             let until = monotonic.now().saturating_add(LOG_POLL);
             log.wait_after(applied, until).await
+        };
+        let (clock, ask_at) = (Arc::clone(&self.monotonic), self.held_back.map(|held| held.ask_at));
+        let masks_due = async move {
+            match ask_at {
+                Some(at) => clock.sleep_until(at).await,
+                None => std::future::pending().await,
+            }
         };
         // Only a verified push can request a specific LSN. Other wakeups ask for the log head.
         let request = tokio::select! {
@@ -659,6 +731,10 @@ impl Replica {
                         return Turn::Again;
                     }
                 }
+            }
+            () = masks_due, if following && ask_at.is_some() => {
+                self.publish().await;
+                return Turn::Again;
             }
             waited = next_record, if following => waited.map(|()| None),
         };
@@ -774,7 +850,12 @@ impl ReplicaHandle {
         let ended = follower.db_log().seat().is_none();
         let last_seen = LastSeen::new(HeldSince::now(monotonic.as_ref()), UNREAD_FOR, PlaintextPlace::Follower);
         let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
-        let initial = AppliedHead::of(&follower, &services, ended, claimed.standing);
+        let held_back = unmasked(&follower, &services).then(|| HeldBack { ask_at: monotonic.now(), pause: MASKS_AGAIN_FIRST });
+        let initial = if held_back.is_some() {
+            AppliedHead::none(follower.epoch(), ended, claimed.standing)
+        } else {
+            AppliedHead::of(&follower, &services, ended, claimed.standing)
+        };
         let db_log = follower.db_log().clone();
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
@@ -790,6 +871,7 @@ impl ReplicaHandle {
             push,
             ended,
             claimed,
+            held_back,
             last_seen,
             shown: last_seen,
         };
@@ -867,7 +949,8 @@ impl ReplicaHandle {
     }
 
     /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version. It says
-    /// nothing of the published head, which stays below that basis while no claim on it can be kept.
+    /// nothing of the published head, which stays below that basis while no claim on it can be kept or an erase in it has no
+    /// mask yet.
     pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
         if rtdb_effects::buggify!("database::delay_progress_request") {

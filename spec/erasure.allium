@@ -942,7 +942,9 @@ invariant NoCutShowsWhatItsEraseTook {
     -- A failed publication is repeated by the next decision or by the writer itself, after a pause that doubles from 1 to 32 seconds. Each failed attempt counts rtdb_erase_parts_stalled_total.
     -- A confirmed or leased read at the writer publishes the erase first (`settle_confirmed_read`). An exact mirror and a speculative head are not shown in between (`publish_exact_mirror`, `publish_snapshot`).
     -- No root covers an erase whose mark did not rise (`ErasureView::told_through`), so the next owner folds the erase from the log and finishes it before it decides.
-    -- Open: a followed replica masks its head by the ledger as it last read it, so it can show such rows until the entry is there. It cannot publish the entry itself.
+    -- A followed replica cannot publish the entry. It goes on answering at its last cut before the erase, where the rows stood, and reads the ledgers again after a pause that doubles from 50 milliseconds to 5 seconds. A read that asks for a later cut waits for it or is refused with `rtdb/basis-ahead`, as for any lag.
+    -- That cut gets no younger, so after ten minutes the replica ends and drops its rows, as one that cannot read its log. The next one opens over the erase and has no cut before it: it answers no read, with `rtdb/follower-unavailable`, until the entry is there.
+    -- A seat without a writer, such as a cut view, has no earlier cut either, and refuses its head with `rtdb/erase-unfinished`.
     for state in States where state.answers or state.decides:
         state.newest_own_erase = null or state.masks.own_ledger_through >= state.newest_own_erase
 }

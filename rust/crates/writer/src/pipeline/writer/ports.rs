@@ -315,6 +315,11 @@ impl WriterControl {
             Self::ReplayedHead(reply) => {
                 let result = async {
                     db.refresh().await?;
+                    // This seat has no older cut to answer at, and only a writer can publish the erase.
+                    if let Some(erase) = db.unread_erase() {
+                        return Err(Anomaly::from_code(crate::errors::ERASE_UNFINISHED, format!(
+                            "The committed erase at {erase} is not published yet, so this head would show the rows it took. Repeat the read")));
+                    }
                     let state = db.require_prefix()?;
                     let version = state.stream.version(state.head)?;
                     Ok((version, state.capture_basis(db.applied_head()?)?))
