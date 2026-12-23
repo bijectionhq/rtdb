@@ -1003,7 +1003,7 @@ An exact cut fixes the rows, and for a typed table the columns of its definition
 Every other table shows the columns and types of every write that the node has applied.
 So a later write can add a column to `SELECT *` or widen a type, and a ticket redeemed after it would answer under another schema than the one announced.
 Such a ticket refuses with `rtdb.flight-sql/columns-changed` (Busy), and the client asks for the query again, at the same cut if it named one.
-The encoder of both gRPC services refuses a batch with a null in a column that the schema declares without nulls (`rtdb.format/null-in-required-column`).
+The encoder of both gRPC services and the export of the embedding library refuse a batch with a null in a column that the schema declares without nulls (`rtdb.format/null-in-required-column`).
 Lifetimes are judged at the cut, and a flush or a compaction moves rows between files without changing which slice reads them.
 Plans that cannot confine by IID, such as a sort, a group or a join, have one endpoint whether or not the client names a cut, so endpoint concatenation preserves the query result.
 The service checks standing and delivery again after the final fetch before reporting success.

@@ -184,7 +184,7 @@
 -- A typed table that is dropped at the cut has the columns of its last definition and no rows, and a scan of an earlier system time still reads its rows.
 -- Once the history floor is past the drop, a rewrite can take its last definition as well. The table then has the columns of every write that the node has applied and still no rows, because the same floor refuses each scan of a time before the drop. No value is read by another type than its own.
 -- A Flight SQL answer has the names, types and nullability that its ticket was announced with, or it is refused before its first batch.
--- A batch with a null in a column, or in a field of a struct or list in it, that the schema declares without nulls is refused and not sent. A cell that no row shows does not count.
+-- A batch with a null in a column, or in a field of a struct, list, map or union in it, that the schema declares without nulls is refused, and is neither sent nor exported. A cell that no row shows does not count.
 -- A name that an earlier table of the same name stored with another type has both types, and a table without a definition at the cut has the columns of every write that the node has applied.
 -- Filters, joins, aggregates and INSERT ... SELECT read the same value, and a backfilled column that no version stores yet is a column of its table.
 -- A backfilled column that its definition requires has a type without null.

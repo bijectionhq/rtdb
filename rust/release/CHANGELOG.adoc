@@ -1132,6 +1132,7 @@ The endpoints redeemed after that write then answered under another schema than 
 Such an endpoint is now refused with `rtdb.flight-sql/columns-changed`, which is worth a retry: describe the query again.
 The same holds for a query with one endpoint, whose answer could have other columns than the `FlightInfo` said.
 A batch with a null in a column that the schema declares without nulls is refused with `rtdb.format/null-in-required-column`, and was sent.
+The same holds inside a struct, a list, a map and a union, and for a batch that the embedding library exports.
 A node of this build refuses the query tickets of an earlier build, and an earlier build refuses those of this one: describe the query again.
 
 === Erases during a rolling release

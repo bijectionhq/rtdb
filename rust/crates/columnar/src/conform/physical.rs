@@ -535,11 +535,15 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     let mut children = Vec::with_capacity(targets.len());
     let mut mappings = Vec::with_capacity(targets.len());
     let mut null_id = None;
+    let takes_nulls = targets.iter().any(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable());
     for (target_id, target_field) in targets.iter() {
         let (source_field, child) = if let Some(matches) = &matches {
             if let Some((_, source_id, field)) = leg_at(matches, target_id) {
                 mappings.push((source_id, target_id));
-                (field.as_ref().clone(), Arc::clone(canonical.ok_or(RelayoutError::Incompatible)?.child(source_id)))
+                let child = canonical.ok_or(RelayoutError::Incompatible)?.child(source_id);
+                // The leg declares no null, so a result places the rows that hold one in the leg for NULL.
+                if result.is_some() && takes_nulls && !target_field.is_nullable() && child.null_count() != 0 { return Err(RelayoutError::Incompatible); }
+                (field.as_ref().clone(), Arc::clone(child))
             } else { (target_field.as_ref().clone(), arrow_array::new_empty_array(target_field.data_type())) }
         } else if from_field(target_field)? == L::Null {
             null_id = Some(target_id);

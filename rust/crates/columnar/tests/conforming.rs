@@ -408,6 +408,26 @@ fn nullable_scalar_wrapping_selects_the_declared_null_leg() {
 }
 
 #[test]
+fn a_typed_null_moves_to_the_null_leg_where_its_own_leg_declares_none() {
+    let memory = MemoryBudget::new(1 << 22);
+    let legs = |nullable| [Field::new("i64", DataType::Int64, false), Field::new("utf8", DataType::Utf8, nullable)];
+    let union = UnionArray::try_new(UnionFields::try_new([3, 11], legs(true)).unwrap(), vec![11, 3, 11].into(), Some(vec![0, 0, 1].into()),
+        vec![Arc::new(Int64Array::from(vec![42])), Arc::new(StringArray::from(vec![None, Some("kept")]))]).unwrap();
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), true)])), vec![Arc::new(union)]).unwrap();
+    let [int, text] = legs(false);
+    let declared = UnionFields::try_new([0, 1, 2], [Field::new("null", DataType::Null, true), int, text]).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Union(declared, UnionMode::Dense), true)]);
+
+    let page = conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).unwrap();
+
+    let output = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
+    assert_eq!(output.type_ids().as_ref(), &[0, 1, 2]);
+    assert_eq!(output.child(2).null_count(), 0);
+    assert_eq!((0..3).map(|row| read_value(target.field(0), output, row).unwrap()).collect::<Vec<_>>(),
+        [Value::Null, Value::I64(42), Value::Utf8("kept".into())]);
+}
+
+#[test]
 fn nullable_scalar_wrapping_reuses_the_declared_nullable_value_leg() {
     let memory = MemoryBudget::new(1 << 22);
     let values = Int64Array::from(vec![Some(7), None, Some(9)]);

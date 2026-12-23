@@ -182,6 +182,7 @@ pub(crate) fn export_declared_batch(batch: DeclaredBatch, memory: &Arc<MemoryBud
 }
 
 pub(crate) fn export_declared_array(batch: DeclaredBatch, memory: &Arc<MemoryBudget>) -> Result<FFI_ArrowArray> {
+    rtdb_format::ipc::funded::check_declared_nulls(&batch)?;
     let scratch = batch.batch().columns().iter().try_fold(512, |bytes, column| {
         super::add(bytes, array_data_scratch_bound(column.as_ref())?)
     })?;
