@@ -26,7 +26,8 @@ impl<F, C> Needs<F> for C {}
 verus! {
 
 pub trait Versions {
-    /// The file holds a version of `id` that the commit `at` wrote and that is current at no instant from `until` on.
+    /// The file holds a version of `id` that the commit `at` wrote. `until` is the first instant from which on
+    /// it is not current.
     spec fn has(&self, id: Seq<u8>, at: u64, until: i64) -> bool;
 }
 
@@ -64,6 +65,13 @@ impl<'r, F: Versions + Stores, R: Selects> Needs<F> for Wanted<'r, R> {
             &&& self.after matches Some(after) ==> after < at
         }
     }
+}
+
+/// What a read relies on of the files that it opens: each one that it needs, and no file besides the given ones.
+// lean-link: dated_file = RTDB.Read.CatalogHistory.Kept
+pub open spec fn kept_of<F>(files: Seq<F>, out: Seq<F>, needs: spec_fn(F) -> bool) -> bool {
+    &&& forall|i: int| 0 <= i < out.len() ==> files.contains(#[trigger] out[i])
+    &&& forall|i: int| 0 <= i < files.len() && needs(#[trigger] files[i]) ==> out.contains(files[i])
 }
 
 }
@@ -143,12 +151,10 @@ impl<F: Written + Bounds, R: Selection> Choice<F> for Wanted<'_, R> {
     }
 }
 
-/// The files that a read opens, in their order: each one that holds a version it needs, and no file besides the given ones.
+/// The files that a read opens, in their order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires choice.sound(),
-    ensures
-        forall|i: int| 0 <= i < files@.len() && choice.needs(#[trigger] files@[i]) ==> out@.contains(files@[i]),
-        forall|i: int| 0 <= i < out@.len() ==> files@.contains(#[trigger] out@[i]),
+    ensures kept_of(files@, out@, |file: F| choice.needs(file)),
 ))]
 pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
     let mut out: Vec<F> = Vec::new();

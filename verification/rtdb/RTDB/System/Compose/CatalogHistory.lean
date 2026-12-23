@@ -49,13 +49,12 @@ theorem listed_pages {opens put : Pages} {m : Material} (decoded : ∀ c ∈ m.c
 theorem recovered_point_reads {erases : Event → Bool} {top : Int} {put opens : Pages} {horizon : Int}
     {events : List Event} {m : Material} (run : Catalogued erases top put horizon events m.catalog.hot)
     (decoded : ∀ c ∈ m.catalog.hot.live, opens c = put c) {opened : List File} {floor valid cut : Int} {iid : Nat}
-    (sub : ∀ f ∈ opened, f ∈ listed opens m)
-    (reaches : ∀ f ∈ listed opens m, (∃ e ∈ f.rows, e.iid = iid) → PointOpens f floor iid → f ∈ opened)
+    (opening : Kept (listed opens m) opened (Needed erases top events floor iid))
     (before : cut < top) (admitted : horizon ≤ cut) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
     {e : Event} (asked : e.iid = iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
-  rw [listed_pages decoded] at sub reaches
-  exact catalog_point_reads run sub reaches before admitted fromValid fromCut asked
+  rw [listed_pages decoded] at opening
+  exact catalog_point_reads run opening before admitted fromValid fromCut asked
 
 /-! ## The events of a served history -/
 

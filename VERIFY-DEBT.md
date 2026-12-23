@@ -7783,3 +7783,10 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Checks: `cargo test --locked -p rtdb-tx --lib evidence_that_was_not_read`.
 - **A writer that stalls while it takes a legal hold opens no fence once its timer is spent, and a fence that stands long names its issuer in the log (lineage, writer, 2026-12-23, by reading).** The hold opens only over the slot version read before the timer was stored, and each firing advances that version before it looks. A refused fork writer warns once for each fence that has stood for a minute. `RtdbDueOverdue` with the kind `scope_job` is the alert.
   Owes the builds of `rtdb-lineage` and `rtdb-writer`; `cargo test --locked -p rtdb-lineage hold_fence`; the hold tests of `rtdb-writer` and `rtdb-cell`; the shell `hold-close-due` with its four new mutants. No test drives the warning. A log that ends while its writer stalls is not covered: the disposal of the issuer removes what stands then.
+- A scan and a point read take what production proves of the pages and files that they open (unverified). `select_step.rs` `chosen_of`
+  states over functions of a page what `chosen` stated through traits, and `chosen` is defined by it. `file_choice.rs` `kept_of` does the same
+  for `kept`. Link area `dated_file` binds them to Lean `CatalogHistory.Chosen` and `Kept`, which `held_scan_reads` and `held_point_reads` take
+  as premises. `held_point_reads` asked for every file whose record passes the tests, which is more than `kept` promises. It now asks for the
+  files that the read needs, and `kept_by_records` gives those from the records. Read only: that the tests of a page and `needs` of a file mean
+  `Shows` and `Needed` over the stored rows. `Bridge.lean` holds the three lemmas on indexing a sequence, and two areas lose their copies.
+  The rendered index tables are owed.

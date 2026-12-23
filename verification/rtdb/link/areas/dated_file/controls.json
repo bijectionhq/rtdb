@@ -26,5 +26,33 @@
     "find": "    if valid_to < closed { valid_to } else { closed }",
     "replace": "    if valid_to < closed { closed } else { valid_to }",
     "theorem": "link_last_end"
+  },
+  {
+    "name": "a_late_start_counts_as_the_least",
+    "file": "rust/crates/format/src/trie/select_step.rs",
+    "find": "may_match(all[i]) ==> oldest <= starts(all[i])",
+    "replace": "may_match(all[i]) ==> starts(all[i]) <= oldest",
+    "theorem": "link_chosen_of"
+  },
+  {
+    "name": "a_late_erase_at_the_end_is_left_out",
+    "file": "rust/crates/format/src/trie/select_step.rs",
+    "find": "erases(#[trigger] all[i]) && till <= newest(all[i])",
+    "replace": "erases(#[trigger] all[i]) && till < newest(all[i])",
+    "theorem": "link_chosen_of"
+  },
+  {
+    "name": "a_scan_with_no_stale_page_reads_one",
+    "file": "rust/crates/format/src/trie/select_step.rs",
+    "find": "&&& !stale ==> forall",
+    "replace": "&&& stale ==> forall",
+    "theorem": "link_chosen_of"
+  },
+  {
+    "name": "a_needed_file_is_only_a_given_one",
+    "file": "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
+    "find": "needs(#[trigger] files[i]) ==> out.contains(files[i])",
+    "replace": "needs(#[trigger] files[i]) ==> files.contains(files[i])",
+    "theorem": "link_kept_of"
   }
 ]
