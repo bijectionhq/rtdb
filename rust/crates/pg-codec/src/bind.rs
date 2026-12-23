@@ -124,11 +124,16 @@ pub(super) fn read_scalar(
     )))
 }
 
+/// A REAL parameter written as text. A number outside the range of REAL is refused.
 pub(super) fn float32(input: &str) -> Result<f32> {
-    if let Ok(value) = input.trim().parse::<f32>() {
-        return Ok(value);
+    let real = match input.trim().parse::<f32>() {
+        Ok(real) => real,
+        Err(_) => text::float32(input)?,
+    };
+    if rtdb_value::numeric::text_is_lost(input, real) {
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::NUMERIC_OVERFLOW, "The value is outside the range of REAL"));
     }
-    text::float32(input)
+    Ok(real)
 }
 
 pub(super) fn float64(input: &str) -> Result<f64> {

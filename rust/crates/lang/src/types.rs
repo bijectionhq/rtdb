@@ -418,6 +418,8 @@ pub enum CastTarget {
     WithTemporalPrecision { target: Box<CastTarget>, precision: DeferredPrecision },
     DeferredInterval(DeferredInterval),
     SqlInteger(SqlInteger),
+    /// REAL as the target of an SQL cast. A value outside its range is refused, where XTQL gives an infinity or zero.
+    SqlReal,
 }
 
 impl CastTarget {
@@ -472,6 +474,7 @@ impl CastTarget {
             LogicalType::Scalar(ScalarType::I16) => Self::SqlInteger(SqlInteger::I16),
             LogicalType::Scalar(ScalarType::I32) => Self::SqlInteger(SqlInteger::I32),
             LogicalType::Scalar(ScalarType::I64) => Self::SqlInteger(SqlInteger::I64),
+            LogicalType::Scalar(ScalarType::F32) => Self::SqlReal,
             LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::sql(*element))),
             other => Self::fixed(other),
         }
@@ -529,6 +532,7 @@ impl CastTarget {
         match self {
             Self::Logical(ty) => ty.clone(),
             Self::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
+            Self::SqlReal => LogicalType::Scalar(ScalarType::F32),
             Self::ExplicitLogical(ty) => ty.unencoded(),
             Self::WithTemporalPrecision { target, .. } => target.logical_type(),
             Self::DecimalDefault(_) => default_decimal_type(),

@@ -62,3 +62,18 @@ async fn a_decimal_cast_to_an_integer_takes_the_nearest_and_a_half_goes_away_fro
         assert_eq!(answered.map_err(|error| error.code), expected.map(Value::I64).ok_or(rtdb_value::errors::OVERFLOW_ERROR), "{number}");
     }
 }
+
+#[tokio::test]
+async fn a_cast_to_real_refuses_a_value_that_it_cannot_hold() {
+    for sign in ["", "-"] {
+        for refused in ["CAST('{}1e39' AS REAL)", "CAST('{}1e-50' AS REAL)", "CAST(CAST('{}1e39' AS DOUBLE PRECISION) AS REAL)", "CAST(CAST('{}1e-50' AS DOUBLE PRECISION) AS REAL)",
+            "CAST(CAST('{}1000000000000000000000000000000000000000' AS DECIMAL(40, 0)) AS REAL)", "CAST(ARRAY[CAST('{}1e39' AS DOUBLE PRECISION)] AS REAL[])"] {
+            let refused = refused.replace("{}", sign);
+            assert_eq!(answer(&refused, vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{refused}");
+        }
+    }
+    assert_eq!(answer("CAST('3.4028235e38' AS REAL)", vec![]).await.unwrap(), Value::F32(f32::MAX));
+    assert_eq!(answer("CAST('-1e-45' AS REAL)", vec![]).await.unwrap(), Value::F32(-f32::from_bits(1)));
+    assert_eq!(answer("CAST('-Infinity' AS REAL)", vec![]).await.unwrap(), Value::F32(f32::NEG_INFINITY));
+    assert_eq!(answer("CAST(CAST('Infinity' AS DOUBLE PRECISION) AS REAL)", vec![]).await.unwrap(), Value::F32(f32::INFINITY));
+}

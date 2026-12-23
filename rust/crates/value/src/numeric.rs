@@ -111,6 +111,34 @@ pub fn float_integer(number: f64) -> Result<i128> {
     Ok(number.trunc() as i128)
 }
 
+/// Whether the REAL of a number lost it: a finite number became infinite, or a number that is not zero became zero.
+pub fn real_is_lost(number: f64, real: f32) -> bool {
+    (real.is_infinite() && number.is_finite()) || (real == 0.0 && number != 0.0)
+}
+
+/// Whether the REAL read from a text lost its number. `Infinity` and `NaN` have no digit, and an exponent is not a value.
+pub fn text_is_lost(text: &str, real: f32) -> bool {
+    let digits = text.split(['e', 'E']).next().unwrap_or_default();
+    (real.is_infinite() && digits.bytes().any(|digit| digit.is_ascii_digit()))
+        || (real == 0.0 && digits.bytes().any(|digit| matches!(digit, b'1'..=b'9')))
+}
+
+/// The REAL nearest to a value, refused where it lost the value: the SQL cast to REAL.
+pub fn sql_real(value: &Value) -> Result<f32> {
+    if let Value::Utf8(text) = value {
+        let NumericCell::F32(real) = parse_float(text, &ScalarType::F32)? else { return Err(past_real()); };
+        return if text_is_lost(text, real) { Err(past_real()) } else { Ok(real) };
+    }
+    let nearest = real(value).ok_or_else(|| inapplicable("float", &[value]))?;
+    let lost = match value {
+        Value::Decimal(decimal) => nearest.is_infinite() || (nearest == 0.0 && decimal.unscaled.iter().any(|byte| *byte != 0)),
+        value => number(value).is_some_and(|number| real_is_lost(number, nearest)),
+    };
+    if lost { Err(past_real()) } else { Ok(nearest) }
+}
+
+pub fn past_real() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "The value is outside the range of REAL") }
+
 /// The integer nearest to a decimal, a half away from zero: the SQL cast of a DECIMAL to an integer type.
 pub fn nearest_decimal_integer(value: &DecimalValue) -> Result<i128> {
     let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
@@ -177,7 +205,7 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_integer, nearest_decimal_integer, nearest_float_integer, real, DecimalValue, Value};
+    use super::{decimal_integer, nearest_decimal_integer, nearest_float_integer, real, sql_real, DecimalValue, Value};
 
     fn whole(coefficient: i128, scale: i32) -> Option<i128> {
         decimal_integer(&DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 }).ok()
@@ -230,6 +258,27 @@ mod tests {
             precision: 76, scale: digits as i32, bit_width: 256,
         }).unwrap();
         assert_eq!((half(39), half(76)), (1, 1));
+    }
+
+    #[test]
+    fn a_real_that_lost_its_number_is_refused() {
+        let decimal = |coefficient: i128, scale| Value::Decimal(DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 });
+        for lost in [
+            Value::F64(3.5e38), Value::F64(-3.5e38), Value::F64(1.0e-46), Value::F64(-1.0e-46), Value::F64(f64::MAX),
+            decimal(35, -37), decimal(-35, -37), decimal(1, 46), decimal(1, 400), decimal(1, -400),
+            Value::Utf8("3.5e38".into()), Value::Utf8("-1e400".into()), Value::Utf8(" 1e-46 ".into()), Value::Utf8("0.0001E-50".into()),
+        ] {
+            assert_eq!(sql_real(&lost).unwrap_err().code, crate::errors::OVERFLOW_ERROR, "{lost:?}");
+        }
+        for (kept, real) in [
+            (Value::F64(f64::from(f32::MAX)), f32::MAX), (Value::F64(1.0e-45), f32::from_bits(1)), (Value::F64(0.0), 0.0), (Value::F64(f64::INFINITY), f32::INFINITY),
+            (Value::Utf8("-infinity".into()), f32::NEG_INFINITY), (Value::Utf8("0e99".into()), 0.0), (Value::Utf8("1e-45".into()), f32::from_bits(1)),
+            (decimal(0, 60), 0.0), (decimal(1, -38), 1.0e38), (Value::I64(i64::MIN), i64::MIN as f32),
+        ] {
+            assert_eq!(sql_real(&kept).unwrap(), real, "{kept:?}");
+        }
+        assert!(sql_real(&Value::F64(f64::NAN)).unwrap().is_nan());
+        assert!(sql_real(&Value::Utf8("1.0x".into())).is_err());
     }
 
     #[test]

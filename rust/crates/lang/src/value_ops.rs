@@ -295,7 +295,17 @@ pub fn cast_bound_float_list(
     } else {
         allocation.reserve(payload.checked_add(validity + 256).ok_or_else(overflow)?)?;
         match target_scalar {
-            ScalarType::F32 => Arc::new(convert_float::<Float32Type>(values.as_ref(), |n| n as f32, |n| n as f32)?),
+            ScalarType::F32 => {
+                let lost = std::cell::Cell::new(false);
+                let real = |number: f64| {
+                    let real = number as f32;
+                    if rtdb_value::numeric::real_is_lost(number, real) { lost.set(true); }
+                    real
+                };
+                let array = convert_float::<Float32Type>(values.as_ref(), real, |n| n as f32)?;
+                if lost.get() { return Err(rtdb_value::numeric::past_real()); }
+                Arc::new(array)
+            }
             _ => Arc::new(convert_float::<Float64Type>(values.as_ref(), |n| n, |n| n as f64)?),
         }
     };

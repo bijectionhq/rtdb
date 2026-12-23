@@ -77,6 +77,7 @@
 -- An SQL cast of a decimal to an integer type takes the nearest integer, a half away from zero, so 2.5 gives 3 and -2.5 gives -3. It is computed exactly, and only a rounded value out of range overflows.
 -- An XTQL cast of a decimal to an integer type gives its exact whole part, truncated toward zero, and overflows only when that part is out of range.
 -- A cast to REAL rounds the exact value of a BIGINT or a decimal once, so it can differ from a cast to DOUBLE and then to REAL.
+-- An SQL cast to REAL refuses a finite value that REAL holds only as an infinity, and a value other than zero that it holds only as zero. A REAL parameter written as text, and a list of doubles bound as REAL[], are refused alike. An XTQL cast gives the infinity or the zero.
 -- The negation and ABS of a decimal are exact and keep its precision and scale.
 -- A number of seconds cast to a duration is taken to the nearest nanosecond before the unit of the duration truncates it.
 -- That number is the shortest decimal that reads back as the REAL or DOUBLE.

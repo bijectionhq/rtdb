@@ -277,6 +277,11 @@ Compute again: a column of an integer type that a statement filled from a `REAL`
 `CAST('2.5'::DECIMAL(3, 1) AS INTEGER)` is `3`, and was `2`. `CAST('-0.5'::DECIMAL(3, 1) AS INTEGER)` is `-1`, and was `0`.
 The range is judged after the rounding here too.
 Compute again: a column of an integer type that a statement filled from a `DECIMAL`.
+* A `DOUBLE`, a `DECIMAL` or a text outside the range of `REAL` is refused where it is cast to `REAL`.
+`CAST('1e39' AS REAL)` was infinity, and `CAST('1e-50' AS REAL)` was zero.
+The same holds for a `REAL` parameter that a client sends as text, and for a list of doubles that it binds as `REAL[]`.
+`FLOAT` is another name of `REAL`, so a cast to `FLOAT` refuses such a value too. Write `DOUBLE PRECISION` to keep it.
+Look for infinities and zeros in the `REAL` columns that a statement filled from a wider type.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

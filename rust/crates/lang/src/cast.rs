@@ -365,6 +365,7 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
         CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
+        CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
         CastTarget::WithTemporalPrecision { target, precision } => {
             let source = value.logical_type();
             target.validate_source(&source)?;
