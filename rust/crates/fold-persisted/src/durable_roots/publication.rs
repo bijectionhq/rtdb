@@ -75,7 +75,7 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
 pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
     let keys = super::object_keys_at(store, db, image.through).await?;
-    match super::select_listed(store, db, keys, Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.image {
+    match super::select_listed(store, db, keys, Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.or_older().0 {
         Some(_) => Ok(()),
         None => put_cold(store, db, epoch, image).await.map(drop),
     }

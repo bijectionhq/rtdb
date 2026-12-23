@@ -1,0 +1,95 @@
+{
+  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::root_choice::Standing::of": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::new": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::best_key": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::opens": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::needs_empty_birth": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::pass_damaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::offer": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::found": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::Found::any": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::Found::undamaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::Found::or_older": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::laws::a_damaged_search_opens_no_superseded_root": "verification/verus/root_choice/laws.rs",
+    "proof::laws::damage_opens_nothing_new": "verification/verus/root_choice/laws.rs",
+    "proof::laws::a_damaged_search_is_never_whole": "verification/verus/root_choice/laws.rs"
+  },
+  "controls": {
+    "a_superseded_root_below_damage": {
+      "defect": "A root whose files can be gone answers below a damaged object.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some(Standing::Superseded) => self.damaged.is_none(),",
+          "replace": "Some(Standing::Superseded) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_root_is_opened": {
+      "defect": "An upload that its writer gave up is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "            Some(Standing::Released) => false,\n        }\n    }\n\n    /// Whether a birth",
+          "replace": "            Some(Standing::Released) => true,\n        }\n    }\n\n    /// Whether a birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damage_is_taken_as_absence": {
+      "defect": "A search that only met damaged objects says that nothing is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "                Some(error) => Err(error),\n                None => Ok(None),",
+          "replace": "                Some(_) => Ok(None),\n                None => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sibling_hides_a_sealed_object": {
+      "defect": "An unsealed object that came first hides its sealed sibling.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "if sealed || self.best.is_none()",
+          "replace": "if self.best.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

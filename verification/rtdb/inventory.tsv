@@ -4000,6 +4000,13 @@ verification/verus/held_seat/laws.rs	-	verus	keep	r-w1-core	What a node does abo
 verification/verus/held_seat/laws.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
 verification/verus/held_seat/proof.rs	-	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
 verification/verus/held_seat/proof.rs	held_seat	verus	keep	r-w1-core	What a node does about a request for a database whose writer it holds [rtdb-cell]	design	active
+rust/crates/fold-persisted/src/durable_roots/root_choice.rs	root_choice	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/area.json	-	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/area.json	root_choice	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/laws.rs	-	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/laws.rs	root_choice	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/proof.rs	-	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
+verification/verus/root_choice/proof.rs	root_choice	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
 rust/crates/format/src/file_block.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active
 verification/verus/file_block/area.json	-	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active
 verification/verus/file_block/area.json	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	design	active

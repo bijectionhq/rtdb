@@ -55,9 +55,9 @@ impl PublishedCheckpoint {
         let through = Lsn(root.0);
         let keys = object_keys_at(store, db, through).await?;
         let selector = entry.object().map_or(named, RootNamed::Object);
-        let selected = select_listed(store, db, keys, Some(selector), None).await?;
-        let Some(image) = selected.image else {
-            selected.damaged.map_or(Ok(()), damaged)?;
+        let (image, error) = select_listed(store, db, keys, Some(selector), None).await?.or_older();
+        let Some(image) = image else {
+            error.map_or(Ok(()), damaged)?;
             return Ok(None);
         };
         // Only a seal displaced the publication predicate during selection.

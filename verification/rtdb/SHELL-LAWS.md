@@ -109,6 +109,12 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | `two-phase leaf birth release requires certified disposal without holds or registry` | The Verus contracts of `BirthReleaseCheck::may_check_kept` and `ready` in area `birth_release`. |
 
+### The search of the listed roots
+
+| Prior law of `retained-trust-predecessor` | What enforces it now |
+| --- | --- |
+| The two answers of a search, the first damage that it keeps and the choice of a sealed object over its siblings, as text | `RootSearch` and `Found` in `durable_roots/root_choice.rs` have private fields, and Verus `root_choice` proves each step. The rule keeps only what the caller passes in. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

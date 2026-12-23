@@ -24,8 +24,8 @@ replay by that checkpoint holds only for `Opens.newest`.
 | Premise | What supplies it |
 | --- | --- |
 | `Opens.newest` | `newest_replay_base` ranks the listed roots that `RootRegister::supplies` admits (Verus `segment_collection`). |
-| `Opens.held` | `kept_below_damage` asks `RootRegister::holds` (Verus `segment_collection`). `Step::ReadParked` opens the root that a wake continued. `register_woken_root` says that a park or a wake that stopped before its register write left it pending. |
-| `Opens.files` | A birth root. `select_listed` takes one below a damaged root while the register publishes none, or where the birth was empty and names no file. Read from the source. |
+| `Opens.held` | `RootSearch::opens` (Verus `root_choice`) opens below a damaged object only what `RootRegister::holds` admits (Verus `segment_collection`). `Step::ReadParked` opens the root that a wake continued. `register_woken_root` says that a park or a wake that stopped before its register write left it pending. |
+| `Opens.files` | A birth root. `select_listed` takes one below a damaged root while the register publishes none, or where the birth was empty and names no file (Verus `root_choice` `RootSearch::needs_empty_birth`). |
 | `Kept`, field `fresh`, a root that becomes pending | For the root that a writer opened, `RootRegister::edited` asks `holds` and refuses a released one (Verus `segment_collection`, control `edit_holds_superseded`). That a flush stages only a root that is new or still held is read from the source. |
 | `Kept`, field `fresh`, a root that becomes published | `RootRegister::edited` (Verus): each entry was covered before, is the offered seal or is a winner of the replay. That a winner of the replay below the newest cut was still held is read: a position is asked for only while something still reads it, and `required` never takes back a position that it gave up. |
 | `read`, `ends` | As `RecoveredState` says. Verus `recovery_tail`: each position above the root and below the writer's segment is in exactly one segment of the tail. |

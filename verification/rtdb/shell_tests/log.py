@@ -1588,8 +1588,8 @@ class LogShellTests(ShellCase):
         shell = "checkpoint-made"
         self.check_rejected_replacements(
             shell, "a wake stores the root of its head again unless a whole copy of it is stored",
-            "Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.image {",
-            ("None, None).await?.image {",),
+            "Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.or_older().0 {",
+            ("None, None).await?.or_older().0 {",),
         )
         for law, original, mutants in (
             ("a roll sends the checkpoint that its caller gave", "        let result = match writer.reseal(checkpoint).await {",
