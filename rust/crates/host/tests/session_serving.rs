@@ -1104,7 +1104,7 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
     let refused = |answer: Result<rtdb_database::feeds::ChangePage>, at: Basis| {
         let error = answer.err().expect("the drop ends the feed");
         assert_eq!(error.code, rtdb_database::errors::CURSOR_EXPIRED);
-        assert_eq!(error, rtdb_database::feeds::table_dropped(&notes, at.position()));
+        assert_eq!(error, rtdb_database::feeds::table_dropped(Some(&notes), at.position()));
     };
     let other = TableRef::new("public", "other");
 
@@ -1140,6 +1140,87 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
         order: ChangeOrder::Descending, ..request(&[&notes], Some(Basis::new(held.database_id(), 0)), Duration::ZERO)
     }, &cancellation).await.unwrap();
     assert_eq!(listed.groups.len(), 2, "a list from the newest group on keeps no copy");
+}
+
+/// A drop of a table with labels has a number in every label scope, so the scope is told once and goes on from its next read.
+#[tokio::test]
+async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once() {
+    use rtdb_tx::transact::Declaration;
+    use rtdb_value::{labels::LabelScope, logical::{LogicalType, ScalarType}};
+
+    let (_cell, clock, writer, _seat) = clocked_writer().await;
+    let writer = Arc::new(writer);
+    let cancel = CancellationToken::new();
+    let (notes, plain) = (TableRef::new("public", "notes"), TableRef::new("public", "plain"));
+    let transact = async |now, write: GuardedWrite| {
+        clock.advance_to(now);
+        let receipt = writer.write().transact(write.into(), &cancel).await.unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
+        receipt.basis
+    };
+    let declare = |table: &TableRef, change| CatalogEffect::Declare { table: table.clone(), change };
+    let columns = || Declaration::Schema(StructFields::from([
+        ("title".into(), LogicalType::Scalar(ScalarType::Utf8)), ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
+    ]));
+    let labelled = |key, label, id| {
+        let mut submission = write(key, "row", None);
+        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
+        rows[0].id = EntityId::Integer(id);
+        rows[0].valid = Some(Interval::ALL.into());
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
+        submission
+    };
+    let scope = |label| ServingScope {
+        labels: LabelScope { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
+        receipt_namespace: [7; 32], hold: None,
+    };
+    let database = transact(10, single(1, declare(&notes, fixtures::fold::label_visibility("label")))).await.database_id();
+    let request = |tables: &[&TableRef], scope: &ServingScope, after: u64, wait| Changes {
+        tables: tables.iter().map(|table| (*table).clone()).collect(),
+        after: Some(Basis::new(scope.labels.main_read_database_id(database), after)), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait,
+    };
+    let follow = async |tables: &[&TableRef], label, after| {
+        let scope = scope(label);
+        writer.feed().changes_scoped(request(tables, &scope, after, Duration::ZERO), &scope, &cancel).await.map(|page| page.page)
+    };
+    let refused = |answer: Result<rtdb_database::feeds::ChangePage>, table: Option<&TableRef>, number| {
+        assert_eq!(answer.err().expect("the drop ends the feed"), rtdb_database::feeds::table_dropped(table, number));
+    };
+
+    transact(20, labelled(2, 1, 1)).await;
+    transact(30, single(3, declare(&plain, columns()))).await;
+    transact(40, single(4, declare(&plain, Declaration::Drop))).await;
+    let quiet = follow(&[], 1, 1).await.unwrap();
+    assert_eq!((quiet.groups.len(), quiet.through.position()), (0, 1), "a table without labels gave the scope no row");
+
+    let waiting = tokio::spawn({
+        let (writer, cancel, scope) = (Arc::clone(&writer), cancel.clone(), scope(1));
+        let request = request(&[], &scope, 1, Duration::from_secs(30));
+        async move { writer.feed().changes_scoped(request, &scope, &cancel).await.map(|page| page.page) }
+    });
+    tokio::task::yield_now().await;
+    let dropped = transact(50, single(5, declare(&notes, Declaration::Drop))).await;
+    refused(tokio::time::timeout(Duration::from_secs(10), waiting).await.expect("the drop wakes the follower").unwrap(), None, 2);
+    refused(follow(&[&notes], 1, 1).await, Some(&notes), 2);
+    assert!(follow(&[&plain], 1, 1).await.unwrap().groups.is_empty(), "a request for another table is not ended");
+    let read = writer.query().query_scoped(ReadSelector::linearizable(), Some(Timestamp(51)), Timestamp(51), &scope(1), &cancel).await.unwrap();
+    assert_eq!(read.cut.basis.position(), 2, "the next read lies at the drop");
+    assert!(follow(&[], 1, 2).await.unwrap().groups.is_empty(), "the follower does not meet the drop again");
+    assert!(follow(&[], 2, 0).await.unwrap().groups.is_empty(), "a reader from the start was given no row before the drop");
+    let first = follow(&[], 1, 0).await.unwrap();
+    assert_eq!((first.groups.len(), first.through.position(), first.coverage.reach()), (1, 1, Reach::More));
+
+    let closed = Changes { after: Some(Basis::new(database, dropped.position() - 1)), ..request(&[], &scope(1), 1, Duration::ZERO) };
+    let unscoped = writer.feed().changes(closed, &cancel).await;
+    refused(unscoped, Some(&notes), dropped.position());
+
+    transact(60, single(6, declare(&notes, columns()))).await;
+    transact(70, labelled(7, 1, 2)).await;
+    assert_eq!(follow(&[], 1, 2).await.unwrap().through.position(), 3);
+    transact(80, single(8, vec![declare(&notes, Declaration::Drop), declare(&notes, columns())])).await;
+    refused(follow(&[], 1, 3).await, None, 4);
+    assert!(follow(&[], 1, 4).await.unwrap().groups.is_empty());
 }
 
 #[tokio::test]

@@ -83,7 +83,8 @@ pub(super) fn slice(valid: Interval) -> ValidTime {
 }
 
 /// What a decision's own declarations and family resolutions take from readers without naming a row. The labels are then
-/// unknown, and the batch concerns every label scope.
+/// unknown, and the batch concerns every label scope. A drop stamps the generation of the table, also where the same commit
+/// defines the table again.
 pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, effects: &[crate::record_effect::Effect]) -> bool {
     // An ancestor's erase already hides the inherited rows it reached, whose labels this member can no longer read.
     // An erase that leaves its rows to later records ends rows it does not name.
@@ -91,7 +92,7 @@ pub(super) fn ends_unknown_labels(base: &HeadState, metadata: &super::Metadata, 
         && base.meta.has_visibility_history();
     resolves || metadata.defines().iter().any(|(table, definition)| {
         base.meta.table(table).is_some_and(|before| {
-            before.visibility.is_some() && (definition.visibility != before.visibility || definition.dropped && !before.dropped)
+            before.visibility.is_some() && (definition.visibility != before.visibility || !before.dropped && definition.generation != before.generation)
         })
     })
 }

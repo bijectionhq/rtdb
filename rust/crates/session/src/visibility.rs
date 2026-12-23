@@ -1,10 +1,10 @@
-use rtdb_database::retained_batches::FeedHistory;
+use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_database::visibility::{admit_scoped, event_visible, project_event_at_cut};
+use rtdb_database::visibility::{admit_scoped, event_visible, project_event_at_cut, visibility_at_cut};
 use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_value::labels::ReaderScope;
 use {
@@ -14,7 +14,7 @@ use {
 };
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired, table_images};
+use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cursor_expired, table_dropped, table_images};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -38,7 +38,7 @@ impl ServingScope {
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
     /// and a row whose label leaves the scope closes its last visible image. A page ends with the expired answer where an
-    /// erase removed a row the scope may read, and passes every other erase. A cursor from before a restore names either a
+    /// erase removed a row the scope may read, or where a table with labels was dropped, and passes every other erase. A cursor from before a restore names either a
     /// batch that the restore kept, or one that it undid, and is then refused (`rtdb_typed::changes::scoped_number`).
     pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         request.require_limit()?;
@@ -90,13 +90,15 @@ impl ServingScope {
         // The scope's own labels tell whether it may hold an erased row, and no image is left to show it by.
         let ends = source.erase_end(&request.tables, &scope, after == 0, raw_after.position(), bound.through, |_, _, _| false).await?;
         let ends = match ends {
-            Some(end) => {
-                let cut = Cut { basis: Basis::new(raw_head.database_id(), end), system_time: storage.batch_time(head, end).await? };
-                (storage.projected(head, memory, &self.labels, cut).await?.position() <= upper).then_some(end)
-            }
+            Some(end) => (self.number_at(&source, end).await? <= upper).then_some(end),
             None => None,
         };
         if descending && ends.is_some() { return Err(cursor_expired()); }
+        // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
+        let dropped = if descending { None } else {
+            self.drop_end(&source, request, &applied, after == 0, raw_after.position(), bound.through).await?.filter(|(_, number, _)| *number <= upper)
+        };
+        let ends = ends.into_iter().chain(dropped.as_ref().map(|(at, _, _)| *at)).min();
         let mut groups = Vec::new();
         let mut more = false;
         let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
@@ -147,8 +149,14 @@ impl ServingScope {
             groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
         }
         if ends.is_some() && !more {
-            // The page delivers what came before the erase, and the read that resumes there meets it first.
-            if groups.is_empty() { return Err(cursor_expired()); }
+            // The page delivers what came before the erase or the drop, and the read that resumes there meets it first.
+            if groups.is_empty() {
+                return Err(match &dropped {
+                    // Only a reader who named the table learns which one it was.
+                    Some((at, number, table)) if ends == Some(*at) => table_dropped(request.tables.get(table), *number),
+                    _ => cursor_expired(),
+                });
+            }
             more = true;
         }
         let coverage = interval.page(groups.last().filter(|_| more).map(|group| {
@@ -162,6 +170,37 @@ impl ServingScope {
             through: Basis::new(projected_head.database_id(), coverage.through()),
             coverage,
         })
+    }
+
+    /// The number of the cut at `position`.
+    async fn number_at(&self, source: &ChangeSource<'_>, position: u64) -> Result<u64> {
+        let basis = Basis::new(source.head.cut().basis.database_id(), position);
+        let cut = Cut { basis, system_time: source.storage.batch_time(source.head, position).await? };
+        Ok(source.storage.projected(source.head, source.memory, &self.labels, cut).await?.position())
+    }
+
+    /// The first drop in `(after, upper]` that ends this scope's feed, its number and its table. A drop of a table with labels
+    /// names the unknown label, so it has a number of its own. One whose record names none, of an earlier build, shares the
+    /// number of the cut before it. The scope passes it, because no cursor of the scope lies between the two.
+    async fn drop_end(
+        &self, source: &ChangeSource<'_>, request: &Changes, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
+    ) -> Result<Option<(u64, u64, TableRef)>> {
+        let (head, database) = (source.head, source.head.cut().basis.database_id());
+        let may_hold = |table: &TableRef, at: u64| {
+            visibility_at_cut(head, table, Basis::new(database, at)).is_some()
+                && (!starts_empty || applied.iter().filter(|batch| batch.cut.basis.position() < at)
+                    .any(|batch| batch.writes.iter().any(|write| {
+                        write.table == *table && event_visible(head, table, batch.cut.basis, &write.event, &self.labels)
+                    })))
+        };
+        let mut after = after;
+        while let Some((at, table)) = source.drop_end(&request.tables, after, upper, may_hold) {
+            if source.storage.batch_names(head, source.memory, &self.labels, at).await? == Some(true) {
+                return Ok(Some((at, self.number_at(source, at).await?, table)));
+            }
+            after = at;
+        }
+        Ok(None)
     }
 }
 

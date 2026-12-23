@@ -725,7 +725,11 @@ A client that already reads again on `rtdb/cursor-expired`, and follows from the
 A client that starts again from the beginning of the history meets the drop again; follow from the basis of the read instead.
 Descending requests go on over a drop.
 A follower that crossed a drop under an earlier build still holds the rows of that table: read the table again.
-A feed of a label scope still passes a drop without a word: after a drop, read again in each such client.
+A feed of a label scope ends in the same way at a drop of a table with a visibility column.
+Its refusal carries `dropped-table` only if the request names the table, and `dropped-at` counts as the scope counts.
+Two kinds of drops stay silent for a label scope for good, because the log says nothing of them that such a scope can count: those of builds before `d0ea210ccb`, and those of earlier builds than this one that defined the table again in the same commit.
+After such a drop, read again in each client that reads by labels.
+A reader who sees no row of a table with labels is no longer told of its drop.
 
 === Slices of one Flight SQL query
 

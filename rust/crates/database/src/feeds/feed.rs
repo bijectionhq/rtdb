@@ -130,13 +130,15 @@ pub fn cursor_expired() -> Anomaly {
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The retained history no longer covers the changes cursor")
 }
 
-/// The answer to a cursor that a drop of `table` at version `at` left behind. The code is that of [`cursor_expired`], so every
-/// follower knows what to do: it reads again, and follows from the cut of that read, which no longer meets the drop. The
-/// context tells it from a history that is no longer retained.
-pub fn table_dropped(table: &TableRef, at: u64) -> Anomaly {
-    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, format!(
-        "Table {table} was dropped at version {at}, which ends every row read before it. Read again and follow from the basis of that read"
-    )).with_context("dropped-table", table.to_string().into()).with_context("dropped-at", at.into())
+/// The answer to a cursor that a drop at version `at` left behind, both counted as the reader counts. The code is that of
+/// [`cursor_expired`], so every client that reads again on it does so here too. `table` is named only to a reader who may know
+/// it.
+pub fn table_dropped(table: Option<&TableRef>, at: u64) -> Anomaly {
+    let named = table.map_or_else(|| "A table".to_owned(), |table| format!("Table {table}"));
+    let dropped = Anomaly::from_code(crate::errors::CURSOR_EXPIRED, format!(
+        "{named} was dropped at version {at}, which ends every row read from it before. Read again and follow from the basis of that read"
+    )).with_context("dropped-at", at.into());
+    match table { Some(table) => dropped.with_context("dropped-table", table.to_string().into()), None => dropped }
 }
 
 /// The events of one batch that supersede each of its writes. A batch may write one entity several times over the same
@@ -340,9 +342,10 @@ impl ChangeSource<'_> {
 
     /// The first drop in `(after, upper]` of a table that the reader follows. A drop writes no row, so no group of a page shows
     /// it, and the reader's copy still holds the rows of the table. A drop and a new definition in one commit leave one
-    /// definition, which carries the stamp of the drop. A reader that starts empty holds only what the feed `gave` it before.
-    fn drop_end(
-        &self, tables: &BTreeSet<TableRef>, starts_empty: bool, after: u64, upper: u64, gave: impl Fn(&TableRef, u64) -> bool,
+    /// definition, which carries the stamp of the drop. `may_hold` says whether the reader can hold rows of the table that a
+    /// drop at that version ends.
+    pub fn drop_end(
+        &self, tables: &BTreeSet<TableRef>, after: u64, upper: u64, may_hold: impl Fn(&TableRef, u64) -> bool,
     ) -> Option<(u64, TableRef)> {
         let index = self.head.fold().meta.index();
         index.changed_tables_after(Version(after))
@@ -351,7 +354,7 @@ impl ChangeSource<'_> {
                 let at = index.definition_history(table)
                     .filter(|(at, definition)| definition.generation == at.0 && at.0 > after && at.0 <= upper)
                     .map(|(at, _)| at.0)
-                    .find(|&at| !starts_empty || gave(table, at))?;
+                    .find(|&at| may_hold(table, at))?;
                 Some((at, table.clone()))
             })
             .min()
@@ -440,9 +443,13 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     if descending && ends.is_some() { return Err(cursor_expired()); }
     // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
     let dropped = if descending { None } else {
-        source.drop_end(&request.tables, starts_empty, after, upper, |table, before| {
-            applied.iter().filter(|batch| batch.cut.basis.position() < before).flat_map(|batch| &batch.writes)
-                .any(|write| write.table == *table && matches!(write.event.operation, StoredOperation::Put(_)))
+        source.drop_end(&request.tables, after, upper, |table, at| {
+            // A reader who sees no row of the table is not told of its drop.
+            let governed = crate::visibility::visibility_at_cut(source.head, table, Basis::new(database_id, at)).is_some();
+            // One that starts empty holds only what this page gives it before the drop.
+            scope.for_table(governed) == RowAccess::All
+                && (!starts_empty || applied.iter().filter(|batch| batch.cut.basis.position() < at).flat_map(|batch| &batch.writes)
+                    .any(|write| write.table == *table && matches!(write.event.operation, StoredOperation::Put(_))))
         })
     };
     let ends = ends.into_iter().chain(dropped.as_ref().map(|(at, _)| *at)).min();
@@ -483,7 +490,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         // The page delivers what came before the erase or the drop, and the read that resumes there meets it first.
         if page.is_empty() {
             return Err(match &dropped {
-                Some((at, table)) if *at == end => table_dropped(table, *at),
+                Some((at, table)) if *at == end => table_dropped(Some(table), *at),
                 _ => cursor_expired(),
             });
         }

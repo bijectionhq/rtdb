@@ -88,7 +88,7 @@ pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp
     head.fold().meta.visibility_at(table, at)
 }
 
-pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
+pub fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
     Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref())
 }
 

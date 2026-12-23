@@ -303,7 +303,10 @@
 -- A drop and a new definition in one commit are one drop. A reader from the start of the history meets a drop only if the page read a put of the table before it.
 -- A descending page keeps no copy, and a drop takes no group from it, so it goes on over a drop.
 -- No other change of a definition alters a row that a native follower holds: a visibility column is declared before the first row and outlives a drop, a redeclared schema only adds columns, and an expiry rule applies to later puts, whose cells hold their expiry. A restore in place has its own marker.
--- A feed of a label scope does not learn of a drop yet, because the drop advances no number of the scope.
+-- A drop of a table with a visibility column names the unknown label, so it advances the number of every scope that reads a label, and a feed of a label scope ends before it in the same way.
+-- Such a scope learns that some table with a visibility column was dropped, also where it could read no row of it. The refusal names the table only where the request names it, and counts the version as the scope counts.
+-- A drop of a table without a visibility column takes no row from a label scope, which is not told of it. Every other reader is told only of a table whose rows it sees.
+-- A drop whose record names no label shares its number with the cut before it, and a label scope passes it in silence. Builds before d0ea210ccb recorded every drop so, and later ones a drop that shares its commit with a new definition of the table.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
