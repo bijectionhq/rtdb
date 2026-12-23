@@ -1,5 +1,5 @@
 {
-  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. Premise: each path says truly whether its write erases, has another effect, and reads stored rows that its caller did not supply. A configured grant admits the rights of a request together or not at all, and none to a request that names no right.",
+  "summary": "Which rights a write needs, from what it does and the path that it takes. Native Transact, a session's submission and opening, and typed Submit all take their rights from it. Premise: each path says truly whether its write erases, has another effect, and reads stored rows that its caller did not supply. A configured grant admits the rights of a request together or not at all, and none to a request that names no right. A write that opens before its statements are known asks for every right but that of an erase.",
   "caller_sources": [
     "rust/crates/trust/src/rights.rs",
     "rust/crates/session/src/admission.rs",
@@ -12,16 +12,18 @@
   ],
   "required_functions": {
     "proof::write_step::write_needs": "rust/crates/trust/src/rights/write_step.rs",
+    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
+    "proof::write_step::WriteUse::unknown": "rust/crates/trust/src/rights/write_step.rs",
     "proof::laws::a_write_needs_the_right_of_all_that_it_does": "verification/verus/write_rights/laws.rs",
     "proof::laws::no_effect_goes_without_a_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::the_paths_agree_on_an_ordinary_write": "verification/verus/write_rights/laws.rs",
     "proof::laws::only_a_session_asks_write_of_an_erase_alone": "verification/verus/write_rights/laws.rs",
     "proof::laws::erase_is_asked_only_of_an_erase": "verification/verus/write_rights/laws.rs",
-    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
     "proof::laws::an_admitted_request_holds_each_right": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_request_without_a_right_is_refused": "verification/verus/write_rights/laws.rs",
     "proof::laws::a_grant_is_told_as_read_only_to_a_writer_alone": "verification/verus/write_rights/laws.rs",
-    "proof::laws::a_wider_grant_admits_no_less": "verification/verus/write_rights/laws.rs"
+    "proof::laws::a_wider_grant_admits_no_less": "verification/verus/write_rights/laws.rs",
+    "proof::laws::an_open_write_covers_all_but_an_erase": "verification/verus/write_rights/laws.rs"
   },
   "controls": {
     "a_conditional_write_without_read": {
@@ -105,6 +107,23 @@
         {
           "file": "rust/crates/trust/src/rights/grant_step.rs",
           "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_write_reads_unasked": {
+      "defect": "A client that may only write opens a transaction, through which it can read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "find": "Self { erases: false, writes: true, reads: true } }",
+          "replace": "Self { erases: false, writes: true, reads: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/write_step.rs",
+          "function": "unknown",
           "category": "postcondition not satisfied"
         }
       ]

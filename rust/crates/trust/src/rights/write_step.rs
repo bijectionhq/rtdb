@@ -31,6 +31,14 @@ pub struct WriteUse {
     pub reads: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl WriteUse {
+    /// What a write can do whose statements are not known when it opens: anything but an erase. The client can also read
+    /// through it. An erase is judged at the statement that asks for it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (WriteUse { erases: false, writes: true, reads: true })))]
+    pub fn unknown() -> Self { Self { erases: false, writes: true, reads: true } }
+}
+
 /// The rights that a write needs, all of them.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

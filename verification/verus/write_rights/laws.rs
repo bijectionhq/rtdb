@@ -66,4 +66,17 @@ proof fn a_wider_grant_admits_no_less(held: u16, wider: u16, needed: u16, told: 
     assert(wider & held == held && held & needed == needed ==> wider & needed == needed) by (bit_vector);
 }
 
+// LAW: who may open a write whose statements are not known has the rights of every later statement that does not erase.
+proof fn an_open_write_covers_all_but_an_erase(used: WriteUse, open: WriteUse)
+    requires !used.erases, open == (WriteUse { erases: false, writes: true, reads: true }),
+    ensures ({
+        let held = needs(WritePath::Session, open);
+        let asked = needs(WritePath::Session, used);
+        &&& !asked.erase && !held.erase
+        &&& asked.write ==> held.write
+        &&& asked.read ==> held.read
+    }),
+{
+}
+
 }

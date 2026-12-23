@@ -432,6 +432,11 @@ pub(crate) fn session_rights(used: rtdb_sql::RowUse) -> RightSet {
     RightSet::of_write(WritePath::Session, WriteUse { erases: used.erases, writes: used.writes, reads: used.reads })
 }
 
+/// The rights that a transaction needs to open, before its statements are known.
+pub(crate) fn open_session_rights() -> RightSet {
+    RightSet::of_write(WritePath::Session, WriteUse::unknown())
+}
+
 /// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or
 /// a configured grant's id at the position where the cell recorded the node's configured policy. Only a node outside
 /// any cell records none.

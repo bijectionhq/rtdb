@@ -20,7 +20,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Principal, Right, RightSet};
-use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, session_rights};
+use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, open_session_rights, session_rights};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
@@ -316,9 +316,7 @@ impl Node {
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
     async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.require_writable()?;
-        // Its statements are not known yet, and the client can read through it.
-        let needed = session_rights(RowUse { erases: false, writes: true, reads: true });
-        self.admit_write(database, needed, principal, placement, cancellation).await?;
+        self.admit_write(database, open_session_rights(), principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
