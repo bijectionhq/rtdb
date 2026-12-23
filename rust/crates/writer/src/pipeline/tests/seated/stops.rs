@@ -1,0 +1,227 @@
+//! What stands after an act of the writer stops between two durable steps. Each case runs one act over the same database,
+//! stops one of its services at one step, and opens the database again on another node.
+
+use std::fmt::Debug;
+
+use super::*;
+
+/// Why an act gave up. The cases ask only whether it did.
+type Stopped = std::result::Result<(), String>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Flush,
+    /// The writer reseals its segment, and the next writer opens on the new one.
+    Roll,
+    /// The flush after a roll. Its root covers the older segment, which then goes.
+    Drop,
+    Park,
+    Wake,
+    /// A wake from a park that sealed its head and stored no root object.
+    WakeAfterHalfAPark,
+    Restore,
+    FloorRaise,
+}
+
+const ACTS: [Act; 8] = [
+    Act::Flush, Act::Roll, Act::Drop, Act::Park, Act::Wake, Act::WakeAfterHalfAPark, Act::Restore, Act::FloorRaise,
+];
+
+/// Calls of the log that change something, other than an append.
+const CALLS: [LogCall; 5] = [LogCall::Seal, LogCall::SetAnnex, LogCall::DropSegment, LogCall::Reseal, LogCall::Fence];
+
+/// More steps than an act has. An act that passes this many never ends.
+const MOST_STEPS: u64 = 2_000;
+
+fn told(error: impl Debug) -> String { format!("{error:?}") }
+
+/// Three committed rows, of which a root holds the first at least, and what an [`Act`] needs before it begins.
+struct World {
+    cell: Cell,
+    log: Mem,
+    faults: Arc<FaultLog<MemoryLog>>,
+    handle: DatabaseLog,
+    writer: Option<WriterCore>,
+    receipts: Vec<Receipt>,
+}
+
+impl World {
+    async fn before(act: Act) -> Self {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (_, cold) = born(&cell, &log).await;
+        let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+        let (keys, verifier) = log.roles();
+        let handle = DatabaseLog::over(
+            rtdb_effects::system::monotonic(), Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE,
+        );
+        let mut writer = wake(&cell, &handle, cold).await;
+        let mut receipts = Vec::new();
+        for row in 1..=3_u8 {
+            log.set_time(i64::from(row) * 1_000_000);
+            if row == 3 && act == Act::Drop { writer = resealed(&cell, &log, &handle, writer).await.0; }
+            receipts.push(writer.apply_transaction(&put(row, i64::from(row), "committed")).await.unwrap());
+            if row == 1 || act == Act::FloorRaise { writer.flush_writer().flush().await.unwrap().expect("live rows are due"); }
+        }
+        let mut world = Self { cell, log, faults, handle, writer: Some(writer), receipts };
+        match act {
+            Act::Wake | Act::Restore => world.park().await.unwrap(),
+            Act::WakeAfterHalfAPark => world.seal_without_an_object().await,
+            Act::Flush | Act::Roll | Act::Drop | Act::Park | Act::FloorRaise => {}
+        }
+        world
+    }
+
+    async fn run(&mut self, act: Act) -> Stopped {
+        match act {
+            Act::Flush | Act::Drop => self.seated().flush_writer().flush().await.map(drop).map_err(told),
+            Act::Roll => self.roll().await,
+            Act::Park => self.park().await,
+            Act::Wake | Act::WakeAfterHalfAPark => self.wake().await,
+            Act::Restore => self.restore().await,
+            Act::FloorRaise => self.raise_floor().await,
+        }
+    }
+
+    fn seated(&mut self) -> &mut WriterCore { self.writer.as_mut().expect("the act begins with a writer") }
+
+    async fn roll(&mut self) -> Stopped {
+        self.log.lose_member(segment(&self.handle).await.id);
+        let withdrawn = self.seated().seat_lifecycle().withdraw().await.ok_or("the writer kept its capability")?;
+        let won = withdrawn.reseal(self.cell.store.as_ref()).await.map_err(|refused| told(refused.anomaly))?;
+        self.open(won).await
+    }
+
+    async fn park(&mut self) -> Stopped {
+        let mut lifecycle = self.seated().seat_lifecycle();
+        let parked = lifecycle.park_cold().await.map_err(told)?;
+        lifecycle.seal_parked(parked).await.map(drop).map_err(told)
+    }
+
+    async fn seal_without_an_object(&mut self) {
+        let parked = self.seated().seat_lifecycle().park_cold().await.unwrap();
+        let version = self.handle.head().await.unwrap().version;
+        self.handle.seal_parked(version, parked.root.park(parked.end).unwrap(), parked.recorded).await.unwrap();
+        self.writer = None;
+    }
+
+    async fn wake(&mut self) -> Stopped {
+        let parked = self.handle.head().await.unwrap();
+        let units = self.cell.storage.writer_state(DATABASE).await.map_err(told)?.store.clone();
+        crate::recovery::keep_parked_root(units.as_ref(), DATABASE, &parked).await.map_err(told)?;
+        self.remember_root(&self.handle, &parked);
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let envelope = logkeeper_contract::SealEnvelope::new(&self.handle.db, parked.version, next);
+        let Sealed::Hot { head, writer } = self.handle.heads.seal(envelope).await.map_err(told)? else {
+            panic!("a seal to Hot installs a writer")
+        };
+        let won = woken(&self.handle, writer, head.version, &parked.value);
+        self.open(won).await
+    }
+
+    /// Gives the log the root bytes that a parked head names, as a wake does before its seal.
+    fn remember_root(&self, handle: &DatabaseLog, parked: &Versioned<Head>) {
+        self.cell.storage.parent_roots().remember(handle.db.clone(), &parked.value, handle.verifier.as_ref());
+    }
+
+    async fn open(&mut self, won: Won) -> Stopped {
+        let mut next = self.cell.storage.writer_state(DATABASE).await.map_err(told)?;
+        next.seat_lifecycle().open_writer(won).await.map_err(told)?;
+        self.writer = Some(next);
+        Ok(())
+    }
+
+    /// Restores the parked database to the second row.
+    async fn restore(&mut self) -> Stopped {
+        let base = self.handle.head().await.unwrap();
+        let kept = &self.receipts[1];
+        let to = rtdb_value::coord::TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+        let scope = rtdb_history::lineage::restore::RestoreScopeChange {
+            database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+            predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
+            pool: self.handle.db.pool.name.to_string(), cell: self.handle.db.cell.to_string(), cut_time_micros: None, proof: None,
+        };
+        let mut restorer = self.cell.storage.reader_state(DATABASE).await.map_err(told)?;
+        restorer.forks().restore_cold_cut(&self.handle, to, base.version, scope, None, None).await.map(drop).map_err(told)
+    }
+
+    /// Raises the restorable floor to the second row, then collects the history below it.
+    async fn raise_floor(&mut self) -> Stopped {
+        let kept = &self.receipts[1];
+        let floor = rtdb_log::restorable_floor::RestorableFloor {
+            position: kept.basis.position(), time_micros: Some(kept.system_time.0),
+        };
+        let observed = self.handle.observe_head().await.unwrap();
+        self.handle.raise_restorable_floor(observed, floor, logkeeper_contract::Lsn(floor.position)).await.map_err(told)?;
+        self.seated().flush_read().collect().await.map_err(told)
+    }
+
+    /// Ends the node that ran the act, brings its services back, and opens the database on another node. Then compares the
+    /// rows and the receipts, and commits and flushes once more. `finished` says whether the act answered that it was done.
+    async fn check(mut self, act: Act, finished: bool, case: &str) {
+        drop(self.writer.take());
+        self.cell.faults.resume_writes();
+        self.log.limit_appends(KEY, usize::MAX);
+        let handle = self.log.log(&self.cell, [2; 32], DATABASE);
+        let head = handle.head().await.unwrap();
+        let mut writer = if matches!(head.value, Head::Cold(_)) {
+            crate::recovery::keep_parked_root(self.cell.store.as_ref(), DATABASE, &head).await.unwrap();
+            self.remember_root(&handle, &head);
+            super::wake(&self.cell, &handle, head).await
+        } else {
+            fail_over(&self.cell, &self.log, [2; 32]).await.0
+        };
+
+        let rows = super::super::visible_docs(&writer).await;
+        let whole = self.receipts.len() as u64;
+        match act {
+            Act::Restore if finished => assert_eq!(rows, whole - 1, "{case}: the restore was answered"),
+            Act::Restore => assert!(rows == whole || rows == whole - 1, "{case}: {rows} rows are neither state"),
+            _ => assert_eq!(rows, whole, "{case}: a committed row is gone"),
+        }
+        for committed in self.receipts.iter().take(rows as usize) {
+            let recorded = writer.writes().tx_status(&committed.key).await.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+            assert_eq!((&recorded.basis, &recorded.system_time, &recorded.outcome),
+                (&committed.basis, &committed.system_time, &committed.outcome), "{case}: a receipt changed");
+        }
+
+        writer.apply_transaction(&put(9, 9, "after the stop")).await.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+        writer.flush_writer().flush().await.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+        assert_eq!(super::super::visible_docs(&writer).await, rows + 1, "{case}");
+    }
+}
+
+/// The bucket stops at each write of an act in turn, then the log at each append, then at each other call that changes it.
+/// Each stop lasts until the node is gone, except that of a single call. A stop after a call of the log is the stop at the
+/// next write of the bucket.
+#[tokio::test]
+async fn an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt() {
+    for act in ACTS {
+        for step in 0.. {
+            let case = format!("{act:?}, the bucket stops after {step} writes");
+            assert!(step < MOST_STEPS, "{case}");
+            let mut world = World::before(act).await;
+            world.cell.faults.stop_writes_after(step);
+            let ended = world.run(act).await;
+            let stopped = world.cell.faults.failures() > 0;
+            assert!(stopped || ended.is_ok(), "{case}: nothing stopped it, but {ended:?}");
+            world.check(act, ended.is_ok(), &case).await;
+            if !stopped { break; }
+        }
+        for step in 0.. {
+            let case = format!("{act:?}, the log stops after {step} appends");
+            assert!(step < MOST_STEPS, "{case}");
+            let mut world = World::before(act).await;
+            world.log.limit_appends(KEY, step as usize);
+            let ended = world.run(act).await;
+            world.check(act, ended.is_ok(), &case).await;
+            if ended.is_ok() { break; }
+        }
+        for call in CALLS {
+            let mut world = World::before(act).await;
+            world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
+            let ended = world.run(act).await;
+            world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
+        }
+    }
+}

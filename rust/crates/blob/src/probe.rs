@@ -1,4 +1,4 @@
-//! Passive test decorator over any [`BlobStore`]: one armed write fault, one act of another party that a create
+//! Passive test decorator over any [`BlobStore`]: one armed write fault, a stop of all later writes, one act of another party that a create
 //! waits for, and counts of the reads and listings that
 //! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
@@ -32,6 +32,8 @@ type Interposed = Pin<Box<dyn Future<Output = ()> + Send>>;
 #[derive(Default)]
 pub struct Probe {
     armed: Mutex<Option<String>>,
+    /// How many writes still pass, where a test stops the store.
+    left: Mutex<Option<u64>>,
     before: Mutex<Option<(String, Interposed)>>,
     failures: AtomicU64,
     reads: Mutex<BTreeMap<ObjectKey, u64>>,
@@ -56,6 +58,12 @@ impl Probe {
 
     /// Disarms the fault, if it was not used.
     pub fn disarm(&self) { *self.armed.lock() = None; }
+
+    /// Lets `writes` more writes pass and fails every later one with the store unchanged, until [`Self::resume_writes`].
+    pub fn stop_writes_after(&self, writes: u64) { *self.left.lock() = Some(writes); }
+
+    /// Ends [`Self::stop_writes_after`].
+    pub fn resume_writes(&self) { *self.left.lock() = None; }
 
     /// Runs `act` once, just before the next create of an object whose stored key contains `key_contains` reaches the
     /// store. The caller of that create waits for it, so what `act` stores follows all that the caller read before.
@@ -90,6 +98,13 @@ impl Probe {
             *armed = None;
             self.failures.fetch_add(1, Ordering::SeqCst);
             return Err(Error::Remote { key: key.to_string(), message: "The store failed this write once".into() });
+        }
+        if let Some(left) = self.left.lock().as_mut() {
+            let Some(after) = left.checked_sub(1) else {
+                self.failures.fetch_add(1, Ordering::SeqCst);
+                return Err(Error::Remote { key: key.to_string(), message: "The store takes no more writes".into() });
+            };
+            *left = after;
         }
         Ok(())
     }
@@ -225,6 +240,19 @@ mod tests {
         assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_some());
         assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Deleted);
         assert_eq!(probe.failures(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_probe_passes_its_writes_and_fails_the_rest_until_it_resumes() {
+        let store_probe = Probe::new();
+        let store = store_probe.decorate(MemoryBlobStore::new("probe-stops"));
+        let key = |name: &str| ObjectKey::new(name).unwrap();
+        store_probe.stop_writes_after(1);
+        assert!(store.create(&key("a"), Bytes::from_static(b"a")).await.is_ok());
+        for _ in 0..2 { assert!(store.create(&key("b"), Bytes::from_static(b"b")).await.is_err()); }
+        assert_eq!(store_probe.failures(), 2);
+        store_probe.resume_writes();
+        assert!(matches!(store.create(&key("b"), Bytes::from_static(b"b")).await, Ok(CreateOutcome::Created(_))));
     }
 
     #[tokio::test]

@@ -20,6 +20,8 @@ use crate::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use crate::pipeline::ColdParked;
 
+mod stops;
+
 const KEY: KeyDigest = [1; 32];
 
 /// The keepers' writer silence `q` of every memory log here.
