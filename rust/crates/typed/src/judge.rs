@@ -1920,7 +1920,11 @@ fn materialize<'v, V: Predecessor>(
                         judged.require_visible(&source.table, image)?;
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
                             match kept_copy(view, hold, source, image, &closing, None)? {
-                                Some(copy) => { losses.copied(u64::from(held_keys.insert(copy.key()))); copies.push(copy) }
+                                Some(copy) => {
+                                    let first = held_keys.insert(copy.key());
+                                    losses.copied(u64::from(first));
+                                    if first { copies.push(copy); }
+                                }
                                 None => losses.add(LossKind::NotCopied, &hold.id),
                             }
                         }
@@ -1947,9 +1951,11 @@ fn materialize<'v, V: Predecessor>(
                         // taken.
                         match kept_copy(view, hold, source, image, &closing, Some(version.database))? {
                             Some(copy) => {
-                                let first = u64::from(held_keys.insert(copy.key()));
-                                losses.copied(first);
-                                if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += first; }
+                                let first = held_keys.insert(copy.key());
+                                losses.copied(u64::from(first));
+                                if first {
+                                    if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += 1; }
+                                }
                             }
                             None => losses.add(LossKind::NotCopied, &hold.id),
                         }

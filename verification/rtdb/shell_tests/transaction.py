@@ -278,8 +278,10 @@ class TransactionShellTests(ShellCase):
             # inline everything (TooLarge)
             # non-deterministic copy key (duplicate copies)
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += first; }',
+             'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += 1; }',
              ('copies.push(copy);', 'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); }')),
+            (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
+             'if first { copies.push(copy); }', ('copies.push(copy);',)),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
              'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
              ('if true {',)),

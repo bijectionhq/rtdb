@@ -1118,6 +1118,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A copy of which the decision leaves a version standing, or that stood no more before it, is not counted. A lift ends its own hold's copies, which is no loss.
 -- A client's Delete of a copy in sys.held is not counted as a loss either: it is an ordinary write, and only erases are counted.
 -- It also counts the copies it made, those that records before it wrote included, and each of them once.
+-- Two erases of one batch that reach the same version under one hold write one copy of it.
 -- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
 -- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.
 -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
