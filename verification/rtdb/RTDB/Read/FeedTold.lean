@@ -48,8 +48,8 @@ structure Event (K V : Type) where
   masked : Bool
   live : V → Bool
 
-/-- What an interest is told of one event. `hidden` is the event with no image. A put that leaves gives no address
-with it, a delete names its row; the model uses neither. -/
+/-- What an interest is told of one event. `hidden` is the event with no image. It names its row; the model
+does not use the name. -/
 inductive Told (V : Type) where
   | nothing
   | put (row : V) (before : List V)

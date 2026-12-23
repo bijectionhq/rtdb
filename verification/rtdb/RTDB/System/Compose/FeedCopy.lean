@@ -11,8 +11,9 @@ See spec/read.allium.
 What a reader holds who applies every page of a change feed from the start: at each key, the selected row of the table.
 
 Such a reader does at a key what the page says there. A put sets the row, a delete takes it away, and the marker of an erase
-sets it to what the row still shows, since the page puts the surviving row again after the marker. Of an event whose image
-or whose replaced image is erased he is told no key, or nothing, and so he does nothing.
+sets it to what the row still shows, since the page puts the surviving row again after the marker. An event that ends the
+selected row over an erased image names the row, and so he takes the row away. Of an event whose own image is erased he is
+told no key, or nothing, and so he does nothing.
 
 * `a_copy_is_exact_or_a_marker_is_due` is the theorem. After the pages through `through`, the last of them served by head
   `n`, the copy at a key is the selected row there as head `n` reads it. The one exception is a key with an image that was
@@ -26,8 +27,8 @@ or whose replaced image is erased he is told no key, or nothing, and so he does 
 
 ## Where a copy is not exact
 
-From the commit of the event that ended the hidden image, or from the commit of the erase if that is later, to the marker.
-A reader who is served past the erase before he reads that far can hold the erased row until then.
+Before the marker, as long as no event ends the hidden image. A reader who is served past the erase before he reads that far
+can hold the erased row until then.
 `a_copy_is_stale_before_the_marker` is an example.
 
 The marker is after the image and not always after the event that replaced it (`a_marker_can_come_before_the_event`): an
@@ -88,11 +89,12 @@ def newest : List (Nat × Line V) → Write V
   | (_, .write w) :: _ => w
   | (_, .erase) :: older => newest older
 
-/-- What a reader does with one delivery. The one without an address changes nothing that he holds. -/
+/-- What a reader does with one delivery. The one without an image names the row that ended. -/
 def heed (held : Option V) : Told V → Option V
   | .put v _ => some v
   | .gone _ => none
-  | _ => held
+  | .hidden => none
+  | .nothing => held
 
 /-- What the reader holds at the key after these events, newest first, each with the head that served it. -/
 def copy (S : V → Bool) (whole : Bool) : List (Nat × Line V) → Option V
@@ -511,9 +513,8 @@ theorem a_marker_can_come_before_the_event :
       copy (fun v => v == 0) true (served (fun p => p) erasedFirst 1) = some 0 ∧
       told (fun v => v == 0) true ⟨(), some 1, true, fun _ => true⟩ (some 0) = .hidden := ⟨rfl, rfl, rfl⟩
 
-/-- Row `0` is written at 1 and `1` replaces it at 3. The erase of `0` is at 8. -/
-def erasedLater : List (Nat × Line Nat) :=
-  [(8, .erase), (3, .write ⟨some 1, none, fun _ => true⟩), (1, .write ⟨some 0, some 8, fun _ => true⟩)]
+/-- Row `0` is written at 1. The erase of it is at 8. -/
+def erasedLater : List (Nat × Line Nat) := [(8, .erase), (1, .write ⟨some 0, some 8, fun _ => true⟩)]
 
 /-- A reader took the page through 1 before the erase and the next one from head 8. Through 3 he still holds the erased row,
 and the marker at 8 takes it away. -/
@@ -522,10 +523,15 @@ theorem a_copy_is_stale_before_the_marker :
       kept (fun v => v == 0) (rowAt erasedLater 3 8) = none ∧
       copy (fun v => v == 0) true (served (fun p => if p ≤ 1 then 1 else 8) erasedLater 8) = none := ⟨rfl, rfl, rfl⟩
 
+/-- Row `1` replaces the erased row `0` at 3, before the marker. The event names the row, and the reader drops it there. -/
+theorem an_event_over_a_hidden_image_ends_the_copy :
+    copy (fun v : Nat => v == 0) true [(8, .write ⟨some 1, none, fun _ => true⟩), (1, .write ⟨some 0, some 8, fun _ => true⟩)] =
+      none := rfl
+
 /-- Without its marker the reader would hold the erased row for ever, so `Recorded` cannot go. -/
 theorem without_a_marker_the_copy_stays :
-    copy (fun v => v == 0) true [(8, .write ⟨some 1, none, fun _ => true⟩), (1, .write ⟨some 0, some 8, fun _ => true⟩)] =
-      some 0 := rfl
+    copy (fun v : Nat => v == 0) true [(1, .write ⟨some 0, some 8, fun _ => true⟩)] = some 0 ∧
+      kept (fun v : Nat => v == 0) (rowAt [(1, .write ⟨some 0, some 8, fun _ => true⟩)] 8 8) = none := ⟨rfl, rfl⟩
 
 #print axioms a_marker_follows
 #print axioms a_copy_is_exact_or_no_marker_came

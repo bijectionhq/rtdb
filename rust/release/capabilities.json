@@ -88,6 +88,7 @@
     "typed.primary-rows-empty-window",
     "typed.primary-rows-system-from",
     "typed.purge-family-mask",
+    "typed.put-names-erased-row",
     "typed.query-work-plan",
     "typed.range-completeness",
     "typed.reaction-debt",

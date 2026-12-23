@@ -317,8 +317,9 @@ message RowEvent {
   // With typed.delete-before-image, delete includes the selected images from
   // the latest replaced versions held in the receipt owner's row history.
   // With typed.delete-names-erased-row, a delete over a masked image is an erased event with
-  // the row's place and id, for as long as the row's history names the row. Without the
-  // feature it is an erased_address. Neither carries an image.
+  // the row's place and id, for as long as the row's history names the row. With
+  // typed.put-names-erased-row, so is a put that left the selection over a masked image.
+  // Without the feature it is an erased_address. Neither carries an image.
   repeated uint32 before = 11;
   ChangeWriterReceipt writer_receipt = 12;
   // Only for complete, uncoalesced point transitions with clear retained history.
@@ -340,9 +341,8 @@ message RowEvent {
     ByteRange erased_range = 13;
     // An event position whose images were erased. Its address is the table
     // and writer receipt alone: place, id and before are empty.
-    // It stands for an erased put on a page with event positions, for a put that
-    // left the selection over a masked image, and for any event of which only
-    // the signed address is left.
+    // It stands for an erased put on a page with event positions, and for any
+    // event of which only the signed address is left.
     Empty erased_address = 14;
     // All-time full interests receive every ordered point, span or put, including vacant spans.
     InstantSeriesEdit instant_series = 16;

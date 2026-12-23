@@ -1797,13 +1797,17 @@ An ordinary hosted delete carries the last predecessor image of each replaced va
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
 A delete with a masked predecessor is an erased event that names its row, under marker admission and on both kinds of page.
 The name comes from the row's history, so it is there before and after the purge of the images.
-Once only the signed address is left, the event is `RowEvent.erased_address`.
+A put that leaves the selection over a masked image is told in the same way, unless the filter excludes the row by its identifier.
+Two cases still give `RowEvent.erased_address`: an erased put on a positioned page, and any event of which only the signed address is left.
+An `erased` event ends the row over all valid time, so it is right only where the marker of the erase is still to come and puts the other slices again.
+An image that an erase took at or before the version of a put or a delete therefore counts as no image that it replaced: the delete stays a plain delete.
+Between such an event and the marker, a follower of a table with valid time can lack a slice that the row still holds.
 Embedded range and keyed lane readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
 `RowEvent.replaced` says what a put did to the images before it, and zero says that nothing is stated.
 [`PutOrigin`](../../rust/crates/typed/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
 The hosted feed sets the origin where it makes the touch; the embedded feed derives it from the commit, since a snapshot does not store it.
 A label-restricted reader always gets zero.
-The Data API advertises `typed.delete-before-image` and `typed.delete-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes and SealedChanges.
+The Data API advertises `typed.delete-before-image`, `typed.delete-names-erased-row` and `typed.put-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes and SealedChanges.
 After a cell handoff or merge, the receiving fold supplies the former owner's carried predecessor at the original delete receipt.
 The placement trail and retained writer addresses authenticate that history, and R18 uses the global definition at the recorded predecessor version.
 

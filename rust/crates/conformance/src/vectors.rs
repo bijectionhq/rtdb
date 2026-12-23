@@ -30,7 +30,7 @@ use crate::{
     Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
 };
 
-const HERE: &[u8] = b"tenant\0here";
+pub(crate) const HERE: &[u8] = b"tenant\0here";
 const THERE: &[u8] = b"other_\0here";
 const DESCRIBE: &str = "typed.describe";
 const STAGE_LEASE: &str = "typed.stage-lease";
@@ -86,7 +86,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
-    vectors.push(f.erased_address());
+    vectors.push(f.erased_put());
     vectors.push(f.erased_delete());
     vectors.push(f.closed_delete());
     vectors.push(f.forked_closed_delete());
@@ -2728,9 +2728,9 @@ impl Fixture {
         }
     }
 
-    fn erased_address(&self) -> Vector {
-        let def = self.def("erased_address");
-        let subject = table_unit("erased_address_subject");
+    fn erased_put(&self) -> Vector {
+        let def = self.def("erased_put");
+        let subject = table_unit("erased_put_subject");
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
@@ -2742,8 +2742,8 @@ impl Fixture {
             operation: Operation::Changes { after: "put", through: "moved", selection: selection.clone() }, expected,
         };
         Vector {
-            name: "a put that leaves the selection over an erased image delivers only its receipted address",
-            features: &["typed.change-erased-address"],
+            name: "a put that leaves the selection over an erased image names its row and shows no image",
+            features: &["typed.put-names-erased-row"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![put(&def, erased)]), "put"),
@@ -2760,7 +2760,7 @@ impl Fixture {
                 applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
-                    place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_typed::changes::ChangeAction::Erased,
                 }])),
             ],
         }
@@ -3250,7 +3250,7 @@ pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     }
 }
 
-fn table_unit(name: &str) -> Vec<u8> {
+pub(crate) fn table_unit(name: &str) -> Vec<u8> {
     let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
     unit.extend_from_slice(name.as_bytes());
     unit

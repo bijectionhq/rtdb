@@ -41,6 +41,8 @@ pub enum HostedCase {
     ByteBudgetedSelectors,
     /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
     DueScope,
+    /// An erased put on a page with event positions; the embedded engine names the row there.
+    ErasedAddress,
     /// Work reports of reads and their refusals, requested per call at the transport.
     RefusalQueryWork,
     /// Decision work reported on a refused Submit, requested per call at the transport.
@@ -58,9 +60,9 @@ pub enum HostedCase {
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 13] = [
-        Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
-        Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
+    pub const ALL: [Self; 14] = [
+        Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::ErasedAddress,
+        Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
         Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
         Self::FamilySubjectHits, Self::FamilyMemberRelay, Self::PlanJoinOrder,
     ];
@@ -76,6 +78,7 @@ impl HostedCase {
             Self::ReadRequestBytes => &["typed.read-request-bytes"],
             Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
             Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
+            Self::ErasedAddress => &["typed.change-erased-address"],
             Self::RefusalQueryWork => &["typed.refusal-query-work", "typed.query-work-plan"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
@@ -1188,7 +1191,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     .await?;
                 let literal = selection.literal_union();
                 let admitted = literal.as_ref().unwrap_or(selection);
-                for change in rows.iter().filter(|change| change.action != ChangeAction::ErasedAddress) {
+                for change in &rows {
                     assert!(admitted.admits_place(&change.place));
                     let after = match &change.action { ChangeAction::Put(row) => Some(row), _ => None };
                     for row in change.before.iter().chain(after) {

@@ -1565,7 +1565,10 @@ entity TypedFeedPage {
     -- Its place, row identifier and before-image references are empty.
     -- A put whose new image an interest does not select still ends the selected image that it replaced.
     -- If that image expired before the put and no sweep had removed it, the interest gets a delete without a before-image.
-    -- If an erase masks that image, a reader with table-wide row authority gets an address-only event, unless the filter excludes the row by its identifier.
+    -- If an erase masks that image, a reader with table-wide row authority gets an erased event that names the row and carries no image, unless the filter excludes the row by its identifier.
+    -- The public capability typed.put-names-erased-row advertises that this event names its row.
+    -- An image that an erase took at or before the version of a put or a delete is no image that it replaced, because the marker of that erase ended it.
+    -- So a delete after the erase stays a plain delete, and a put after it does not count as one over a masked image.
     -- R113. A hosted delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- A denied or deleted version still covers its slice and cannot expose an older image in its place.
     -- When an erase masks a delete's own evidence or an image that the delete replaced, a reader with table-wide row authority gets an erased event under R61 marker admission, on both whole-commit and event pages.

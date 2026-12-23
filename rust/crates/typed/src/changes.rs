@@ -369,7 +369,7 @@ pub enum ChangeAction<Image = Row> {
     Touched,
     Delete,
     Erased,
-    /// The receipt of a put that left the selection over a masked image. The selected change has no row address.
+    /// An event that names no row. Only a wire page gives one. A snapshot stores an action by its place in this list, so it stays.
     ErasedAddress,
     Schema,
 }
@@ -439,7 +439,8 @@ impl<Image> RowChange<Image> {
     ///
     /// A put that no longer matches still ends what it replaced (`RTDB.Read.FeedTold`). A row that expired unswept before
     /// `at` ends as a delete that shows no image of it. Where an erase hides a replaced image from a reader of every row
-    /// (`PutOrigin::masked`), the image may have matched, so the event is told by its receipt alone.
+    /// (`PutOrigin::masked`), the image may have matched, so the row ends as erased, by its name and without an image. The same
+    /// reader hears the name from the marker of that erase, which also puts again each slice that the row still holds.
     fn matching(
         mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64, origin: PutOrigin,
         row: impl Fn(&Image) -> &Row,
@@ -481,10 +482,7 @@ impl<Image> RowChange<Image> {
             } else if ended {
                 self.action = ChangeAction::Delete;
             } else if origin.masked() && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id)) {
-                self.action = ChangeAction::ErasedAddress;
-                self.place.clear();
-                self.id.clear();
-                return Some(untold(self));
+                self.action = ChangeAction::Erased;
             } else {
                 return None;
             }
@@ -921,8 +919,8 @@ mod tests {
             assert!(select(put(vec![row("other", Some(5))]), false).is_none());
 
             let masked = select(put(Vec::new()), true).unwrap();
-            assert_eq!(masked.action, ChangeAction::ErasedAddress);
-            assert!(masked.place.is_empty() && masked.id.is_empty() && masked.before.is_empty());
+            assert_eq!(masked.action, ChangeAction::Erased);
+            assert_eq!((masked.place, masked.id, masked.before), (b"shop".to_vec(), b"m".to_vec(), Vec::new()));
             assert!(select(put(Vec::new()), false).is_none());
 
             let elsewhere = selection(projection, Column::Id, Value::Id(b"a".to_vec()));
