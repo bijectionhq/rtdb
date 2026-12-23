@@ -3163,6 +3163,23 @@ async fn a_stored_contradiction_names_its_table_and_no_retry_helps() -> Result<(
     Ok(())
 }
 
+#[tokio::test]
+async fn evidence_that_was_not_read_names_its_kind_and_a_table_of_the_request_alone() -> Result<()> {
+    use super::adapter_resolve::Piece;
+
+    let seats = BoundedSeats::new().await?;
+    let named = rtdb_typed::model::TableName::new("app", "orders").unwrap();
+    let request = BTreeSet::from([named.clone()]);
+    let answer = |table: &rtdb_typed::model::TableName| super::checked::evidence_not_read(seats.author.cut().basis, Piece::Deadlines, table, &request);
+    let told = answer(&named);
+    assert_eq!((told.code.clone(), told.table(), told.missing_evidence()),
+        (crate::errors::EVIDENCE_NOT_READ, Some("app.orders"), Some("row deadlines")));
+    let other = answer(&rtdb_typed::bound::bounds_table().table);
+    assert_eq!((other.table(), other.missing_evidence()), (None, Some("row deadlines")));
+    assert!(!other.message.unwrap().contains("sys."));
+    Ok(())
+}
+
 /// A log can hold a batch that the judge refuses since: a row with an empty label, and a row put before the drop of its table.
 /// It can also hold a change that no operation names, from a build that did not ask. Every path that opens, follows, restores
 /// or forks a log checks a record by `Checked::after`, which does not judge. `Appendable::after` checks a new one.

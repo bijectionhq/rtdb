@@ -24,6 +24,7 @@ const CAP_TIME: &str = "cap-time";
 const NAME: &str = "name";
 const EPOCH: &str = "epoch";
 const TABLE: &str = "table";
+const MISSING_EVIDENCE: &str = "missing-evidence";
 const ROOT_VERSION: &str = "current-root-version";
 const LINEAGE: &str = "fence-lineage";
 const LINEAGE_GENERATION: &str = "fence-generation";
@@ -166,6 +167,11 @@ impl Anomaly {
     pub fn with_table(self, table: impl std::fmt::Display) -> Self { self.with_context(TABLE, table.to_string().into()) }
 
     pub fn table(&self) -> Option<&str> { self.text(TABLE) }
+
+    /// Adds the kind of evidence that a decision lacked. It never names a row or a value.
+    pub fn with_missing_evidence(self, kind: impl std::fmt::Display) -> Self { self.with_context(MISSING_EVIDENCE, kind.to_string().into()) }
+
+    pub fn missing_evidence(&self) -> Option<&str> { self.text(MISSING_EVIDENCE) }
 
     pub fn with_current_root_version(self, version: u64) -> Self { self.with_context(ROOT_VERSION, version.into()) }
 

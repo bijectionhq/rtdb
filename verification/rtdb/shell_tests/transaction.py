@@ -1978,7 +1978,7 @@ class TransactionShellTests(ShellCase):
              ("Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: 1 }))",
               "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))")),
             ("the adapter predecessor returns the guarded coverage for the requested projection (SHARD-v2 ix-guard)",
-             "self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)",
+             "self.coverage.get(&(table.clone(), *identity)).copied().ok_or_else(|| self.lacks(Piece::Coverage, table))",
              ("Ok(SectionCoverage { held: 1, missing: 0, owners: 1 })",)),
             ("an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)",
              "if !preparation.allows_activation(coverage) {",

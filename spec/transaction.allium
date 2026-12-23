@@ -1637,6 +1637,7 @@ entity TypedSubmit {
 -- The answer names the table and says that a retry does not help, because the same rows are read again.
 -- It changes nothing in the database, and a request that reads none of those rows is decided as before.
 -- Evidence that a later read can still bring stays EvidenceUnavailable.
+-- Where the writer did not read rows, expiry entries, changes, index coverage or row deadlines that a decision needs, nothing is written, and the answer is IncompleteHistory. It says which kind is missing, and it names the table only if the request names it. The log line of the writer always names it.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.
