@@ -1,4 +1,4 @@
-//! The bits of one 64-bit word, for the proofs over packed words and over streams of bits.
+//! The bits of 64-bit words, for the proofs over packed words and over streams of bits.
 //!
 //! Bit `at` counts from the lowest ([`one`]). Each lemma is one `bit_vector` query about one word, so a proof over a page
 //! of words calls it at the word and the place it needs. The only quantified statement is the premise of [`same_value`],
@@ -14,6 +14,18 @@ verus! {
 
 /// Bit `at` of `word`, counted from the lowest.
 pub open spec fn one(word: u64, at: int) -> bool { (word >> (at as u64)) & 1u64 == 1u64 }
+
+/// Bit `at` of packed words, lowest bit first.
+pub open spec fn bit(words: Seq<u64>, at: int) -> bool { one(words[at / 64], at % 64) }
+
+/// How many words hold `len` bits.
+pub open spec fn needed(len: int) -> int { (len + 63) / 64 }
+
+/// `words` are the one form of `len` bits: as many as the bits need, and clear past the last bit.
+pub open spec fn one_form(words: Seq<u64>, len: int) -> bool {
+    &&& words.len() == needed(len)
+    &&& forall|at: int| len <= at < 64 * words.len() ==> !#[trigger] bit(words, at)
+}
 
 /// `value` has no bit past its low `count`.
 pub open spec fn narrow(value: u64, count: int) -> bool { count >= 64 || value >> (count as u64) == 0 }

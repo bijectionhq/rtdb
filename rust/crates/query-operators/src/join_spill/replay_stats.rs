@@ -3,6 +3,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::counter::saturated;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Default))]
@@ -15,8 +17,6 @@ pub struct ReplayStats {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn counted(held: u64, more: u64) -> u64 { if held + more > u64::MAX { u64::MAX } else { (held + more) as u64 } }
 
 impl ReplayStats {
     /// The build frames, the probe frames, the rows of the partition being read and those of the largest one.
@@ -35,9 +35,9 @@ impl ReplayStats {
     pub fn start_build_partition(&mut self) { self.build_partition_rows = 0; }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).counts().0 == counted(old(self).counts().0, 1),
+        final(self).counts().0 == saturated(old(self).counts().0 + 1),
         final(self).counts().1 == old(self).counts().1,
-        final(self).counts().2 == counted(old(self).counts().2, rows as u64),
+        final(self).counts().2 == saturated(old(self).counts().2 + rows as u64),
         final(self).counts().3 >= old(self).counts().3 && final(self).counts().3 >= final(self).counts().2,
         final(self).counts().3 == old(self).counts().3 || final(self).counts().3 == final(self).counts().2,
     ))]
@@ -48,7 +48,7 @@ impl ReplayStats {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).counts() == (old(self).counts().0, counted(old(self).counts().1, 1), old(self).counts().2, old(self).counts().3),
+        final(self).counts() == (old(self).counts().0, saturated(old(self).counts().1 + 1), old(self).counts().2, old(self).counts().3),
     ))]
     pub fn probe_frame(&mut self) { self.probe_frames = self.probe_frames.saturating_add(1); }
 }

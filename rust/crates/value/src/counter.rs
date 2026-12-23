@@ -8,6 +8,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What `saturating_add` makes of a sum: a total past the greatest number stays at it.
+pub open spec fn saturated(total: int) -> u64 { if total > u64::MAX { u64::MAX } else { total as u64 } }
+
+}
+
 /// The number after `n`, or what `refuse` says of a counter that has none left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(refuse, ()),

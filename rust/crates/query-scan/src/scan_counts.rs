@@ -4,19 +4,18 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::counter::saturated;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// A count stays at the greatest number once it is past it.
-pub open spec fn counted(held: u64, more: u64) -> u64 { if held + more > u64::MAX { u64::MAX } else { (held + more) as u64 } }
-
 /// Parts may be added in any order and any grouping.
 pub proof fn parts_add_in_any_order(first: u64, second: u64, third: u64)
     ensures
-        counted(first, second) == counted(second, first),
-        counted(counted(first, second), third) == counted(first, counted(second, third)),
+        saturated(first + second) == saturated(second + first),
+        saturated(saturated(first + second) + third) == saturated(first + saturated(second + third)),
 {
 }
 
@@ -39,14 +38,14 @@ pub struct ScanCounts {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ScanCounts {
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).files_pruned == counted(old(self).files_pruned, other.files_pruned),
-        final(self).files_used == counted(old(self).files_used, other.files_used),
-        final(self).pages_pruned == counted(old(self).pages_pruned, other.pages_pruned),
-        final(self).pages_used == counted(old(self).pages_used, other.pages_used),
-        final(self).rows_read == counted(old(self).rows_read, other.rows_read),
-        final(self).decoded_bytes == counted(old(self).decoded_bytes, other.decoded_bytes),
-        final(self).gathered_bytes == counted(old(self).gathered_bytes, other.gathered_bytes),
-        final(self).selected_rows == counted(old(self).selected_rows, other.selected_rows),
+        final(self).files_pruned == saturated(old(self).files_pruned + other.files_pruned),
+        final(self).files_used == saturated(old(self).files_used + other.files_used),
+        final(self).pages_pruned == saturated(old(self).pages_pruned + other.pages_pruned),
+        final(self).pages_used == saturated(old(self).pages_used + other.pages_used),
+        final(self).rows_read == saturated(old(self).rows_read + other.rows_read),
+        final(self).decoded_bytes == saturated(old(self).decoded_bytes + other.decoded_bytes),
+        final(self).gathered_bytes == saturated(old(self).gathered_bytes + other.gathered_bytes),
+        final(self).selected_rows == saturated(old(self).selected_rows + other.selected_rows),
     ))]
     pub fn add(&mut self, other: Self) {
         self.files_pruned = self.files_pruned.saturating_add(other.files_pruned);
@@ -73,8 +72,8 @@ pub struct JoinFilterBuild {
 impl JoinFilterBuild {
     /// The evidence of both parts. It is complete only if both are.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).distinct_keys == counted(old(self).distinct_keys, other.distinct_keys),
-        final(self).admitted == counted(old(self).admitted, other.admitted),
+        final(self).distinct_keys == saturated(old(self).distinct_keys + other.distinct_keys),
+        final(self).admitted == saturated(old(self).admitted + other.admitted),
         final(self).complete == (old(self).complete && other.complete),
     ))]
     pub fn add(&mut self, other: Self) {
@@ -95,8 +94,8 @@ pub struct JoinFilterHeaders {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JoinFilterHeaders {
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).checked == counted(old(self).checked, other.checked),
-        final(self).rejected == counted(old(self).rejected, other.rejected),
+        final(self).checked == saturated(old(self).checked + other.checked),
+        final(self).rejected == saturated(old(self).rejected + other.rejected),
     ))]
     pub fn add(&mut self, other: Self) {
         self.checked = self.checked.saturating_add(other.checked);

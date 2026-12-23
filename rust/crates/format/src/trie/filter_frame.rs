@@ -8,7 +8,9 @@
 
 use crate::{field, packed_bits::{PackedBits, words_for}};
 #[cfg(verus_keep_ghost)]
-use crate::{field::{bytes32, each_has, joined, number32, taken}, packed_bits::one_form};
+use crate::field::{bytes32, each_has, joined, number32, taken};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits::one_form;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 

@@ -2,7 +2,8 @@
 
 use crate::key_order::reversed;
 use crate::truth::{Definite, Order, Relation, comparison, holds, membership, negation};
-use crate::truth_rows::{Admits, TruthRows, bit, joined_truth, needed, present, trimmed};
+use crate::truth_rows::{Admits, TruthRows, joined_truth, present};
+use crate::word_bits::{bit, needed, one_form};
 use vstd::prelude::*;
 
 verus! {
@@ -17,7 +18,7 @@ fn a_page_compares_as_its_rows(
         orders@.len() == len,
         forall|at: int| 0 <= at < len ==> #[trigger] bit(matched@, at) == holds(relation, orders@[at]),
     ensures
-        trimmed(kept@, len as int),
+        one_form(kept@, len as int),
         forall|at: int| 0 <= at < len ==> #[trigger] bit(kept@, at)
             == (comparison(relation, if present(there, at) { Some(orders@[at]) } else { None }) == Some(true)),
 {

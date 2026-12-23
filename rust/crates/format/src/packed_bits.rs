@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits;
+use rtdb_value::word_bits::{self, bit, needed, one_form};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 
@@ -19,19 +19,6 @@ pub struct PackedBits {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn bit(words: Seq<u64>, at: int) -> bool {
-    (words[at / 64] >> ((at % 64) as u64)) & 1u64 == 1u64
-}
-
-/// How many words hold `len` bits.
-pub open spec fn needed(len: int) -> int { (len + 63) / 64 }
-
-/// `words` are the one form of `len` bits: as many as the bits need, and clear past the last bit.
-pub open spec fn one_form(words: Seq<u64>, len: int) -> bool {
-    &&& words.len() == needed(len)
-    &&& forall|at: int| len <= at < 64 * words.len() ==> !#[trigger] bit(words, at)
-}
 
 impl PackedBits {
     pub closed spec fn size(self) -> int { self.len as int }

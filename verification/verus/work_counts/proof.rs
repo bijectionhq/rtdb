@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+// The mounted sources name the crate that owns the saturated sum.
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/counter.rs"]
+pub mod counter;
 #[path = "../../../rust/crates/query-scan/src/scan_counts.rs"]
 pub mod scan_counts;
 #[path = "../../../rust/crates/query-operators/src/join_spill/replay_stats.rs"]
