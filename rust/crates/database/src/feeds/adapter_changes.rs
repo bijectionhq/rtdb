@@ -17,7 +17,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
-use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
+use rtdb_fold_persisted::persisted::{FeedWindow, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
@@ -341,7 +341,11 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         pending.complete = true;
         return Ok((Vec::new(), Vec::new()));
     }
-    let histories = storage.feed_point_histories(head, table, by_row.keys().copied(), request.columns.as_ref(), &request.scope, &mut scratch).await?;
+    let first = addressed.keys().next().map_or(through, |position| position.at.0);
+    let told = FeedWindow { since: first.saturating_sub(1), through };
+    let histories = storage.feed_point_histories(
+        head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
+    ).await?;
     let erasures = RangeErasures::new(head, order, table);
     let mut positions = BTreeMap::new();
     let mut erase_times = BTreeMap::new();
@@ -1068,9 +1072,11 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let budget = &mut *pending.budget;
     let mut touches = Vec::new();
     let mut scratch = budget.projection()?;
+    // A cursor inside a commit still owes the rest of it.
+    let told = FeedWindow { since: if request.after_event.is_some() { after.saturating_sub(1) } else { after }, through };
     let set = match &nomination.rows {
-        Some(rows) => storage.feed_signed_histories(head, table, rows, ranges, request.columns.as_ref(), scope, &mut scratch).await?,
-        None => storage.feed_range_histories(head, table, ranges, cells, request.columns.as_ref(), scope, &mut scratch).await?,
+        Some(rows) => storage.feed_signed_histories(head, table, rows, ranges, told, request.columns.as_ref(), scope, &mut scratch).await?,
+        None => storage.feed_range_histories(head, table, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?,
     };
     add_closing_touches(head, request, &order.meta, page_end(through, nomination.frontier), |_| true, request.start().is_empty(), budget, &mut touches)?;
     let all = set.rows();
@@ -1800,7 +1806,7 @@ pub(super) fn of_generation(event: &StoredEvent, generation: u64) -> bool {
     !rtdb_fold_persisted::census::predates_generation(generation, recorded_position(event))
 }
 
-fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
+pub(crate) fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
     readable_at(head, table, event, event.system_from, recorded_position(event), scope)
 }
 
@@ -2458,6 +2464,60 @@ mod tests {
         assert_eq!(deletion.change, AdapterChange::Delete);
         assert_eq!(deletion.before.len(), 1);
         assert_eq!(deletion.before[0].1.get("value"), Some(&Value::I64(2)));
+    }
+
+    /// Every commit writes the row again. The feed that follows it and one that lags 5,000 commits read it in a budget that
+    /// a small part of its history passes. Negative control: without the window both pages are refused.
+    #[tokio::test]
+    async fn a_page_of_a_row_with_a_long_history_reads_its_own_commit_and_the_image_before() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_value::position::{TransactionKey, TxId};
+
+        const VERSIONS: i64 = 20_000;
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 30);
+        let table = TableRef::new("app", "jobs");
+        let mut receipts = BTreeMap::new();
+        for version in 1..=VERSIONS {
+            let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 10) };
+            let mut batch = TransactionBuffer::new(rows.snapshot(), key, Arc::clone(&memory)).unwrap();
+            batch.put_byte_key(table.clone(), StructFields::from([
+                ("_id".into(), Value::Binary(row_key(b"queue", b"a"))), ("value".into(), Value::I64(version)),
+            ]), Interval::ALL).unwrap();
+            let event = batch.last_buffered_event(&table).unwrap();
+            receipts.insert(version, KeyedOwnerReceipt {
+                position: EventPosition { at: Version(version as u64), key: writer_change_key(&table, event) },
+                iid: event.iid, access: Access::default(),
+            });
+            rows.apply(&batch.stage().unwrap()).unwrap();
+        }
+        let newest = rtdb_value::coord::TimedCut { basis: Basis::new(database, VERSIONS as u64), system_time: Timestamp(VERSIONS * 10) };
+        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+            .with_meta(Arc::new(base.state().meta.advance(newest).unwrap())));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        for version in [VERSIONS, VERSIONS - 5_000] {
+            let receipt = receipts.remove(&version).unwrap();
+            let position = receipt.position;
+            let request = AdapterChangesRequest {
+                columns: Some(["value".into()].into()), table: table.clone(), ranges: Vec::new(), after: version as u64 - 1, after_event: None,
+                pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ReaderScope::Unrestricted,
+            };
+            let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
+            let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(256 << 10).unwrap(),
+                KeyedOwnerWindow { after_time: Timestamp((version - 1) * 10), through, frontier: Some(position) }, [receipt],
+                &|at| async move { Ok(Timestamp(at as i64 * 10)) }, &head.fold().meta,
+            ).await.unwrap();
+            assert!(markers.is_empty());
+            let [touch] = touches.as_slice() else { panic!("the one routed receipt") };
+            assert!(matches!(&touch.change, AdapterChange::Put { cells, .. } if cells.get("value") == Some(&Value::I64(version))));
+            assert_eq!(touch.before.len(), 1);
+            assert_eq!(touch.before[0].1.get("value"), Some(&Value::I64(version - 1)));
+        }
     }
 
     #[tokio::test]

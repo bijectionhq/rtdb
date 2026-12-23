@@ -89,7 +89,7 @@ impl Registered {
         let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
         let mut budget = storage.read_budget()?;
         let rows = storage.feed_point_histories(
-            head, &registry, std::iter::once(iid), None, &ReaderScope::Unrestricted, &mut budget,
+            head, &registry, std::iter::once(iid), None, None, &ReaderScope::Unrestricted, &mut budget,
         ).await?;
         let mut definitions = Vec::new();
         for event in rows.point(&registry, iid)? {

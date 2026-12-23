@@ -542,6 +542,15 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
+=== A typed change feed goes on over a row with a long history
+
+A page of the hosted `Changes` and of the sealed changes held every version of each row that it told of.
+A row that is written all the time passed the memory of a read in the end, and then the feed got an overload refusal at the same cursor on each retry.
+Nothing was lost, but the feed stood still.
+A page now holds the versions of its own commits and those that stood before them.
+It still passes over the pages of the older versions, so its work grows with the history of the row.
+A row of a table with valid time holds each version of which a part still stands.
+
 === A native change feed goes on over a row with a long history
 
 `Changes` read every earlier version of a row to find the image before a change, up to 8 MiB for one commit.

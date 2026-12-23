@@ -1,6 +1,137 @@
 use super::*;
 use rtdb_value::{id::{Place, RowIids}, place::{place_key_range, split_key}};
 
+/// The commits that one page of a feed tells of, `(since, through]`. Of an older commit the page needs what stood at `since`:
+/// the images that its changes replaced, and what an erase in the window left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeedWindow {
+    pub since: u64,
+    pub through: u64,
+}
+
+/// What a page does with one version of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// It is held: the page tells of it, or it is an erase, which hides older versions wherever it lies.
+    Told,
+    /// It is held while it stands at the start of the window.
+    Older,
+    /// It is left, and at most names the row.
+    Newer,
+}
+
+impl FeedWindow {
+    /// The part of a version recorded `at`. One that records no position may lie in the window, so it is held.
+    fn part(self, at: Option<u64>, erases: bool) -> Part {
+        match at {
+            Some(at) if at <= self.since => Part::Older,
+            Some(at) if at > self.through && !erases => Part::Newer,
+            _ => Part::Told,
+        }
+    }
+}
+
+/// How many older versions a row may gather before the ones that no longer stand are let go.
+const OLDER_VERSIONS: usize = 16;
+
+/// The versions of one row as its sources give them, in any order. A row that every commit writes again has a history without
+/// bound, and only a part of it is held at any time.
+#[derive(Default)]
+struct RowHistory {
+    told: Vec<StoredEvent>,
+    older: Vec<StoredEvent>,
+    /// A put that the page leaves. It names the row where no version held does.
+    named: Option<StoredEvent>,
+    /// An older put that the reader of labels could read. He is told of a later erase of the row.
+    read: Option<StoredEvent>,
+    /// The puts that the sources gave.
+    puts: usize,
+    /// How many older versions the last count left standing.
+    standing: usize,
+}
+
+/// Whether a reader of labels reads a put, by the rule in force when it was written.
+pub type ReadsPut<'a> = &'a (dyn Fn(&StoredEvent) -> bool + Send + Sync);
+
+/// What a page needs of each row's history.
+#[derive(Clone, Copy, Default)]
+struct Needs<'a> {
+    window: Option<FeedWindow>,
+    reads: Option<ReadsPut<'a>>,
+}
+
+fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Put(_)) }
+
+impl RowHistory {
+    fn take(&mut self, needs: Needs<'_>, event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
+        if is_put(&event) { self.puts = self.puts.checked_add(1).ok_or_else(inconsistent_key)?; }
+        let at = rtdb_format::event::written_basis(&event).map(rtdb_value::coord::Cut::position)
+            .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()));
+        let part = needs.window.map_or(Part::Told, |window| window.part(at, matches!(event.operation, StoredOperation::Erase)));
+        if part == Part::Newer && (self.named.is_some() || !is_put(&event)) { return Ok(()); }
+        charge.hold(feed_event_bytes(&event)?)?;
+        match part {
+            Part::Told => push_charged(&mut self.told, event, charge),
+            Part::Newer => { self.named = Some(event); Ok(()) }
+            Part::Older => {
+                push_charged(&mut self.older, event, charge)?;
+                if self.older.len() >= OLDER_VERSIONS.max(self.standing.saturating_mul(2)) { self.settle(needs, charge, pool)?; }
+                Ok(())
+            }
+        }
+    }
+
+    /// Lets the older versions go that no longer stand at the start of the window.
+    fn settle(&mut self, needs: Needs<'_>, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
+        newest_first(&mut self.older);
+        self.standing = visible::believed(&self.older).len();
+        while self.older.len() > self.standing {
+            let Some(event) = self.older.pop() else { break };
+            if self.read.is_none() && needs.reads.is_some_and(|reads| reads(&event)) {
+                self.read = Some(event);
+            } else if self.named.is_none() && is_put(&event) {
+                self.named = Some(event);
+            } else {
+                let_go(event, charge, pool)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The versions held, newest first, with the number of puts that the sources gave.
+    fn finish(mut self, needs: Needs<'_>, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<(Vec<StoredEvent>, usize)> {
+        self.settle(needs, charge, pool)?;
+        for event in std::mem::take(&mut self.older).into_iter().chain(self.read.take()) { push_charged(&mut self.told, event, charge)?; }
+        match self.named.take() {
+            Some(event) if !self.told.iter().any(is_put) => push_charged(&mut self.told, event, charge)?,
+            Some(event) => let_go(event, charge, pool)?,
+            None => {}
+        }
+        newest_first(&mut self.told);
+        Ok((self.told, self.puts))
+    }
+}
+
+/// Adds an event whose own bytes are held, and holds the room that the list grows by.
+fn push_charged(events: &mut Vec<StoredEvent>, event: StoredEvent, charge: &mut Charge<'_>) -> Result<()> {
+    if events.len() == events.capacity() {
+        let more = events.len().max(1);
+        charge.hold(more.saturating_mul(size_of::<StoredEvent>()))?;
+        events.reserve_exact(more);
+    }
+    events.push(event);
+    Ok(())
+}
+
+fn let_go(event: StoredEvent, charge: &mut Charge<'_>, pool: &BufferPool) -> Result<()> {
+    let bytes = feed_event_bytes(&event)?;
+    drop(event);
+    pool.record_discarded_history(bytes);
+    charge.bytes = charge.bytes.saturating_sub(bytes);
+    charge.admission.release(bytes as u64);
+    Ok(())
+}
+
 /// One captured typed table. The admission keeps only the completed history on success.
 pub struct FeedReader<'a> {
     reader: Reader<'a>,
@@ -8,6 +139,7 @@ pub struct FeedReader<'a> {
     charge: Charge<'a>,
     columns: Option<Vec<String>>,
     identity: Vec<String>,
+    needs: Needs<'a>,
     _projection: Arc<MemoryReservation>,
 }
 
@@ -71,9 +203,16 @@ impl<'a> FeedReader<'a> {
             columns
         });
         Ok(Self {
-            reader, table, columns, identity, _projection: projection,
+            reader, table, columns, identity, needs: Needs::default(), _projection: projection,
             charge: Charge { admission, bytes: 0 },
         })
+    }
+
+    /// Leaves out the versions that a page over `window` does not need. Without a window a row is read whole. A reader of
+    /// labels gives `reads`.
+    pub fn within(mut self, window: Option<FeedWindow>, reads: Option<ReadsPut<'a>>) -> Self {
+        self.needs = Needs { window, reads };
+        self
     }
 
     /// Resolve authenticated cold successors once, before nomination. Both walks borrow the
@@ -108,28 +247,22 @@ impl<'a> FeedReader<'a> {
         Ok(FeedSources { cold, _scratch: scratch })
     }
 
-    async fn histories(&mut self, sources: &FeedSources, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
+    /// The history of each row, with the number of puts that its sources gave.
+    async fn histories(&mut self, sources: &FeedSources, iids: &[Iid]) -> Result<Vec<(Vec<StoredEvent>, usize)>> {
         if iids.is_empty() { return Ok(Vec::new()); }
-        let mut histories = vec![Vec::new(); iids.len()];
-        let charge = &mut self.charge;
+        let _rows = self.reader.memory.reserve(iids.len().saturating_mul(size_of::<RowHistory>()))?;
+        let mut histories: Vec<RowHistory> = iids.iter().map(|_| RowHistory::default()).collect();
+        let (charge, needs, pool) = (&mut self.charge, self.needs, self.reader.storage);
         self.reader.visit_feed(self.table, selection(iids), &sources.cold, self.columns.as_deref(),
             &self.identity, &mut |event| {
                 let index = iids.binary_search(&event.iid).map_err(|_| inconsistent_key())?;
-                let events = numbered_mut(&mut histories, index)?;
-                charge.hold(feed_event_bytes(&event)?)?;
-                if events.len() == events.capacity() {
-                    let more = events.len().max(1);
-                    charge.hold(more.saturating_mul(size_of::<StoredEvent>()))?;
-                    events.reserve_exact(more);
-                }
-                events.push(event);
-                Ok(())
+                numbered_mut(&mut histories, index)?.take(needs, event, charge, pool)
             }).await?;
-        for events in &mut histories {
-            let _sort = self.reader.memory.reserve(events.len().saturating_mul(size_of::<StoredEvent>()))?;
-            newest_first(events);
-        }
-        Ok(histories)
+        histories.into_iter().map(|history| {
+            let held = history.told.len().saturating_add(history.older.len());
+            let _sort = self.reader.memory.reserve(held.saturating_mul(size_of::<StoredEvent>()))?;
+            history.finish(needs, &mut self.charge, pool)
+        }).collect()
     }
 
     pub async fn points(mut self, entities: impl ExactSizeIterator<Item = Iid>) -> Result<ReadSet> {
@@ -141,7 +274,7 @@ impl<'a> FeedReader<'a> {
         if iids.is_empty() { return Ok(set); }
         let sources = self.sources(selection(&iids)).await?;
         let histories = self.histories(&sources, &iids).await?;
-        for (iid, events) in iids.into_iter().zip(histories) {
+        for (iid, (events, _)) in iids.into_iter().zip(histories) {
             self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
             set.points.insert((self.table.clone(), iid), events);
         }
@@ -165,10 +298,10 @@ impl<'a> FeedReader<'a> {
     }
 
     /// Histories opened by identity take their key from their own retained puts.
-    fn addressed(&mut self, histories: Vec<Vec<StoredEvent>>, intervals: &[(&[u8], &[u8])]) -> Result<RangeEntries> {
+    fn addressed(&mut self, histories: Vec<(Vec<StoredEvent>, usize)>, intervals: &[(&[u8], &[u8])]) -> Result<RangeEntries> {
         self.charge.hold(histories.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(histories.len());
-        for events in histories {
+        for (events, _) in histories {
             let Some(key) = feed_put_key(&events)? else {
                 // With no readable put the ledger alone can name the erase.
                 let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
@@ -260,9 +393,9 @@ impl<'a> FeedReader<'a> {
         }
         self.charge.hold(iids.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(iids.len());
-        for (iid, events) in iids.into_iter().zip(histories) {
+        for (iid, (events, puts)) in iids.into_iter().zip(histories) {
             let nomination = keys.remove(&iid).ok_or_else(inconsistent_key)?;
-            nomination.confirm(iid, &events)?;
+            nomination.confirm(iid, &events, puts)?;
             rows.push((nomination.key, events));
         }
         self.finish(rows)
@@ -348,14 +481,13 @@ struct Nomination {
 
 impl Nomination {
     /// The second pass is a subset of the same captured sources. Losing even one
-    /// named put here could otherwise turn an update into an apparent insertion.
-    fn confirm(&self, iid: Iid, events: &[StoredEvent]) -> Result<()> {
-        let mut puts = 0;
+    /// named put here could otherwise turn an update into an apparent insertion. `puts` counts those that the pass gave,
+    /// also the ones that a window left out.
+    fn confirm(&self, iid: Iid, events: &[StoredEvent], puts: usize) -> Result<()> {
         for event in events {
             if let StoredOperation::Put(cells) = &event.operation {
                 let id = cells.get("_id").ok_or_else(inconsistent_key)?;
                 if index_key(id).unwrap_or(&iid.0) != self.key.as_slice() { return Err(inconsistent_key()); }
-                puts += 1;
             }
         }
         if puts != self.puts { return Err(inconsistent_key()); }
@@ -402,6 +534,82 @@ mod tests {
         calendar::CivilDate, coord::{Cut as Basis, SpaceId, Version}, id::StatsSeed,
         object::PhysicalObjectName, position::{TransactionKey, TxId}, time::{EventPosition, Interval},
     };
+
+    fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            admission: None, origin: None, entity_key: None, iid: Iid([7; 16]), commit_position: 0, recency: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time, operation,
+        }
+    }
+
+    fn put(at: i64) -> StoredOperation { StoredOperation::Put(StructFields::from([("v".into(), Value::I64(at))])) }
+
+    /// The versions that `window` leaves of `events`, given to the row in this order, and the most that was charged for them.
+    fn within(window: FeedWindow, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {
+        held(Needs { window: Some(window), reads: None }, events)
+    }
+
+    fn held(needs: Needs<'_>, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {
+        let pool = BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic());
+        let mut admission = Admission::typed_read(&MemoryBudget::new(1 << 30)).unwrap();
+        let mut charge = Charge { admission: &mut admission, bytes: 0 };
+        let (mut history, mut most) = (RowHistory::default(), 0);
+        for event in events {
+            history.take(needs, event, &mut charge, &pool).unwrap();
+            most = most.max(charge.bytes);
+        }
+        (history.finish(needs, &mut charge, &pool).unwrap().0, most)
+    }
+
+    fn times(events: &[StoredEvent]) -> Vec<i64> { events.iter().map(|event| event.system_from.0).collect() }
+
+    #[test]
+    fn a_page_holds_its_own_commits_of_a_long_history_and_what_stood_before_them() {
+        for newest_first in [true, false] {
+            for at in [20_000, 15_000] {
+                let mut events: Vec<_> = (1..=20_000).map(|at| version(at, Interval::ALL, put(at))).collect();
+                if newest_first { events.reverse(); }
+                let one = feed_event_bytes(&events[0]).unwrap() + 2 * size_of::<StoredEvent>();
+                let (held, most) = within(FeedWindow { since: at as u64 - 1, through: at as u64 }, events);
+                assert_eq!(times(&held), [at, at - 1]);
+                assert!(most < 64 * one, "{most} bytes were held at once");
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_keeps_an_erase_after_it_and_a_put_that_names_the_row() {
+        let window = FeedWindow { since: 4, through: 5 };
+        let delete = |at| version(at, Interval::ALL, StoredOperation::DELETE);
+        let held = within(window, vec![
+            version(1, Interval::ALL, put(1)), delete(4), delete(5), version(6, Interval::ALL, put(6)), version(7, Interval::ALL, StoredOperation::Erase),
+        ]).0;
+        assert_eq!(times(&held), [7, 6, 5, 4], "a newer put names the row");
+        let held = within(window, vec![delete(5), version(1, Interval::ALL, put(1)), version(3, Interval::ALL, put(3)), delete(4)]).0;
+        assert_eq!(held.iter().filter(|event| is_put(event)).count(), 1, "an older put names the row where no newer one does");
+        let unplaced = StoredEvent { position: None, ..version(9, Interval::ALL, put(9)) };
+        assert_eq!(times(&within(window, vec![unplaced]).0), [9], "a version without a position may be one of the page");
+    }
+
+    #[test]
+    fn a_reader_of_labels_keeps_one_older_put_that_he_could_read() {
+        let window = FeedWindow { since: 40, through: 50 };
+        let mut events: Vec<_> = (1..=40).map(|at| version(at, Interval::ALL, put(at))).collect();
+        events.push(version(41, Interval::ALL, StoredOperation::Erase));
+        let reads = |event: &StoredEvent| (3..6).contains(&event.system_from.0);
+        let kept = held(Needs { window: Some(window), reads: Some(&reads) }, events.clone()).0;
+        assert_eq!(kept.iter().filter(|event| reads(event)).count(), 1);
+        assert_eq!(times(&kept).get(..2), Some(&[41, 40][..]));
+        assert_eq!(times(&within(window, events).0), [41, 40]);
+    }
+
+    #[test]
+    fn an_older_version_is_held_while_a_part_of_it_stands() {
+        let part = Interval::from_micros(0, 10).unwrap();
+        let mut events: Vec<_> = (2..=40).map(|at| version(at, part, put(at))).collect();
+        events.insert(0, version(1, Interval::ALL, put(1)));
+        assert_eq!(times(&within(FeedWindow { since: 40, through: 50 }, events).0).last(), Some(&1));
+    }
 
     #[tokio::test]
     async fn two_points_and_overlapping_ranges_share_closed_and_cold_predecessors_at_head() {
@@ -490,8 +698,8 @@ mod tests {
             assert_eq!((io.identity_rows(), io.history_rows()), (4, 4));
             let nomination = Nomination { key: b"a".to_vec(), puts: 2 };
             let events = points.point(&table, a).unwrap();
-            assert!(nomination.confirm(a, &events[..1]).is_err());
-            assert!(nomination.confirm(a, points.point(&table, c).unwrap()).is_err());
+            assert!(nomination.confirm(a, &events[..1], 1).is_err());
+            assert!(nomination.confirm(a, points.point(&table, c).unwrap(), 2).is_err());
             assert_eq!(ranges.selected(b"a", b"c").len(), 1);
             assert_eq!(ranges.selected(b"b", b"c").len(), 0);
             let rows = ranges.selected(b"a", &[]);

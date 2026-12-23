@@ -163,7 +163,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/feed.rs"
       ],
       "require": {
-        "a feed reads its histories with the reader of every file, and takes each version of them": "(?s)pub async fn open\\((?:(?!\\n    \\}).)*?let reader = Reader::history\\(head, storage, Arc::clone\\(&memory\\)\\)\\?;.*?async fn histories\\((?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?self\\.reader\\.visit_feed\\(self\\.table, selection\\(iids\\), &sources\\.cold,(?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?events\\.push\\(event\\);\\s*Ok\\(\\(\\)\\)\\s*\\}\\)\\.await\\?;"
+        "a feed reads its histories with the reader of every file, and gives each version of them to its row": "(?s)pub async fn open\\((?:(?!\\n    \\}).)*?let reader = Reader::history\\(head, storage, Arc::clone\\(&memory\\)\\)\\?;.*?async fn histories\\((?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?self\\.reader\\.visit_feed\\(self\\.table, selection\\(iids\\), &sources\\.cold,(?:(?!\\n    \\}|return Ok\\(\\(\\)\\)).)*?let index = iids\\.binary_search\\(&event\\.iid\\)\\.map_err\\(\\|_\\| inconsistent_key\\(\\)\\)\\?;\\s*numbered_mut\\(&mut histories, index\\)\\?\\.take\\(needs, event, charge, pool\\)\\s*\\}\\)\\.await\\?;"
       }
     },
     {

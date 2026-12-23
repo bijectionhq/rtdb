@@ -28,4 +28,4 @@ pub use page_end::{FeedStop, PageEnd, first_stop, page_end};
 pub use follower_read::MultiFollowerProgress;
 pub(crate) use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
 pub(crate) use adapter_read::{SubjectPart, family_subject_rows};
-pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress, valid_slice};
+pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress, readable, valid_slice};

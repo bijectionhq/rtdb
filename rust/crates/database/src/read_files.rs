@@ -169,14 +169,17 @@ impl DatabaseFiles {
         (storage, FeedObservation { io, kind, outcome: "cancelled", retained_bytes: 0 })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn feed_point_histories(
-        &self, head: &CapturedHead, table: &TableRef, entities: impl ExactSizeIterator<Item = Iid>,
+        &self, head: &CapturedHead, table: &TableRef, entities: impl ExactSizeIterator<Item = Iid>, window: Option<persisted::FeedWindow>,
         columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<ReadSet> {
         let (storage, mut observation) = self.feed_storage(scope, "keyed");
+        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
-            reader.points(entities).await
+            reader.within(window, reads).points(entities).await
         }.await;
         observation.outcome = if result.is_ok() { "complete" } else { "refused" };
         observation.retained_bytes = result.as_ref().map_or(0, |points| points.bytes());
@@ -191,14 +194,16 @@ impl DatabaseFiles {
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn feed_range_histories(
-        &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
+        &self, head: &CapturedHead, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], window: persisted::FeedWindow,
         cells: Option<rtdb_domain::cell::CellRange>, columns: Option<&BTreeSet<String>>,
         scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
         let (storage, mut observation) = self.feed_storage(scope, "range");
+        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
-            reader.ranges(ranges, cells).await
+            reader.within(Some(window), reads).ranges(ranges, cells).await
         }.await;
         observation.outcome = if result.is_ok() { "complete" } else { "refused" };
         observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
@@ -206,14 +211,18 @@ impl DatabaseFiles {
     }
 
     /// The rows of exact places that the owner's signed postings name in a feed window.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn feed_signed_histories(
         &self, head: &CapturedHead, table: &TableRef, rows: &BTreeSet<Iid>, places: &[(Vec<u8>, Option<Vec<u8>>)],
+        window: persisted::FeedWindow,
         columns: Option<&BTreeSet<String>>, scope: &ReaderScope, budget: &mut ReadBudget,
     ) -> Result<persisted::FeedRanges> {
         let (storage, mut observation) = self.feed_storage(scope, "signed");
+        let readable = |event: &StoredEvent| crate::feeds::readable(head, table, event, scope);
+        let reads = (!matches!(scope, ReaderScope::Unrestricted)).then_some(&readable as persisted::ReadsPut<'_>);
         let result = async {
             let reader = persisted::FeedReader::open(head.fold(), &storage, table, &mut budget.0, columns).await?;
-            reader.signed(rows, places).await
+            reader.within(Some(window), reads).signed(rows, places).await
         }.await;
         observation.outcome = if result.is_ok() { "complete" } else { "refused" };
         observation.retained_bytes = result.as_ref().map_or(0, |ranges| ranges.bytes());
