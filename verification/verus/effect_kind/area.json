@@ -1,5 +1,5 @@
 {
-  "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes, and what the structural epochs hear of it.",
+  "summary": "What an effect of a record is by its kind alone: how it changes the row that it names, whether it stages a row, erases, ends rows it does not name, is a count, or commits anything beyond erasure, and which address its commit owes, and what the structural epochs hear of it, and what it may change beside rows.",
   "caller_sources": [
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/record_effect.rs",
@@ -19,6 +19,7 @@
     "proof::effect_kind::RowChange::stages_event": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::effect_kind::EffectKind::ledger_part": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::epoch_entry": "rust/crates/tx/src/record_effect/kind.rs"
   },
   "controls": {
@@ -171,6 +172,23 @@
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
           "function": "epoch_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_placement_is_not_counted": {
+      "defect": "An effect that moves the keys of a table is taken for one that changes rows alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::Place => LedgerPart::Places,\n",
+          "replace": "            Self::Place => LedgerPart::Keeps,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "function": "ledger_part",
           "category": "postcondition not satisfied"
         }
       ]

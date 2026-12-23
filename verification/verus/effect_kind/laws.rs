@@ -60,6 +60,17 @@ proof fn a_changed_row_is_told(kind: EffectKind, marks: bool, keyed: bool)
 {
 }
 
+// Whatever an effect changes beside rows is told: a closure or an erased version to erasure, a placement to the catalog.
+proof fn a_ledger_change_is_told(kind: EffectKind, marks: bool, keyed: bool)
+    ensures ({
+        let (part, entry) = (ledger_of(kind, marks), entry_of(kind, marks, keyed));
+        &&& (part is Closes || part is Versions) ==> advances_erasure(entry, false)
+        &&& part is Places ==> advances_catalog(entry)
+        &&& erasing(kind) ==> !(part is Keeps) || change_of(kind) == Some(RowChange::Row)
+    }),
+{
+}
+
 // Rows that an erase ends without a name are told to erasure, and a placement to the catalog.
 proof fn an_unnamed_end_is_told(kind: EffectKind, marks: bool, keyed: bool)
     ensures

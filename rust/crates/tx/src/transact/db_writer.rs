@@ -30,7 +30,7 @@ use rtdb_typed::{
     model::{Defined, TableName},
     submit::reaction::DeclaredReactionKeys,
 };
-use crate::{record_effect::{Effect, KeptCount, RowChange}, typed::derive::RowHistories};
+use crate::{record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -736,6 +736,7 @@ fn stage_over(
     }
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
+    let mut masked = Vec::new();
     let mut rows = RowStep::at(buffer.staged_events());
     for effect in effects {
         // A record writes one row of the receipts, its own, which is appended after its effects.
@@ -744,6 +745,15 @@ fn stage_over(
         // row is erased by its versions ([`keyed_exact_erase_addresses`]).
         if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }
         let typed_put = adapter_batch && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
+        match effect.ledger_change() {
+            LedgerChange::Places { table, placement } => {
+                buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
+                buffer.declare_placement(table.clone(), placement.clone())?;
+            }
+            LedgerChange::Versions { table, iid, versions } => masked.push((table, iid, versions)),
+            // The record's closures are folded ahead of its rows.
+            LedgerChange::Closes(_) | LedgerChange::Keeps => {}
+        }
         match effect {
             Effect::Put { table, valid, cells } => {
                 // A unit's marker is an erase by unit's closure: the record owes an erase ledger entry naming the unit,
@@ -843,10 +853,7 @@ fn stage_over(
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }
                 if count.is_empty() { buffer.delete(table, &group.id(), Interval::ALL)?; } else { buffer.put_byte_key(table, count.cells(group), Interval::ALL)?; }
             }
-            Effect::Place { table, placement } => {
-                buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
-                buffer.declare_placement(table.clone(), placement.clone())?;
-            }
+            Effect::Place { .. } => {}
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
         rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(&buffer, effect))
@@ -957,9 +964,9 @@ fn stage_over(
             }
         }
     }
-    for effect in effects {
-        if let Effect::EraseVersions { table, iid, versions, .. } = effect && census::includes(table) {
-            meta.census_fold_mut().erase_versions(census::table_id(keys, table), *iid, versions)?;
+    for (table, iid, versions) in masked {
+        if census::includes(table) {
+            meta.census_fold_mut().erase_versions(census::table_id(keys, table), iid, versions)?;
         }
     }
     use crate::typed::derive::TextPublication;

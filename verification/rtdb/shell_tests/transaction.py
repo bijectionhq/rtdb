@@ -1773,7 +1773,7 @@ class TransactionShellTests(ShellCase):
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
              "EntityId::Binary(UnitDigest::of(unit).0.to_vec())", "EntityId::Binary(unit.to_vec())"),
             ("a record closes the units whose marker rows it puts into the marker table",
-             "if *put == table =>", "if *put != table =>"),
+             "(LedgerPart::Closes, Self::Put { .. }) =>", "(LedgerPart::Keeps, Self::Put { .. }) =>"),
             ("an erase by unit closes each of its units in its own decision",
              "                        self.close_unit(&unit)?;\n", "                        let _ = unit;\n"),
             ("a submit's erases close their units before any of its rows are lowered",

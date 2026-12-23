@@ -44,6 +44,20 @@ pub enum RowChange {
     Versions,
 }
 
+/// The one thing that staging an effect may change beside rows. The other parts stay as they were.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: epoch_step
+pub enum LedgerPart {
+    Keeps,
+    /// The units that an erase closed.
+    Closes,
+    /// The versions erased of the table that the effect names.
+    Versions,
+    /// The placement of the table that the effect names.
+    Places,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -69,6 +83,28 @@ pub open spec fn unnamed(kind: EffectKind) -> bool { kind is FamilyErase || kind
 // lean-link: epoch_step = RTDB.Read.EpochFold.stagesRow
 pub open spec fn stages(kind: EffectKind) -> bool {
     kind is Put || kind is Delete || kind is DeletePlaced || kind is Erase || kind is EraseIid || kind is CountGroup
+}
+
+/// What staging it may change beside rows. `marks` says that a put writes the marker of a closed unit.
+// lean-link: epoch_step = RTDB.Read.EpochFold.ledgerPart
+pub open spec fn ledger_of(kind: EffectKind, marks: bool) -> LedgerPart {
+    match kind {
+        EffectKind::Put => if marks { LedgerPart::Closes } else { LedgerPart::Keeps },
+        EffectKind::Delete => LedgerPart::Keeps,
+        EffectKind::DeletePlaced => LedgerPart::Keeps,
+        EffectKind::Erase => LedgerPart::Keeps,
+        EffectKind::EraseIid => LedgerPart::Keeps,
+        EffectKind::EraseVersions => LedgerPart::Versions,
+        EffectKind::FamilyErase => LedgerPart::Closes,
+        EffectKind::RowsOwed => LedgerPart::Closes,
+        EffectKind::CountGroup => LedgerPart::Keeps,
+        EffectKind::CensusIndex => LedgerPart::Keeps,
+        EffectKind::FoldExpired => LedgerPart::Keeps,
+        EffectKind::Place => LedgerPart::Places,
+        EffectKind::HeldCopies => LedgerPart::Keeps,
+        EffectKind::BindingPremise => LedgerPart::Keeps,
+        EffectKind::LineageAttach => LedgerPart::Keeps,
+    }
 }
 
 /// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, `keyed` that a key of
@@ -144,6 +180,19 @@ impl EffectKind {
             Self::Place => Entry::Places,
             Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::HeldCopies | Self::BindingPremise
             | Self::LineageAttach => Entry::Keeps,
+        }
+    }
+
+    /// What staging it may change beside rows. `marks` says that a put writes the marker of a closed unit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ledger_of(self, marks)))]
+    pub fn ledger_part(self, marks: bool) -> LedgerPart {
+        match self {
+            Self::Put => if marks { LedgerPart::Closes } else { LedgerPart::Keeps },
+            Self::EraseVersions => LedgerPart::Versions,
+            Self::FamilyErase | Self::RowsOwed => LedgerPart::Closes,
+            Self::Place => LedgerPart::Places,
+            Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup | Self::CensusIndex
+            | Self::FoldExpired | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => LedgerPart::Keeps,
         }
     }
 

@@ -21,6 +21,9 @@ use rtdb_value::unit_digest::UnitDigest;
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 
+/// Whether `table` is [`marker_table`].
+pub(crate) fn is_marker_table(table: &TableRef) -> bool { table.schema == "xt" && table.table == "erased_units" }
+
 /// The marker row id of `unit`: its [`UnitDigest`].
 pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
 

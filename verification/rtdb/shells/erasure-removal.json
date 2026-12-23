@@ -291,7 +291,7 @@
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
-        "a marker-only unit closure also records an erase deadline (K11)": "self\\.is_erase\\(\\) \\|\\| matches!\\(self, Self::Put \\{ table, \\.\\. \\} if \\*table == crate::erased_units::marker_table\\(\\)\\)"
+        "a marker-only unit closure also records an erase deadline (K11)": "self\\.is_erase\\(\\) \\|\\| self\\.marks_a_closure\\(\\)"
       }
     },
     {

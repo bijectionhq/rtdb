@@ -12,5 +12,12 @@
     "find": "        EffectKind::RowsOwed => Entry::Closes,",
     "replace": "        EffectKind::RowsOwed => Entry::Keeps,",
     "theorem": "link_entry_of"
+  },
+  {
+    "name": "an_owed_row_closes_nothing",
+    "file": "rust/crates/tx/src/record_effect/kind.rs",
+    "find": "        EffectKind::RowsOwed => LedgerPart::Closes,",
+    "replace": "        EffectKind::RowsOwed => LedgerPart::Keeps,",
+    "theorem": "link_ledger_of"
   }
 ]

@@ -15,11 +15,21 @@ use rtdb_value::{
     id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value,
 };
 
-use crate::erased_units::marker_table;
+use crate::erased_units::is_marker_table;
 
 mod kind;
 
+use kind::LedgerPart;
 pub(crate) use kind::{EffectKind, RowChange};
+
+/// What staging an effect changes beside rows, with what it carries for it. [`LedgerPart`] says which part an effect may
+/// change.
+pub(crate) enum LedgerChange<'e> {
+    Keeps,
+    Closes(Vec<UnitDigest>),
+    Versions { table: &'e TableRef, iid: Iid, versions: &'e [rtdb_fold_core::erasure::EraseMark] },
+    Places { table: &'e TableRef, placement: &'e rtdb_value::id::PlacementClass },
+}
 
 /// The kept count an ended row version contributed to an index.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -138,6 +148,25 @@ impl Effect {
         }
     }
 
+    /// Whether it puts the marker of a closed unit.
+    fn marks_a_closure(&self) -> bool { matches!(self, Self::Put { table, .. } if is_marker_table(table)) }
+
+    /// What staging it changes beside rows. An effect that carries nothing for its part changes nothing: the units whose
+    /// rows are owed are closed by the family's erase.
+    pub(crate) fn ledger_change(&self) -> LedgerChange<'_> {
+        match (self.kind().ledger_part(self.marks_a_closure()), self) {
+            (LedgerPart::Closes, Self::Put { .. }) => {
+                LedgerChange::Closes(self.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id)).into_iter().collect())
+            }
+            (LedgerPart::Closes, Self::FamilyErase { units, .. }) => {
+                LedgerChange::Closes(units.iter().map(|unit| UnitDigest(*unit)).collect())
+            }
+            (LedgerPart::Versions, Self::EraseVersions { table, iid, versions, .. }) => LedgerChange::Versions { table, iid: *iid, versions },
+            (LedgerPart::Places, Self::Place { table, placement }) => LedgerChange::Places { table, placement },
+            (LedgerPart::Keeps | LedgerPart::Closes | LedgerPart::Versions | LedgerPart::Places, _) => LedgerChange::Keeps,
+        }
+    }
+
     pub fn is_erase(&self) -> bool { self.kind().erases() }
 
     pub(crate) fn commits_beyond_erasure(&self) -> bool { self.kind().commits_beyond_erasure() }
@@ -146,7 +175,7 @@ impl Effect {
 
     /// Whether this effect records a legal erase deadline, including closure of a unit with no matching row.
     pub(crate) fn records_erasure(&self) -> bool {
-        self.is_erase() || matches!(self, Self::Put { table, .. } if *table == crate::erased_units::marker_table())
+        self.is_erase() || self.marks_a_closure()
     }
 
     /// The table a row or placement class this effect writes lives in.
@@ -205,7 +234,7 @@ pub fn structural_change<'d>(
 /// What `effect` is to the structural epochs, with the table and the row that it names ([`EffectKind::epoch_entry`]). The
 /// marker of a closed unit names no row here.
 fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>) {
-    let marks = matches!(effect, Effect::Put { table, .. } if *table == marker_table());
+    let marks = effect.marks_a_closure();
     let row = match effect {
         Effect::Put { .. } if marks => None,
         Effect::Put { table, .. } => Some((table, effect.row_key().map(|(_, id)| id))),
@@ -276,15 +305,9 @@ fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> 
 /// The single-log fold uses these digests when recording an erase ledger entry.
 /// A scoped Xact carries its closure independently in `Effect::Closure` (R56 K6).
 pub fn closed_by(effects: &[Effect]) -> Vec<UnitDigest> {
-    let table = marker_table();
-    effects.iter().flat_map(|effect| -> Vec<UnitDigest> {
-        match effect {
-            Effect::Put { table: put, .. } if *put == table => {
-                effect.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id)).into_iter().collect()
-            }
-            Effect::FamilyErase { units, .. } => units.iter().map(|unit| UnitDigest(*unit)).collect(),
-            _ => Vec::new(),
-        }
+    effects.iter().flat_map(|effect| match effect.ledger_change() {
+        LedgerChange::Closes(units) => units,
+        LedgerChange::Keeps | LedgerChange::Versions { .. } | LedgerChange::Places { .. } => Vec::new(),
     }).collect()
 }
 

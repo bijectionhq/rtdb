@@ -10,7 +10,7 @@ declares a whole domain, and the catalog epoch, the erasure epoch and that domai
 at two cuts `c < h`, every stored row of the table, every version erased of it, every closed unit and its definition are the
 same at both. `answers_unchanged`: so is any read of it at one instant.
 
-`Kind`, `changeOf`, `unnamed`, `stagesRow` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
+`Kind`, `changeOf`, `unnamed`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
 its answers disagree. `movesCatalog`, `movesErasure` and `movesDomain` are `record_effect.rs` `structural_change` over a
 record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how an epoch rises.
@@ -19,8 +19,9 @@ A record defines tables first, then stages its effects in order, then writes tab
 
 What stays assumed:
 
-* `Ledgers` is by reading of `transact/db_writer.rs` `stage_over`: which effect moves the definition of a table, the versions
-  erased of it or the closed units. What an effect does to the rows is no assumption about its kind. `RowStep`
+* `stage_over` in `transact/db_writer.rs` changes the closed units, the versions erased of a table and its placement only by
+  what `Effect::ledger_change` hands it (by reading). That hands out no part but the effect's `ledgerPart`, so `Ledgers` says
+  of each effect what its part says. What an effect does to the rows is no assumption about its kind. `RowStep`
   (Verus area `decided_once`) refuses a record unless each effect staged the events that `stagesRow` allows it, in the table
   that it names or, for a group count, in that of the counts (`Appends`). That a table's rows change only by its own events is
   how the buffer keeps them.
@@ -70,6 +71,20 @@ def stagesRow : Kind → Bool
   | .eraseVersions | .familyErase | .rowsOwed | .censusIndex | .foldExpired | .place | .heldCopies | .bindingPremise
   | .lineageAttach => false
 
+/-- The one thing that staging an effect may change beside rows. -/
+inductive LedgerPart where
+  | keeps | closes | versions | places
+  deriving DecidableEq, Repr
+
+/-- `marks`: a put writes the marker of a closed unit. -/
+def ledgerPart (marks : Bool) : Kind → LedgerPart
+  | .put => if marks = true then .closes else .keeps
+  | .eraseVersions => .versions
+  | .familyErase | .rowsOwed => .closes
+  | .place => .places
+  | .delete | .deletePlaced | .erase | .eraseIid | .countGroup | .censusIndex | .foldExpired | .heldCopies | .bindingPremise
+  | .lineageAttach => .keeps
+
 /-- What the epochs hear. `marks`: a put writes the marker of a closed unit. `keyed`: a key of its row can be read. -/
 def entryOf (marks keyed : Bool) : Kind → Entry
   | .put => if marks = true then .closes else if keyed = true then .row else .unnamed
@@ -109,8 +124,10 @@ structure Effect (T : Type) where
 
 def Effect.entry (e : Effect T) : Entry := entryOf e.marks e.keyed e.kind
 
+def Effect.part (e : Effect T) : LedgerPart := ledgerPart e.marks e.kind
+
 /-- A closed unit hides rows of any table, and a placement moves the keys of its own, so both may do anything. -/
-def Reaches (e : Effect T) : Prop := (e.kind = .put ∧ e.marks = true) ∨ unnamed e.kind = true ∨ e.kind = .place
+def Reaches (e : Effect T) : Prop := e.part = .closes ∨ e.part = .places
 
 /-- `t` is where the event of an accepted effect lies. The table of the group counts declares no domain. -/
 def Appends (declares : D → Option N) (e : Effect T) (s : Stored T U R V D) (t : T) : Prop :=
@@ -119,7 +136,7 @@ def Appends (declares : D → Option N) (e : Effect T) (s : Stored T U R V D) (t
 /-- What an effect that does not reach further leaves of the parts beside the rows. -/
 def Ledgers (e : Effect T) (s m : Stored T U R V D) : Prop :=
   m.closed = s.closed ∧ ∀ t, m.definition t = s.definition t ∧
-    ((e.kind = .eraseVersions ∧ e.table = some t) ∨ m.erased t = s.erased t)
+    ((e.part = .versions ∧ e.table = some t) ∨ m.erased t = s.erased t)
 
 /-- What staging one effect may do. -/
 def Stages (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D) : Prop :=
@@ -132,10 +149,13 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
     (catalog : advancesCatalog e.entry = false) (erasure : advancesErasure e.gates e.entry = false)
     (domain : e.table = some t → advancesDomain false false false e.entry = false) : SameAt t s m := by
   unfold Effect.entry at catalog erasure domain
-  rcases step with (⟨put, marks⟩ | owed | placed) | ⟨rows, closed, ledgers⟩
-  · simp [put, marks, entryOf, advancesErasure] at erasure
-  · cases kind : e.kind <;> simp [kind, unnamed, entryOf, advancesErasure] at owed erasure
-  · simp [placed, entryOf, advancesCatalog] at catalog
+  rcases step with (closes | places) | ⟨rows, closed, ledgers⟩
+  · unfold Effect.part at closes
+    cases kind : e.kind <;> cases marks : e.marks <;>
+      simp [kind, marks, ledgerPart, entryOf, advancesErasure] at closes erasure
+  · unfold Effect.part at places
+    cases kind : e.kind <;> cases marks : e.marks <;>
+      simp [kind, marks, ledgerPart, entryOf, advancesCatalog] at places catalog
   · have elsewhere (change : RowChange) (changes : changeOf e.kind = some change) : e.table ≠ some t := by
       intro named
       have still := domain named
@@ -159,7 +179,10 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
     obtain ⟨definition, erased⟩ := ledgers t
     refine ⟨rows t quiet, ?_, definition, closed⟩
     rcases erased with ⟨versions, own⟩ | same
-    · exact absurd own (elsewhere .versions (by rw [versions]; rfl))
+    · have kind : e.kind = .eraseVersions := by
+        unfold Effect.part at versions
+        cases kind : e.kind <;> cases marks : e.marks <;> simp [kind, marks, ledgerPart] at versions ⊢
+      exact absurd own (elsewhere .versions (by rw [kind]; rfl))
     · exact same
 
 inductive StagesAll (declares : D → Option N) : List (Effect T) → Stored T U R V D → Stored T U R V D → Prop

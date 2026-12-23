@@ -215,7 +215,7 @@
         "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
-        "a record closes the units whose marker rows it puts into the marker table": "Effect::Put\\s*\\{\\s*table:\\s*put,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*put\\s*==\\s*table\\s*=>\\s*\\{\\s*effect\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
+        "a record closes the units whose marker rows it puts into the marker table": "\\(LedgerPart::Closes,\\s*Self::Put\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*LedgerChange::Closes\\(self\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
       }
     },
     {

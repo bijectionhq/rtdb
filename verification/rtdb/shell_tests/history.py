@@ -729,7 +729,7 @@ class HistoryShellTests(ShellCase):
               'Some(deadline) => deadline >= tx.erase_requested()?.map_or(receipt.system_time, |requested| requested.min(receipt.system_time)),',
               'Some(deadline) => records_erasure\n            && deadline >= tx.erase_requested()?.unwrap_or(receipt.system_time),')),
             ("a marker-only unit closure also records an erase deadline (K11)",
-             'self.is_erase() || matches!(self, Self::Put { table, .. } if *table == crate::erased_units::marker_table())',
+             'self.is_erase() || self.marks_a_closure()',
              ('self.is_erase()',)),
             ('a decision stamps the bound of the state it decides over, which the writer sets from its configuration (K11)',
              'context.write.legal_erasure_bound = state.legal_erasure_bound();',
