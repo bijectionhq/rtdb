@@ -1423,6 +1423,14 @@ rust/crates/trust/src/trust_roots.rs	observed	shell	takes the roots of the snaps
 rust/crates/trust/src/trust_roots.rs	pool_signer_slot	shell	takes the signer of the snapshot, which decides; open callees: snapshot (this file)
 rust/crates/trust/src/trust_roots.rs	reader_scope	shell	passes the rights to reader_scope of the label coverage; open callees: label_coverage (this file), reader_scope (trust/src/capability.rs)
 rust/crates/trust/src/trust_roots.rs	roots_rotated	shell	passes the versions to observe_rotation and wakes the refresh; open callees: observe_rotation (this file)
+rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
+rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
+rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
+rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
+rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	passes the call to settle_refused; open callees: settle_refused (this file)
+rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	passes the call to settle_request; open callees: settle_request (this file)
+rust/crates/typed-memory/src/memory/snapshot.rs	export_snapshot_bytes	shell	encodes the captured snapshot
+rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_epochs	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
