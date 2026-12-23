@@ -3698,6 +3698,16 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
     }
 }
 
+/// Three collections, each after the claims of the uploads before it have lapsed. A replaced file goes only then, since its
+/// writer lives.
+async fn collect_past_uploads(cell: &Cell, log: &rtdb_log::DatabaseLog) {
+    let lapse = i64::try_from(crate::pipeline::flush::WRITER_UPLOAD_LEASE.as_micros()).unwrap() + CLOCK_BOUND;
+    for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + lapse);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(log).await.unwrap();
+    }
+}
+
 /// A quiet database: the root cut after the erase holds a turn from before it, and nothing is ever written again. The erase
 /// is not reported complete until the member published a root past the lapse and collection deleted the older one.
 #[tokio::test]
@@ -3724,10 +3734,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     drop(writer);
 
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) > grant.lapse.0);
     let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
@@ -3863,10 +3870,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let log = cell.logs.observer(DATABASE);
-    for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    }
+    collect_past_uploads(&cell, &log).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(writer.head().meta.live_pins(Some(now)).count(), 1, "the pin still stands");
@@ -3893,10 +3897,7 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("the group spells the place of the erased row");
@@ -3936,10 +3937,7 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
     collect().await;
     let ImageStanding::Owed { held, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("a counter names the key of a row that has no version left");
@@ -3977,10 +3975,7 @@ async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_pass
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collect = async || for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    };
+    let collect = async || collect_past_uploads(&cell, &log).await;
 
     writer.edit_census_register(CensusRegister::with_counters(3, Vec::new(), Vec::new()).unwrap()).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
@@ -4042,10 +4037,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert_eq!(position, erased);
-    for _ in 0..3 {
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
-    }
+    collect_past_uploads(&cell, &log).await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) < grant.lapse.0);
     assert!(!writer.head().meta.reservation_register().holds_turn_from(position));
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
@@ -8657,8 +8649,8 @@ async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&r
         for request in cell.jobs.compaction_requests(Uuid::from_bytes(writer.database_id()), root).await.unwrap() {
             let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
             if built.publication().inputs.iter().any(|input| spared.contains(input)) { continue; }
-            writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-            landed = true;
+            // The root can still offer a job whose files an earlier round replaced.
+            landed |= writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap() == Some(rtdb_catalog::Decision::Applied);
         }
         if !landed { return; }
     }
@@ -8689,10 +8681,10 @@ fn indexed_by_value() -> rtdb_typed::model::TableDef {
     definition
 }
 
-/// Unrun. A merge left out the row of the undone version before the erase, and the file with its retraction still waits for
-/// its own rewrite.
+/// Unrun. A merge that does not read the file with the retraction of an undone version keeps the version, whatever the
+/// horizon. The purge takes both.
 #[tokio::test]
-async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_left_out() {
+async fn a_merge_that_leaves_a_retraction_unread_keeps_the_undone_version_and_a_purge_takes_both() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut root = cell.writer(DATABASE, 1).await;
@@ -8716,7 +8708,15 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_lef
         compact_except(&cell, &mut root, |file| file.first.0 > undone).await;
     }
     collect_all(&cell).await;
-    purges_the_key_of_a_row_that_is_gone(&cell, &mut root, epoch, 4, undone).await;
+    assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the retraction lies in a file that no merge read");
+    assert!(versions_named_by_sections(&cell, &root).await.contains(&undone));
+
+    let erase = submission(&cell, &root, 4, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
+    assert!(!versions_named_by_sections(&cell, &root).await.contains(&undone), "a key holds the erased value");
     assert!(versions_named_by_sections(&cell, &root).await.contains(&kept.basis.position()), "the entry of a row that stands is kept");
 }
 
@@ -8726,6 +8726,8 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_lef
 async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_leaves_out() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
+    // The rows start after every commit here, so the delete reaches the whole of its row.
+    const SECOND: i64 = 1_000_000;
     for merged in [false, true] {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -8736,11 +8738,11 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         let slice = |id: &[u8], from, units: &[&[u8]]| {
             let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"secret", units) else { unreachable!() };
             row.valid_from = Some(adapter::Instant::At(from));
-            row.valid_to = Some(adapter::Instant::At(500));
+            row.valid_to = Some(adapter::Instant::At(500 * SECOND));
             adapter::Mutation::Put { table, row }
         };
         let written = submission(&cell, &root, 1, vec![], vec![
-            adapter::Mutation::Define(definition), slice(b"early", 100, &[]), slice(b"late", 300, &[UNIT]),
+            adapter::Mutation::Define(definition), slice(b"early", 100 * SECOND, &[]), slice(b"late", 300 * SECOND, &[UNIT]),
         ]);
         let written = submit(&mut root, epoch, written).await;
         assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
@@ -8751,7 +8753,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         assert!(matches!(ended.adapter, Some(Evidence::Applied { .. })), "{ended:?}");
         root.forks().retained_root(None).await.unwrap();
 
-        let from = ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200) };
+        let from = ForkFrom::Bitemporal { system_time: None, position: None, valid_time: Timestamp(200 * SECOND) };
         let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, from).await;
         fork.forks().retained_root(None).await.unwrap();
         if merged {
@@ -8759,7 +8761,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
             compact_except(&cell, &mut fork, |file| file.first.0 >= retraction).await;
             assert_eq!(stored_with_unit(&cell, &fork, UNIT).await, 0, "the merge left the row out");
         }
-        assert!(entries_starting_at(&cell, &fork, 300).await > 0, "the fork inherits an entry past its valid time");
+        assert!(entries_starting_at(&cell, &fork, 300 * SECOND).await > 0, "the fork inherits an entry past its valid time");
 
         end_idle_hold(&fork).await;
         let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
@@ -8770,9 +8772,9 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         purge_newest(&cell, &root).await;
         for (writer, database) in [(&root, "root"), (&fork, "fork")] {
             assert_eq!(stored_with_unit(&cell, writer, UNIT).await, 0, "{database}, merged: {merged}");
-            assert_eq!(entries_starting_at(&cell, writer, 300).await, 0, "{database}, merged: {merged}: a key holds the erased value");
+            assert_eq!(entries_starting_at(&cell, writer, 300 * SECOND).await, 0, "{database}, merged: {merged}: a key holds the erased value");
         }
-        assert!(entries_starting_at(&cell, &root, 100).await > 0, "the entry of the other row of the commit is kept");
+        assert!(entries_starting_at(&cell, &root, 100 * SECOND).await > 0, "the entry of the other row of the commit is kept");
     }
 }
 
@@ -8839,9 +8841,9 @@ async fn a_purge_takes_the_retraction_of_a_dropped_table_s_row_out_of_an_archive
     }
 }
 
-/// Unrun. An older root still shows both undone versions, so their rows say whose they are: the entry of the erased unit goes
-/// and that of the other unit stays.
-#[tokio::test]
+/// Unrun. A fork still shows both versions that a restore undid at the root, so their rows say whose they are: the entry of
+/// the erased unit goes and that of the other unit stays.
+#[tokio::test(start_paused = true)]
 async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -8853,7 +8855,9 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     let erased = submit(&mut root, epoch, erased).await.basis.position();
     let other = submission(&cell, &root, 3, vec![], vec![put_unit(b"other", b"shown", OTHER_UNIT)]);
     let other = submit(&mut root, epoch, other).await.basis.position();
-    root.forks().retained_root(None).await.unwrap();
+    let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, rtdb_fold_persisted::persisted::history::ForkFrom::Head).await;
+    fork.forks().retained_root(None).await.unwrap();
+    end_idle_hold(&fork).await;
     let ended = submission(&cell, &root, 4, vec![], vec![delete(b"erased"), delete(b"other")]);
     assert!(matches!(submit(&mut root, epoch, ended).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
@@ -8862,6 +8866,8 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     let erase = submission(&cell, &root, 5, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    fork.forks().retained_root(None).await.unwrap();
     purge_newest(&cell, &root).await;
     let named = versions_named_by_sections(&cell, &root).await;
     assert!(!named.contains(&erased) && named.contains(&other), "{named:?}");
@@ -8926,6 +8932,8 @@ async fn a_dropped_table_still_names_its_erase_when_the_ledger_is_lost() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let (mut root, epoch) = writer_with_history(&cell).await;
+        // The next root drops sketches, so it owes a pass, and no due item is armed here. A pass needs a covered root.
+        root.forks().retained_root(None).await.unwrap();
         let mut steps = vec![put_unit(b"row", b"erase", UNIT), erase_unit(UNIT), drop_adapter_table()];
         if defined_again { steps.push(define()); }
         for (retry, step) in (1..).zip(steps) {
@@ -9225,7 +9233,7 @@ async fn flush_docs_with_units(writer: &mut WriterCore, units: &[(&str, &[u8])])
 /// no row there. The purge finds the row by its unit, and the receipt settles only over a pass that rewrote the database.
 #[tokio::test]
 async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stored_with_a_unit() {
-    use rtdb_erasure::{progress::EraseProgressRecords, receipt::{Discharge, Position, settle}};
+    use rtdb_erasure::{progress::EraseProgressRecords, receipt::{Position, settle}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -9250,7 +9258,8 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
     let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
     let units = [rtdb_value::unit_digest::UnitDigest::of(UNIT).0].into();
     let receipt = settle(position, &[(position, Position { units: &units, evidence: &evidence })].into()).unwrap();
-    assert!(matches!(receipt.discharged.get(DATABASE.as_bytes()), Some(Discharge::Rewritten { at, .. }) if *at == position), "{receipt:?}");
+    assert!(receipt.discharged.is_empty(), "the window of the erase is its issuer alone: {receipt:?}");
+    assert!(!receipt.passes.is_empty(), "{receipt:?}");
     assert!(receipt.work.patched > 0, "{receipt:?}");
 }
 

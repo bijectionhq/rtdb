@@ -442,7 +442,9 @@ async fn write(schedule: Schedule) -> Written {
         indexes: vec![], place_by: None, domain: None,
     };
     applied(&world, &mut root, epoch, 1, vec![
-        adapter::Mutation::Define(every_index()), adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
+        // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
+        adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNTER_FIELD.to_owned()].into() },
+        adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
         adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: place },
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.

@@ -181,7 +181,7 @@ fn a_marker_is_found_in_every_form_that_the_search_names() {
 
     assert!(needles.found_in(b"a page that holds nothing of the marker").is_empty());
     assert!(holds(&around(&marker[5..13]), "marker"), "a piece");
-    assert!(!holds(&around(&marker[5..12]), "marker"), "a shorter piece is not told from chance");
+    assert!(!holds(&around(&marker[6..13]), "marker"), "a shorter piece is not told from chance");
     let hex: String = marker.iter().map(|byte| format!("{byte:02x}")).collect();
     assert!(holds(&around(hex.as_bytes()), "marker"));
     // The base64 form of the first twelve bytes of the marker.
