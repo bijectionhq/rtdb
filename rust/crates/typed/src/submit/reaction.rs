@@ -20,8 +20,11 @@ use crate::{
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
+mod debt;
 mod decision;
 mod layout;
+use debt::ReactionDebtSlot;
+pub use debt::{ReactionDebt, ReactionDebtCounts};
 pub use layout::{LayoutRead, LayoutToken, LayoutWitness};
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
 
@@ -336,24 +339,11 @@ pub enum ReactionDebtAddress {
     Keyed(Version, u32),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ReactionDebtSlot {
-    Armed(i64),
-    Fired,
-}
-
 impl ReactionDebtSlot {
     fn at(slots: &Slots) -> Option<Self> {
         match slots.get(REACTION_PURPOSE)? {
             Slot::Armed(armed) => Some(Self::Armed(armed.at_micros)),
             Slot::FiredPending(_) => Some(Self::Fired),
-        }
-    }
-
-    fn due(self) -> Option<i64> {
-        match self {
-            Self::Armed(at) => Some(at),
-            Self::Fired => None,
         }
     }
 }
@@ -385,59 +375,9 @@ impl ReactionDebtChange {
     pub fn after_due(&self) -> Option<i64> { self.after.and_then(ReactionDebtSlot::due) }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReactionDebtCounts {
-    armed: u64,
-    fired: u64,
-}
-
 impl ReactionDebtCounts {
-    pub fn apply(self, change: &ReactionDebtChange) -> Option<Self> {
-        let mut next = self;
-        if let Some(slot) = change.before {
-            let count = next.count(slot);
-            *count = count.checked_sub(1)?;
-        }
-        if let Some(slot) = change.after {
-            let count = next.count(slot);
-            *count = count.checked_add(1)?;
-        }
-        Some(next)
-    }
-
-    fn count(&mut self, slot: ReactionDebtSlot) -> &mut u64 {
-        match slot {
-            ReactionDebtSlot::Armed(_) => &mut self.armed,
-            ReactionDebtSlot::Fired => &mut self.fired,
-        }
-    }
-
-    pub fn has_armed(self) -> bool { self.armed != 0 }
-
-    pub fn is_empty(self) -> bool { self.armed == 0 && self.fired == 0 }
-
-    /// The common observation algebra for the count point lookup and first armed due.
-    pub fn observation(self, earliest_armed_at_micros: Option<i64>) -> Option<ReactionDebt> {
-        (self.has_armed() == earliest_armed_at_micros.is_some()).then_some(ReactionDebt {
-            counts: self, earliest_armed_at_micros,
-        })
-    }
-}
-
-/// Outstanding reaction slots at one captured deadline root.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReactionDebt {
-    counts: ReactionDebtCounts,
-    earliest_armed_at_micros: Option<i64>,
-}
-
-impl ReactionDebt {
-    pub fn armed(&self) -> u64 { self.counts.armed }
-
-    pub fn fired(&self) -> u64 { self.counts.fired }
-
-    pub fn earliest_armed_at_micros(&self) -> Option<i64> { self.earliest_armed_at_micros }
+    /// The counts of the change's place once its slot changes.
+    pub fn apply(self, change: &ReactionDebtChange) -> Option<Self> { self.turned(change.before, change.after) }
 }
 
 /// A keyed slot address and the particular firing that must still occupy it.

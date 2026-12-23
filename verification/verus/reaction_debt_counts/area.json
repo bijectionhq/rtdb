@@ -1,0 +1,74 @@
+{
+  "summary": "The armed and fired counts of one place change by exactly the slot that turns, refuse a slot that they do not hold, and are observed only beside a first due that agrees with them.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/reaction.rs",
+    "rust/crates/row-deadlines/src/reaction_debt.rs",
+    "rust/crates/typed-memory/src/memory/deadlines.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::debt::ReactionDebtSlot::due": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebtCounts::turned": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebtCounts::has_armed": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebtCounts::is_empty": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebtCounts::observation": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebt::armed": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebt::fired": "rust/crates/typed/src/submit/reaction/debt.rs",
+    "proof::debt::ReactionDebt::earliest_armed_at_micros": "rust/crates/typed/src/submit/reaction/debt.rs"
+  },
+  "controls": {
+    "a_fired_slot_counts_as_armed": {
+      "defect": "A slot that fired is counted as armed, so the place waits for a due that no slot has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "Some(ReactionDebtSlot::Fired) => Some(Self { armed: left.armed, fired: left.fired.checked_add(1)? }),",
+          "replace": "Some(ReactionDebtSlot::Fired) => Some(Self { armed: left.armed.checked_add(1)?, fired: left.fired }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_old_state_stays_counted": {
+      "defect": "A slot that fires is still counted as armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "Some(ReactionDebtSlot::Armed(_)) => Self { armed: self.armed.checked_sub(1)?, fired: self.fired },",
+          "replace": "Some(ReactionDebtSlot::Armed(_)) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_due_is_told_without_armed_debt": {
+      "defect": "The counts and the first due disagree, and the debt is observed all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "find": "if self.has_armed() == earliest_armed_at_micros.is_some() {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/debt.rs",
+          "function": "observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

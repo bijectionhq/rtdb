@@ -461,7 +461,6 @@ class TransactionShellTests(ShellCase):
     def test_reaction_debt_controls(self):
         shell = "reaction-debt"
         exact_place = "every reaction-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
-        counts = "the common fold subtracts the old state and adds the new armed or fired state"
         bounded = "hosted reads the exact count and at most one first due at the same slot root through the shared observation"
         custody = "hosted checks live custody and returns the same slot root and cut that supplied both states"
         hosted_scope = "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering"
@@ -475,11 +474,6 @@ class TransactionShellTests(ShellCase):
              ('ReactionDebtSelection::new(row.table.clone(), b"place", id)?',
               "ReactionDebtSelection::new(table.clone(), place, id)?")),
             (exact_place, "match slots.get(REACTION_PURPOSE)?", ('match slots.get("ordinary")?',)),
-            (counts, "ReactionDebtSlot::Fired => &mut self.fired", ("ReactionDebtSlot::Fired => &mut self.armed",)),
-            (counts, "*count = count.checked_sub(1)?;", ("",)),
-            (counts, "*count = count.checked_add(1)?;", ("",)),
-            ("the shared observation requires a due exactly when armed debt exists",
-             "self.has_armed() == earliest_armed_at_micros.is_some()", ("true",)),
             ("the persisted fold applies debt edits to the same slot root as the slot replacements",
              "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
              ("", "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
