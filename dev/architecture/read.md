@@ -881,6 +881,7 @@ A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rul
 SQL applies the same rule in `rtdb_query_scan::RowVisibility`, which every stored row a statement reads passes, at the last instant of the scan's system window: the cut, `t` for `FOR SYSTEM_TIME AS OF t`, and the cut again for all system time.
 A statement of an open transaction judges both at the transaction's own time, because its database may have last committed long before.
 A scan of all system time therefore omits every version whose `_expires` has passed at the cut, and an archive export with it.
+A read at an earlier cut still shows a row that has expired since, before and after the sweep deletes it, until the history floor passes that delete: a rewrite of files drops the version for the floor and never for its lifetime.
 A SQL or XTQL scan reads no version that ended at or below the history floor, for `FOR ALL SYSTEM_TIME` and every other system selector (`Snapshot::readable_system_time`).
 Its answer is therefore a function of the cut and the floor, and does not change when a rewrite drops such a version from the files.
 A read across shards starts each shard's rows at that shard's own floor.
@@ -1737,6 +1738,8 @@ Full images retain sparse null semantics and stay separate from projections even
 A hosted scan carries its table and scope's union of filter and requested fields through stored cell decoding.
 The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.
 An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
+Only typed reads, guards, indexes and this feed read a backfill.
+SQL and the `rtdb.v1` feed give the stored cells, so in both a version older than the column has no value there.
 A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.

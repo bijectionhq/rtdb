@@ -2137,6 +2137,7 @@ rule DefineTypedTable {
     -- The registry records the position of the define that added each column an evolving define added.
     -- A version written before that position reads the column's backfill; a version written at or after it reads what
     -- it was put with, null included, so a backfill never acts as an insert default.
+    -- The typed surface alone reads a backfill: SQL and the rtdb.v1 change feed show the stored cells, and such a version holds none.
     -- A define cannot add a column to a table its batch already put to, since every version a batch writes carries the
     -- batch's one position.
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
