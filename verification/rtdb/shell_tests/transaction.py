@@ -138,6 +138,8 @@ class TransactionShellTests(ShellCase):
              "reference == &checkpoint.reference()", "reference.through == checkpoint.through"),
             ("retirement checks exact publication or a parked predecessor before fetching",
              "None => checkpoint_in_chain,", "None => true,"),
+            ("retirement checks exact publication or a parked predecessor before fetching",
+             "&[], self.verifier.as_ref(),\n        ).await {", "&unheld, self.verifier.as_ref(),\n        ).await {"),
         ):
             self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
 
