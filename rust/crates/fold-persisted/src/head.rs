@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
 use rtdb_typed::{bound, erase::binding::{BindingPoint, BoundUnit}};
@@ -653,27 +653,34 @@ impl HeadState {
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
         if let Err(mismatch) = BoundedCatalog::check_census_digest(&derived, digest) {
-            return self.census_of_the_same_rows(census, derived)?.ok_or(mismatch);
+            return self.census_despite_a_redefined_table(census, derived)?.ok_or(mismatch);
         }
         Ok(derived)
     }
 
-    /// The `derived` census, where the `recorded` one counts the same versions of the same rows once neither counts a row of
-    /// an earlier table of a name. The writer of the record may have counted such rows, or have ended them at another moment
-    /// than this head did, so the moments of the two may differ after the rows are gone, and they are not compared.
-    fn census_of_the_same_rows(
+    /// The `derived` census, where a table that one commit dropped and defined again explains all that the `recorded` one
+    /// differs in, and `None` otherwise. An earlier build kept counting the rows of the earlier table, and a later one ends
+    /// that count when it opens the database. So the two may weigh those rows for different times, and nothing else.
+    fn census_despite_a_redefined_table(
         &self, mut recorded: crate::census::CensusFold, mut derived: crate::census::CensusFold,
     ) -> Result<Option<crate::census::CensusFold>> {
-        recorded.end_earlier_tables(self.generations())?;
-        derived.end_earlier_tables(self.generations())?;
-        Ok(recorded.same_rows(&derived).then_some(derived))
+        let keys = self.snapshot().lineage_keys();
+        let redefined: BTreeMap<_, _> = self.meta.definitions().redefined_as_dropped()
+            .map(|(table, _)| (table, crate::census::table_id(keys, table))).collect();
+        if redefined.is_empty() { return Ok(None); }
+        recorded.end_earlier_tables(self.redefined_generations())?;
+        derived.end_earlier_tables(self.redefined_generations())?;
+        if !recorded.same_but_for_moments_of(&derived, &redefined) { return Ok(None); }
+        tracing::warn!(database = %uuid::Uuid::from_bytes(self.cut().basis.database_id()), tables = redefined.len(),
+            "A signed census weighs the rows of a table that one commit dropped and defined again for another time than this replay");
+        Ok(Some(derived))
     }
 
-    /// Each table defined now whose name an earlier table had, by its census id, with its generation.
-    fn generations(&self) -> impl Iterator<Item = (rtdb_value::id::Iid, u64)> + '_ {
+    /// Each table that one commit dropped and defined again, by its census id, with the position of that commit.
+    fn redefined_generations(&self) -> impl Iterator<Item = (rtdb_value::id::Iid, u64)> + '_ {
         let keys = self.snapshot().lineage_keys();
-        self.meta.tables(self.cut().basis).filter(|(_, definition)| definition.generation > 0)
-            .map(move |(table, definition)| (crate::census::table_id(keys, table), definition.generation))
+        self.meta.definitions().redefined_as_dropped()
+            .map(move |(table, generation)| (crate::census::table_id(keys, table), generation))
     }
 
     /// This head with a census that counts no row of an earlier table of a name, which one from an earlier build may.
@@ -681,7 +688,7 @@ impl HeadState {
     pub fn counting_present_tables(self) -> Result<Self> {
         if self.meta.census_fold().deferred_boundary().is_some() { return Ok(self); }
         let mut census = self.meta.census_fold().clone();
-        if !census.end_earlier_tables(self.generations())? { return Ok(self); }
+        if !census.end_earlier_tables(self.redefined_generations())? { return Ok(self); }
         Ok(self.with_census(census))
     }
 

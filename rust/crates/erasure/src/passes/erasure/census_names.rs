@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-use rtdb_fold_persisted::census::{CensusFold, table_id};
+use rtdb_fold_persisted::census::{CensusFold, predates_generation, table_id};
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
@@ -84,17 +84,24 @@ struct LiveRows<'a> {
     keys: &'a LineageKeys,
     /// The version from which the member's history reflects the erase under review.
     reflected_at: u64,
+    /// The version from which on a table of the root holds rows. The census of an older root can count rows from before it.
+    generation: &'a dyn Fn(&TableRef) -> u64,
 }
 
 impl LiveRows<'_> {
+    /// Whether the counted version of the row `iid` is of the present table, and no erase covers it.
+    fn shown(&self, table: &TableRef, iid: Iid, (time, version, ordinal): (Timestamp, u64, u64)) -> bool {
+        !predates_generation((self.generation)(table), Some(version)) && !self.masks.erases(table, iid, time, version, ordinal)
+    }
+
     /// Whether a row of `table` that the erase reached under one of `iids` is live.
     ///
     /// A row erased whole is live only if it was written after the erase. A row that lost single versions is live by any
     /// version left, since the erase names each version it ended.
     fn has_row(&self, table: &TableRef, iids: &BTreeMap<Iid, Ended>) -> bool {
         iids.iter().any(|(&iid, &ended)| {
-            self.census.visible_version(table_id(self.keys, table), iid).is_some_and(|(time, version, ordinal)| {
-                (ended == Ended::Versions || version > self.reflected_at) && !self.masks.erases(table, iid, time, version, ordinal)
+            self.census.visible_version(table_id(self.keys, table), iid).is_some_and(|counted| {
+                (ended == Ended::Versions || counted.1 > self.reflected_at) && self.shown(table, iid, counted)
             })
         })
     }
@@ -114,8 +121,8 @@ impl LiveRows<'_> {
         let alone = places.len() == 1;
         let told = self.tables.placement(table).placed_by_key_place()
             && places.iter().filter(|other| other.as_slice() != place).all(|other| prefix(other) != own);
-        self.census.visible_rows_in(table_id(self.keys, table), bucket).any(|(iid, (time, version, ordinal))| {
-            (alone || (told && iid.0[..4] == own)) && !self.masks.erases(table, iid, time, version, ordinal)
+        self.census.visible_rows_in(table_id(self.keys, table), bucket).any(|(iid, counted)| {
+            (alone || (told && iid.0[..4] == own)) && self.shown(table, iid, counted)
         })
     }
 }
@@ -164,8 +171,9 @@ impl Collector {
         // The review runs all the same where the node has no room, as every reader of the ledgers does.
         let _charge = self.storage.options().memory.try_reserve(masks.subjects().saturating_mul(erase_ledger::SUBJECT_BYTES as usize));
         let masks = current.as_ref().map(|(_, image)| image.source_erasures(&masks));
+        let generation = |table: &TableRef| current.as_ref().and_then(|(_, image)| image.table(table)).map_or(0, |table| table.generation);
         let live = current.as_ref().zip(masks.as_ref()).map(|((catalog, image), masks)| LiveRows {
-            census: image.census_fold(), tables: catalog.table_catalog(), masks, keys: &keys, reflected_at,
+            census: image.census_fold(), tables: catalog.table_catalog(), masks, keys: &keys, reflected_at, generation: &generation,
         });
         for (name, table, iids) in &counters {
             if !live.as_ref().is_some_and(|live| live.has_row(table, iids)) { named.insert(CensusEntry::Counter((*name).to_owned())); }
@@ -248,13 +256,31 @@ mod tests {
             if let Some(version) = written { put(&mut census, &keys, iid, 0, version); }
             let mut masks = LineageErasures::default();
             masks.add(&exact(iid, erased));
-            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9 }
+            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9, generation: &|_| 0 }
                 .has_row(&table(), &[(iid, Ended::Versions)].into())
         };
         assert!(!judge(None, 4), "no version is left");
         assert!(!judge(Some(4), 4), "the root shows only the erased version");
         assert!(judge(Some(5), 4), "a later version from before the erase");
         assert!(judge(Some(10), 4));
+    }
+
+    /// A root of an earlier build counts the rows of a table that one commit dropped and defined again.
+    #[test]
+    fn a_counted_row_of_an_earlier_table_of_the_name_is_not_live() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let iid = keys.table(&table()).of(&EntityId::Binary(b"ada@x.org".to_vec()));
+        let register = CensusRegister::new(2, vec![group("one", selected(&[b"ada"]))]).unwrap();
+        let mut census = CensusFold::empty(register);
+        put(&mut census, &keys, iid, 0, 10);
+        for (generation, live) in [(0, true), (10, true), (11, false)] {
+            let rows = LiveRows {
+                census: &census, tables: &TableCatalog::default(), masks: &LineageErasures::default(), keys: &keys, reflected_at: 9,
+                generation: &|_| generation,
+            };
+            assert_eq!(rows.has_row(&table(), &[(iid, Ended::Whole)].into()), live);
+            assert_eq!(rows.at_place(&table(), b"ada"), live);
+        }
     }
 
     /// Only a version after the erase, under no later erase, gives the key to a live row.
@@ -269,7 +295,7 @@ mod tests {
             let mut masks = LineageErasures::default();
             masks.add(&whole(iid, 9));
             if let Some(version) = later { masks.add(&whole(iid, version)); }
-            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9 }.has_row(&table(), &[(iid, Ended::Whole)].into())
+            LiveRows { census: &census, tables: &tables, masks: &masks, keys: &keys, reflected_at: 9, generation: &|_| 0 }.has_row(&table(), &[(iid, Ended::Whole)].into())
         };
         assert!(!judge(None, None), "the row is gone");
         assert!(!judge(Some(8), None), "a version from before the erase");
@@ -309,7 +335,7 @@ mod tests {
         put(&mut census, &keys, iid(b"ada"), bucket(b"ada"), 4);
         put(&mut census, &keys, iid(b"bob"), bucket(b"bob"), 5);
         let live = |tables: &TableCatalog, masks: &LineageErasures, place: &[u8]| {
-            LiveRows { census: &census, tables, masks, keys: &keys, reflected_at: 9 }.at_place(&table(), place)
+            LiveRows { census: &census, tables, masks, keys: &keys, reflected_at: 9, generation: &|_| 0 }.at_place(&table(), place)
         };
         let none = LineageErasures::default();
         for tables in [&placed, &home] {

@@ -1432,7 +1432,7 @@ rule CensusCountsTheIndexHeadsLiveRows {
     -- A declaration edit installs the recount that its entry names, and a recount under another declaration than the one in force is refused.
     -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
     -- A commit that drops a table takes all of its rows out of the census, also where it defines the table again.
-    -- An earlier build kept those rows when one commit did both, and roots hold such a census. Every opening of a database takes out each version that was written before the generation of its table.
+    -- An earlier build kept those rows when one commit did both, and roots hold such a census. Every opening of a database takes out each version that was written before such a commit, where the definitions still show it.
     -- What such a row weighed until then stays in the moments.
     when: CensusRecounted(fold, declaration)
     requires: declaration = fold.census_declared
@@ -1458,13 +1458,15 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
     -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
     -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
-    -- One mismatch is no fault: an earlier build counted rows of an earlier table of a name, and each process ends that count when it opens the database.
-    -- Without those rows both must count the same versions of the same rows, and replay then publishes the derived census.
-    -- The moments are not compared then, since they keep what such a row weighed until its count ended.
+    -- One mismatch is no fault, and only where the definitions show a commit that dropped a table and defined it again.
+    -- An earlier build counted the rows of the earlier table on, and each later process ends that count when it opens the database, so two processes weigh those rows for different times.
+    -- Without those rows both must then be equal but for the moments of the groups and counters of such a table and of the ungrouped rows, and replay publishes the derived census.
+    -- Any other difference refuses, also where the definitions no longer hold that commit.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
     requires: fold.head = predecessor
         and (derived.root_digest = entry.census_root_digest
-            or derived.rows_of_present_tables = entry.census.rows_of_present_tables)
+            or (fold.redefined_as_dropped.count > 0
+                and derived.but_for_moments_of(fold.redefined_as_dropped) = entry.census.but_for_moments_of(fold.redefined_as_dropped)))
 
     ensures:
         fold.census_counted = fold.census_declared

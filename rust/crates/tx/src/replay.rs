@@ -3339,11 +3339,14 @@ mod stream_index_tests {
         let table = TableRef::new("app", "rows");
         let empty = roots::empty(database, &catalogs);
         let at = Timestamp(20);
-        let meta = empty.meta.advance(TimedCut { basis: Cut::new(database.into_bytes(), 2), system_time: at })?
-            .define(table.clone(), BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?;
-        let head = empty.with_meta(Arc::new(meta));
+        let defined = |generation| -> Result<_> {
+            let meta = empty.meta.advance(TimedCut { basis: Cut::new(database.into_bytes(), 2), system_time: at })?
+                .define(table.clone(), BranchTable { generation, ..BranchTable::default() }, Timestamp::MIN)?;
+            Ok(empty.clone().with_meta(Arc::new(meta)))
+        };
+        let head = defined(2)?;
         let id = table_id(head.snapshot().lineage_keys(), &table);
-        let counting = |versions: &[(u8, u64)]| -> Result<_> {
+        let counted = |head: &HeadState, versions: &[(u8, u64)]| -> Result<_> {
             let mut fold = head.meta.census_fold().clone();
             for &(iid, version) in versions {
                 let size = RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 };
@@ -3351,6 +3354,7 @@ mod stream_index_tests {
             }
             Ok(head.clone().with_census(fold))
         };
+        let counting = |versions: &[(u8, u64)]| counted(&head, versions);
         let none = LineageErasures::default();
         let earlier = counting(&[(4, 1), (5, 2)])?;
         let names = catalogs.lineage_keys.object_names();
@@ -3368,8 +3372,12 @@ mod stream_index_tests {
         assert_eq!(recorded.aggregate().ungrouped(), census.aggregate().ungrouped());
         assert_ne!(recorded.aggregate(), census.aggregate(), "the ended row was weighed until it ended");
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
-        let later = counting(&[(5, 2)])?.load_lineage_mask_census(&CensusSnapshot::base(digest), &none).await?;
+        let snapshot = CensusSnapshot::base(digest);
+        let later = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
         assert_eq!(later.aggregate(), census.aggregate());
+        let unexplained = counted(&defined(1)?, &[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
+        assert_eq!(unexplained.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH,
+            "a definition after the commit of the drop explains no other moment");
 
         let state = Committed::over(earlier, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await?;
         assert_eq!(state.transactions.head().meta.census_aggregate().ungrouped().live_keys, 1);

@@ -237,6 +237,16 @@ impl Aggregate {
             && self.counters.iter().zip(&other.counters).all(|(left, right)| left.value == right.value)
     }
 
+    /// Whether both are equal but for the moments of the groups and counters of a table that `named` admits, and of the
+    /// ungrouped rows, which can be of any table.
+    fn same_but_for_moments_of(&self, other: &Self, named: impl Fn(&TableRef) -> bool) -> bool {
+        let groups = self.register.groups().iter().map(|group| named(&group.table)).chain([true]);
+        self.same_values(other)
+            && self.totals.iter().zip(&other.totals).zip(groups).all(|((left, right), named)| named || left == right)
+            && self.register.counters().iter().zip(self.counters.iter().zip(&other.counters))
+                .all(|(counter, (left, right))| named(&counter.table) || left == right)
+    }
+
     fn reset_moments(&mut self, at: Timestamp) {
         let mut start = Self::empty(self.register.clone());
         start.transition_to(self, at);

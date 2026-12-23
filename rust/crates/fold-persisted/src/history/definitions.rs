@@ -77,6 +77,16 @@ impl Definitions {
             .collect()
     }
 
+    /// The tables that one commit dropped and defined again, each with the position of the newest such commit. A definition
+    /// holds the position of the newest drop before it, so only the commit of the drop sets one at that very position.
+    pub(crate) fn redefined_as_dropped(&self) -> impl Iterator<Item = (&TableRef, u64)> {
+        self.tables.iter().filter_map(|(table, history)| {
+            let redefined = history.iter().rev().map(Defined::line)
+                .find(|line| !line.dropped && line.generation > 0 && line.generation == line.position)?;
+            Some((table, redefined.generation))
+        })
+    }
+
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
         self.tables.get(table)?.last().map(|defined| defined.basis)
@@ -190,6 +200,22 @@ mod tests {
         assert_eq!(definitions.index_version(&docs, &index, cut(3).basis), Some(cut(2).basis));
         definitions.define(docs.clone(), table(2), cut(4), Timestamp(40), 4).unwrap();
         assert_eq!(definitions.index_version(&docs, &index, cut(4).basis), Some(cut(2).basis), "the evicted drop is not crossed");
+    }
+
+    #[test]
+    fn only_a_definition_in_the_commit_of_the_drop_is_redefined_as_dropped_and_a_later_drop_does_not_hide_it() {
+        let mut definitions = Definitions::default();
+        let (same, later) = (TableRef::new("public", "same"), TableRef::new("public", "later"));
+        for (table, at, generation, dropped) in [
+            (&same, 1, 0, false), (&later, 1, 0, false),
+            (&same, 4, 4, true), (&same, 4, 4, false), (&later, 4, 4, true), (&later, 5, 4, false),
+            (&same, 6, 4, false), (&same, 7, 7, true),
+        ] {
+            let cut = Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+            let definition = BranchTable { generation, dropped, ..BranchTable::default() };
+            definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
+        }
+        assert_eq!(definitions.redefined_as_dropped().collect::<Vec<_>>(), [(&same, 4)]);
     }
 
     #[test]

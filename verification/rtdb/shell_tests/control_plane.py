@@ -1741,8 +1741,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
-            "(ended == Ended::Versions || version > self.reflected_at) && !self.masks.erases(table, iid, time, version, ordinal)",
-            ("(ended == Ended::Versions || version > self.reflected_at)", "!self.masks.erases(table, iid, time, version, ordinal)"),
+            "(ended == Ended::Versions || counted.1 > self.reflected_at) && self.shown(table, iid, counted)",
+            ("(ended == Ended::Versions || counted.1 > self.reflected_at)", "self.shown(table, iid, counted)"),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a counted row is live only in the present table and under no mask",
+            "!predates_generation((self.generation)(table), Some(version)) && !self.masks.erases(table, iid, time, version, ordinal)",
+            ("!self.masks.erases(table, iid, time, version, ordinal)", "!predates_generation((self.generation)(table), Some(version))"),
         )
         self.check_rejected_replacements(
             "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
@@ -1797,7 +1802,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a place is live only by a row known to be there and under no mask",
-            "(alone || (told && iid.0[..4] == own)) && !self.masks", ("!self.masks",),
+            "(alone || (told && iid.0[..4] == own)) && self.shown", ("self.shown",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a wake on an erased place keeps the review owed",

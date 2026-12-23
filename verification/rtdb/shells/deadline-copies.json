@@ -174,8 +174,9 @@
         "rust/crates/erasure/src/passes/erasure/census_names.rs"
       ],
       "require": {
-        "only a version after the erase and under no mask gives a counted key to live data": "\\(ended\\s+==\\s+Ended::Versions\\s+\\|\\|\\s+version\\s+>\\s+self\\.reflected_at\\)\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
-        "a place is live only by a row known to be there and under no mask": "\\(alone\\s+\\|\\|\\s+\\(told\\s+\\&\\&\\s+iid\\.0\\[\\.\\.4\\]\\s+==\\s+own\\)\\)\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
+        "only a version after the erase and under no mask gives a counted key to live data": "\\(ended\\s+==\\s+Ended::Versions\\s+\\|\\|\\s+counted\\.1\\s+>\\s+self\\.reflected_at\\)\\s+\\&\\&\\s+self\\.shown\\(table,\\s+iid,\\s+counted\\)",
+        "a counted row is live only in the present table and under no mask": "!predates_generation\\(\\(self\\.generation\\)\\(table\\),\\s+Some\\(version\\)\\)\\s+\\&\\&\\s+!self\\.masks\\.erases\\(table,\\s+iid,\\s+time,\\s+version,\\s+ordinal\\)",
+        "a place is live only by a row known to be there and under no mask": "\\(alone\\s+\\|\\|\\s+\\(told\\s+\\&\\&\\s+iid\\.0\\[\\.\\.4\\]\\s+==\\s+own\\)\\)\\s+\\&\\&\\s+self\\.shown\\(table,\\s+iid,\\s+counted\\)",
         "the masks are read after the root they are applied to": "self\\.storage\\.open_head\\(\\&catalog\\)\\?\\.map\\(\\|image\\|\\s+\\(catalog,\\s+image\\)\\)[\\s\\S]*?erase_ledger::mark\\(store,\\s+domain,\\s+self\\.storage\\.masking_marks\\(\\),\\s+\\&chain\\)\\.await\\?;",
         "an erase that names single versions of a counted row reaches its counter": "for\\s+iid\\s+in\\s+subjects\\.versions_of\\(\\&counter\\.table\\)\\.into_iter\\(\\)\\.flat_map\\(BTreeMap::keys\\)\\.copied\\(\\)\\.filter\\(names\\)\\s+\\{\\s+erased\\.entry\\(iid\\)\\.or_insert\\(Ended::Versions\\);\\s+\\}",
         "a counter is judged by every entry that names a row the erase ended": "for\\s+\\&\\(database,\\s+at\\)\\s+in\\s+entries\\.into_iter\\(\\)\\.flatten\\(\\)\\s+\\{\\s+let\\s+\\(_,\\s+subjects\\)\\s+=\\s+erase_ledger::subjects\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?;\\s+erases\\.get_or_insert_default\\(\\)\\.push\\(subjects\\);\\s+\\}",

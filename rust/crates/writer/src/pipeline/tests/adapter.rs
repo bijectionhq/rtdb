@@ -1553,6 +1553,61 @@ async fn a_table_dropped_and_defined_again_in_one_commit_starts_with_an_empty_ce
     }
 }
 
+/// history.allium: InheritedCensusMaskBindsTheAppliedPredecessor. The log is written by the real path, over the census that a
+/// build kept before a redefined table started empty: it counts the rows of the earlier table on. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_the_present_table() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::{census::table_id, persisted::{ReadKey, history::ForkFrom, prefetch}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000);
+    let (mut parent, parent_epoch) = writer_with_history(&cell).await;
+    let rows = submission(&cell, &parent, 1, vec![], vec![put_unit(b"gone", b"row", UNIT), put_value(b"kept", b"row")]);
+    assert!(matches!(submit(&mut parent, parent_epoch, rows).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut child, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+
+    let table = adapter_table().table_ref();
+    let counted = |head: &rtdb_fold_persisted::head::HeadState| {
+        head.meta.census_fold().visible_rows_in(table_id(head.snapshot().lineage_keys(), &table), 0).count()
+    };
+    let before = child.head();
+    let earlier = counted(&before);
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let stored = prefetch(&before, &child.buffers, &[range].into(), before.cut(), &mut admission).await.unwrap();
+
+    cell.at(2_000);
+    let again = submission(&cell, &child, 2, vec![], vec![drop_adapter_table(), define()]);
+    assert!(matches!(submit(&mut child, epoch, again).await.adapter, Some(Evidence::Applied { .. })));
+    let head = child.head();
+    assert_eq!(counted(&head), 0);
+    let mut old = head.meta.census_fold().clone();
+    let (id, definition) = (table_id(head.snapshot().lineage_keys(), &table), before.meta.table(&table));
+    for (_, events) in stored.range(&table, &[], &[]).unwrap() {
+        for event in events.iter().rev() {
+            old.apply_event(&table, definition, id, head.cut().system_time, event.clone()).unwrap();
+        }
+    }
+    child.seat.phase.ready_mut().unwrap().transactions.rebase(head.clone().with_census(old)).unwrap();
+    assert_eq!(counted(&child.head()), earlier);
+
+    cell.at(3_000);
+    let row = submission(&cell, &child, 3, vec![], vec![put_value(b"new", b"row")]);
+    assert!(matches!(submit(&mut child, epoch, row).await.adapter, Some(Evidence::Applied { .. })));
+    end_idle_hold(&child).await;
+    cell.at(4_000);
+    let erase = submission(&cell, &parent, 4, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut parent, parent_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    assert!(child.apply_lineage_masks().await.unwrap());
+    assert!(counted(&child.head()) > 1, "the signed census still counts a row of the earlier table");
+
+    let reader = cell.reader(CHILD).await;
+    assert_eq!(counted(&reader.head()), 1);
+    assert_eq!(stored_rows(&reader).await.len(), 1);
+}
+
 #[tokio::test]
 async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};

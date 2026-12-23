@@ -178,10 +178,16 @@ fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
     };
     let mut recorded = counting(&[(1, 3), (2, 4), (2, 9)])?;
     let mut present = counting(&[(2, 9)])?;
-    assert!(!recorded.same_rows(&present));
+    for fold in [&mut recorded, &mut present] { fold.advance(Timestamp(12))?; }
+    let table = table();
+    let other = TableRef::new("public", "other");
+    let same = |left: &CensusFold, right: &CensusFold, named| left.same_but_for_moments_of(right, &[(named, Iid::MIN)].into());
+    assert!(!same(&recorded, &present, &table));
     assert!(recorded.end_earlier_tables([(Iid::MIN, 5)])?);
     assert!(!present.end_earlier_tables([(Iid::MIN, 5)])?);
-    assert!(recorded.same_rows(&present));
+    assert!(same(&recorded, &present, &table));
+    assert_ne!(recorded.aggregate(), present.aggregate(), "the earlier rows were weighed until now");
+    assert!(!same(&recorded, &present, &other), "the rows of another table explain no moment of this one");
     assert!(recorded.aggregate().groups().eq(present.aggregate().groups()));
     assert!(!counting(&[(3, 0)])?.end_earlier_tables([(Iid::MIN, 5)])?);
     Ok(())

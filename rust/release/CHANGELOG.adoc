@@ -39,6 +39,14 @@ With it a user write is refused with `rtdb/region-uncovered` while the loss of t
 A native typed read keeps `-0` and `+0` as two groups and two distinct values, with `-0` first, and takes every NaN as one value above `+inf`.
 Predicates and series buckets are unchanged, and so is SQL, where both zeros are one number.
 
+=== No way back for a fork after a table was dropped and defined in one commit
+
+A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.
+This build opens the logs of such a build, but the reverse does not hold.
+Once this build has recorded an inherited erase in a fork that holds such a commit, an earlier build refuses to open the fork with `rtdb.census/snapshot-mismatch`.
+Nothing is lost, and this build opens it again.
+Before the upgrade, decide whether you can do without a rollback for forks that use such a commit.
+
 === Store admission
 
 `rtdb store-admission set --expected-generation N --revisions COMMIT[,COMMIT...]` names the RTDB builds that may write in a cell.

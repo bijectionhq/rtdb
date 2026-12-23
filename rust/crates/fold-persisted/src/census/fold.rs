@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -363,12 +363,17 @@ impl CensusFold {
         Ok(counted)
     }
 
-    /// Whether both folds count the same versions of the same rows.
-    pub(crate) fn same_rows(&self, other: &Self) -> bool {
-        self.rows.len() == other.rows.len() && self.rows.iter().zip(&other.rows).all(|((id, row), (other_id, other))| {
-            id == other_id && row.bucket == other.bucket && row.counter_slots == other.counter_slots
-                && row.timeline.same_versions(&other.timeline)
-        })
+    /// Whether both folds are equal but for the moments that a row of one of `tables` can have changed: those of the groups and
+    /// counters of these tables and of the ungrouped rows. `tables` gives the census id of each.
+    pub(crate) fn same_but_for_moments_of(&self, other: &Self, tables: &BTreeMap<&TableRef, Iid>) -> bool {
+        let ids: BTreeSet<_> = tables.values().copied().collect();
+        self.time == other.time && self.moment_time == other.moment_time
+            && self.aggregate.same_but_for_moments_of(&other.aggregate, |table| tables.contains_key(table))
+            && self.rows.len() == other.rows.len()
+            && self.rows.iter().zip(&other.rows).all(|((id, row), (other_id, other))| {
+                id == other_id && (row == other || ids.contains(&id.0) && row.bucket == other.bucket
+                    && row.counter_slots == other.counter_slots && row.timeline.same_versions(&other.timeline))
+            })
     }
 
     pub fn start_moments(&mut self, at: Timestamp) {

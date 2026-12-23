@@ -14,8 +14,9 @@
       ],
       "require": {
         "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges\\)\\.await",
-        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*if let Err\\(mismatch\\) = BoundedCatalog::check_census_digest\\(&derived, digest\\) \\{\\s*return self\\.census_of_the_same_rows\\(census, derived\\)\\?\\.ok_or\\(mismatch\\);\\s*\\}\\s*Ok\\(derived\\)",
-        "a mismatch passes only where both count the same rows": "Ok\\(recorded\\.same_rows\\(&derived\\)\\.then_some\\(derived\\)\\)",
+        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*if let Err\\(mismatch\\) = BoundedCatalog::check_census_digest\\(&derived, digest\\) \\{\\s*return self\\.census_despite_a_redefined_table\\(census, derived\\)\\?\\.ok_or\\(mismatch\\);\\s*\\}\\s*Ok\\(derived\\)",
+        "a mismatch passes only where a table was redefined in the commit of its drop": "\\.redefined_as_dropped\\(\\)[\\s\\S]*?if redefined\\.is_empty\\(\\) \\{ return Ok\\(None\\); \\}",
+        "a mismatch passes only in the moments of a redefined table": "if !recorded\\.same_but_for_moments_of\\(&derived, &redefined\\) \\{ return Ok\\(None\\); \\}",
         "Restore binds the snapshot's two time coordinates to the cap and marker": "census\\.time\\(\\) != restore\\.cap\\s*\\|\\| restore\\.marker_commit != Some\\(census\\.moment_time\\(\\)\\)"
       }
     },
