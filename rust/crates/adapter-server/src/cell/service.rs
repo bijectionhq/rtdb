@@ -18,7 +18,6 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::cell_paths;
-use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE};
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
@@ -38,10 +37,10 @@ use tonic::{
 use crate::verbs::{self, WatchFrame, WatchRequest, WatchSubscription};
 use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
-    RefusalEffect, Verb, anomaly_refusal, proto,
+    RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
         RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
-        unauthorized_status, unmet_requirement_status, unsupported_status,
+        unauthorized_status, unsupported_status,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
@@ -547,22 +546,6 @@ pub(crate) fn watch_reply(
     released_reply(UnaryAnswer::cleared(closure.over(wire(outcome)), release), monotonic, wall)
 }
 
-/// Refuses a call that requires a served revision. Control or another node can apply a lifecycle action, so the commit
-/// of the node that admits the call does not say which build applies it.
-fn refuse_served_revision(headers: &http::HeaderMap) -> Result<(), Status> {
-    let requires = headers.get_all(REQUIRE_HEADER).iter().any(|value| {
-        value.to_str().map_or(true, |names| {
-            names.split(',').any(|name| !matches!(Requirement::parse(name.trim()), Some(Requirement::Feature(_))))
-        })
-    });
-    if requires {
-        return Err(unmet_requirement_status(
-            SERVED_REVISION_FEATURE, "The Cell service cannot hold a call to a served revision".into(),
-        ));
-    }
-    Ok(())
-}
-
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
     unsupported_status("cell.method", "Unknown rtdb.cell.v1.Cell method").into_http()
@@ -572,7 +555,7 @@ crate::dispatch::http_service!(CellService);
 
 impl CellService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        if let Err(status) = refuse_served_revision(request.headers()) {
+        if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
         let Some(call) = cell_call(request.uri().path()) else {
@@ -686,17 +669,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_cell_call_that_requires_a_served_revision_is_refused_before_it_is_read() {
-        use rtdb_adapter_api::requirement::ServedRevisions;
+    async fn every_cell_call_that_requires_a_served_revision_or_an_unknown_feature_is_refused_before_it_is_read() {
+        use rtdb_adapter_api::requirement::{REQUIRE_HEADER, SERVED_REVISION_FEATURE, ServedRevisions};
 
         let service = CellService::new(
             CellRoutes::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
         );
         let accepted = ServedRevisions::new(["a".repeat(40)]).unwrap().to_string();
         let paths = [cell_paths::WATCH_SESSION, cell_paths::GRANT_ROOTS, cell_paths::ROTATE_GRANT_ROOT];
-        for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
+        let required = [(accepted.as_str(), SERVED_REVISION_FEATURE), ("typed.future", "typed.future")];
+        for (path, (name, refused)) in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths)
+            .flat_map(|path| required.map(|required| (path, required)))
+        {
             let request = http::Request::post(path)
-                .header(REQUIRE_HEADER, format!("typed.describe, {accepted}"))
+                .header(REQUIRE_HEADER, format!("typed.describe, {name}"))
                 .body(Body::empty()).unwrap();
             let response = service.dispatch(request).await.unwrap();
             let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
@@ -704,7 +690,7 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert!(matches!(
                 &refusal.reason,
-                Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == SERVED_REVISION_FEATURE
+                Some(proto::refusal::Reason::Unsupported(feature)) if feature.feature == refused
             ));
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         }
@@ -721,16 +707,6 @@ mod tests {
             let status = Status::from_header_map(response.headers()).expect("a call without an admission is refused in the headers");
             assert_ne!(status.code(), tonic::Code::Unimplemented, "{path}");
         }
-    }
-
-    #[test]
-    fn a_cell_call_keeps_ignoring_plain_data_features() {
-        let mut headers = http::HeaderMap::new();
-        refuse_served_revision(&headers).unwrap();
-        headers.append(REQUIRE_HEADER, http::HeaderValue::from_static("typed.describe, admission.served-revision"));
-        refuse_served_revision(&headers).unwrap();
-        headers.append(REQUIRE_HEADER, http::HeaderValue::from_static("admission.served-revision=abc"));
-        assert!(refuse_served_revision(&headers).is_err());
     }
 
     #[test]

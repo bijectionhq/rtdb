@@ -8,7 +8,7 @@ use rtdb_trust::operator::Permit;
 use rtdb_value::coord::DatabaseId;
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
 use tonic_prost::ProstCodec;
-use crate::protocol::status::{forbidden_status, unsupported_status};
+use crate::protocol::{requirement::require_known_features, status::{forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};
 
 const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";
@@ -47,6 +47,9 @@ crate::dispatch::http_service!(Maintenance);
 
 impl Maintenance {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        if let Err(status) = require_known_features(request.headers()) {
+            return Box::pin(async move { Ok(status.into_http()) });
+        }
         if request.uri().path() != APPLY {
             return Box::pin(async { Ok(unsupported_status("maintenance.method", "Unknown maintenance method").into_http()) });
         }

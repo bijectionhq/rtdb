@@ -451,6 +451,7 @@ mod tests {
             assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
             let features: Vec<_> = metadata.get_all("x-rtdb-require").iter().map(|value| value.to_str().unwrap()).collect();
             assert_eq!(features, ["changes.pin-bound", feature]);
+            assert!(features.into_iter().all(crate::protocol::requirement::has_feature), "a node of this release knows what its ingress adds");
             let bytes = metadata.get_bin("x-rtdb-routed-client-bin").unwrap().to_bytes().unwrap();
             let forwarded = RoutedClient::decode(bytes).unwrap();
             assert_eq!(forwarded.pool, owner.as_str());
@@ -480,6 +481,22 @@ mod tests {
             let mut direct = request(path, &home, None);
             assert_eq!(admit_route(&mut direct, &client, now, None).unwrap(), home);
             assert_eq!(direct.headers().get_all("x-rtdb-require").iter().count(), 1);
+        }
+
+        // The ingress adds no name to a Cell call and removes none, so the serving node judges what the caller named.
+        for path in [WATCH_SESSION, rtdb_adapter_api::cell_paths::HEADS, rtdb_adapter_api::cell_paths::CREATE] {
+            let mut relayed = request(path, &home, None);
+            admit_route(&mut relayed, &client, now, None).unwrap();
+            assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["changes.pin-bound"], "{path}");
+            crate::protocol::requirement::require_known_features(relayed.headers()).unwrap();
+
+            let mut unknown = request(path, &home, None);
+            unknown.headers_mut().append("x-rtdb-require", "typed.future".parse().unwrap());
+            admit_route(&mut unknown, &client, now, None).unwrap();
+            let refused = crate::protocol::requirement::require_known_features(unknown.headers()).unwrap_err();
+            let detail = crate::protocol::status::decode_status_refusal(&refused).unwrap();
+            assert!(matches!(detail.reason,
+                Some(rtdb_adapter_api::data::v1::refusal::Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
         }
     }
 }

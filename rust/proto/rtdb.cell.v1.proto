@@ -9,7 +9,11 @@ import public "cell/lifecycle.proto";
 import public "cell/routing.proto";
 
 // A request that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, as in
-// rtdb.data.v1. This service judges only admission.served-revision in x-rtdb-require and ignores the name of any other feature.
+// rtdb.data.v1. A call that names a feature in x-rtdb-require which the server does not have is refused Unsupported with that
+// name, and so is every admission.served-revision set. The node that serves the call judges the names. A cell ingress forwards
+// them unchanged and adds none, so during a rolling upgrade a node of the earlier release refuses a name that only the new
+// release has. The ingress returns that refusal and does not repeat the call without the name. A Store that predates this
+// rule ignores every other name, so a caller first reads the feature in Capabilities of rtdb.data.v1.Data.
 //
 // The cell control, head inspection, watch session and pool-feed seam is the
 // gRPC service rtdb.cell.v1.Cell, served on the pool's one HTTP/2 listener

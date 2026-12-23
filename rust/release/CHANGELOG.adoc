@@ -61,6 +61,12 @@ Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
 
+=== Required features on Cell calls
+
+A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.
+Earlier releases ignored the name.
+A malformed `admission.served-revision` set on a Cell call is refused with `INVALID_ARGUMENT`, as on a Data call, instead of `FAILED_PRECONDITION`.
+
 === Served revision requirement
 
 A Data call can name the RTDB commits it accepts: `x-rtdb-require: admission.served-revision=<commit>|<commit>`.

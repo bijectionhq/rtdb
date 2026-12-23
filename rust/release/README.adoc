@@ -79,6 +79,7 @@ That is the cell's store admission, which `rtdb store-admission` reads and edits
 A process built without a commit meets no set.
 A Store that predates the feature refuses the name on a Data RPC, but its Cell service ignores the metadata, so send it on Data RPCs only.
 The Cell service of a Store with the feature refuses such a set, because Control or another node can apply a lifecycle action.
+The Cell and installation services also refuse a call that requires an unadvertised feature, with the same status and the name in `Error.feature`.
 A member read delegated by a family scan or a descendant probe carries no client metadata, and the requirement does not reach it.
 
 [cols="1,3"]

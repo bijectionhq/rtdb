@@ -2,7 +2,8 @@ syntax = "proto3";
 
 package rtdb.maintenance.v1;
 
-// Control dispatches one admitted effect to a certified live node over the peer listener.
+// Control dispatches one admitted effect to a certified live node over the peer listener. The node judges the names in
+// x-rtdb-require as in rtdb.cell.v1. Control sends none today.
 service Maintenance {
   rpc Apply(Work) returns (Result);
 }

@@ -17,6 +17,11 @@ import public "data/types.proto";
 // its messages, because the field can be a later arm. A new arm or field of a request therefore comes with a feature that the
 // caller names in x-rtdb-require, and a server that does not have the feature refuses the call.
 //
+// A relay forwards these names and adds the feature of a call that it carries to another pool: changes.owner-relay or
+// typed.family-member-relay. During a rolling upgrade a node of the earlier release may not have a forwarded or added name. It
+// refuses the call Unsupported with that name before it does any work, and the relay returns the refusal. It neither drops the
+// name nor repeats the call without it.
+//
 // The typed-table data seam is the gRPC service rtdb.data.v1.Data, served on the
 // pool's one HTTP/2 listener beside Flight SQL and rtdb.cell.v1.Cell, routed by
 // path:

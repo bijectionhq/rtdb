@@ -33,7 +33,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 
 use crate::protocol::{
-    RefusalEffect,
+    RefusalEffect, requirement::require_known_features,
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
 
@@ -126,6 +126,9 @@ crate::dispatch::http_service!(AdminService);
 
 impl AdminService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        if let Err(status) = require_known_features(request.headers()) {
+            return Box::pin(async move { Ok(status.into_http()) });
+        }
         let service = self.clone();
         match request.uri().path() {
             admin_paths::CREATE_INSTALLATION =>
@@ -143,6 +146,22 @@ impl AdminService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_installation_call_that_requires_an_unknown_feature_is_refused_by_its_name() {
+        use crate::protocol::{proto::refusal::Reason, status::decode_status_refusal};
+        use rtdb_adapter_api::requirement::REQUIRE_HEADER;
+
+        let service = AdminService::new(AdminRoutes::default());
+        for path in [admin_paths::CREATE_INSTALLATION, admin_paths::DELETE_INSTALLATION] {
+            let request = http::Request::post(path).header(REQUIRE_HEADER, "typed.describe, typed.future").body(Body::empty()).unwrap();
+            let response = service.dispatch(request).await.unwrap();
+            let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
+            assert_eq!(status.code(), tonic::Code::FailedPrecondition, "{path}");
+            let refusal = decode_status_refusal(&status).unwrap();
+            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"), "{path}");
+        }
+    }
 
     #[test]
     fn only_the_installation_rpcs_are_admitted_on_the_pool_listener() {

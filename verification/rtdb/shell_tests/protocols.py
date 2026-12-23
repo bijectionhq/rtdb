@@ -2532,6 +2532,12 @@ class ProtocolsShellTests(ShellCase):
             ("cross-pool calls require target support for interpreting the routed home",
              'request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));',
              ("",)),
+            ("a Cell call that names an unknown feature is refused before its path is read",
+             "if let Err(status) = require_known_features(request.headers()) {",
+             ("if false {",)),
+            ("only a feature of the release passes outside the Data service",
+             "Requirement::Feature(name) if has_feature(name) => Ok(()),",
+             ("Requirement::Feature(_) => Ok(()),",)),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, mutants)
 

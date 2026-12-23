@@ -35,6 +35,7 @@ use rtdb_adapter_api::evidence::edep;
 use crate::protocol::status::observe_wire_edep;
 use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
 use rtdb_adapter_api::status::invalid_request_status;
+use crate::protocol::requirement::{has_feature, judge_requirements};
 use crate::protocol::database::to_wire;
 use std::{
     future::Future,
@@ -540,25 +541,12 @@ fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_count
 }
 
 fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
-    for value in metadata.get_all(REQUIRE_HEADER).iter() {
-        let names = value.to_str().map_err(|_| invalid_request_status("invalid x-rtdb-require metadata"))?;
-        for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
-            let name = match Requirement::parse(name) {
-                Some(Requirement::Feature(name)) => name,
-                Some(Requirement::ServedRevision(accepted)) => {
-                    require_served_revision(&accepted, verbs::served_revision())?;
-                    continue;
-                }
-                None => return Err(invalid_request_status("invalid served revisions in x-rtdb-require metadata")),
-            };
-            if !listener_supports_feature(name, owner_feeds, family_subjects, owner_counters)
-                || !verbs::data_features().iter().any(|feature| feature == name)
-            {
-                return Err(unmet_requirement_status(name, "A required Data feature is unavailable".into()));
-            }
-        }
-    }
-    Ok(())
+    judge_requirements(metadata.as_ref(), |requirement| match requirement {
+        Requirement::ServedRevision(accepted) => require_served_revision(&accepted, verbs::served_revision()),
+        Requirement::Feature(name)
+            if listener_supports_feature(name, owner_feeds, family_subjects, owner_counters) && has_feature(name) => Ok(()),
+        Requirement::Feature(name) => Err(unmet_requirement_status(name, "A required Data feature is unavailable".into())),
+    })
 }
 
 /// `served` is the commit compiled into this process, so no reconnect or pool change can come between this check and

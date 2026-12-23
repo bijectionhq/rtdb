@@ -7,7 +7,8 @@ import "rtdb.v1.proto";
 // A tonic gRPC service (Pass N §3.3). CreateInstallation and DeleteInstallation are served on the pool's one HTTP/2 listener
 // beside Flight SQL, behind the listener's shared admission and the host's installation administration grant. The node
 // relays them to the cell's control process, which serves them as the lifecycle's create and drop (rtdb.cell.v1) under
-// retry keys derived from the request, so a retry answers the first call's outcome.
+// retry keys derived from the request, so a retry answers the first call's outcome. The names in x-rtdb-require are judged as in
+// rtdb.cell.v1.
 service Admin {
   // Idempotent: the same installation and database id answer the same Installation, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names another

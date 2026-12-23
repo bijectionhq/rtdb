@@ -27,6 +27,7 @@ mod retention;
 mod verb;
 pub mod read_cursors;
 pub mod release;
+pub(crate) mod requirement;
 pub mod seal_evidence;
 pub mod status;
 pub mod watch;
