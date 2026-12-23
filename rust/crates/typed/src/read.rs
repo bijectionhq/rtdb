@@ -476,7 +476,7 @@ pub trait RankedPageSource: Sync {
     /// Split owners contribute to the same point before the caller joins posting identities.
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
-    fn sections(&self, key: &SectionKey, ranges: &KeyRanges, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget)
+    fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
     fn applied_version(&self) -> Option<rtdb_value::coord::Version>;
@@ -501,7 +501,7 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         self.0.rows(def, ranges, None, budget).await
     }
-    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
         self.0.sections(key, ranges, routers, budget).await
     }
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
@@ -3113,7 +3113,7 @@ async fn vector_page<S: RankedPageSource>(
     }
     if !ranges.is_empty() {
         let sought = KeyRanges::of(&ranges);
-        let sections = captured.sections(&key, &sought, places, &[], budget).await?;
+        let sections = captured.sections(&key, &sought, &[], budget).await?;
         let held = Sought::new(sought, sections)?;
         let mut sources = held.at(places);
         let admitted = if let RankedAccess::Versions(_) = access {
@@ -3212,8 +3212,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
         let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
-        let places = BTreeSet::from([id.scope.place.clone()]);
-        let sections = captured.sections(&router.key, &KeyRanges::from(&range), &places, &routers, budget).await?;
+        let sections = captured.sections(&router.key, &KeyRanges::from(&range), &routers, budget).await?;
         let calibrated = match &router.calibration {
             Some(calibration) => ranking.calibrated_cells(calibration, router.model.leaves()),
             None => {
@@ -3243,8 +3242,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     let mut inspected = VectorStatistics::default();
     for place in flat {
         let range = rtdb_index::projection::vector_flat_range(place);
-        let places = BTreeSet::from([place.to_vec()]);
-        let sections = captured.sections(key, &KeyRanges::from(&range), &places, &[], budget).await?;
+        let sections = captured.sections(key, &KeyRanges::from(&range), &[], budget).await?;
         let source = RankedSectionsAtPlace { place, sections: sections.read() };
         let local = plan.statistics(&source)?;
         inspected = inspected.combine(local)?;
@@ -3435,7 +3433,7 @@ async fn text_page<S: RankedPageSource>(
     let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
     let sought = ranges.sought();
     let held = if sought.is_empty() { None } else {
-        let sections = captured.sections(&key, &sought, places, &[], budget).await.map_err(corpus_error)?;
+        let sections = captured.sections(&key, &sought, &[], budget).await.map_err(corpus_error)?;
         Some(Sought::new(sought, sections)?)
     };
     let mut sources = held.as_ref().map_or_else(Vec::new, |held| held.at(places));

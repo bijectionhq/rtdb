@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
@@ -107,7 +107,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         }).collect()
     }
 
-    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
+    async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
         let routed = RoutedDerivation {
             base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
             routers: routers.to_vec(),
