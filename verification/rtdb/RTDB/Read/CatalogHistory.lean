@@ -1,5 +1,4 @@
 import RTDB.Read.PageBuilder
-import RTDB.Repr.Merge
 import RTDB.System.Compose.StampedHistory
 
 set_option autoImplicit false
@@ -33,8 +32,8 @@ say that they do. The law is `Holds`: each row of the files is an event, and an 
 | Premise | Where it comes from |
 | --- | --- |
 | `flush.written` | Verus `trie_insert` proves `Cuts` of the listed leaves. Read: `write_nodes` writes the page of each leaf, and the live index holds the events of the window. |
-| `merge.law` | Verus `compaction_step`: `a_merge_loses_only_what_an_erase_hides`, `a_merged_row_goes_only_where_no_read_finds_it`. `closed_cells_replace` gives `Replaced` of the linked `closedByHorizon`. Read: that the cells of a version tell its replacements (`Tells`), which is the polygon calculator. |
-| `merge.pages` | Verus `a_dated_output_bounds_its_rows` and `kept_date::kept`. `dated_cells_bound` gives the date. |
+| `merge.law` | Link `compaction_step`: `a_merge_stands_for_its_inputs`, from the conclusions of Verus `a_merged_row_goes_only_where_no_read_finds_it` and `every_row_is_written_or_left_for_a_true_reason`. Read: that the cells of a version tell what replaced it (`cells_tell_ahead`), which is the polygon calculator, and that the merge visits the versions of an entity newest first. |
+| `merge.pages` | Link `compaction_step`: `a_dated_page_bounds_its_rows`, for a date from the cells. Verus `kept_date::kept` for a copied one. |
 | `fork.late` | The horizon is at or below the time of every fork edge and restore point: pins and holds. |
 | `decoded` | A record opens to the pages that were written under it (`PageBytes.read`). |
 
@@ -48,7 +47,7 @@ namespace RTDB.Read.CatalogHistory
 
 open RTDB.Read.FileReach
 open RTDB.Read.PageBuilder
-open RTDB.Read.DatedFile (closing closing_mono closing_le closing_le_top)
+open RTDB.Read.DatedFile (closing closing_mono)
 open RTDB.Repr.Catalog (TableCat Publication publish applied_live_membership)
 
 /-! ## Erases -/
@@ -237,44 +236,6 @@ theorem Holds.restrict (held : Holds erases floor events rows) (keep : Event →
         start, above⟩
 
 end Holds
-
-/-! ## The cells of a merge
-
-The merge folds the parts of a version's valid time, each with the time at which a newer version replaced it. -/
-
-open RTDB.Repr.Merge (VisibilityCell closedByHorizon)
-
-/-- The cells cover the valid time of `e`, and each ends where a newer version that the merge read starts, or never. -/
-def Tells (inputs : List Event) (e : Event) (cells : List VisibilityCell) : Prop :=
-  ∀ v, e.lo ≤ v → v < e.hi → ∃ c ∈ cells, c.valid.lower ≤ v ∧ v < c.valid.upper ∧
-    c.systemTo ≤ RTDB.Repr.Span.all.upper ∧
-    (c.systemTo < RTDB.Repr.Span.all.upper →
-      ∃ o ∈ inputs, o.iid = e.iid ∧ o.lo ≤ v ∧ v < o.hi ∧ e.order < o.order ∧ o.start = c.systemTo)
-
-/-- A version whose every cell closed by the last time that no read can ask for was replaced before `limit`. -/
-theorem closed_cells_replace {inputs : List Event} {e : Event} {cells : List VisibilityCell} {limit : Int}
-    (tells : Tells inputs e cells) (closed : ∀ c ∈ cells, closedByHorizon (limit - 1) c) : Replaced inputs limit e := by
-  intro v lo hi
-  obtain ⟨c, member, low, high, _, replaced⟩ := tells v lo hi
-  rcases closed c member with empty | ⟨ends, before⟩
-  · omega
-  · obtain ⟨o, om, same, from_, to_, above, start⟩ := replaced ends
-    exact ⟨o, om, same, from_, to_, by omega, above⟩
-
-/-- A date that no cell outlasts bounds the version. -/
-theorem dated_cells_bound {inputs : List Event} {e : Event} {cells : List VisibilityCell} {d : Int}
-    (tells : Tells inputs e cells) (passes : ∀ c ∈ cells, min c.valid.upper c.systemTo ≤ d) :
-    ∀ v, e.lo ≤ v → v < e.hi → min (v + 1) (closing RTDB.Repr.Span.all.upper (closers inputs e v)) ≤ d := by
-  intro v lo hi
-  obtain ⟨c, member, _, high, addressable, replaced⟩ := tells v lo hi
-  have bound := passes c member
-  have ends : closing RTDB.Repr.Span.all.upper (closers inputs e v) ≤ c.systemTo := by
-    by_cases open_ : c.systemTo < RTDB.Repr.Span.all.upper
-    · obtain ⟨o, om, same, from_, to_, above, start⟩ := replaced open_
-      exact closing_le (mem_closers.mpr ⟨o, ⟨om, same, from_, to_, above⟩, start⟩)
-    · have top := closing_le_top RTDB.Repr.Span.all.upper (closers inputs e v)
-      omega
-  omega
 
 /-! ## The catalog -/
 

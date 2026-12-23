@@ -93,7 +93,7 @@ pub open spec fn net(tallies: Seq<Tally>, held: Seq<u64>, n: int) -> int
     } else {
         let tally = tallies[n - 1];
         net(tallies, held, n - 1) + held[n - 1] + tally.split - (tally.capped + tally.unowned + tally.overwritten
-            + tally.expired + tally.masked + tally.marked + tally.superseded)
+            + tally.expired + tally.masked + tally.marked + tally.superseded + tally.dropped)
     }
 }
 
@@ -204,6 +204,7 @@ pub open spec fn cells_tell(
         && #[trigger] defined_by(versions[index], at) ==> cell_tells(versions, times, cells(index), index, at)
 }
 
+// lean-link: compaction_step
 pub open spec fn cell_tells(
     versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: Seq<(i64, i64, i64)>, index: int, at: int,
 ) -> bool {
@@ -211,6 +212,7 @@ pub open spec fn cell_tells(
         && (cells[c].2 < i64::MAX ==> closed_by(versions, times, index, at, cells[c].2))
 }
 
+// lean-link: compaction_step
 pub open spec fn closed_by(versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, index: int, at: int, closed: i64) -> bool {
     exists|newer: int| 0 <= newer && newer < index && defined_by(#[trigger] versions[newer], at) && times[newer] == closed
 }
@@ -259,11 +261,13 @@ proof fn a_merge_keeps_the_newest(
 
 /// A newer erase is among the versions, whatever its position. A reader applies an erase at every cut
 /// (`event_step::admit`), so it shows no version behind one.
+// lean-link: compaction_step
 pub open spec fn behind(versions: Seq<(i64, i64, bool, u64)>, index: int) -> bool {
     exists|newer: int| 0 <= newer && newer < index && (#[trigger] versions[newer]).2
 }
 
 /// [`cells_tell`] for the versions a merge still reads the cells of: those no erase it met covers.
+// lean-link: compaction_step
 pub open spec fn cells_tell_ahead(
     versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
 ) -> bool {
@@ -471,7 +475,7 @@ fn a_merged_row_goes_only_where_no_read_finds_it(
     out
 }
 
-pub open spec fn kept_by(fates: spec_fn(int) -> Fate) -> spec_fn(int) -> bool { |i: int| fates(i) is Kept }
+pub(crate) open spec fn kept_by(fates: spec_fn(int) -> Fate) -> spec_fn(int) -> bool { |i: int| fates(i) is Kept }
 
 /// A rewrite keeps every row that a read of its outputs can show. `fates` are what [`judge`] gave the versions of one key in
 /// the merge, and each left out has what the law above gives. An erase that no newer one covers is kept too.
@@ -504,27 +508,27 @@ proof fn a_rewrite_keeps_every_row(
 }
 
 /// How many of the first `n` answers left a row out for `why`.
-pub open spec fn left_for(found: Seq<Found>, why: Reason, n: int) -> int
+pub(crate) open spec fn left_for(found: Seq<Found>, why: Reason, n: int) -> int
     decreases n,
 {
     if n <= 0 { 0 } else { left_for(found, why, n - 1) + if excuses(why, found[n - 1]) { 1int } else { 0 } }
 }
 
 /// How many of the first `n` answers kept a row.
-pub open spec fn kept_in(found: Seq<Found>, n: int) -> int
+pub(crate) open spec fn kept_in(found: Seq<Found>, n: int) -> int
     decreases n,
 {
     if n <= 0 { 0 } else { kept_in(found, n - 1) + if keeps(found[n - 1]) { 1int } else { 0 } }
 }
 
 /// How many rows the first `n` answers added.
-pub open spec fn added_in(found: Seq<Found>, n: int) -> int
+pub(crate) open spec fn added_in(found: Seq<Found>, n: int) -> int
     decreases n,
 {
     if n <= 0 { 0 } else { added_in(found, n - 1) + added(found[n - 1]) }
 }
 
-pub proof fn more_answers_add_no_fewer(found: Seq<Found>, few: int, many: int)
+pub(crate) proof fn more_answers_add_no_fewer(found: Seq<Found>, few: int, many: int)
     requires 0 <= few <= many <= found.len(),
     ensures added_in(found, few) <= added_in(found, many),
     decreases many - few,

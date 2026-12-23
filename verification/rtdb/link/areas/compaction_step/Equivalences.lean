@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Read.CatalogHistory
 import RTDB.Read.MaintenanceStep
 import RTDB.Repr.Account
 import RTDB.Repr.Exec.MergeStream
@@ -123,6 +124,197 @@ theorem link_bounds_hold (horizon : Option Int) (kept : Int) (rewrites : Bool) (
       RTDB.Read.MaintenanceStep.admits horizon kept rewrites base restore = true := by
   cases horizon <;> cases rewrites <;> cases restore <;> simp [bounds_hold, RTDB.Read.MaintenanceStep.admits]
 
+/-! ## The merge law
+
+`RTDB.Read.CatalogHistory.Catalogued.merge` takes `law`, that the outputs of a merge stand for its inputs, and `pages`,
+that a date passes every row under it. Both follow here from what the Verus laws of this area say of one entity.
+
+* `tells` is the premise `cells_tell_ahead` of those laws: the walk gives each version the parts of its valid time, each
+  with the time of the newer version that replaced it.
+* `fates` is the conclusion of `a_merged_row_goes_only_where_no_read_finds_it` for a row that is not kept.
+* `written` is the conclusion of `every_row_is_written_or_left_for_a_true_reason` for a row that is kept. -/
+
+section MergeLaw
+open RTDB.Read.FileReach RTDB.Read.CatalogHistory
+open RTDB.Read.DatedFile (closing closing_le closing_le_top)
+open RTDB.Read.PageBuilder (page)
+
+/-- An event as the Verus laws read a version: its valid time, whether it erases, and its place in the history. -/
+def versionOf (erases : Event → Bool) (e : Event) : Int × Int × Bool × Nat := (e.lo, e.hi, erases e, e.order)
+
+/-- What the merge does with the versions of entity `iid`. `run` are those among its inputs, newest first. -/
+structure KeyMerge (erases : Event → Bool) (last : Option Int) (inputs outputs : List Event) (iid : Nat)
+    (run : List Event) (cells : Int → List (Int × Int × Int)) (kept : Int → Prop) : Prop where
+  members : ∀ x, x ∈ run ↔ x ∈ inputs ∧ x.iid = iid
+  newestFirst : run.Pairwise fun newer older => older.order < newer.order
+  tells : cells_tell_ahead (run.map (versionOf erases)) (run.map fun e => e.start) cells
+  fates : ∀ i : Int, 0 ≤ i → i < (run.length : Int) → ¬ kept i →
+    behind (run.map (versionOf erases)) i ∨
+      ((¬ (seqIndex (run.map (versionOf erases)) i).2.2.1 = true) ∧ all_closed (cells i) last)
+  written : ∀ (n : Nat) (inside : n < run.length), kept (n : Int) → run[n] ∈ outputs
+
+theorem index_at {T : Type} [Nonempty T] (xs : List T) (n : Nat) (inside : n < xs.length) :
+    seqIndex xs (n : Int) = xs[n] := by
+  simp [seqIndex, inside]
+
+theorem version_at (erases : Event → Bool) (run : List Event) {n : Nat} (inside : n < run.length) :
+    seqIndex (run.map (versionOf erases)) (n : Int) = versionOf erases run[n] := by
+  rw [index_at _ n (by simpa using inside), List.getElem_map]
+
+theorem time_at (run : List Event) {n : Nat} (inside : n < run.length) :
+    seqIndex (run.map fun e => e.start) (n : Int) = run[n].start := by
+  rw [index_at _ n (by simpa using inside), List.getElem_map]
+
+theorem end_is_the_first (cell : Int × Int × Int) : end_of cell = min cell.2.1 cell.2.2 := by
+  unfold end_of
+  split <;> omega
+
+theorem newer_of_the_entity {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event} {iid : Nat}
+    {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
+    (merge : KeyMerge erases last inputs outputs iid run cells kept) {m n : Nat} (inside : n < run.length)
+    (before : m < n) :
+    run[m]'(Nat.lt_trans before inside) ∈ inputs ∧ (run[m]'(Nat.lt_trans before inside)).iid = run[n].iid ∧
+      run[n].order < (run[m]'(Nat.lt_trans before inside)).order := by
+  have first := (merge.members _).mp (List.getElem_mem (Nat.lt_trans before inside))
+  have second := (merge.members _).mp (List.getElem_mem inside)
+  exact ⟨first.1, first.2.trans second.2.symm,
+    List.pairwise_iff_getElem.mp merge.newestFirst m n (Nat.lt_trans before inside) inside before⟩
+
+theorem behind_is_erased {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event} {iid : Nat}
+    {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
+    (merge : KeyMerge erases last inputs outputs iid run cells kept) {n : Nat} (inside : n < run.length)
+    (gone : behind (run.map (versionOf erases)) (n : Int)) : Erased erases inputs run[n] := by
+  obtain ⟨newer, ⟨first, before⟩, marks⟩ := gone
+  obtain ⟨m, rfl⟩ := Int.eq_ofNat_of_zero_le first
+  have earlier : m < n := by omega
+  obtain ⟨member, same, above⟩ := newer_of_the_entity merge inside earlier
+  have found : (seqIndex (run.map (versionOf erases)) (m : Int)).2.2.1 = true := marks
+  rw [version_at erases run (Nat.lt_trans earlier inside)] at found
+  exact ⟨_, member, found, same, above⟩
+
+/-- The cell that covers an instant of a version that no erase hides, and what closed it. -/
+theorem cell_of_an_instant {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event} {iid : Nat}
+    {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
+    (merge : KeyMerge erases last inputs outputs iid run cells kept) {n : Nat} (inside : n < run.length)
+    (shown : ¬ behind (run.map (versionOf erases)) (n : Int)) (live : erases run[n] = false) {v : Int}
+    (low : run[n].lo ≤ v) (high : v < run[n].hi) :
+    ∃ c : Int, 0 ≤ c ∧ c < ((cells (n : Int)).length : Int) ∧ (seqIndex (cells (n : Int)) c).1 ≤ v ∧
+      v < (seqIndex (cells (n : Int)) c).2.1 ∧
+      ((seqIndex (cells (n : Int)) c).2.2 < 9223372036854775807 →
+        ∃ o ∈ inputs, o.iid = run[n].iid ∧ o.lo ≤ v ∧ v < o.hi ∧ run[n].order < o.order ∧
+          o.start = (seqIndex (cells (n : Int)) c).2.2) := by
+  have plain : ¬ (seqIndex (run.map (versionOf erases)) (n : Int)).2.2.1 = true := by
+    rw [version_at erases run inside]
+    intro marks
+    have both : erases run[n] = true := marks
+    rw [live] at both
+    cases both
+  have covers : defined_by (seqIndex (run.map (versionOf erases)) (n : Int)) v := by
+    rw [version_at erases run inside]
+    exact Or.inr ⟨low, high⟩
+  have bound : (n : Int) < ((run.map (versionOf erases)).length : Int) := by
+    rw [List.length_map]
+    omega
+  obtain ⟨c, ⟨⟨⟨least, most⟩, start⟩, stop⟩, replaced⟩ :=
+    merge.tells (n : Int) v ⟨⟨⟨⟨Int.natCast_nonneg n, bound⟩, plain⟩, shown⟩, covers⟩
+  refine ⟨c, least, most, start, stop, fun ends => ?_⟩
+  obtain ⟨newer, ⟨⟨first, before⟩, defines⟩, closes⟩ := replaced ends
+  obtain ⟨m, rfl⟩ := Int.eq_ofNat_of_zero_le first
+  have earlier : m < n := by omega
+  have present : m < run.length := Nat.lt_trans earlier inside
+  obtain ⟨member, same, above⟩ := newer_of_the_entity merge inside earlier
+  rw [version_at erases run present] at defines
+  rw [time_at run present] at closes
+  rcases defines with marks | ⟨from_, to_⟩
+  · refine (shown ⟨(m : Int), ⟨first, before⟩, ?_⟩).elim
+    rw [version_at erases run present]
+    exact marks
+  · exact ⟨run[m], member, same, from_, to_, above, closes⟩
+
+/-- A version that the merge leaves out is erased, or was replaced at each instant before the first readable time. -/
+theorem a_lost_version_is_accounted_for {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event}
+    {iid : Nat} {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
+    (merge : KeyMerge erases last inputs outputs iid run cells kept) {limit : Int}
+    (readable : ∀ l, last = some l → l < limit) {n : Nat} (inside : n < run.length) (absent : ¬ kept (n : Int)) :
+    Erased erases inputs run[n] ∨ (erases run[n] = false ∧ Replaced inputs limit run[n]) := by
+  by_cases gone : behind (run.map (versionOf erases)) (n : Int)
+  · exact Or.inl (behind_is_erased merge inside gone)
+  · rcases merge.fates (n : Int) (Int.natCast_nonneg n) (by omega) absent with hidden | ⟨plain, shut⟩
+    · exact (gone hidden).elim
+    · rw [version_at erases run inside] at plain
+      have live : erases run[n] = false := by
+        cases marks : erases run[n] with
+        | false => rfl
+        | true => exact (plain marks).elim
+      refine Or.inr ⟨live, fun v low high => ?_⟩
+      obtain ⟨c, least, most, start, stop, replaced⟩ := cell_of_an_instant merge inside gone live low high
+      cases bound : last with
+      | none =>
+        rw [bound] at shut
+        exact False.elim shut
+      | some l =>
+        rw [bound] at shut
+        have before := readable l bound
+        rcases (link_cell_closed_by_horizon _ _ _ _).mp (shut c ⟨least, most⟩) with empty | ⟨finite, past⟩
+        · have nothing : (seqIndex (cells (n : Int)) c).2.1 ≤ (seqIndex (cells (n : Int)) c).1 := empty
+          omega
+        · have ended : (seqIndex (cells (n : Int)) c).2.2 ≤ l := past
+          obtain ⟨o, member, same, from_, to_, above, closes⟩ := replaced finite
+          exact ⟨o, member, same, from_, to_, by omega, above⟩
+
+/-- **The premise `law` of `Catalogued.merge`.** The outputs of a merge stand for its inputs from `limit` on. -/
+theorem a_merge_stands_for_its_inputs {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event}
+    {limit : Int} (readable : ∀ l, last = some l → l < limit) (real : ∀ x ∈ outputs, x ∈ inputs)
+    (keys : ∀ x ∈ inputs, ∃ run cells kept, KeyMerge erases last inputs outputs x.iid run cells kept) :
+    Holds erases limit inputs outputs := by
+  refine ⟨real, fun x read absent => ?_⟩
+  obtain ⟨run, cells, kept, merge⟩ := keys x read
+  obtain ⟨n, inside, same⟩ := List.getElem_of_mem ((merge.members x).mpr ⟨read, rfl⟩)
+  rw [← same]
+  refine a_lost_version_is_accounted_for merge readable inside fun stays => absent ?_
+  rw [← same]
+  exact merge.written n inside stays
+
+/-- A date that passes the end that the merge gave a version passes the last time at which the version is current. -/
+theorem a_kept_end_bounds_the_version {erases : Event → Bool} {last : Option Int} {inputs outputs : List Event}
+    {iid : Nat} {run : List Event} {cells : Int → List (Int × Int × Int)} {kept : Int → Prop}
+    (merge : KeyMerge erases last inputs outputs iid run cells kept) {n : Nat} (inside : n < run.length)
+    (shown : ¬ behind (run.map (versionOf erases)) (n : Int)) (live : erases run[n] = false) {until_ d : Int}
+    (passed : passes until_ (cells (n : Int))) (within : until_ ≤ d) :
+    ∀ v, run[n].lo ≤ v → v < run[n].hi →
+      min (v + 1) (closing RTDB.Repr.Span.all.upper (closers inputs run[n] v)) ≤ d := by
+  intro v low high
+  obtain ⟨c, least, most, start, stop, replaced⟩ := cell_of_an_instant merge inside shown live low high
+  have bound : end_of (seqIndex (cells (n : Int)) c) ≤ until_ := passed c ⟨least, most⟩
+  rw [end_is_the_first] at bound
+  have ends : closing RTDB.Repr.Span.all.upper (closers inputs run[n] v) ≤ (seqIndex (cells (n : Int)) c).2.2 := by
+    by_cases finite : (seqIndex (cells (n : Int)) c).2.2 < 9223372036854775807
+    · obtain ⟨o, member, same, from_, to_, above, closes⟩ := replaced finite
+      exact closing_le (mem_closers.mpr ⟨o, ⟨member, same, from_, to_, above⟩, closes⟩)
+    · have top := closing_le_top RTDB.Repr.Span.all.upper (closers inputs run[n] v)
+      have last_ : RTDB.Repr.Span.all.upper = 9223372036854775807 := rfl
+      omega
+  omega
+
+/-- **The premise `pages` of `Catalogued.merge`**, for a page that the merge dated by its own cells. `until_` is the time
+that `a_merged_row_goes_only_where_no_read_finds_it` gives a kept row, and `date_holds` checks `within`. -/
+theorem a_dated_page_bounds_its_rows {erases : Event → Bool} {last : Option Int} {inputs outputs rows : List Event}
+    {sources : List File} {f : File} {date : Option Int} (built : page erases rows false date = some f)
+    (dated : ∀ d, date = some d → ∀ e ∈ rows, ∃ run cells kept, ∃ n : Nat, ∃ inside : n < run.length, ∃ until_ : Int,
+      KeyMerge erases last inputs outputs e.iid run cells kept ∧ run[n] = e ∧
+        (¬ behind (run.map (versionOf erases)) (n : Int)) ∧ erases e = false ∧ passes until_ (cells (n : Int)) ∧
+        until_ ≤ d) :
+    MergedPage erases RTDB.Repr.Span.all.upper inputs sources f := by
+  refine ⟨rows, date, built, fun d is e member => ?_⟩
+  obtain ⟨run, cells, kept, n, inside, until_, merge, same, shown, live, passed, within⟩ := dated d is e member
+  refine ⟨live, Or.inl ?_⟩
+  rw [← same] at live ⊢
+  exact a_kept_end_bounds_the_version merge inside shown live passed within
+
+end MergeLaw
+
+#print axioms a_merge_stands_for_its_inputs
+#print axioms a_dated_page_bounds_its_rows
 #print axioms link_bounds_hold
 #print axioms link_earlier
 #print axioms link_balanced

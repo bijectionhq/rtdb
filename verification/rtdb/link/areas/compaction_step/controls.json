@@ -54,5 +54,19 @@
     "find": "Some(at) => at <= base",
     "replace": "Some(at) => true",
     "theorem": "link_bounds_hold"
+  },
+  {
+    "name": "a_cell_may_close_before_the_newer_version",
+    "file": "verification/verus/compaction_step/laws.rs",
+    "find": "at) && times[newer] == closed",
+    "replace": "at) && times[newer] >= closed",
+    "theorem": "cell_of_an_instant"
+  },
+  {
+    "name": "a_version_ends_at_the_later_of_two_ends",
+    "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+    "find": "if cell.1 < cell.2 { cell.1 }",
+    "replace": "if cell.1 > cell.2 { cell.1 }",
+    "theorem": "end_is_the_first"
   }
 ]

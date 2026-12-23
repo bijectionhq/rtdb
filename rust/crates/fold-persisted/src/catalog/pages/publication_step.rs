@@ -23,7 +23,7 @@ verus! {
 /// position it was planned at, and `restore` the position of the last restore. `rewrites`: it replaces files.
 // lean-link: compaction_step = RTDB.Read.MaintenanceStep.admits
 pub open spec fn bounds_hold(horizon: Option<i64>, kept: i64, rewrites: bool, base: u64, restore: Option<u64>) -> bool {
-    match horizon { Some(first) => first <= kept, None => true }
+    (match horizon { Some(first) => first <= kept, None => true })
         && (!rewrites || match restore { Some(at) => at <= base, None => true })
 }
 

@@ -30,6 +30,7 @@ pub open spec fn stores_every(written: spec_fn(Seq<u8>, nat) -> bool, stored: sp
 
 /// A version is its valid time `[0, 1)`, whether it erases the row, and its commit position.
 // lean-link: served_page = RTDB.Read.PageLaws.Defines
+// lean-link: compaction_step
 pub open spec fn defined_by(version: (i64, i64, bool, u64), at: int) -> bool {
     version.2 || (version.0 <= at && at < version.1)
 }

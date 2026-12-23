@@ -150,7 +150,7 @@ proof fn the_next_row_keeps_the_order(written: Seq<u64>, kept: Seq<bool>, place:
 }
 
 /// `out` is what the first answer that decides says, and every answer before it left the row to the next question.
-pub open spec fn decided_at(answers: Seq<Found>, out: Fate, last: int) -> bool {
+pub(crate) open spec fn decided_at(answers: Seq<Found>, out: Fate, last: int) -> bool {
     &&& 0 <= last < answers.len()
     &&& !(out is Stays)
     &&& fits(out, answers[last])
@@ -158,15 +158,15 @@ pub open spec fn decided_at(answers: Seq<Found>, out: Fate, last: int) -> bool {
 }
 
 /// `out` is the fate of a row by its `answers`.
-pub open spec fn ends(answers: Seq<Found>, out: Fate) -> bool { exists|last: int| #[trigger] decided_at(answers, out, last) }
+pub(crate) open spec fn ends(answers: Seq<Found>, out: Fate) -> bool { exists|last: int| #[trigger] decided_at(answers, out, last) }
 
 /// The questions of a row come to an end: the last one decides.
-pub open spec fn decidable(answers: Seq<Found>) -> bool {
+pub(crate) open spec fn decidable(answers: Seq<Found>) -> bool {
     answers.len() > 0 && !fits(Fate::Stays, answers[answers.len() - 1])
 }
 
 /// The last question of a merge always decides, whatever was found.
-pub proof fn the_merge_decides_every_row_it_reaches(behind: bool, erase: bool, until: Option<i64>)
+pub(crate) proof fn the_merge_decides_every_row_it_reaches(behind: bool, erase: bool, until: Option<i64>)
     ensures !fits(Fate::Stays, Found::Merged { behind, erase, until }),
 {
     let found = Found::Merged { behind, erase, until };
@@ -214,7 +214,7 @@ fn asked(answers: &Vec<Found>, tally: Tally) -> (out: (Tally, Fate))
 }
 
 /// Which of the rows are kept.
-pub open spec fn kept_of(fates: Seq<Fate>) -> Seq<bool> { Seq::new(fates.len(), |i: int| fates[i] is Kept) }
+pub(crate) open spec fn kept_of(fates: Seq<Fate>) -> Seq<bool> { Seq::new(fates.len(), |i: int| fates[i] is Kept) }
 
 /// The law of a whole rewrite, over every question it asks. `rows` are the answers for each row in merge order, and the
 /// result is the places of the rows written, the fate of each row, and the counts.

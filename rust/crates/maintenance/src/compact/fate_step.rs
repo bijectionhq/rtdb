@@ -27,16 +27,20 @@ pub(crate) struct CellsSeen {
 verus! {
 
 /// The first coordinate at which nothing of a cell `(lower, upper, closed)` is current any more.
+// lean-link: compaction_step
 pub open spec fn end_of(cell: (i64, i64, i64)) -> i64 {
     if cell.1 < cell.2 { cell.1 } else { cell.2 }
 }
 
 /// There is a last time no read can ask for, and no cell is current after it.
+// lean-link: compaction_step
 pub open spec fn all_closed(cells: Seq<(i64, i64, i64)>, last_prunable: Option<i64>) -> bool {
-    last_prunable is Some && forall|i: int| 0 <= i < cells.len() ==> cell_closed_by_horizon(
-        (#[trigger] cells[i]).0 as int, cells[i].1 as int, cells[i].2 as int, last_prunable->0 as int)
+    last_prunable matches Some(last) && forall|i: int| 0 <= i < cells.len() ==> cell_closed_by_horizon(
+        (#[trigger] cells[i]).0 as int, cells[i].1 as int, cells[i].2 as int, last as int)
 }
 
+/// `end` passes every cell.
+// lean-link: compaction_step
 pub open spec fn passes(end: i64, cells: Seq<(i64, i64, i64)>) -> bool {
     forall|i: int| 0 <= i < cells.len() ==> end_of(#[trigger] cells[i]) <= end
 }

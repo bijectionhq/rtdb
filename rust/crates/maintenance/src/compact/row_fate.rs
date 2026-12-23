@@ -59,7 +59,7 @@ pub(crate) enum Fate {
 verus! {
 
 /// `found` is a reason for which the row may go, and it is `why`.
-pub open spec fn excuses(why: Reason, found: Found) -> bool {
+pub(crate) open spec fn excuses(why: Reason, found: Found) -> bool {
     match (why, found) {
         (Reason::Capped, Found::Cap { erase, shown }) => !erase && !shown,
         (Reason::Unowned, Found::Cell { owned }) => !owned,
@@ -75,12 +75,12 @@ pub open spec fn excuses(why: Reason, found: Found) -> bool {
 }
 
 /// The last question was asked, and nothing excuses the row.
-pub open spec fn keeps(found: Found) -> bool {
+pub(crate) open spec fn keeps(found: Found) -> bool {
     found matches Found::Merged { behind, erase, until } && !behind && (erase || until is Some)
 }
 
 /// The rows a row becomes beyond itself.
-pub open spec fn added(found: Found) -> u64 {
+pub(crate) open spec fn added(found: Found) -> u64 {
     match found {
         Found::SameTime { behind, whole, parts } => if !behind && parts > 1 { (parts - 1) as u64 } else { 0 },
         _ => 0,
@@ -88,7 +88,7 @@ pub open spec fn added(found: Found) -> u64 {
 }
 
 /// What `out` says of a row is what was `found` of it.
-pub open spec fn fits(out: Fate, found: Found) -> bool {
+pub(crate) open spec fn fits(out: Fate, found: Found) -> bool {
     match out {
         Fate::Left(why) => excuses(why, found),
         Fate::Kept(until) => keeps(found) && (found matches Found::Merged { behind, erase, until: seen }
