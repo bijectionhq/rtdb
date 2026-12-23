@@ -735,7 +735,7 @@ pub fn candidate_changes(
             let definition = if header.op == EventOp::Put {
                 Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
             } else {
-                histories.history(&registry, header.iid)?.iter().find_map(|prior| match &prior.operation {
+                histories.believed(&registry, header.iid)?.iter().find_map(|prior| match &prior.operation {
                     StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
                     _ => None,
                 }).transpose()?

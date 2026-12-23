@@ -3550,6 +3550,21 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the replay reopens no turn");
 }
 
+#[tokio::test]
+async fn a_table_drop_yields_to_the_turn_of_another_caller() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = long_turns();
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let conflict = conflict_over(&writer, b"k");
+    writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let before = writer.head().cut();
+    let drop = rtdb_tx::transact::GuardedWrite::adapter([7; 32], submission(&cell, &writer, 1, vec![], vec![drop_adapter_table()]));
+    assert_eq!(writer.apply_transaction(&drop).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(writer.head().cut(), before);
+}
+
 /// A conflict of [`PRINCIPAL`] at the head of `writer` over the adapter row `id`.
 fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::AfterConflict {
     use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Footprint};
@@ -9736,6 +9751,45 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     assert_eq!(observed_key, key);
     assert_eq!(lane.range(), range);
     assert_eq!(index.reaction_layout(roots, id, PRINCIPAL).await.unwrap().count, count);
+}
+
+/// The author names the key column of the put that the newest version hides. A reopen takes it from the entry.
+#[tokio::test]
+async fn a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standing_version() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    for [change, last] in [[erase_unit(UNIT), delete(b"a")], [delete(b"a"), erase_unit(UNIT)]] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut writer, epoch) = writer_with_history(&cell).await;
+        writer.options.due_reporter = Some(Arc::new(Timers));
+        let interest = ReactionInterest::new_keyed(
+            Uuid::from_u128(74), adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::ONE,
+        ).unwrap();
+        let first = vec![put_unit(b"a", b"first", UNIT), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))];
+        for (retry, ops) in (73..).zip([first, vec![change], vec![last]]) {
+            if retry == 75 { writer.flush_writer().flush().await.unwrap(); }
+            let write = submission(&cell, &writer, retry, vec![], ops);
+            let receipt = submit(&mut writer, epoch, write).await;
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        }
+        let (cut, rows) = (writer.head().cut(), stored_rows(&writer).await);
+        drop(writer);
+        let reopened = cell.writer(DATABASE, 2).await;
+        assert_eq!(reopened.head().cut(), cut);
+        assert_eq!(stored_rows(&reopened).await, rows);
+    }
 }
 
 #[tokio::test]
