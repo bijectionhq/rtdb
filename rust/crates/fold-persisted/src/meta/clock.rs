@@ -13,12 +13,29 @@ verus! {
     pub(super) open spec fn bound(t: Option<Timestamp>) -> int {
         match t { Some(time) => time.0 as int, None => i64::MIN - 1 }
     }
+
+    pub(super) open spec fn micros(t: Option<Timestamp>) -> Option<i64> {
+        match t { Some(time) => Some(time.0), None => None }
+    }
+
+    /// The later of two clocks, where a missing one is below every tick (Lean `History.Time.later`).
+    // lean-link: batch_clock = RTDB.Core.History.Time.later
+    pub(super) open spec fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {
+        match left {
+            None => right,
+            Some(a) => match right {
+                None => left,
+                Some(b) => if b <= a { left } else { right },
+            },
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         bound(out) >= bound(left), bound(out) >= bound(right),
         out == left || out == right,
+        micros(out) == later(micros(left), micros(right)),
 ))]
 fn latest(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp> {
     match (left, right) {
@@ -34,6 +51,7 @@ fn latest(left: Option<Timestamp>, right: Option<Timestamp>) -> Option<Timestamp
         bound(out) >= bound(witness),
         bound(out) >= bound(restore),
         out == decision || out == witness || out == restore,
+        micros(out) == later(later(micros(decision), micros(witness)), micros(restore)),
 ))]
 pub(super) fn predecessor(
     decision: Option<Timestamp>, witness: Option<Timestamp>, restore: Option<Timestamp>,
@@ -51,6 +69,7 @@ pub(super) fn predecessor(
         bound(out) >= bound(witness),
         bound(out) >= bound(restore),
         out == decision || out == erased || out == witness || out == restore,
+        micros(out) == later(later(later(micros(decision), micros(erased)), micros(witness)), micros(restore)),
 ))]
 pub(super) fn grant_predecessor(
     decision: Option<Timestamp>, erased: Option<Timestamp>, witness: Option<Timestamp>, restore: Option<Timestamp>,

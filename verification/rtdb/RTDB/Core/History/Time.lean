@@ -56,6 +56,79 @@ theorem assign_strict (h : assign lead (some previous) request = .ok t) : previo
       · simp [assign, advances, within] at h
     · simp [assign, advances] at h
 
+/-- `GrantedTime::covers`: the predecessor of a grant is no earlier than the time of the head it is judged at. -/
+def covers (granted prior : Option Int) : Prop :=
+  match prior with
+  | none => True
+  | some last => match granted with
+    | some above => last ≤ above
+    | none => False
+
+theorem covers_refl (t : Option Int) : covers t t := by
+  cases t with
+  | none => exact True.intro
+  | some t => exact Int.le_refl t
+
+theorem covers_trans {a b c : Option Int} (ab : covers a b) (bc : covers b c) : covers a c := by
+  cases c with
+  | none => exact True.intro
+  | some c => cases b with
+    | none => exact False.elim bc
+    | some b => cases a with
+      | none => exact False.elim ab
+      | some a => exact Int.le_trans bc ab
+
+theorem covers_antisymm {a b : Option Int} (ab : covers a b) (ba : covers b a) : a = b := by
+  cases a with
+  | none => cases b with
+    | none => rfl
+    | some b => exact False.elim ab
+  | some a => cases b with
+    | none => exact False.elim ba
+    | some b => exact congrArg some (Int.le_antisymm ba ab)
+
+/-- **A time assigned over a covering predecessor is one that `assign` gives over the covered time itself.** -/
+theorem assign_covered {granted prior : Option Int} {lead : Option Nat} {request : TimeReq} {t : Int}
+    (covered : covers granted prior) (assigned : assign lead granted request = .ok t) :
+    assign none prior (.observed t) = .ok t := by
+  have room : Addressable t := never_open assigned
+  cases prior with
+  | none =>
+    change finish t = .ok t
+    exact finish_ok.mpr ⟨room, rfl⟩
+  | some last => cases granted with
+    | none => exact False.elim covered
+    | some above =>
+      have after : above < t := assign_strict assigned
+      have low : last ≤ above := covered
+      change finish (max t (last + 1)) = .ok t
+      rw [Int.max_eq_left (by omega : last + 1 ≤ t)]
+      exact finish_ok.mpr ⟨room, rfl⟩
+
+/-- `clock::latest`: the later of two clocks, where a missing one is below every tick. -/
+def later (left right : Option Int) : Option Int :=
+  match left with
+  | none => right
+  | some a => match right with
+    | none => left
+    | some b => if b ≤ a then left else right
+
+theorem later_covers (left right : Option Int) :
+    covers (later left right) left ∧ covers (later left right) right := by
+  cases left with
+  | none => exact ⟨True.intro, covers_refl right⟩
+  | some a => cases right with
+    | none => exact ⟨covers_refl (some a), True.intro⟩
+    | some b =>
+      by_cases low : b ≤ a
+      · have same : later (some a) (some b) = some a := ite_eq_left low
+        rw [same]
+        exact ⟨covers_refl (some a), low⟩
+      · have same : later (some a) (some b) = some b := ite_eq_right low
+        have high : a ≤ b := by omega
+        rw [same]
+        exact ⟨high, covers_refl (some b)⟩
+
 theorem observed_minimal :
     assign lead (some previous) (.observed observation) = finish (max observation (previous + 1)) ∧
     assign lead none (.observed observation) = finish observation :=

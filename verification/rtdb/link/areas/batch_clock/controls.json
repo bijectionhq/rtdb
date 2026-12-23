@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_grant_may_precede_the_last_batch",
+    "file": "rust/crates/tx/src/model/granted.rs",
+    "find": "Some(above) => last <= above,",
+    "replace": "Some(above) => true,",
+    "theorem": "link_covers_time"
+  },
+  {
+    "name": "the_earlier_clock_wins",
+    "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "find": "Some(b) => if b <= a { left } else { right },",
+    "replace": "Some(b) => if a <= b { left } else { right },",
+    "theorem": "link_later"
+  },
+  {
+    "name": "a_restored_head_answers_its_own_time",
+    "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "find": "if newest <= at || committed_before { TrailingTime::Restore }",
+    "replace": "if committed_before { TrailingTime::Restore }",
+    "theorem": "link_trailing"
+  }
+]

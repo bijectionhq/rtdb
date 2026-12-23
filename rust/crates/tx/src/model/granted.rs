@@ -62,6 +62,18 @@ verus! {
         match t { Some(at) => Some(at.0), None => None }
     }
 
+    /// The predecessor of a grant is no earlier than the time of the head it is judged at (Lean `History.Time.covers`).
+    // lean-link: batch_clock = RTDB.Core.History.Time.covers
+    pub(crate) open spec fn covers_time(granted: Option<i64>, prior: Option<i64>) -> bool {
+        match prior {
+            None => true,
+            Some(last) => match granted {
+                Some(above) => last <= above,
+                None => false,
+            },
+        }
+    }
+
     impl GrantedTime {
         pub open spec fn result(self) -> Result<Timestamp, TimeRefusal> {
             match crate::system_time::spec_assign(self.lead, raw(self.predecessor), self.request) {
@@ -71,10 +83,7 @@ verus! {
         }
 
         pub(crate) open spec fn covers(self, prior: Option<Timestamp>) -> bool {
-            match prior {
-                Some(t) => self.predecessor matches Some(p) && t.0 <= p.0,
-                None => true,
-            }
+            covers_time(raw(self.predecessor), raw(prior))
         }
     }
 

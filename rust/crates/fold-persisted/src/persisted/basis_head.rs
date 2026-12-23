@@ -18,6 +18,7 @@ pub enum BasisHead {
 /// What knows the time of a version at or above the newest batch of a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: batch_clock
 pub(crate) enum TrailingTime {
     /// The newest restore at or below the version: it carries the time of its cut.
     Restore,
@@ -30,8 +31,7 @@ pub(crate) enum TrailingTime {
 /// The head's own time counts only where no restore took its batch back and it is not the batch of a root that a fork reads
 /// only up to an earlier cut. `committed_before` says that the batch was committed before the restore.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Restore <==> (marker matches Some(at) && (at.0 >= newest.0 || committed_before)),
-    out is Head <==> !below_root && !(marker matches Some(at) && (at.0 >= newest.0 || committed_before)),
+    out == trailing(newest.0, match marker { Some(at) => Some(at.0), None => None }, committed_before, below_root),
 ))]
 pub(crate) fn trailing_time(
     newest: Version, marker: Option<Version>, committed_before: bool, below_root: bool,
@@ -44,6 +44,19 @@ pub(crate) fn trailing_time(
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    /// Lean `System.Compose.WriterClock.trailing`.
+    // lean-link: batch_clock = RTDB.System.Compose.WriterClock.trailing
+    pub(crate) open spec fn trailing(
+        newest: u64, marker: Option<u64>, committed_before: bool, below_root: bool,
+    ) -> TrailingTime {
+        match marker {
+            Some(at) => if newest <= at || committed_before { TrailingTime::Restore }
+                else if below_root { TrailingTime::Index }
+                else { TrailingTime::Head },
+            None => if !below_root { TrailingTime::Head } else { TrailingTime::Index },
+        }
+    }
+
     impl BasisHead {
         pub(crate) open spec fn position(self) -> Version {
             match self {

@@ -22,7 +22,7 @@ They follow from what the writer does:
   position (`EventHeader::precedence`: system time first, then position).
 
 Only batch frames carry events, so the order is stated over `batchFrames`; a frame of another entry (a claim, a
-publication) decodes to no event. Read, not proved: that the writer passes its last batch's time as `previous`.
+publication) decodes to no event. `Compose.WriterClock` derives `Stamped` for every history a writer leaves.
 -/
 
 namespace RTDB.System.Compose.StampedHistory
