@@ -1,5 +1,5 @@
 {
-  "summary": "One bisection finds where a test stops passing along a slice, or along the places that an owner reads itself. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor. One join holds what only rises: a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order. One fold totals a sequence: two parts total what the whole does, and a part never exceeds it.",
+  "summary": "One bisection finds where a test stops passing along a slice, or along the places that an owner reads itself. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor. One join holds what only rises: a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order. One fold totals a sequence: two parts total what the whole does, and a part never exceeds it. A list that grows by one item contains that item, what it did before, and nothing else.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -49,7 +49,9 @@
     "proof::fold::sum_from_the_front": "rust/crates/value/src/algebra/fold.rs",
     "proof::fold::a_part_of_a_sum_fits": "rust/crates/value/src/algebra/fold.rs",
     "proof::cut::the_last_is_seen": "rust/crates/value/src/algebra/cut.rs",
-    "proof::cut::superseded": "rust/crates/value/src/algebra/cut.rs"
+    "proof::cut::superseded": "rust/crates/value/src/algebra/cut.rs",
+    "proof::members::pushed": "rust/crates/value/src/algebra/members.rs",
+    "proof::members::taken_grows": "rust/crates/value/src/algebra/members.rs"
   },
   "controls": {
     "the_search_takes_the_wrong_half": {
@@ -304,6 +306,23 @@
           "file": "rust/crates/value/src/algebra/cut.rs",
           "function": "superseded",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_reads_nothing": {
+      "defect": "A loop that read one item more is taken to know no more than before.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/members.rs",
+          "find": "ids.take(read).push(ids[read]));",
+          "replace": "ids.take(read));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/members.rs",
+          "function": "taken_grows",
+          "category": "assertion failed"
         }
       ]
     }

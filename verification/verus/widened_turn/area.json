@@ -7,7 +7,7 @@
     "rust/crates/typed/src/reservation.rs"
   ],
   "required_functions": {
-    "proof::named::pushed": "rust/crates/typed/src/reservation/named.rs",
+    "proof::members::pushed": "rust/crates/value/src/algebra/members.rs",
     "proof::named::named": "rust/crates/typed/src/reservation/named.rs",
     "proof::a_commit_that_reaches_a_guard_reaches_the_widened_turn": "verification/verus/widened_turn/proof.rs"
   },

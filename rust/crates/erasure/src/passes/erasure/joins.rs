@@ -13,6 +13,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::members::pushed;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Whether an audit judged each of the roots that hold a decision: a pass found nothing the erase covers in the files that
@@ -166,24 +168,6 @@ verus! {
         &&& forall|root: (u64, [u8; 32])| #[trigger] held.contains(root) ==> root == (opened.at, opened.digest)
             || exists|i: int| 0 <= i < read && proves(#[trigger] listed[i], opened.at) && root == named(listed[i])
     }
-
-    proof fn a_push_adds_one(held: Seq<(u64, [u8; 32])>, last: (u64, [u8; 32]))
-        ensures
-            held.push(last).contains(last),
-            forall|root: (u64, [u8; 32])| #[trigger] held.contains(root) ==> held.push(last).contains(root),
-            forall|root: (u64, [u8; 32])| #[trigger] held.push(last).contains(root) ==> root == last || held.contains(root),
-    {
-        let next = held.push(last);
-        assert(next[held.len() as int] == last);
-        assert forall|root: (u64, [u8; 32])| #[trigger] held.contains(root) implies next.contains(root) by {
-            let i = choose|i: int| 0 <= i < held.len() && held[i] == root;
-            assert(next[i] == root);
-        }
-        assert forall|root: (u64, [u8; 32])| #[trigger] next.contains(root) implies root == last || held.contains(root) by {
-            let i = choose|i: int| 0 <= i < next.len() && next[i] == root;
-            if i < held.len() { assert(held[i] == root); }
-        }
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -212,7 +196,7 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
     if !opened.published { return Some(Collected { newest: None, held }); }
     #[cfg(verus_keep_ghost)]
     proof! {
-        a_push_adds_one(held@, (opened.at, opened.digest));
+        pushed(held@, (opened.at, opened.digest));
         assert forall|root: (u64, [u8; 32])| !(#[trigger] held@.contains(root)) by {}
     }
     held.push((opened.at, opened.digest));
@@ -227,7 +211,7 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
         let root = listed[read];
         if root.is_readable(opened.at) && root.resolved {
             #[cfg(verus_keep_ghost)]
-            proof! { a_push_adds_one(held@, named(root)); }
+            proof! { pushed(held@, named(root)); }
             held.push((root.at, root.digest));
         }
         read += 1;

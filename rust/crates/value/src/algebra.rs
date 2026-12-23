@@ -2,7 +2,7 @@
 //!
 //! An owner states its own order or test and calls the one function here instead of repeating the loop and its
 //! invariant. The Verus area `algebra` proves these files. Lean `RTDB.Algebra.Cut` states the laws of [`cut`],
-//! and `Heap`, `Join` and `Fold` beside it those of [`heap`], [`join`] and [`fold`]. Lean `RTDB.Repr.Heap` states what a merge emits that always takes a least
+//! and `Heap`, `Join` and `Fold` beside it those of [`heap`], [`join`] and [`fold`]. [`members`] holds the lemmas that a list which grows needs. Lean `RTDB.Repr.Heap` states what a merge emits that always takes a least
 //! head.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -11,3 +11,4 @@ pub mod fold;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub mod heap;
 pub mod join;
+pub mod members;

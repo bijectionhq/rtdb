@@ -7,6 +7,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::members::{pushed, taken_grows};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
@@ -125,27 +127,6 @@ fn joined<const N: usize>(held: &[[u8; N]], more: &[[u8; N]]) -> Vec<[u8; N]> {
     #[cfg(verus_keep_ghost)]
     proof! { assert(more@.take(count as int) =~= more@); }
     out
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-proof fn pushed<A>(held: Seq<A>, last: A)
-    ensures forall|x: A| #[trigger] held.push(last).contains(x) == (x == last || held.contains(x)),
-{
-    assert forall|x: A| #[trigger] held.push(last).contains(x) == (x == last || held.contains(x)) by {
-        vstd::seq_lib::lemma_seq_contains_after_push(held, last, x);
-    }
-}
-
-proof fn taken_grows<A>(ids: Seq<A>, read: int)
-    requires 0 <= read < ids.len(),
-    ensures forall|x: A| #[trigger] ids.take(read + 1).contains(x) == (x == ids[read] || ids.take(read).contains(x)),
-{
-    assert(ids.take(read + 1) =~= ids.take(read).push(ids[read]));
-    pushed(ids.take(read), ids[read]);
-}
-
 }
 
 /// Whether `answers` names each pass of `passes`.

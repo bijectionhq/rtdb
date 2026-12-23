@@ -6,6 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::members::pushed;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What one guard depends on: the table of its predicate, and each index section with the table it indexes. A section has
@@ -31,19 +33,6 @@ verus! {
         &&& tables.contains(one.table)
         &&& forall|j: int| 0 <= j < one.sections@.len() ==>
                 holds_section(tables, sections, one.table, #[trigger] one.sections@[j])
-    }
-
-    /// A longer list holds what the shorter one did, and its last item.
-    proof fn pushed<X>(items: Seq<X>, last: X)
-        ensures
-            items.push(last).contains(last),
-            forall|x: X| #[trigger] items.contains(x) ==> items.push(last).contains(x),
-    {
-        assert(items.push(last)[items.len() as int] == last);
-        assert forall|x: X| #[trigger] items.contains(x) implies items.push(last).contains(x) by {
-            let i = choose|i: int| 0 <= i < items.len() && items[i] == x;
-            assert(items.push(last)[i] == x);
-        }
     }
 }
 

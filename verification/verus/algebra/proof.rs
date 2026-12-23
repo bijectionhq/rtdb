@@ -12,4 +12,7 @@ pub mod heap;
 #[path = "../../../rust/crates/value/src/algebra/join.rs"]
 pub mod join;
 
+#[path = "../../../rust/crates/value/src/algebra/members.rs"]
+pub mod members;
+
 fn main() {}

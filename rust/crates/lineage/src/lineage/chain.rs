@@ -9,6 +9,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::members::pushed;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What a register says of the loss it was read for.
@@ -58,18 +60,6 @@ pub open spec fn touches(database: u128, chain: Seq<u128>, link: (u128, u128)) -
 /// The link waits, or the chain has both its ends.
 pub open spec fn settled(database: u128, chain: Seq<u128>, rest: Seq<(u128, u128)>, link: (u128, u128)) -> bool {
     rest.contains(link) || (knows(database, chain, link.0) && knows(database, chain, link.1))
-}
-
-proof fn pushed(chain: Seq<u128>, id: u128)
-    ensures
-        chain.push(id).contains(id),
-        forall|other: u128| chain.contains(other) ==> #[trigger] chain.push(id).contains(other),
-{
-    assert(chain.push(id)[chain.len() as int] == id);
-    assert forall|other: u128| chain.contains(other) implies #[trigger] chain.push(id).contains(other) by {
-        let i = choose|i: int| 0 <= i < chain.len() && chain[i] == other;
-        assert(chain.push(id)[i] == other);
-    }
 }
 
 proof fn removed(rest: Seq<(u128, u128)>, at: int)

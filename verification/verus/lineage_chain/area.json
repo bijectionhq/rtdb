@@ -12,7 +12,7 @@
     "rust/crates/maintenance/src/jobs/domain.rs"
   ],
   "required_functions": {
-    "proof::chain::pushed": "rust/crates/lineage/src/lineage/chain.rs",
+    "proof::members::pushed": "rust/crates/value/src/algebra/members.rs",
     "proof::chain::removed": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::is_missing": "rust/crates/lineage/src/lineage/chain.rs",
     "proof::chain::loss": "rust/crates/lineage/src/lineage/chain.rs",
