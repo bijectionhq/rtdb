@@ -1,7 +1,8 @@
-//! Which kinds of value a test may compare. The Verus area is `filter_meaning`.
+//! Which kinds of value a test may compare, and the fault of one that may not. The Verus area is `filter_meaning`.
 //!
 //! The canonical order puts values of two kinds in an order that says nothing about either, so a test over two kinds is
 //! refused where a filter is admitted. Evaluation does not ask, and the replay of a decision evaluates no filter.
+//! A null has no kind and faults no test.
 
 #![allow(unexpected_cfgs)]
 
@@ -29,6 +30,17 @@ pub enum Kind {
     Geometry,
 }
 
+/// Why a test over a column cannot be meant.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Fault {
+    Operand { wants: Kind, given: Kind },
+    Item { wants: Kind, given: Kind },
+    /// A containment test over a column that is no list.
+    NoList(Kind),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -43,9 +55,43 @@ pub open spec fn comparable(column: Kind, operand: Kind) -> bool {
 
 /// Whether the canonical order of a `column` value and an `operand` says how they compare.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == comparable(column, operand)))]
-pub(crate) fn compares(column: Kind, operand: Kind) -> bool {
+fn compares(column: Kind, operand: Kind) -> bool {
     match (column, operand) {
         (Kind::Int64, Kind::Decimal) | (Kind::Decimal, Kind::Int64) => true,
         _ => column == operand,
+    }
+}
+
+/// The fault of an operand that a value of kind `wants` is compared with.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if given is Some && !comparable(wants, given->0) { Some(Fault::Operand { wants, given: given->0 }) } else { None }),
+))]
+pub(super) fn compared(wants: Kind, given: Option<Kind>) -> Option<Fault> {
+    match given {
+        Some(given) => if compares(wants, given) { None } else { Some(Fault::Operand { wants, given }) },
+        None => None,
+    }
+}
+
+/// The fault of an operand that the items of a list, each of kind `wants`, are compared with.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if given is Some && !comparable(wants, given->0) { Some(Fault::Item { wants, given: given->0 }) } else { None }),
+))]
+pub(super) fn contained(wants: Kind, given: Option<Kind>) -> Option<Fault> {
+    match given {
+        Some(given) => if compares(wants, given) { None } else { Some(Fault::Item { wants, given }) },
+        None => None,
+    }
+}
+
+/// The fault of an item in a list operand. Two lists compare by the canonical order of their items, which orders an
+/// integer and a decimal by kind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if given is Some && given->0 != wants { Some(Fault::Item { wants, given: given->0 }) } else { None }),
+))]
+pub(super) fn listed(wants: Kind, given: Option<Kind>) -> Option<Fault> {
+    match given {
+        Some(given) => if wants == given { None } else { Some(Fault::Item { wants, given }) },
+        None => None,
     }
 }

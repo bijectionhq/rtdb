@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Filter, Predicate, kind::{Kind, compares}};
+use super::{Column, Filter, Predicate, kind::{self, Fault, Kind}};
 use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
 /// A test whose operand is of a kind that its column does not compare with.
@@ -10,14 +10,6 @@ use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_T
 pub struct MistypedOperand {
     column: Column,
     fault: Fault,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fault {
-    Operand { wants: Kind, given: Kind },
-    Item { wants: Kind, given: Kind },
-    /// A containment test over a column that is no list.
-    NoList(Kind),
 }
 
 impl fmt::Display for MistypedOperand {
@@ -95,27 +87,17 @@ impl Kind {
 }
 
 fn operand(ty: &ColumnType, value: &Value) -> Option<Fault> {
-    let (wants, given) = (Kind::of_type(ty), Kind::of_value(value)?);
-    if !compares(wants, given) { return Some(Fault::Operand { wants, given }); }
-    items(ty, value)
+    kind::compared(Kind::of_type(ty), Kind::of_value(value)).or_else(|| items(ty, value))
 }
 
-/// Two lists compare by the canonical order of their items, which orders an integer and a decimal by kind.
 fn items(ty: &ColumnType, value: &Value) -> Option<Fault> {
     let (ColumnType::List(item), Value::List(values)) = (ty, value) else { return None };
-    values.iter().find_map(|value| {
-        let (wants, given) = (Kind::of_type(item), Kind::of_value(value)?);
-        if wants != given { return Some(Fault::Item { wants, given }); }
-        items(item, value)
-    })
+    values.iter().find_map(|value| kind::listed(Kind::of_type(item), Kind::of_value(value)).or_else(|| items(item, value)))
 }
 
 fn contained(ty: &ColumnType, value: &Value) -> Option<Fault> {
     let ColumnType::List(item) = ty else { return Some(Fault::NoList(Kind::of_type(ty))) };
-    operand(item, value).map(|fault| match fault {
-        Fault::Operand { wants, given } => Fault::Item { wants, given },
-        nested => nested,
-    })
+    kind::contained(Kind::of_type(item), Kind::of_value(value)).or_else(|| items(item, value))
 }
 
 impl Filter {
