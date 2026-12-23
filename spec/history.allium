@@ -422,6 +422,11 @@
 -- Zone-map pruning skips unreadable, out-of-window, or all-erased pages in O(1) before fetching or decompressing them with zero false negatives, and stores no raw plaintext labels or un-erased PII because its salt lives strictly inside the erasure-puncturable directory.
 -- Default persisted reads automatically compile a salt-independent `ZoneMapQuery` per run from query places or reader IFC clearance, valid-time window, and active closed erasure units; nomination skips non-matching and all-erased pages while history resolution keeps only the place filter: newer unreadable or redacted versions still cover older versions, and a newer version outside the valid-time window still bounds the slice an older one answers.
 -- A selection prunes a table only by bounds that every read of the batch on that table shares, and a membership reads its registry without any.
+-- A table.timeline block (RTDBTL01) stores one key's sorted, disjoint, nonempty half-open intervals with an optional unbounded final end.
+-- A put replaces exactly its interval and a retraction leaves that interval uncovered, preserving both outside fragments and merging touching byte-identical values.
+-- A Roaring mask removes whole segments by their positions before the edit.
+-- The independently checksummed header permits pruning empty blocks and queries outside [min_from, max_to) without reading payloads.
+-- Full decoding verifies the block checksum, column extents, canonical ordering, coalescing and agreement with the header.
 -- Native columnar `TimeSeriesBlock` storage (`RTDBTS03`) encodes `valid: "instant"` series as single- or multi-column measurement bundles sharing one indexed ZigZag bitpacked delta-of-delta timestamp stream, per-column typed buffers with optional validity bitmaps, and a shared portable Roaring `RetractionBitmap`.
 -- A validity bitmap has one bit for each row, and the offsets of a variable-width column ascend from zero to the length of its bytes.
 -- A column payload is stored compressed only where its decompressed length is one that a reader opens, and as it is otherwise.
