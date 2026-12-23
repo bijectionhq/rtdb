@@ -34,6 +34,8 @@
 //! (`rust/crates/tx/src/transact/tests/pairs/batches.rs`, which the tests of the judge share). The writer checks each record before
 //! its append, and a restart replays the records that no root covers from the head before them. A record that the judge writes
 //! and the check refuses stops the seed, and so does one that a replay refuses or cannot explain.
+//! Some of the restarts open the database with a build that names the statistics of a text index otherwise, so a build opens
+//! over the records and the roots of the other one, in both directions.
 //!
 //! `RTDB_SIM_MODEL_SEED=<n>` replays one seed; `RTDB_SIM_MODEL_SEEDS=<count>` sweeps seeds `1..=count`
 //! (default 20) and `RTDB_SIM_MODEL_FIRST=<n>` moves the sweep's first seed.
@@ -1192,6 +1194,19 @@ impl World {
     /// Restarts the database and tells the lease oracle its holder rebooted.
     async fn restart(&self) {
         self.placed.restart(DB).await;
+        self.restarted().await;
+    }
+
+    /// Restarts the database with the build that `change` leaves, which runs after the old writer ended.
+    async fn restart_changing(&self, change: impl FnOnce()) {
+        self.placed.node.detach_local(DB.into()).await.unwrap();
+        self.placed.seat(DB).shutdown().await.unwrap();
+        change();
+        self.placed.attach(DB).await;
+        self.restarted().await;
+    }
+
+    async fn restarted(&self) {
         self.lease.lock().unwrap().reboot();
         self.trace_cut(true).await;
     }
@@ -1955,10 +1970,12 @@ async fn verify_cold_parquet_corruption_controls(
 }
 
 /// Submits typed batches over one table, with flushes and restarts between them, and compares the rows before and after each
-/// restart at the last commit. A binding and a hold are always among the batches. A fork alone has evidence of a descendant,
-/// so `transact/tests/pairs.rs` covers the batches that ask for one.
+/// restart at the last commit. A restart can change the build, and the last batch is always one that this build finds from the
+/// other. A binding and a hold are always among the batches. A fork alone has evidence of a descendant, so
+/// `transact/tests/pairs.rs` covers the batches that ask for one.
 async fn typed_batches(world: &World) {
     use batches::{Batch, Batches, Feature, possible};
+    use rtdb_index::projection::OtherBuild;
     use rtdb_typed::{erase::binding, submit::{Evidence, Mutation, Submit}};
     use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility, retry_identity::RetryIdentity};
 
@@ -2026,9 +2043,19 @@ async fn typed_batches(world: &World) {
         let slot = rng.below(drawn.len() as u64 + 1) as usize;
         if !batch.asks_a_descendant() { drawn.insert(slot, batch); }
     }
+    let draws = drawn.len();
+    drawn.push(Batch::Put);
     // What the log holds since the last root.
     let mut replayable = BTreeSet::new();
-    for batch in drawn {
+    // Held while the build with another text analyzer runs.
+    let mut other_build = None;
+    let mut foreign_root = false;
+    for (step, batch) in drawn.into_iter().enumerate() {
+        let last = step == draws;
+        if last && other_build.is_none() {
+            world.restart_changing(|| other_build = Some(OtherBuild::enter())).await;
+            replayed(world, &std::mem::take(&mut replayable));
+        }
         if !batches.defined {
             batches.now = at;
             at = submit(world, next_key(), batches.define()).await.expect("the features make a table");
@@ -2049,21 +2076,45 @@ async fn typed_batches(world: &World) {
             }
         }
         match rng.below(5) {
+            0 | 3 if last => {
+                world.flush_checked("typed").await;
+                replayable.clear();
+                foreign_root = true;
+            }
+            _ if last => {}
             0 => {
                 world.flush_checked("typed").await;
                 replayable.clear();
             }
             1 | 2 => {
                 let before = if batches.defined { rows(world, at).await } else { Vec::new() };
-                world.restart().await;
+                let changes = rng.chance(500);
+                world.restart_changing(|| {
+                    if changes && other_build.take().is_none() { other_build = Some(OtherBuild::enter()); }
+                }).await;
                 if batches.defined { assert_eq!(rows(world, at).await, before, "seed {}: a restart changed the rows at {at}", world.seed); }
                 replayed(world, &std::mem::take(&mut replayable));
             }
             _ => {}
         }
     }
-    world.restart().await;
+    // This build opens over what the other one left, writes, covers it with a root, and opens over that.
+    let before = rows(world, at).await;
+    world.restart_changing(|| drop(other_build.take())).await;
+    assert_eq!(rows(world, at).await, before, "seed {}: another build reads other rows at {at}", world.seed);
+    if batches.has(Feature::Text) {
+        if replayable.contains(&Batch::Put) { world.reached("typed_log_of_another_build_replayed"); }
+        if foreign_root { world.reached("typed_root_of_another_build_opened"); }
+    }
     replayed(world, &replayable);
+    batches.now = i64::try_from(world.started.elapsed().as_micros()).unwrap_or(i64::MAX).max(at);
+    let ops = batches.ops(Batch::Put);
+    at = submit(world, next_key(), ops).await.unwrap_or(at);
+    let before = rows(world, at).await;
+    world.flush_checked("typed-final").await;
+    world.restart().await;
+    assert_eq!(rows(world, at).await, before, "seed {}: a flush changed the rows at {at}", world.seed);
+    replayed(world, &BTreeSet::new());
 }
 
 /// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
@@ -3112,6 +3163,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "typed_batch_replayed",
         "typed_binding_replayed",
         "typed_hold_replayed",
+        "typed_log_of_another_build_replayed",
+        "typed_root_of_another_build_opened",
     ];
     // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
     // the sweep fails when no seed crossed it, since its laws were then judged only away from that edge.

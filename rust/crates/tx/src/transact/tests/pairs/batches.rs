@@ -137,7 +137,7 @@ impl Batches {
 
     pub(super) fn table() -> TableName { TableName::new("app", "pairs").unwrap() }
 
-    fn has(&self, feature: Feature) -> bool { self.on.contains(&feature) }
+    pub(super) fn has(&self, feature: Feature) -> bool { self.on.contains(&feature) }
 
     fn expires(&self) -> bool { self.has(Feature::Lifetime) || self.has(Feature::Folds) }
 

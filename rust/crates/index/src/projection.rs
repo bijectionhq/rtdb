@@ -264,6 +264,28 @@ pub struct Derived {
     pub entries: Vec<(Vec<u8>, Vec<u8>, Summary)>,
 }
 
+#[cfg(feature = "sim")]
+thread_local! {
+    static OTHER_BUILD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While it lives, this thread names each text declaration as another known build does, and knows this build's name as another's.
+#[cfg(feature = "sim")]
+pub struct OtherBuild(());
+
+#[cfg(feature = "sim")]
+impl OtherBuild {
+    pub fn enter() -> Self {
+        assert!(!OTHER_BUILD.replace(true), "this thread runs as the other build already");
+        Self(())
+    }
+}
+
+#[cfg(feature = "sim")]
+impl Drop for OtherBuild {
+    fn drop(&mut self) { OTHER_BUILD.set(false); }
+}
+
 impl Projection {
     /// The two expiry-folding projections admitted by typed whole-row unit coverage.
     pub fn is_expiry_folded_count(identity: &[u8; 32]) -> bool {
@@ -283,15 +305,23 @@ impl Projection {
 
     /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
     /// version. A generation is named by it.
-    pub fn identity(&self) -> [u8; 32] { self.identity_by(rtdb_text::ANALYZER_VERSION, None) }
+    pub fn identity(&self) -> [u8; 32] {
+        let own = self.identity_by(rtdb_text::ANALYZER_VERSION, None);
+        #[cfg(feature = "sim")]
+        if OTHER_BUILD.get() { return self.known_identities().find(|identity| *identity != own).unwrap_or(own); }
+        own
+    }
 
     /// The identities that other builds give to this text declaration, whose analyzers split its words otherwise. Their
     /// sections and counts never answer for this build's. A replay knows by them what a record of such a build names.
     pub fn other_identities(&self) -> Vec<[u8; 32]> {
         if !matches!(self.kind, Kind::Text { .. } | Kind::SqlText { .. }) { return Vec::new(); }
         let own = self.identity();
+        self.known_identities().filter(|identity| *identity != own).collect()
+    }
+
+    fn known_identities(&self) -> impl Iterator<Item = [u8; 32]> {
         rtdb_text::KNOWN_ANALYZERS.iter().map(|(version, tables)| self.identity_by(*version, *tables))
-            .filter(|identity| *identity != own).collect()
     }
 
     /// The identity under one analyzer. `tables` is what a build named that took its letters from another standard library.
