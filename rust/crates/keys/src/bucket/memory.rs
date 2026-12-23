@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use zeroize::Zeroizing;
 use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
 use super::{DomainMaterial, bind};
@@ -16,10 +16,22 @@ use super::{
 };
 use crate::random_key;
 
-/// A key bucket. `set_posture` simulates drift.
+/// How a replace fails at a bucket that other writers and a network stand before.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReplaceFault {
+    /// Another writer came first. The object keeps its bytes.
+    Contended,
+    /// The object has the new bytes, and the caller does not hear of it.
+    ReplyLost,
+}
+
+/// A key bucket. In tests, `set_posture` simulates drift and `fail_next_replace` a replace that does not succeed.
 pub struct MemoryBucket {
     posture: Mutex<BucketPosture>,
     objects: Mutex<BTreeMap<String, Vec<u8>>>,
+    #[cfg(test)]
+    replace_fault: Mutex<Option<ReplaceFault>>,
 }
 
 impl MemoryBucket {
@@ -32,11 +44,19 @@ impl MemoryBucket {
                 object_lock: false,
             }),
             objects: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            replace_fault: Mutex::new(None),
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn set_posture(&self, posture: BucketPosture) {
         *self.posture.lock() = posture;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_next_replace(&self, fault: ReplaceFault) {
+        *self.replace_fault.lock() = Some(fault);
     }
 
     /// Every object name, for erasure inventories in tests and drills.
@@ -65,7 +85,23 @@ impl KeyBucket for MemoryBucket {
     }
 
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        #[cfg(test)]
+        let fault = self.replace_fault.lock().take();
+        #[cfg(test)]
+        if fault == Some(ReplaceFault::Contended) {
+            return Err(Anomaly::from_code(
+                Kind::Busy(rtdb_value::error::BusyKind::Busy).code(),
+                "The key bucket is contended",
+            ));
+        }
         self.objects.lock().insert(name.to_owned(), bytes.to_vec());
+        #[cfg(test)]
+        if fault == Some(ReplaceFault::ReplyLost) {
+            return Err(Anomaly::from_code(
+                Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(),
+                "The key bucket write has an unknown outcome",
+            ));
+        }
         Ok(())
     }
 }
@@ -103,8 +139,20 @@ impl MemoryDomainKey {
         Ok((replica(primary_region.into()), replica(replica_region.into())))
     }
 
+    #[cfg(test)]
     pub(crate) fn set_posture(&self, posture: KeyPosture) {
         *self.posture.lock() = posture;
+    }
+
+    /// A disabled key neither encrypts nor decrypts, as in KMS.
+    fn require_enabled(&self) -> Result<()> {
+        if self.posture.lock().enabled {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(
+            Kind::Unavailable(UnavailableKind::Unavailable).code(),
+            "The domain key is disabled",
+        ))
     }
 }
 
@@ -115,6 +163,7 @@ impl DomainKey for MemoryDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
+        self.require_enabled()?;
         Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(self.entropy.as_ref()), plaintext)?
             .into_bytes().to_vec())
     }
@@ -124,6 +173,7 @@ impl DomainKey for MemoryDomainKey {
         ciphertext: &[u8],
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
+        self.require_enabled()?;
         Record::open(&self.material, &bind(MEMORY_KMS, context), &Sealed::from_bytes(ciphertext.to_vec()))
     }
 }

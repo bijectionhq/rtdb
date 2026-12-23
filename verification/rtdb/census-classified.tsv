@@ -239,7 +239,6 @@ rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_li
 rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/pool_kek.rs	newest_pool_kek	shell	one question and its answer; open callees: ask_pool_kek (this file)
-rust/crates/cell/src/control/pool_kek.rs	ask_pool_kek	shell	asks the ranked nodes in turn; the retry class of a refusal decides whether to go on
 rust/crates/cell/src/control/pool_kek.rs	read_pool_kek	shell	reads the generation and the two orders next to it; log_pool refuses an unknown pool
 rust/crates/cell/src/control/reclamation.rs	run_reclamation	shell	runs the reclamation as a job until it is stopped
 rust/crates/cell/src/control/store_admission.rs	store_admission	shell	passes the call to read_store_admission
@@ -519,7 +518,6 @@ rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of
 rust/crates/database/src/replica.rs	attach_push	shell	sends one command
 rust/crates/database/src/replica.rs	cut_evidence	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
-rust/crates/database/src/replica.rs	published_count	shell	one atomic load
 rust/crates/database/src/replica.rs	read_cut_opening	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	recv	shell	one receive; each answer of the channel keeps its meaning
 rust/crates/database/src/replica.rs	spawn	shell	passes the call to spawn_inner without a push subscription; open callees: spawn_inner (this file)
@@ -898,7 +896,6 @@ rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks f
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
 rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
-rust/crates/keys/src/keyrings.rs	ensure_keyring	shell	creates the lineage key and then the keyring
 rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
 rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer decides on
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)

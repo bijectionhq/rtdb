@@ -599,6 +599,8 @@ impl UnitKeyrings {
 
     /// Creates (or settles if already live) the keyring `ring` in both key-home regions.
     /// Refuses [`Error::KeyPunctured`] if the keyring or its lineage has already been retired.
+    /// Production creates a keyring only when it publishes one, under a name nobody used before.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn ensure_keyring(&self, ring: KeyringId) -> Result<()> {
         let map_err = |error| keyring_error(ring, error);
         self.lineages.create(ring.lineage).await.map_err(map_err)?;

@@ -584,31 +584,10 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use rtdb_value::{coord::SpaceId, error::UnavailableKind};
 
-    use rtdb_value::coord::SpaceId;
-
-    use super::*;
+    use super::{memory::ReplaceFault, *};
     use crate::service::RetirementBackend;
-
-    /// A replica bucket whose replaces fail while `failing` is set, as a recovery region out of reach.
-    struct Unreachable {
-        inner: MemoryBucket,
-        failing: AtomicBool,
-    }
-
-    #[async_trait]
-    impl KeyBucket for Unreachable {
-        async fn posture(&self) -> Result<BucketPosture> { self.inner.posture().await }
-        async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> { self.inner.get(name).await }
-        async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> { self.inner.create(name, bytes).await }
-        async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
-            if self.failing.load(Ordering::Relaxed) {
-                return Err(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, "the recovery region is unreachable"));
-            }
-            self.inner.replace(name, bytes).await
-        }
-    }
 
     #[tokio::test]
     async fn generation_creation_refuses_before_writing_when_the_provider_cannot_draw() {
@@ -697,28 +676,86 @@ mod tests {
             "a regional destruction erases this region's copy for every reader here");
     }
 
-    #[tokio::test]
-    async fn a_generation_destroyed_only_in_the_serving_region_is_destroying_until_the_replica_is_destroyed() {
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
-        let replica = Arc::new(Unreachable { inner: MemoryBucket::new("eu-west-1"), failing: AtomicBool::new(false) });
-        let service = BucketKeyService::open(
-            StorageDomain::new("d").unwrap(),
-            Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
-            Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
-            &rtdb_effects::system::effects(),
-        ).await.unwrap();
-        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
-        service.create(generation).await.unwrap();
-
-        replica.failing.store(true, Ordering::Relaxed);
-        assert!(service.destroy_key(generation).await.is_err());
-        assert_eq!(service.state(generation).await.unwrap(), GenerationState::Destroying);
-
-        replica.failing.store(false, Ordering::Relaxed);
-        service.destroy_key(generation).await.unwrap();
-        assert_eq!(service.state(generation).await.unwrap(), GenerationState::Destroyed);
-        assert_eq!(replica.inner.get(&service.object(generation)).await.unwrap().as_deref(), Some(TOMBSTONE));
+    struct Media {
+        service: BucketKeyService,
+        primary: Arc<MemoryBucket>,
+        replica: Arc<MemoryBucket>,
+        primary_key: Arc<MemoryDomainKey>,
     }
+
+    impl Media {
+        async fn open() -> Self {
+            let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
+            let (primary, replica) = (Arc::new(MemoryBucket::new("eu-north-1")), Arc::new(MemoryBucket::new("eu-west-1")));
+            let primary_key = Arc::new(primary_key);
+            let service = BucketKeyService::open(
+                StorageDomain::new("d").unwrap(),
+                Medium { bucket: primary.clone(), key: primary_key.clone() },
+                Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
+                &rtdb_effects::system::effects(),
+            ).await.unwrap();
+            Self { service, primary, replica, primary_key }
+        }
+
+        async fn assert_destroyed(&self, generation: ServiceGeneration) {
+            assert_eq!(self.service.state(generation).await.unwrap(), GenerationState::Destroyed);
+            for bucket in [&self.primary, &self.replica] {
+                assert_eq!(bucket.get(&self.service.object(generation)).await.unwrap().as_deref(), Some(TOMBSTONE));
+            }
+        }
+    }
+
+    const GENERATION: ServiceGeneration = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+
+    #[tokio::test]
+    async fn a_contended_destroy_is_refused_and_a_repeat_finishes_it_in_both_regions() {
+        let media = Media::open().await;
+        media.service.create(GENERATION).await.unwrap();
+        for (bucket, left) in [(&media.primary, GenerationState::Live), (&media.replica, GenerationState::Destroying)] {
+            bucket.fail_next_replace(ReplaceFault::Contended);
+            let refused = media.service.destroy_key(GENERATION).await.unwrap_err();
+            assert!(refused.code == Kind::Busy(BusyKind::Busy).code(), "{refused:?}");
+            assert_eq!(media.service.state(GENERATION).await.unwrap(), left);
+        }
+        media.service.destroy_key(GENERATION).await.unwrap();
+        media.assert_destroyed(GENERATION).await;
+    }
+
+    #[tokio::test]
+    async fn a_destroy_whose_reply_is_lost_is_not_reported_as_done_and_a_repeat_finishes_it() {
+        let media = Media::open().await;
+        media.service.create(GENERATION).await.unwrap();
+        // The replica's tombstone stands although its reply was lost, so the state is what the buckets hold.
+        for (bucket, left) in [(&media.primary, GenerationState::Destroying), (&media.replica, GenerationState::Destroyed)] {
+            bucket.fail_next_replace(ReplaceFault::ReplyLost);
+            let unknown = media.service.destroy_key(GENERATION).await.unwrap_err();
+            assert!(unknown.code == Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "{unknown:?}");
+            assert_eq!(media.service.state(GENERATION).await.unwrap(), left);
+        }
+        media.service.destroy_key(GENERATION).await.unwrap();
+        media.assert_destroyed(GENERATION).await;
+    }
+
+    #[tokio::test]
+    async fn a_disabled_domain_key_neither_makes_nor_opens_a_generation() {
+        let media = Media::open().await;
+        media.service.create(GENERATION).await.unwrap();
+        let enabled = media.primary_key.posture().await.unwrap();
+        media.primary_key.set_posture(KeyPosture { enabled: false, ..enabled.clone() });
+        let next = ServiceGeneration { generation: 2, ..GENERATION };
+        assert!(media.service.create(next).await.is_err());
+        assert_eq!(media.service.state(next).await.unwrap(), GenerationState::Absent);
+        let reader = RegionalGenerations::open(
+            StorageDomain::new("d").unwrap(), Medium { bucket: media.primary.clone(), key: media.primary_key.clone() },
+            &rtdb_effects::system::effects(),
+        );
+        assert!(matches!(reader.derived_key(GENERATION, b"purpose", b"binding").await, Err(KeyFailure::Unavailable(_))));
+
+        media.primary_key.set_posture(enabled);
+        reader.derived_key(GENERATION, b"purpose", b"binding").await.unwrap();
+        media.service.create(next).await.unwrap();
+    }
+
     #[tokio::test]
     async fn destruction_on_another_service_takes_effect_when_the_master_lease_ends() {
         let domain = StorageDomain::new("d").unwrap();
