@@ -572,10 +572,12 @@ impl PageReader {
             if required { return Err(invalid(crate::errors::PAGE_DIRECTORY, "Published trie lacks its page directory")); }
             return Ok(self);
         };
-        if metadata.nodes().iter().any(|node| {
-            matches!(node, MetadataNode::Leaf { data_page_index, .. } if *data_page_index >= decoder.page_count())
-        }) {
-            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Trie metadata names a page outside its directory"));
+        // Opening the metadata gave each leaf a page of its own, from the first page on.
+        let leaves = metadata.nodes().iter().filter(|node| matches!(node, MetadataNode::Leaf { .. })).count();
+        if leaves != decoder.page_count() {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Trie metadata has not one leaf for each page of its directory")
+                .with_context("key", self.key.to_string().into())
+                .with_context("page", leaves.min(decoder.page_count()).into()));
         }
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
@@ -1169,7 +1171,8 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
-        (MetadataFile::read_file(file)?, None, reservation)
+        let metadata = MetadataFile::read_file(file).map_err(|error| error.with_context("key", key.to_string().into()))?;
+        (metadata, None, reservation)
     };
     let metadata = Arc::new(metadata);
     Ok(OpenedTrieMetadata { length: measured, file: metadata, point, _reservation: reservation })
@@ -1228,7 +1231,7 @@ impl<'a> Topology<'a> {
     }
 }
 
-/// Both decoders refuse a child that does not come before its parent (`validate_child`, `OneParent::adopt`).
+/// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
 impl Nodes for Topology<'_> {
     fn kind(&self, node: usize) -> NodeKind {
         match self.route(node) {
@@ -2032,7 +2035,8 @@ impl KeyedTrie {
                     let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes))?;
                     let reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
                     let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?;
-                    (Arc::new(MetadataFile::read_file(arrow_file)?), None, [Some(reservation), None])
+                    let metadata = MetadataFile::read_file(arrow_file).map_err(|error| error.with_context("key", meta_key.to_string().into()))?;
+                    (Arc::new(metadata), None, [Some(reservation), None])
                 };
                 let decoded_bytes = decode_budget.used_bytes();
                 let pages = extract_keyed_pages(&file_meta)?;

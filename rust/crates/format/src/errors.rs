@@ -86,6 +86,11 @@ pub const INVALID_TRIE_KEY: Code = Code::new(
     "rtdb.format/invalid-trie-key",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A stored metadata file whose nodes do not lead to each data page once. Its reader would lose rows or repeat them.
+pub const CORRUPT_TRIE_METADATA: Code = Code::new(
+    "rtdb.format/corrupt-trie-metadata",
+    Kind::Fault(FaultKind::CorruptObject),
+);
 pub const INVALID_TRIE_METADATA: Code = Code::new(
     "rtdb.format/invalid-trie-metadata",
     Kind::Incorrect(IncorrectKind::Invalid),

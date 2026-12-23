@@ -1,6 +1,7 @@
-//! The nodes of a run index are one tree: each child precedes its one parent, and only the last node, the root, has none.
+//! The nodes of a file's index are one tree: each child precedes its one parent, and only the last node, the root, has none.
 //!
-//! The writer and the reader judge a file with this one rule, so no file is written that every read would refuse.
+//! The writer of a run index and every reader judge a file with this one rule, so no run index is written that every read
+//! would refuse.
 //! `verification/verus/one_parent` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -41,21 +42,24 @@ impl OneParent {
         true
     }
 
-    /// Whether every node before the last has a parent.
+    /// The first node before the last that has no parent.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (forall|i: int| 0 <= i < self@.len() - 1 ==> #[trigger] self@[i]),
+        ensures match out {
+            Some(node) => node < self@.len() - 1 && !self@[node as int],
+            None => forall|i: int| 0 <= i < self@.len() - 1 ==> #[trigger] self@[i],
+        },
     ))]
-    pub fn is_whole(&self) -> bool {
+    pub fn orphan(&self) -> Option<usize> {
         let mut at = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant at <= self.held.len(), forall|i: int| 0 <= i < at ==> #[trigger] self.held@[i],
             decreases self.held.len() - at,
         ))]
         while at < self.held.len() && at + 1 < self.held.len() {
-            if !self.held[at] { return false; }
+            if !self.held[at] { return Some(at); }
             at += 1;
         }
-        true
+        None
     }
 }
 
@@ -67,7 +71,7 @@ mod tests {
     fn only_one_tree_whose_children_come_first_is_whole() {
         let judge = |nodes, edges: &[(usize, usize)]| {
             let mut parents = OneParent::of(nodes);
-            edges.iter().all(|(child, parent)| parents.adopt(*child, *parent)) && parents.is_whole()
+            edges.iter().all(|(child, parent)| parents.adopt(*child, *parent)) && parents.orphan().is_none()
         };
         assert!(judge(0, &[]) && judge(1, &[]) && judge(4, &[(0, 1), (1, 3), (2, 3)]));
         assert!(!judge(2, &[]), "a node without a parent");

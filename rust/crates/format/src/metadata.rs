@@ -19,7 +19,7 @@ use crate::{
     held::Held,
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
     page_directory::PageDirectory,
-    run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
+    run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader, one_parent::OneParent, page_leaves::PageLeaves},
     statistics::Blooms,
 };
 
@@ -821,7 +821,7 @@ impl MetadataFile {
                 continue;
             }
             let cell = ArrowCell { field, array: nodes.child(id).as_ref(), row: nodes.value_offset(row) };
-            if let Some(branch) = read_branch(cell, row) {
+            if let Some(branch) = read_branch(cell) {
                 decoded.push(branch?);
                 continue;
             }
@@ -833,7 +833,7 @@ impl MetadataFile {
                     if children.len() != 4 { return Err(invalid("IID branch must have four buckets")); }
                     MetadataNode::IidBranch(children.iter().map(|child| match child.as_ref() {
                         Value::Null => Ok(None),
-                        Value::I32(child) => Ok(Some(child_index(*child, row)?)),
+                        Value::I32(child) => Ok(Some(child_index(*child)?)),
                         _ => Err(invalid("IID child reference is not an integer")),
                     }).collect::<Result<_>>()?)
                 }
@@ -846,13 +846,14 @@ impl MetadataFile {
                         let Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } = required(&fields, "max-recency")? else { return Err(invalid("Recency bucket has no microsecond ceiling")); };
                         let upper = Timestamp(*value);
                         if buckets.last().is_some_and(|(previous, _)| *previous > upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
-                        buckets.push((upper, child_index(*index, row)?));
+                        buckets.push((upper, child_index(*index)?));
                     }
                     MetadataNode::RecencyBranch(buckets)
                 }
                 other => return Err(invalid(format!("Unknown metadata node: {other}"))),
             });
         }
+        require_one_tree(&decoded)?;
         // Each stored leaf references the same statistics array. The list's
         // sibling arrays and the Arrow node union are dropped after decoding.
         let columns = decoded.iter().find_map(|node| {
@@ -1134,7 +1135,7 @@ fn metadata_schema(columns: Field, recency_branches: bool) -> SchemaRef {
     Arc::new(Schema::new(vec![Field::new("nodes", DataType::Union(fields, UnionMode::Dense), false)]))
 }
 
-fn read_branch(cell: ArrowCell<'_>, parent: usize) -> Option<Result<MetadataNode>> {
+fn read_branch(cell: ArrowCell<'_>) -> Option<Result<MetadataNode>> {
     let kind = cell.field.name().as_str();
     let (item, array, rows) = cell.sequence_range()?;
     if cell.sequence_kind() != Some(rtdb_value::logical::ListKind::List) { return None; }
@@ -1143,7 +1144,7 @@ fn read_branch(cell: ArrowCell<'_>, parent: usize) -> Option<Result<MetadataNode
             let children = array.as_any().downcast_ref::<Int32Array>()?;
             if !item.metadata().is_empty() { return None; }
             if rows.len() != 4 { return Some(Err(invalid("IID branch must have four buckets"))); }
-            Some(rows.map(|row| if children.is_null(row) { Ok(None) } else { child_index(children.value(row), parent).map(Some) })
+            Some(rows.map(|row| if children.is_null(row) { Ok(None) } else { child_index(children.value(row)).map(Some) })
                 .collect::<Result<_>>().map(MetadataNode::IidBranch))
         }
         "branch-recency" => {
@@ -1161,7 +1162,7 @@ fn read_branch(cell: ArrowCell<'_>, parent: usize) -> Option<Result<MetadataNode
                     if ceilings.is_null(row) { return Err(invalid("Recency bucket has no microsecond ceiling")); }
                     let upper = Timestamp(ceilings.value(row));
                     if branch.last().is_some_and(|(previous, _)| *previous > upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
-                    branch.push((upper, child_index(children.value(row), parent)?));
+                    branch.push((upper, child_index(children.value(row))?));
                 }
                 Ok(MetadataNode::RecencyBranch(branch))
             })())
@@ -1450,10 +1451,33 @@ fn build_field_values(field: &Field, values: &[Value]) -> Result<ArrayRef> {
     }
 }
 
-fn child_index(value: i32, parent: usize) -> Result<usize> {
-    let child = usize::try_from(value).map_err(invalid)?;
-    if child >= parent { return Err(invalid("Metadata children must precede their parent")); }
-    Ok(child)
+fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(invalid) }
+
+/// Refuses stored nodes that do not lead from the last one to each of the others, or whose leaves are not one for each page
+/// from the first on. Whether the data file has a page beyond them is for the holder of its page count to compare.
+fn require_one_tree(nodes: &[MetadataNode]) -> Result<()> {
+    let mut parents = OneParent::of(nodes.len());
+    let mut pages = PageLeaves::of(nodes.iter().filter(|node| matches!(node, MetadataNode::Leaf { .. })).count());
+    for (parent, node) in nodes.iter().enumerate() {
+        let mut adopt = |child: usize| {
+            if parents.adopt(child, parent) { Ok(()) } else { Err(corrupt("A metadata node does not precede its one parent", "node", child)) }
+        };
+        match node {
+            MetadataNode::Nil => {}
+            MetadataNode::IidBranch(children) => children.iter().flatten().try_for_each(|child| adopt(*child))?,
+            MetadataNode::RecencyBranch(children) => children.iter().try_for_each(|(_, child)| adopt(*child))?,
+            MetadataNode::Leaf { data_page_index, .. } => if !pages.take(*data_page_index) {
+                return Err(corrupt("A metadata leaf names a page past the others or one that has a leaf", "page", *data_page_index));
+            }
+        }
+    }
+    if let Some(node) = parents.orphan() { return Err(corrupt("No branch names a metadata node", "node", node)); }
+    if let Some(page) = pages.missing() { return Err(corrupt("A data page has no metadata leaf", "page", page)); }
+    Ok(())
+}
+
+fn corrupt(error: &'static str, place: &str, at: usize) -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_TRIE_METADATA, error).with_context(place, at.into())
 }
 
 fn stored_leaf(field: &Field, leaves: &ArrayRef, offset: usize, typed_columns: bool) -> Result<MetadataNode> {
@@ -1680,7 +1704,11 @@ mod metadata_wave_tests {
                 }
                 let first = file.write_iid_branch([Some(1), Some(2), Some(3), Some(4)]).unwrap();
                 let branch = file.write_iid_branch([Some(first), None, Some(5), None]).unwrap();
-                if recency { file.write_recency_branch(vec![(Timestamp(100), branch), (Timestamp::MAX, 0)]).unwrap(); }
+                if recency {
+                    file.write_recency_branch(vec![(Timestamp(100), branch), (Timestamp::MAX, 0)]).unwrap();
+                } else {
+                    file.write_iid_branch([Some(branch), Some(0), None, None]).unwrap();
+                }
                 let (file, _) = file.finish(35 * 86_400_000_000).unwrap();
                 let old_nodes = file.nodes.iter().map(|node| match node {
                     MetadataNode::Leaf { data_page_index, columns } => MetadataNode::Leaf {

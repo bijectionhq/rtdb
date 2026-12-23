@@ -60,7 +60,7 @@ fn accepts(nodes: usize, edges: &Vec<(usize, usize)>) -> (out: bool)
         }
         at += 1;
     }
-    let whole = parents.is_whole();
+    let whole = match parents.orphan() { Some(_) => false, None => true };
     proof {
         if whole {
             assert forall|i: int| 0 <= i < nodes - 1 implies has_parent(edges@, edges@.len() as int, i) by {

@@ -106,7 +106,7 @@ pub(crate) async fn open_metadata(
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     let buffer = Bytes::from_owner(InputBytes(bytes)).into();
                     let file = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
-                    return InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, memory);
+                    return InputMetadata::new(read_nodes(file, key)?, None, reservation, memory);
                 }
                 Some(layout)
             }
@@ -128,7 +128,11 @@ pub(crate) async fn open_metadata(
     };
     let reservation = memory.reserve(layout.full_allocation_bound()?)?;
     let file = ArrowFile::from_inspected_reader(file, None, layout)?;
-    InputMetadata::new(MetadataFile::read_file(file)?, None, reservation, memory)
+    InputMetadata::new(read_nodes(file, key)?, None, reservation, memory)
+}
+
+fn read_nodes(file: ArrowFile, key: &ObjectKey) -> Result<MetadataFile> {
+    MetadataFile::read_file(file).map_err(|error| error.with_context("key", key.to_string().into()))
 }
 
 fn open_run_metadata(

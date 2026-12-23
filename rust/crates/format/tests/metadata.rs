@@ -65,6 +65,39 @@ fn imported_metadata_rewrites_raw_decimal_cells_without_declared_precision_valid
     }
 }
 
+/// Writes IID branches over `nodes` up to one root.
+fn branch_over(builder: &mut rtdb_format::metadata::MetadataBuilder, mut nodes: Vec<usize>) {
+    while nodes.len() > 1 {
+        nodes = nodes.chunks(4).map(|children| {
+            builder.write_iid_branch(std::array::from_fn(|slot| children.get(slot).copied())).unwrap()
+        }).collect();
+    }
+}
+
+#[test]
+fn stored_metadata_that_does_not_lead_to_each_page_once_is_a_corrupt_object() {
+    use rtdb_value::error::{FaultKind, Kind};
+
+    let leaf = |data_page_index| MetadataNode::Leaf { data_page_index, columns: LeafColumns::new(columns()) };
+    let read = |nodes: Vec<MetadataNode>| {
+        let bytes = MetadataFile::from_nodes(nodes, false).unwrap().write().unwrap();
+        MetadataFile::read(bytes.into()).map(|file| file.nodes().len())
+    };
+    let over = |children: [Option<usize>; 4]| MetadataNode::IidBranch(children.to_vec());
+    assert_eq!(read(vec![leaf(1), leaf(0), over([Some(0), None, Some(1), None])]).unwrap(), 3);
+    for (nodes, place, at) in [
+        (vec![leaf(0), leaf(1), over([Some(0), None, None, None])], "node", 1),
+        (vec![leaf(0), leaf(1)], "node", 0),
+        (vec![leaf(0), over([Some(0), Some(0), None, None])], "node", 0),
+        (vec![leaf(0), leaf(0), over([Some(0), Some(1), None, None])], "page", 0),
+        (vec![leaf(0), leaf(2), over([Some(0), Some(1), None, None])], "page", 2),
+    ] {
+        let refused = read(nodes).unwrap_err();
+        assert_eq!(refused.kind, Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(refused.context.get(place), Some(&at.into()));
+    }
+}
+
 #[test]
 fn metadata_rejects_forward_children_and_unavailable_recency_leg() {
     assert!(MetadataFile::from_nodes(vec![MetadataNode::IidBranch(vec![Some(1), None, None, None])], false).is_err());
@@ -129,13 +162,14 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     let page = build_event_batch(&events, Some(fields.into()), None).unwrap();
     let memory = MemoryBudget::new(64 << 20);
     let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
-    let leaves = (0..64).map(|_| builder.write_leaf_reserved(&page, &memory).unwrap().1).collect::<Vec<_>>();
+    let (nodes, leaves): (Vec<_>, Vec<_>) = (0..64).map(|_| builder.write_leaf_reserved(&page, &memory).unwrap()).unzip();
+    branch_over(&mut builder, nodes);
     assert!(memory.used_bytes() < 8 << 20);
     let serialization = memory.reserve(builder.serialization_bound().unwrap()).unwrap();
     let (metadata, summary) = builder.finish(35 * 86_400_000_000).unwrap();
     let bytes = metadata.write().unwrap();
     assert_eq!(summary.row_count, Some(65_536));
-    assert_eq!(MetadataFile::read(bytes.into()).unwrap().nodes().len(), 64);
+    assert_eq!(MetadataFile::read(bytes.into()).unwrap().nodes().len(), 64 + 16 + 4 + 1);
     drop(metadata);
     drop(serialization);
     drop(leaves);
@@ -199,6 +233,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
 
     let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
     let mut written = Vec::new();
+    let mut leaves = Vec::new();
     for page in 0..64i64 {
         let events = (page * 1024..page * 1024 + 1024).map(|id| StoredEvent { admission: None, position: None,
             origin: None,
@@ -208,8 +243,9 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("sku".into(), Value::Utf8(format!("sku-{id}")))])), recency: None,
         }).collect::<Vec<_>>();
         let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("sku".into(), LogicalType::Scalar(ScalarType::Utf8))]);
-        builder.write_leaf(&build_event_batch(&events, Some(fields.into()), None).unwrap()).unwrap();
+        leaves.push(builder.write_leaf(&build_event_batch(&events, Some(fields.into()), None).unwrap()).unwrap());
     }
+    branch_over(&mut builder, leaves);
     let (metadata, _) = builder.finish(35 * 86_400_000_000).unwrap();
     for node in metadata.nodes() { if let MetadataNode::Leaf { columns, .. } = node { written.push(columns.values().unwrap().into_owned()); } }
     let bytes = metadata.write().unwrap();

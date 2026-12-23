@@ -28,7 +28,8 @@ impl OutputSketches for PublishedSketches {
         };
         let _held = funded.reserve(bytes.len())?;
         let opened = rtdb_format::metadata::MetadataFile::read_reserved(
-            std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &funded)?;
+            std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &funded)
+            .map_err(|error| error.with_context("key", key.to_string().into()))?;
         opened.file.column_sketches()
     }
 }

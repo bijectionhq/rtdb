@@ -13,8 +13,11 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod one_parent;
+pub(crate) mod one_parent;
 use one_parent::OneParent;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod page_leaves;
+use page_leaves::PageLeaves;
 
 const LEGACY: &[u8; 8] = b"RTDBIDX1";
 const MAGIC: &[u8; 8] = b"RTDBIDX2";
@@ -191,7 +194,7 @@ impl PointDirectory {
     ) -> Result<(Vec<u8>, Vec<&'a [u8]>)> {
         let legacy = matches!(source, Source::Slots(point, _) if point.blocks.is_none());
         let mut blocks = Vec::with_capacity(if legacy { 0 } else { pages.page_count() });
-        let mut seen = vec![false; pages.page_count()];
+        let mut leaves = PageLeaves::of(pages.page_count());
         let mut bytes = Vec::new();
         bytes.extend_from_slice(if legacy { LEGACY } else { MAGIC });
         bytes.extend_from_slice(&[0; 4]);
@@ -230,9 +233,7 @@ impl PointDirectory {
                     let rows = usize::try_from(rows).map_err(invalid)?;
                     put_u32(&mut bytes, rows)?;
                     let page = *data_page_index;
-                    let flag = seen.get_mut(page).ok_or_else(|| invalid("Run leaf outside data directory"))?;
-                    if *flag { return Err(invalid("Repeated data page in run index")); }
-                    *flag = true;
+                    if !leaves.take(page) { return Err(not_one_leaf()); }
                     let block = match source {
                         Source::Pages => Some(columns.physical_iids()?.as_flattened()),
                         Source::Slots(point, original) => point.iid_block(page)?
@@ -248,8 +249,8 @@ impl PointDirectory {
                 }
             }
         }
-        if seen.contains(&false) { return Err(invalid("Run index omits a data page")); }
-        if !parents.is_whole() { return Err(invalid("Run index has a node that its root does not reach")); }
+        if leaves.missing().is_some() { return Err(invalid("Run index omits a data page")); }
+        if parents.orphan().is_some() { return Err(invalid("Run index has a node that its root does not reach")); }
         bytes.resize(bytes.len().checked_next_multiple_of(ALIGNMENT).ok_or_else(|| invalid("Run prefix too large"))?, 0);
         let length = u32::try_from(bytes.len()).map_err(invalid)?;
         bytes.get_mut(8..12).ok_or_else(|| invalid("Run prefix has no header"))?.copy_from_slice(&length.to_le_bytes());
@@ -279,7 +280,7 @@ impl PointDirectory {
         let mut nodes = Vec::with_capacity(node_count);
         let mut statistics = bytes.len() as u64;
         let mut blocks = exact.then(|| Vec::with_capacity(decoder.page_count()));
-        let mut seen_pages = vec![false; decoder.page_count()];
+        let mut leaves = PageLeaves::of(decoder.page_count());
         let mut parents = OneParent::of(node_count);
         for parent in 0..node_count {
             let mut child = |raw: u32| {
@@ -315,9 +316,7 @@ impl PointDirectory {
                 3 => {
                     let page = take_u32(&mut topology)? as usize;
                     let rows = take_u32(&mut topology)? as usize;
-                    let seen = seen_pages.get_mut(page).ok_or_else(|| invalid("Run index leaf names an absent page"))?;
-                    if *seen { return Err(invalid("Run index contains multiple leaves for a page")); }
-                    *seen = true;
+                    if !leaves.take(page) { return Err(not_one_leaf()); }
                     if let Some(blocks) = &mut blocks {
                         let start = statistics;
                         statistics = start.checked_add((rows as u64) * 16)
@@ -330,8 +329,8 @@ impl PointDirectory {
             };
             nodes.push(node);
         }
-        if topology.len() >= ALIGNMENT || topology.iter().any(|byte| *byte != 0) || seen_pages.contains(&false)
-            || !parents.is_whole()
+        if topology.len() >= ALIGNMENT || topology.iter().any(|byte| *byte != 0) || leaves.missing().is_some()
+            || parents.orphan().is_some()
         {
             return Err(invalid("Run index does not cover its topology and pages"));
         }
@@ -390,6 +389,8 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
 fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }
 
 fn not_one_parent() -> Anomaly { invalid("Run index child must precede its parent and have one parent") }
+
+fn not_one_leaf() -> Anomaly { invalid("Run index leaf must name a page of the file that has no other leaf") }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::RUN_INDEX, error.to_string())

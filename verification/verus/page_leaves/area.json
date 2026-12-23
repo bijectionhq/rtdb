@@ -1,0 +1,52 @@
+{
+  "summary": "Each data page of a file has one leaf in the file's tree: a leaf is taken only for a page that the file has and that has none yet, and the first page without one is named (of, take, missing). laws.rs shows that the leaves which the rule accepts name every page, each once.",
+  "caller_sources": [
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/run_index.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_leaves::PageLeaves::of": "rust/crates/format/src/run_index/page_leaves.rs",
+    "proof::page_leaves::PageLeaves::take": "rust/crates/format/src/run_index/page_leaves.rs",
+    "proof::page_leaves::PageLeaves::missing": "rust/crates/format/src/run_index/page_leaves.rs",
+    "proof::laws::accepts": "verification/verus/page_leaves/laws.rs"
+  },
+  "controls": {
+    "a_page_has_two_leaves": {
+      "defect": "A page gets a second leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": " || self.named[page] { return false; }",
+          "replace": " { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_without_a_leaf_passes": {
+      "defect": "A page without a leaf goes unsaid.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "find": "if !self.named[page] { return Some(page); }",
+          "replace": "if !self.named[page] { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/page_leaves.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

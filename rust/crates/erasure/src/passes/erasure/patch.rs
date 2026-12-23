@@ -261,7 +261,8 @@ impl<'a> Patcher<'a> {
             store.read_object(site.metadata, published_read(site.trie.metadata_object().as_ref())).await?
         };
         if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
-        let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
+        let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)
+            .map_err(|error| error.with_context("key", site.metadata.to_string().into()))?;
         let blooming = &basis.blooming;
         let mut pages = Vec::new();
         let mut data = None;

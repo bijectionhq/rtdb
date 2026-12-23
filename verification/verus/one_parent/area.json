@@ -1,6 +1,7 @@
 {
-  "summary": "The nodes of a run index are one tree: a child is taken only where it precedes its parent and has none yet, and a file is whole only where every node before the last has a parent (of, adopt, is_whole). laws.rs shows that the edges which the rule accepts name each child once and lead every node up to the last one.",
+  "summary": "The nodes of a file's index are one tree: a child is taken only where it precedes its parent and has none yet, and a file is whole only where every node before the last has a parent (of, adopt, orphan). laws.rs shows that the edges which the rule accepts name each child once and lead every node up to the last one.",
   "caller_sources": [
+    "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/run_index.rs"
   ],
   "flags": [
@@ -9,7 +10,7 @@
   "required_functions": {
     "proof::one_parent::OneParent::of": "rust/crates/format/src/run_index/one_parent.rs",
     "proof::one_parent::OneParent::adopt": "rust/crates/format/src/run_index/one_parent.rs",
-    "proof::one_parent::OneParent::is_whole": "rust/crates/format/src/run_index/one_parent.rs",
+    "proof::one_parent::OneParent::orphan": "rust/crates/format/src/run_index/one_parent.rs",
     "proof::laws::accepts": "verification/verus/one_parent/laws.rs",
     "proof::laws::every_node_is_under_the_root": "verification/verus/one_parent/laws.rs",
     "proof::laws::more_steps": "verification/verus/one_parent/laws.rs"
@@ -37,14 +38,14 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/run_index/one_parent.rs",
-          "find": "if !self.held[at] { return false; }",
-          "replace": "if !self.held[at] { return true; }"
+          "find": "if !self.held[at] { return Some(at); }",
+          "replace": "if !self.held[at] { return None; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/run_index/one_parent.rs",
-          "function": "is_whole",
+          "function": "orphan",
           "category": "postcondition not satisfied"
         }
       ]
