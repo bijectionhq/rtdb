@@ -2448,7 +2448,7 @@ class WriterShellTests(ShellCase):
             ("the placed claim uses the retained time of its exact cut",
              "applied.0, below_root)", "applied.0, false)"),
             ("a claimed point checks its erase and current generation before accepting",
-             "rows.reads().erased_after(table, *iid, cut)?", "false"),
+             "rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };", "rows.reads().claimed(table, *iid, *standing, cut)? else { continue; };"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",
              "written: version.position,", "written: None,"),
             ("a placed claim rejects a recorded change or a crossed valid time boundary",

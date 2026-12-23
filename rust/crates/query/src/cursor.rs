@@ -175,7 +175,12 @@ impl PreparedQuery {
         let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan_admission::ScanParameters(arguments), |name| {
             Ok(Arc::new(context.catalog.database(&name.database)?.row_iids(&name.table)?))
         });
-        keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
+        let database = &context.catalog.default_database;
+        // A cap below the cut shows versions that have ended at the cut.
+        let at_cut = context.catalog.database(database).is_ok_and(|read| read.snapshots().all(|snapshot| {
+            snapshot.system_time_cap().is_none_or(|cap| snapshot.tx_basis().is_some_and(|head| cap >= head.system_time))
+        }));
+        keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(database, at_cut))
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
     pub fn result_schema(&self, binding: QueryBinding<'_>) -> Result<Arc<RuntimeSchema>> {

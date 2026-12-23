@@ -1256,6 +1256,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     assert_eq!(evidence.footprint.regions().unwrap(), &[ClaimRegion::Row {
         iid: running.iids("rtdb", &table).await.of(&EntityId::Integer(1)),
         table,
+        standing: true,
     }].into_iter().collect());
 
     client.headers.remove("cookie");
@@ -1539,8 +1540,8 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     let table = TableRef::new("public", "wire_rows");
     let iids = running.iids("rtdb", &table).await;
     assert_eq!(opened.footprint.regions().unwrap(), &[
-        ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(1)) },
-        ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(2)) },
+        ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(1)), standing: true },
+        ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(2)), standing: true },
     ].into_iter().collect());
     client.update("UPDATE wire_rows SET n = 200 WHERE _id = 2", None).await;
     let latest = v1::QueryRequest { page: None, track: false, ..request.clone() };

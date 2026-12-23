@@ -9,7 +9,14 @@ use crate::id::{Iid, TableRef};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ClaimRegion {
     Table(TableRef),
-    Row { table: TableRef, iid: Iid },
+    /// One row. With `standing` the read saw only what stood of it at the claim's cut. Without it, the read may have asked for
+    /// ended versions too, as every claim says that was sealed without the field.
+    Row {
+        table: TableRef,
+        iid: Iid,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        standing: bool,
+    },
     IndexRange { table: TableRef, index: String, lower: Option<Vec<u8>>, upper: Option<Vec<u8>> },
 }
 
@@ -97,7 +104,7 @@ mod tests {
     fn nested_footprint_encoding_preserves_the_outer_point_and_the_next_miss() {
         use crate::place::{row_key, with_row_key};
 
-        let region = ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX };
+        let region = ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX, standing: true };
         let expected = ClaimFootprint::from_regions([region.clone()]);
         with_row_key(b"stock", b"item", |outer| {
             assert_eq!(ClaimFootprint::from_regions([region.clone()]), expected);
@@ -124,6 +131,16 @@ mod tests {
             assert_eq!(encoded_len(&region).unwrap(), size);
             assert_eq!(oversized_or_invalid(&region), size > MAX_REGION_BYTES);
         }
+    }
+
+    #[test]
+    fn a_row_claimed_without_the_field_covers_its_ended_versions() {
+        let row = |standing| ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX, standing };
+        let whole = serde_json::to_string(&row(false)).unwrap();
+        assert!(!whole.contains("standing"), "{whole}");
+        assert_eq!(serde_json::from_str::<ClaimRegion>(&whole).unwrap(), row(false));
+        let standing = serde_json::to_string(&row(true)).unwrap();
+        assert_eq!(serde_json::from_str::<ClaimRegion>(&standing).unwrap(), row(true));
     }
 
     #[test]

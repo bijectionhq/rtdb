@@ -990,6 +990,13 @@ Nothing is recorded, so the same request is decided anew on a node with a larger
 A write that only waits for a flush keeps `rtdb/overloaded-unpublished-bytes`, and so does an erase.
 The rows that a write reads ahead of its decision now count once against that limit, and counted twice.
 
+=== A transaction checks what changed in the rows it read
+
+The commit of a SQL transaction that read rows by their `_id` read every version that each of them ever had.
+It now reads what was written since the transaction began, and what stood then.
+A version that had ended before the transaction began no longer fails the commit, when its valid time or lifetime begins or ends meanwhile.
+A statement with `FOR SYSTEM_TIME`, and one below a `SNAPSHOT_TIME`, is still checked against every version.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.

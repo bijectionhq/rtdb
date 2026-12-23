@@ -918,13 +918,13 @@ impl RebindableAppend {
                         if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
                         let Some(regions) = claim.footprint.regions() else { return Ok(None) };
                         for region in regions {
-                            let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
+                            let ClaimRegion::Row { table, iid, standing } = region else { return Ok(None) };
                             if meta.defined_at(table).is_some_and(|at| !at.order(claim.basis).is_some_and(|order| order.is_le())) { return Ok(None); }
-                            if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
-                                return Ok(None);
-                            }
+                            let since = claim.basis.position();
+                            if !reads.contains(&db_writer::claim_read(table, *iid, *standing, since)) { return Ok(None); }
                             // The reads are those of the head the decision was resolved over, so only time can move the claim.
-                            let history = current_generation(meta, table, db_writer::versions(reads.point(table, *iid)?));
+                            let events = if *standing { reads.since(table, *iid, since)? } else { reads.point(table, *iid)? };
+                            let history = current_generation(meta, table, db_writer::versions(events));
                             if !decide::history_stands(&judged, &history)? { return Ok(None); }
                         }
                     }

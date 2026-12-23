@@ -977,6 +977,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let table = TableRef::new("public", "docs");
     let keep = EntityId::Integer(1);
     let erase = EntityId::Integer(2);
+    let covered = EntityId::Integer(4);
     let cut = |position| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(10) };
     for version in [1, 2] {
         let at = cut(version);
@@ -985,15 +986,21 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
         tx.put(table.clone(), row(&keep), Interval::ALL)?;
         if version == 1 {
             tx.put(table.clone(), row(&erase), Interval::ALL)?;
-            tx.put(table.clone(), row(&EntityId::Integer(3)), Interval::new(Timestamp(12), Timestamp(15))?)?;
+            for id in [3, 4] { tx.put(table.clone(), row(&EntityId::Integer(id)), Interval::new(Timestamp(12), Timestamp(15))?)?; }
         } else {
+            tx.put(table.clone(), row(&covered), Interval::ALL)?;
             tx.erase(table.clone(), &erase)?;
         }
         let live = head.live().apply(&tx.stage()?)?;
         head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at)?), live, head.snapshot().lineage_keys().clone())?;
     }
     let iids = [&keep, &erase].map(|id| head.snapshot().lineage_keys().table(&table).of(id));
-    let keys: BTreeSet<_> = iids.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
+    let covered = head.snapshot().lineage_keys().table(&table).of(&covered);
+    let keys: BTreeSet<_> = iids.into_iter().flat_map(|iid| [
+            db_writer::claim_read(&table, iid, true, 1), db_writer::claim_read(&table, iid, true, 2),
+            db_writer::claim_read(&table, iid, false, 2),
+        ])
+        .chain([true, false].map(|standing| db_writer::claim_read(&table, covered, standing, 2)))
         .chain([
             ReadKey::BatchTime { pos: 1 },
             ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
@@ -1003,14 +1010,19 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
     let reads = db_writer::Reads::new(&prefetched, &head);
     let view = state::View { head: &head, cut: cut(2), reads: &reads };
-    for iid in iids {
-        let claim = |version| ClaimEvidence {
-            basis: cut(version).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
-            binding: Default::default(), live_at: None, valid_at: None,
-        };
+    let row_claim = |iid, standing, version| ClaimEvidence {
+        basis: cut(version).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid, standing }]),
+        binding: Default::default(), live_at: None, valid_at: None,
+    };
+    for (iid, standing) in iids.into_iter().flat_map(|iid| [(iid, true), (iid, false)]) {
+        let claim = |version| row_claim(iid, standing, version);
         let visibility = DecisionVisibility::unrestricted();
         assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
         assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
+    }
+    for (standing, holds) in [(true, true), (false, false)] {
+        assert_eq!(decide::claim_unchanged(&view, &row_claim(covered, standing, 2), Timestamp(12), &DecisionVisibility::unrestricted(),
+            &decide::WrittenRows::default())?, holds, "a version that ended before the claim begins to be valid at 12");
     }
     assert!(head.meta.table(&table).is_none());
     assert!(head.snapshot().contains_table(&table));
@@ -1024,10 +1036,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
         basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
         binding: Default::default(), live_at: None, valid_at: None,
     };
-    let point_claim = ClaimEvidence {
-        basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table, iid: iids[0] }]),
-        binding: Default::default(), live_at: None, valid_at: None,
-    };
+    let point_claim = row_claim(iids[0], false, 2);
     let written = decide::WrittenRows::default();
     assert!(decide::claim_unchanged(&view, &table_claim, Timestamp(11), &visibility, &written)?);
     assert!(!decide::claim_unchanged(&view, &table_claim, Timestamp(12), &visibility, &written)?);
@@ -1071,7 +1080,8 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
     let reads = db_writer::Reads::new(&prefetched, &head);
     let view = state::View { head: &head, cut: at, reads: &reads };
     for footprint in [
-        ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
+        ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid, standing: true }]),
+        ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid, standing: false }]),
         ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
         ClaimFootprint::default(),
     ] {

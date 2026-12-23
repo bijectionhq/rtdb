@@ -398,9 +398,9 @@ pub(super) fn claim_unchanged(
     for region in regions {
         let table = region.table();
         if redeclared(table) { return Ok(false); }
-        if let ClaimRegion::Row { iid, .. } = region {
-            if rows.reads().erased_after(table, *iid, cut)? { return Ok(false); }
-            let history = state::current_generation(meta, table, rows.reads().history_iid(table, *iid)?);
+        if let ClaimRegion::Row { iid, standing, .. } = region {
+            let Some(history) = rows.reads().claimed(table, *iid, *standing, cut)? else { return Ok(false); };
+            let history = state::current_generation(meta, table, history);
             if changed(table, &history)? { return Ok(false); }
             continue;
         }

@@ -88,8 +88,14 @@ pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
 /// that every commit writes again costs it the versions since then, not all of them.
 pub(crate) fn changes_read(table: &TableRef, iid: Iid, since: u64) -> ReadKey { ReadKey::Since { table: table.clone(), iid, since } }
 
-/// The read of every version of the row `iid` of `table`, which an erase and a witness against an older cut need.
+/// The read of every version of the row `iid` of `table`, for a judgement that ended versions decide too.
 pub(crate) fn history_read(table: &TableRef, iid: Iid) -> ReadKey { ReadKey::Point { table: table.clone(), iid } }
+
+/// The read of the row `iid` of `table` that a claim at the position `since` is judged on: what changed since, or every version
+/// where the claimed statement may have asked for ended ones.
+pub(crate) fn claim_read(table: &TableRef, iid: Iid, standing: bool, since: u64) -> ReadKey {
+    if standing { changes_read(table, iid, since) } else { history_read(table, iid) }
+}
 
 /// The read of what an erase of the whole row `iid` of `table` asks of its older versions: their labels, under every rule that
 /// `meta` ever had for the table, and the place where they stood.
@@ -424,8 +430,11 @@ impl<'a> Reads<'a> {
         Ok(versions(self.events(table, id)?))
     }
 
-    pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
-        Ok(versions(self.point(table, iid)?))
+    /// The versions of a claimed row that [`claim_read`] asks for, newest first. `None` if an erase of the row came after `at`:
+    /// the versions end at an erase, so they would not tell of it.
+    pub(crate) fn claimed(&self, table: &TableRef, iid: Iid, standing: bool, at: Cut) -> Result<Option<Vec<Version>>> {
+        let events = if standing { self.since(table, iid, at.basis.position())? } else { self.point(table, iid)? };
+        Ok(if events.iter().any(|event| is_erase_after(event, at)) { None } else { Some(versions(events)) })
     }
 
     /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
@@ -466,12 +475,8 @@ impl<'a> Reads<'a> {
         Ok(entities)
     }
 
-    /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
-    /// a claim over erased history asks this instead.
-    pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Cut) -> Result<bool> {
-        Ok(self.point(table, iid)?.iter().any(|event| is_erase_after(event, at)))
-    }
-
+    /// Whether an erase of a row of `table` committed after `at`. The versions of a row end at its erase, so a claim over the
+    /// table asks this too.
     pub(crate) fn table_erased_after(&self, table: &TableRef, at: Cut) -> Result<bool> {
         Ok(self.range(table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
     }
