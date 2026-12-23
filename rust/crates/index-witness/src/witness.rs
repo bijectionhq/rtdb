@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
-use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -691,11 +691,9 @@ impl<A: Clone> DerivedFootprint<A> {
                     for (section, places) in partitions {
                         for place in places {
                             let range = prefix_range(ordered_place(place));
-                            let (place_lo, place_hi) = &range;
-                            for (lo, hi) in projection.keys.ranges_in(&range) {
-                                let start = lo.max(place_lo);
-                                let end = if hi.is_empty() { place_hi } else { hi.min(place_hi) };
-                                if start < end { visit(section, &(start.clone(), end.clone())); }
+                            for held in projection.keys.ranges_in(&range) {
+                                let shared = intersection(held.clone(), range.clone());
+                                if KeySpan::of(&shared).is_open() { visit(section, &shared); }
                             }
                         }
                     }

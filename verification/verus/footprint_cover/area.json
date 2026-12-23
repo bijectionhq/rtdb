@@ -1,5 +1,5 @@
 {
-  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a stored part are one run of the list.",
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list.",
   "caller_sources": [
     "rust/crates/index-witness/src/footprint.rs"
   ],
@@ -15,7 +15,7 @@
     "proof::laws::a_key_that_was_not_read_is_not_found": "verification/verus/footprint_cover/laws.rs",
     "proof::laws::a_smaller_footprint_finds_no_less": "verification/verus/footprint_cover/laws.rs",
     "proof::cover::sharing": "rust/crates/index-witness/src/cover.rs",
-    "proof::laws::a_changed_key_of_a_part_is_loaded": "verification/verus/footprint_cover/laws.rs"
+    "proof::laws::a_held_key_of_a_place_is_registered": "verification/verus/footprint_cover/laws.rs"
   },
   "controls": {
     "a_union_keeps_the_nearer_end": {
@@ -104,7 +104,7 @@
       ]
     },
     "the_last_shared_range_is_left_out": {
-      "defect": "The changes of a stored part are not loaded for the last range of a footprint that meets it.",
+      "defect": "A reader is not registered for the last range that its footprint has in a place.",
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/cover.rs",

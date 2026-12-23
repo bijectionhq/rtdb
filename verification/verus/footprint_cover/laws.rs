@@ -38,13 +38,13 @@ fn a_smaller_footprint_finds_no_less<F: Fn(&Range, &Range) -> bool>(back: Vec<Ra
     assert(found);
 }
 
-/// READ-COVER-4: a changed key of a stored part that the read used lies in one of the ranges for which the part is opened.
-fn a_changed_key_of_a_part_is_loaded(ranges: &[Range], part: &Range, at: Ghost<int>, key: &[u8])
+/// READ-COVER-4: a key of a place that a footprint holds lies in one of the ranges for which the reader is registered at that place.
+fn a_held_key_of_a_place_is_registered(ranges: &[Range], place: &Range, at: Ghost<int>, key: &[u8])
     requires
         separated(ranges@), 0 <= at@ < ranges@.len(),
-        lies_in(ranges@[at@], key@), lies_in(*part, key@),
+        lies_in(ranges@[at@], key@), lies_in(*place, key@),
 {
-    let (first, end) = sharing(ranges, part);
+    let (first, end) = sharing(ranges, place);
     assert(first <= at@ < end);
 }
 

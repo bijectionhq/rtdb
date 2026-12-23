@@ -15,7 +15,8 @@
     "rust/crates/typed/src/summary_witness.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/read/held.rs",
-    "rust/crates/sql-indexes/src/ordered.rs"
+    "rust/crates/sql-indexes/src/ordered.rs",
+    "rust/crates/index-witness/src/witness.rs"
   ],
   "flags": [
     "--no-external-by-default"
