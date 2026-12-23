@@ -667,12 +667,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                                 } else {
                                     rtdb_session::session::CommitMode::Async
                                 };
-                                let result = state.state_mut().commit_tx(Some(mode)).await?;
-                                if let rtdb_session::session::CommitResult::Executed(result) = result {
-                                    if let Some(error) = result.error() {
-                                        return Err(error.clone());
-                                    }
-                                }
+                                state.state_mut().commit_tx(Some(mode)).await?.applied()?;
                             }
                             7 => state.state_mut().rollback_tx()?,
                             _ => return Err(invalid("Unknown session action")),

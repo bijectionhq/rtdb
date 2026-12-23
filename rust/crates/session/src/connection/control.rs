@@ -9,7 +9,7 @@ use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatemen
 use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_value::{ending::WriteState, error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
+use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
@@ -409,8 +409,7 @@ impl Session {
                 self.state.set_transaction(settings)?; Ok(command("SET TRANSACTION", allocation))
             }
             ControlStatement::Commit(mode) => {
-                let result = self.state.commit_tx(mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async })).await?;
-                if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
+                let result = self.state.commit_tx(mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async })).await?.applied()?;
                 Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })
             }
             ControlStatement::Rollback => { self.state.rollback_tx()?; Ok(command("ROLLBACK", allocation)) }
@@ -1283,6 +1282,8 @@ mod tests {
 
 #[cfg(test)]
 mod copy_target_tests {
+    use rtdb_value::error::AnomalyCategory;
+
     use super::*;
 
     #[test]

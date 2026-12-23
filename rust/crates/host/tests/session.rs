@@ -633,6 +633,24 @@ async fn manual_mode_pins_each_transaction_at_its_first_read_while_autocommit_re
 }
 
 #[tokio::test]
+async fn turning_autocommit_on_refuses_when_the_open_transaction_aborts() {
+    let (placed, mut session) = opened().await;
+    let not_after = in_ten_minutes();
+    assert!(commit_keyed(&mut session, b"order-9", not_after, insert()).await.committed());
+    let state = session.state_mut();
+    state.set_auto_commit(false).await.unwrap();
+    state.begin_with(keyed_until(b"order-9", not_after)).unwrap();
+    state.execute_operation(TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await.unwrap();
+    let refused = state.set_auto_commit(true).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/idempotency-conflict");
+    assert_eq!((state.auto_commit(), state.status()), (false, TransactionStatus::Idle));
+    state.set_auto_commit(true).await.unwrap();
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn an_explicit_begin_buffers_its_writes_until_commit_even_in_autocommit() {
     let (placed, mut session) = opened().await;
     session.state_mut().begin().unwrap();

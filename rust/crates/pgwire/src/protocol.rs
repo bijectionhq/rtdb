@@ -5,7 +5,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
-use rtdb_session::session::{CommitResult, TransactionStatus};
+use rtdb_session::session::TransactionStatus;
 use rtdb_session::restart::{ReadRestarts, after_delivery};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
@@ -417,8 +417,7 @@ impl ProtocolSession {
         let state = self.session.state_mut();
         let result = state.commit_tx(None).await;
         self.end_transaction();
-        if let CommitResult::Executed(tx) = result? && let Some(error) = tx.error() { return Err(error.clone()); }
-        Ok(())
+        result?.applied().map(drop)
     }
     fn rollback(&mut self) -> Result<()> { self.session.state_mut().rollback_tx()?; self.end_transaction(); Ok(()) }
 

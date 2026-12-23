@@ -623,7 +623,7 @@ impl SessionState {
     pub async fn set_auto_commit(&mut self, enabled: bool) -> Result<()> {
         self.ensure_open()?;
         if enabled == self.auto_commit { return Ok(()); }
-        if enabled { self.commit_tx(None).await?; }
+        if enabled { self.commit_tx(None).await?.applied()?; }
         self.auto_commit = enabled;
         Ok(())
     }
@@ -779,9 +779,8 @@ impl SessionState {
         self.require_live_clock()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, None).await?;
+            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, None).await?.applied()?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
-            if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
         }
         self.stage_operation(operation, false).await?;
@@ -1023,9 +1022,7 @@ impl SessionState {
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
         if self.auto_commit { return Err(Anomaly::from_code(crate::errors::COMMIT_IN_AUTOCOMMIT, "Cannot commit when autoCommit is enabled")); }
-        let result = self.commit_tx(None).await?;
-        if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
-        Ok(result)
+        self.commit_tx(None).await?.applied()
     }
     /// Ends the session: cancels its token, so work started under it stops, and releases its transaction and
     /// settings. A closed session is gone, so no verb can run on it.

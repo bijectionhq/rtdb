@@ -1255,6 +1255,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- SQL EXECUTE resolves a name in the session's definitions, and pgwire Describe of such an EXECUTE uses the resolved definition's result columns.
 -- A malformed pgwire Bind argument is InvalidArgText (22P02) or InvalidArgBinary (22P03) according to its declared format.
 -- Exhausting the argument memory budget is ResourceExhausted (53000).
+-- A commit that is aborted is an error for every caller that asks for a commit, and so for a session that turns autocommit on with a transaction open.
 -- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
 -- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and is reported 40003.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.

@@ -303,14 +303,9 @@ impl Session {
                 .ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
             let read = self.open_statement_read(cancellation, true).await?;
             if autocommit {
-                let committed = self.state.commit_tx(Some(crate::session::CommitMode::Sync)).await?;
+                let committed = self.state.commit_tx(Some(crate::session::CommitMode::Sync)).await?.applied()?;
                 match committed {
-                    crate::session::CommitResult::Executed(rtdb_tx::transaction_result::TransactionResult::Committed { .. }) => {}
-                    crate::session::CommitResult::Executed(tx) => {
-                        return Err(tx.error().cloned().unwrap_or_else(|| Anomaly::from_code(
-                            crate::errors::COMMIT_MODE, "RETURNING requires a committed transaction",
-                        )));
-                    }
+                    crate::session::CommitResult::Executed(_) => {}
                     _ => return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")),
                 }
             }

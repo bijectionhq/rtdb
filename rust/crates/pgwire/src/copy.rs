@@ -8,7 +8,7 @@ use rtdb_format::ipc::copy_input::{CopyInputError, open_file, stream_decoder_bou
 use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
-use rtdb_session::session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
+use rtdb_session::session::{AccessSettings, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
 use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_columnar::copy_format::CopyFormat;
@@ -375,7 +375,7 @@ impl CopyInput {
         let mut write = WriteState::NotSent;
         let work = async {
             session.state_mut().put_documents(operation).await?;
-            if owns_transaction { write = WriteState::MaybeHeld; let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
+            if owns_transaction { write = WriteState::MaybeHeld; let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); session.state_mut().commit_tx(None).await?.applied()?; }
             Ok(())
         };
         let result = cancellation.run_until_cancelled(work).await

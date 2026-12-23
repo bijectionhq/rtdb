@@ -7,7 +7,7 @@ pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn
 use std::sync::Arc;
 
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_value::{error::Result, logical::LogicalType, position::TransactionKey, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, position::TransactionKey, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::QueryCapture;
@@ -160,6 +160,17 @@ pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 
 #[derive(Clone, Debug)]
 pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }
+impl CommitResult {
+    /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept.
+    pub fn applied(self) -> Result<Self> {
+        match &self {
+            Self::Executed(tx) if !tx.committed() => Err(tx.error().cloned().unwrap_or_else(|| {
+                Anomaly::from_code(crate::errors::COMMIT_MODE, "The transaction was aborted, and no reason was kept")
+            })),
+            _ => Ok(self),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum LastSubmittedTx { Submitted(SubmittedTx), Executed(TransactionResult) }
