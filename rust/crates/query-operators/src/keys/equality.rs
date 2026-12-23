@@ -1,6 +1,6 @@
 use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
 
-use crate::{ScalarKey, keys::{NullEquality, member_hash::{add_member, fold_member}}};
+use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}}};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -48,21 +48,19 @@ const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 /// a time hashes its normal form (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
-pub struct KeyHash { zone: Option<ZoneId>, grouped: bool }
+pub struct KeyHash { zone: Option<ZoneId>, purpose: KeyPurpose }
 
 impl KeyHash {
     /// For a join or a membership test, which compare keys as a filter does.
     /// In a zone that does not parse nothing is placed, and comparing two date-times reports it.
-    pub fn join(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok(), grouped: false } }
+    pub fn join(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok(), purpose: KeyPurpose::Pair } }
 
     /// For GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates.
-    pub fn group(timezone: &str) -> Self { Self { grouped: true, ..Self::join(timezone) } }
+    pub fn group(timezone: &str) -> Self { Self { purpose: KeyPurpose::Group, ..Self::join(timezone) } }
 
 
     /// The equality the hash follows. A join or a membership test never pairs a NULL.
-    pub(super) fn equality(self) -> NullEquality {
-        if self.grouped { NullEquality::Grouped } else { NullEquality::Unknown }
-    }
+    pub(crate) fn equality(self) -> NullEquality { self.purpose.nulls() }
 
     /// Every NaN shares a hash here, and not in the hashes that stored statistics keep. Both zeros share one, and a URI
     /// hashes as its other spellings do: groups and joins put together what `=` equates.

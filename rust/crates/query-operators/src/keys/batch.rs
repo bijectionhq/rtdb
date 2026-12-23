@@ -1397,6 +1397,28 @@ mod tests {
         }
     }
 
+    /// A direct cell and one read as a value, each with and without a key, as a table that joins and one that groups meet them.
+    #[test]
+    fn rows_without_a_key_join_nothing_and_make_one_group() {
+        let context = context();
+        let page = |values: &[Value]| {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(values, &context.memory).unwrap();
+            ColumnBatch::settled(vec![column], values.len(), lease).unwrap()
+        };
+        let direct = page(&[Value::I64(1), Value::Null]);
+        let read = page(&[Value::list(vec![Value::I64(1), Value::Utf8("a".into())]), Value::Null]);
+        for page in [&direct, &read] {
+            for (left, right) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let [l, r] = [left, right].map(|row| Key::for_columns(page, row, BatchShape::Native, &[0], &context).unwrap());
+                for (hashing, together) in [(KeyHash::join(context.timezone), left == 0 && right == 0), (KeyHash::group(context.timezone), left == right)] {
+                    let met = l.equal_at(&r, 0, hashing.equality(), &context, None).unwrap() == Some(true);
+                    assert_eq!(met, together, "{left} {right}");
+                    if together { assert_eq!(l.hash(hashing).unwrap(), r.hash(hashing).unwrap()); }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_direct_join_hash_is_the_hash_of_the_value_it_reads() {
         let mut context = context();

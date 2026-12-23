@@ -7769,3 +7769,15 @@ rust/crates/query-operators/src/row_chains.rs	take_once	verus	keep	r-w4-query	RT
 verification/verus/row_chains/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/sql_key_order/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 verification/verus/take_once/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Semantics the_index_answers_intersectAll/the_index_answers_exceptAll over OuterJoin standsFor, takenAfter (link take_once)	design	active
+rust/crates/query-operators/src/keys/purpose.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/query-operators/src/keys/equality.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/query-operators/src/batch_join.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/query-operators/src/mark.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/query-operators/src/keys/batch.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/value/src/truth.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/area.json	-	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/area.json	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/laws.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+verification/verus/key_purpose/proof.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active

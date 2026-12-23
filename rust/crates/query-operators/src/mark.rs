@@ -24,7 +24,7 @@ use crate::{
     expressions::BatchRow,
     invalid,
     join_spill::{BlockWriter, Partitions, ReplayStats},
-    keys::{BatchKeyIndex, KeyHash, Key, KeyWork, NullEquality, direct_key_equal},
+    keys::{BatchKeyIndex, KeyHash, KeyPurpose, Key, KeyWork, direct_key_equal},
     spill::{SpillFile, SpillReader, SpillWriter},
     trace::{OperatorCounter, OperatorObservation},
 };
@@ -396,7 +396,7 @@ pub async fn compare_page(
             candidate: BatchRow { batch: page, row, admit_dates: true },
         };
         let direct = keys.and_then(|(left, right)| {
-            direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, NullEquality::Unknown)
+            direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, KeyPurpose::Pair.nulls())
         });
         let equal = if let Some(equal) = direct {
             equal

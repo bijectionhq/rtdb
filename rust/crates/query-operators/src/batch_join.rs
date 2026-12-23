@@ -30,7 +30,7 @@ use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
-use crate::keys::{KeyHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, direct_key_equal};
+use crate::keys::{KeyHash, Key, KeyColumns, KeyWork, TypedKeys, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -903,14 +903,14 @@ impl Spec {
     }
 
     /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),
-    /// with an absent key unknown (`truth::absent_equality` under `NullEquality::Unknown`) whatever the join kind, since
+    /// with an absent key unknown (`truth::absent_equality` under the equality of the hash) whatever the join kind, since
     /// every hash key is an `=` of the ON clause (Lean `Operators.left_join_absent_key_extended`). It stops at the first
     /// unequal key.
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
         probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         let memory = self.work.memory();
-        let nulls = NullEquality::Unknown;
+        let nulls = self.hash.equality();
         let mut keys = Some(true);
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (crate::column_at(build, left)?, crate::column_at(probe, right)?);
@@ -1148,7 +1148,7 @@ impl Spec {
         let mut equal = Some(true);
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, NullEquality::Unknown, self.work.as_ref(), equality)?);
+            equal = rtdb_value::truth::and(equal, left.equal_at(right, index, self.hash.equality(), self.work.as_ref(), equality)?);
             if equal == Some(false) {
                 break;
             }
