@@ -12,7 +12,7 @@ use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddres
 use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
-use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
@@ -262,66 +262,6 @@ fn decode_checked_request<M: Name + Default>(frame: Bytes) -> std::result::Resul
 
 fn malformed_request_frame(error: impl std::fmt::Display) -> Status {
     invalid_request_status(format!("Malformed request: {error}"))
-}
-
-const INVALID_DATA_REQUEST: Code = Code::new(
-    "rtdb.data-api/invalid-request",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-
-/// Validated byte-table name decoded once from `rtdb.data.v1.Table`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DecodedTable {
-    pub schema: String,
-    pub name: String,
-}
-
-impl TryFrom<proto::Table> for DecodedTable {
-    type Error = Anomaly;
-
-    fn try_from(table: proto::Table) -> Result<Self> {
-        if table.name.is_empty() {
-            return Err(Anomaly::from_code(
-                INVALID_DATA_REQUEST,
-                "table.name must be nonempty",
-            ));
-        }
-        let schema = if table.schema.is_empty() {
-            "public".to_owned()
-        } else {
-            table.schema
-        };
-        Ok(Self {
-            schema,
-            name: table.name,
-        })
-    }
-}
-
-/// Validated half-open byte range (`[start, end)`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DecodedByteRange {
-    pub start: Vec<u8>,
-    pub end: Option<Vec<u8>>,
-}
-
-impl TryFrom<proto::ByteRange> for DecodedByteRange {
-    type Error = Anomaly;
-
-    fn try_from(range: proto::ByteRange) -> Result<Self> {
-        if let Some(end) = &range.end
-            && range.start.as_ref() >= end.as_ref()
-        {
-            return Err(Anomaly::from_code(
-                INVALID_DATA_REQUEST,
-                "ByteRange start must be strictly less than end",
-            ));
-        }
-        Ok(Self {
-            start: range.start.to_vec(),
-            end: range.end.map(|end| end.to_vec()),
-        })
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1385,15 +1325,6 @@ mod tests {
         assert!(matches!(refusal.reason, Some(proto::refusal::Reason::RankedContinuationStale(_))));
         let anomaly = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
         assert_eq!(anomaly.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
-    }
-
-    #[test]
-    fn decode_rejects_inverted_byte_range() {
-        let bad_range = proto::ByteRange {
-            start: b"z".to_vec().into(),
-            end: Some(b"a".to_vec().into()),
-        };
-        assert!(DecodedByteRange::try_from(bad_range).is_err());
     }
 
     #[test]
