@@ -228,7 +228,7 @@
       ],
       "require": {
         "G4 an observation behind the Submit's own admission withholds": "(?s)if !covers\\(current, self\\.open\\(target\\.submit_admission\\)\\?\\.provenance\\.position\\(\\)\\) \\{\\s*return Ok\\(Observed::Withhold\\);",
-        "G4 an observation covers only the same authority at or after the admission": "current\\.incarnation\\(\\) == admitted\\.incarnation\\(\\) && current\\.version\\(\\) >= admitted\\.version\\(\\)",
+        "G4 an observation covers only the same authority at or after the admission": "position\\.epoch\\(\\) == floor\\.epoch\\(\\) && position\\.source\\(\\) == floor\\.source\\(\\)\\s+&& position\\.incarnation\\(\\) == floor\\.incarnation\\(\\) && position\\.version\\(\\) >= floor\\.version\\(\\)",
         "C1 only the recorded revision's verified preimage decides configured withdrawal, and drift is definite": "(?s)RecordedConfiguredPolicy::verified\\(Arc::clone\\(&self\\.config\\), self\\.realm\\.clone\\(\\), name, revision\\.digest\\(\\)\\).*?Err\\(drift\\) if drift\\.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok\\(Observed::Drift\\(drift\\)\\),",
         "L5 one observation decides every recorded source": "(?s)let observed = match self\\.roots\\.observed\\(\\) \\{.*?let classes = sources\\.iter\\(\\)\\.zip\\(&admissions\\)\\.map\\(\\|\\(source, admission\\)\\| \\{.*?authorize_keyed_reaction\\(requested, birth\\(\\), source\\.event, &admission\\.provenance, source\\.labels, &observation\\)\\?",
         "each authority class keeps its gate class": "(?s)ReactionAuthority::Admitted\\(_\\) => SourceClass::Live,\\s*ReactionAuthority::Revoked => SourceClass::Retire,\\s*ReactionAuthority::Lagging => SourceClass::Withhold,"

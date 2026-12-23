@@ -10,6 +10,9 @@ mod varint;
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
 mod submessage;
 
+#[path = "../../../../rust/crates/value/src/sequence.rs"]
+pub mod sequence;
+
 #[path = "../../../../rust/crates/tx/src/transact/receipts/body.rs"]
 mod body;
 

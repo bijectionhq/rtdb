@@ -106,7 +106,7 @@ theorem a_waiting_write_outlives_the_window (wait : Nat) :
   refine ⟨⟨1 + window + wait, 2⟩, 1, 1 + window + wait, ⟨1 + window + wait, Nat.le_refl _, ?_⟩, ⟨0, by decide, by simp⟩,
     Nat.le_refl _, by decide, ?_⟩
   · show 2 = if 1 + window + wait < 1 then 1 else 2
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
   · show ¬ 2 ≤ 1
     decide
 

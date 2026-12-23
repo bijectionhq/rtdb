@@ -172,15 +172,15 @@ theorem an_answer_is_exact [DecidableEq I] {amount : I → Int} {t : Total I} (r
     {low high told : Int} (answered : answer low high .refuse t.stored = some told) : told = sum amount t.counted := by
   unfold answer at answered
   by_cases fits : low ≤ t.stored ∧ t.stored ≤ high
-  · rw [if_pos fits] at answered
+  · rw [ite_eq_left fits] at answered
     have same : t.stored = told := Option.some.inj answered
     exact same.symm.trans (a_kept_total_is_exact reached)
-  · rw [if_neg fits] at answered
+  · rw [ite_eq_right fits] at answered
     exact absurd answered (fun h => (nomatch h))
 
 /-- A sum that fits is answered under either policy. -/
 theorem a_sum_that_fits_is_answered {low high stored : Int} (policy : Overflow) (fits : low ≤ stored ∧ stored ≤ high) :
-    answer low high policy stored = some stored := if_pos fits
+    answer low high policy stored = some stored := ite_eq_left fits
 
 /-- **Under `Clamp` an answer can be wrong**, and it looks like any other. -/
 theorem a_clamped_answer_can_be_wrong {low high stored : Int} (order : low ≤ high) (above : high < stored) :
@@ -189,8 +189,8 @@ theorem a_clamped_answer_can_be_wrong {low high stored : Int} (order : low ≤ h
   have over : ¬ stored < low := by omega
   refine ⟨?_, by omega⟩
   unfold answer
-  rw [if_neg outside]
+  rw [ite_eq_right outside]
   show some (if stored < low then low else high) = some high
-  rw [if_neg over]
+  rw [ite_eq_right over]
 
 end RTDB.Read.KeptTotal

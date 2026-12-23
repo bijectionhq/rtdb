@@ -667,7 +667,7 @@ class TrustShellTests(ShellCase):
             ("G4 an observation behind the Submit's own admission withholds",
              "if !covers(current, self.open(target.submit_admission)?.provenance.position()) {", "if false {"),
             ("G4 an observation covers only the same authority at or after the admission",
-             "&& current.version() >= admitted.version()", "|| current.version() >= admitted.version()"),
+             "&& position.version() >= floor.version()", "|| position.version() >= floor.version()"),
             ("C1 only the recorded revision's verified preimage decides configured withdrawal, and drift is definite",
              "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Drift(drift)),",
              "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Withhold),"),

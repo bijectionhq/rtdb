@@ -59,10 +59,10 @@ theorem given_iff {expires : R → Option Int} {clock : Int} {found : Option R} 
   | none => exact ⟨fun h => (nomatch h), fun h => (nomatch h.1)⟩
   | some held =>
     by_cases alive : live (expires held) clock = true
-    · have same : given expires clock (some held) = some held := if_pos alive
+    · have same : given expires clock (some held) = some held := ite_eq_left alive
       rw [same]
       exact ⟨fun h => by cases h; exact ⟨rfl, alive⟩, fun h => h.1⟩
-    · have none_ : given expires clock (some held) = none := if_neg alive
+    · have none_ : given expires clock (some held) = none := ite_eq_right alive
       rw [none_]
       refine ⟨fun h => (nomatch h), fun h => ?_⟩
       obtain ⟨same, shown⟩ := h
@@ -122,7 +122,7 @@ theorem a_sweep_changes_no_answer {expires : R → Option Int} {swept clock : In
         have still := live_before since alive
         rw [dead row held] at still
         exact Bool.noConfusion still
-      exact (if_neg ended : given expires clock (some row) = none).symm
+      exact (ite_eq_right ended : given expires clock (some row) = none).symm
 
 end
 
