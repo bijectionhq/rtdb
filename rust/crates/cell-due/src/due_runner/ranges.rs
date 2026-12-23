@@ -54,7 +54,7 @@ impl DueRunner {
         } else {
             self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
         }
-        let charge = Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open");
+        let charge = owned_permit(&self.promotions).await;
         self.observe_delivery(&self.promotions);
         Arc::new(charge)
     }
@@ -166,7 +166,11 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
         let repair_at = tenure.repair_at().copied();
         let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
         let (family, seen) = (&*family, &*seen);
-        let invitations = subscription.receiver.as_mut().expect("live subscription");
+        // A subscription without its receiver hears nothing more, which ends the tenure as a closed one does.
+        let invitations = match subscription.receiver.as_mut() {
+            Some(receiver) => receiver.recv().boxed(),
+            None => future::ready(Err(broadcast::error::RecvError::Closed)).boxed(),
+        };
         vec![
             (TenureSource::Repair, async move {
                 if let Some(at) = repair_at { tokio::time::sleep_until(at).await; }
@@ -179,7 +183,7 @@ impl Sources<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
                 let changed = review_range.wait_for(|ranges| family.revisions(ranges) != *seen).await;
                 ShardNews::Ranges(changed.map(|ranges| family.revisions(&ranges)).ok())
             }.boxed()),
-            (TenureSource::Invitations, invitations.recv().map(ShardNews::Invitation).boxed()),
+            (TenureSource::Invitations, invitations.map(ShardNews::Invitation).boxed()),
             (TenureSource::Batch, future::ready(ShardNews::Batch).boxed()),
         ]
     }
@@ -287,7 +291,7 @@ impl ShardDesk<'_> {
     /// Fires the next invitation of the batch, or parks it as the standby once it holds the shard up for too long.
     /// `false`: it failed.
     async fn fire(&mut self, split: bool) -> bool {
-        let work = self.batch.pop_front().expect("a batch with an invitation left");
+        let Some(work) = self.batch.pop_front() else { return true };
         let runner = Arc::clone(self.runner);
         let key = work.key();
         let director = Arc::clone(self.director);

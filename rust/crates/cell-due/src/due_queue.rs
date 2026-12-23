@@ -39,14 +39,30 @@ const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 
-/// A prefix of the timer's hash, written as one digit per bit ([`crate::bucket_bits`] places a timer in one).
+/// A prefix of the timer's hash, written as one digit per bit ([`crate::bucket_bits`] places a timer in one). A stored one
+/// is read only if it is well formed.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "String")]
 pub struct DueBucket(String);
+
+impl TryFrom<String> for DueBucket {
+    type Error = &'static str;
+
+    fn try_from(digits: String) -> std::result::Result<Self, Self::Error> {
+        if is_bucket_depth(digits.len()) && digits.bytes().all(|bit| bit == b'0' || bit == b'1') {
+            Ok(Self(digits))
+        } else {
+            Err("A due shard is not the binary prefix of a timer hash")
+        }
+    }
+}
 
 impl DueBucket {
     fn parent(&self) -> Option<Self> {
-        has_parent(self.0.len()).then(|| Self(self.0[..self.0.len() - 1].to_owned()))
+        if !has_parent(self.0.len()) { return None; }
+        let mut digits = self.0.clone();
+        digits.pop();
+        Some(Self(digits))
     }
 
     pub(crate) fn children(&self) -> Option<[Self; 2]> {
@@ -54,7 +70,8 @@ impl DueBucket {
     }
 
     fn child(&self, marker: &DueMarker) -> Option<Self> {
-        self.children().map(|children| children[child_digit(marker.hash(), self.0.len())].clone())
+        let [zero, one] = self.children()?;
+        Some(if child_digit(marker.hash(), self.0.len()) == 0 { zero } else { one })
     }
 
     pub fn roots() -> Vec<Self> { (0..1 << ROOT_BITS).map(|id| Self(format!("{id:04b}"))).collect() }
@@ -112,6 +129,7 @@ pub enum DueKind {
     Restore,
 }
 
+#[allow(clippy::indexing_slicing, reason = "The compiler evaluates it, so an index out of bounds fails the build.")]
 const _: () = {
     let mut index = 0;
     while index < DueKind::ALL.len() {
@@ -222,7 +240,8 @@ pub struct DueMarker {
 
 /// The hashed timer prefix of an id: the first byte of SHA-256 over it.
 pub fn due_prefix(id: &str) -> u8 {
-    Sha256::digest(id.as_bytes())[0]
+    let digest: [u8; 32] = Sha256::digest(id.as_bytes()).into();
+    digest[0]
 }
 
 impl DueMarker {
@@ -318,20 +337,24 @@ impl DueMarker {
     }
 
     fn hash(&self) -> u64 {
-        let digest = Sha256::digest(format!("{}/{}/{}", self.id, self.kind.as_str(), self.at.max(0)).as_bytes());
-        u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
+        let digest: [u8; 32] = Sha256::digest(format!("{}/{}/{}", self.id, self.kind.as_str(), self.at.max(0)).as_bytes()).into();
+        let [a, b, c, d, e, f, g, h, ..] = digest;
+        u64::from_be_bytes([a, b, c, d, e, f, g, h])
     }
 
     pub fn prefix(&self) -> DueBucket { DueBucket(format!("{:04b}", root_digits(self.hash()))) }
 
     /// The id before its first `.` ([`marker_token::token_dot`]), or all of it.
-    pub fn subject(&self) -> &str {
-        marker_token::token_dot(self.id.as_bytes()).map_or(&self.id, |dot| &self.id[..dot])
-    }
+    pub fn subject(&self) -> &str { self.parts().0 }
 
     /// The id after its first `.` ([`marker_token::token_dot`]), when it has one.
-    fn token(&self) -> Option<&str> {
-        marker_token::token_dot(self.id.as_bytes()).map(|dot| &self.id[dot + 1..])
+    fn token(&self) -> Option<&str> { self.parts().1 }
+
+    fn parts(&self) -> (&str, Option<&str>) {
+        match marker_token::token_dot(self.id.as_bytes()).and_then(|dot| self.id.split_at_checked(dot)) {
+            Some((subject, rest)) => (subject, rest.strip_prefix('.')),
+            None => (self.id.as_str(), None),
+        }
     }
 
     fn index_key(&self) -> String {
@@ -544,6 +567,7 @@ fn subject_key(pool: &Pool, id: &str) -> Result<String> {
     Ok(ControlFamily::DueItemState.key(pool.as_str(), &[id])?.into_string())
 }
 
+#[allow(clippy::expect_used, reason = "A shard is well formed by its type, and every entry of the queue checks the pool before it names a shard. A name made up here would hide armed work.")]
 fn queue_prefix(pool: &Pool, shard: &DueBucket) -> String {
     ControlFamily::DueTimeIndex
         .prefix(pool.as_str(), &[shard.as_str()])
@@ -655,9 +679,8 @@ impl ArmedDeadlinePosition {
     /// The position a client's opaque cursor names: a well-formed shard of `pool`, and the part of a key of that
     /// shard's time index after the index's own prefix.
     pub fn from_parts(pool: &Pool, shard: String, suffix: &str) -> Option<Self> {
-        let shard = DueBucket(shard);
-        let well_formed = is_bucket_depth(shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
-        (well_formed && !suffix.is_empty() && check_component(pool.as_str()).is_ok())
+        let shard = DueBucket::try_from(shard).ok()?;
+        (!suffix.is_empty() && check_component(pool.as_str()).is_ok())
             .then(|| Self { after: format!("{}{suffix}", queue_prefix(pool, &shard)), shard })
     }
 
@@ -676,19 +699,19 @@ pub struct ArmedDeadlinePage {
     pub resume: Option<ArmedDeadlinePosition>,
 }
 
-/// The item an arm of `marker` (index key `item`, body `body`) finds already indexed by its subject, and the marker it is
-/// indexed under: `marker`'s own key; for an id with no token, the key a claim or a back-off re-timed the item to, which
-/// keeps the item's kind and the deadline it was armed for under any generation.
-fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &MarkerBody) -> Option<(String, DueMarker)> {
-    if index.contains_key(item) {
-        return Some((item.to_owned(), marker.clone()));
+/// The item an arm of `marker` (index key `item`, body `body`) finds already indexed by its subject, the marker it is
+/// indexed under and its entry: `marker`'s own key; for an id with no token, the key a claim or a back-off re-timed the item
+/// to, which keeps the item's kind and the deadline it was armed for under any generation.
+fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &MarkerBody) -> Option<(String, DueMarker, IndexedMarker)> {
+    if let Some(entry) = index.get(item) {
+        return Some((item.to_owned(), marker.clone(), entry.clone()));
     }
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
-        .map(|(key, _, armed)| (key.clone(), armed))
+        .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
 }
 
 pub struct DueRegisters<'a> {
@@ -848,9 +871,8 @@ impl DueRegisters<'_> {
                 guard.check().await?;
             }
             if let Some(index) = &observed
-                && let Some((armed_item, armed)) = armed_occurrence(&index.value, marker, &item, &body)
+                && let Some((armed_item, armed, mut entry)) = armed_occurrence(&index.value, marker, &item, &body)
             {
-                let mut entry = index.value[&armed_item].clone();
                 if schedule == ArmSchedule::Advance && entry.body.claim.is_none() && marker.at < armed.at {
                     let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
                     entry.body.deadline = entry.body.deadline.min(marker.at);
@@ -1656,6 +1678,16 @@ mod tests {
     use bytes::Bytes;
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[test]
+    fn a_stored_shard_reads_only_as_the_binary_prefix_of_a_hash() {
+        for malformed in ["", "010", "01a0", "01/0", "../0"] {
+            assert!(serde_json::from_value::<DueBucket>(serde_json::json!(malformed)).is_err(), "{malformed:?}");
+        }
+        let stored = serde_json::json!({ "0101": 7 });
+        let revisions: RangeRevisions = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&revisions).unwrap(), stored);
+    }
 
     #[test]
     fn time_index_refuses_pre_cutover_erase_keys_like_malformed_keys() {

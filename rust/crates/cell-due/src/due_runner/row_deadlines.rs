@@ -615,7 +615,7 @@ pub async fn convert_reaction_firings(
     if entry.layout().is_none_or(|layout| layout.generation < generation) {
         return Ok(super::FireOutcome::Superseded);
     }
-    let limit = std::num::NonZeroUsize::new(32).expect("a reaction page is nonempty");
+    let limit = const { std::num::NonZeroUsize::new(32).unwrap() };
     let page = index.superseded_reaction_firings(roots, &entry, None, limit).await?;
     let page: Vec<_> = page.into_iter().map(|(_, due)| due).collect();
     let mut failure = None;

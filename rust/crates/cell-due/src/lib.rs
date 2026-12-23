@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod asked_dues;
 pub mod asked_step;
@@ -13,6 +14,7 @@ pub mod due_queue;
 pub mod due_runner;
 pub mod due_store;
 pub mod fired_dues;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod marker_token;
 pub mod pacing;
 pub mod scan_step;

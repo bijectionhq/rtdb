@@ -17,7 +17,7 @@ impl DueRunner {
                         Ok(FireOutcome::Superseded)
                     }
                     HeadFireState::Hot | HeadFireState::Cold => {
-                        let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                        let _permit = permit(&self.wake_permits).await;
                         self.executor.fire_row_deadline(db, timer).await?;
                         Ok(FireOutcome::Done)
                     }
@@ -25,7 +25,7 @@ impl DueRunner {
             }
             other => {
                 let _permit = if !other.is_pool_level() {
-                    Some(self.wake_permits.acquire().await.expect("semaphore open"))
+                    Some(permit(&self.wake_permits).await)
                 } else {
                     None
                 };
@@ -349,7 +349,7 @@ impl DueRunner {
             DueKind::ReactionConversion => {
                 let (db, enrollment, generation) = marker.reaction_conversion_subject()
                     .ok_or_else(|| malformed("reaction conversion"))?;
-                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                let _permit = permit(&self.wake_permits).await;
                 return self.executor.convert_reaction_firings(db, enrollment, generation).await;
             }
             DueKind::IndexExpiry => {
@@ -359,7 +359,7 @@ impl DueRunner {
                 if marker.id != DueMarker::index_expiry(marker.pool.clone(), db, &expiry).id {
                     return Err(malformed("matching index stage expiry payload"));
                 }
-                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                let _permit = permit(&self.wake_permits).await;
                 return self.executor.maintain(db, &MaintenanceWork::ExpireIndex(expiry)).await;
             }
             DueKind::Maintenance => {
@@ -367,14 +367,14 @@ impl DueRunner {
                 // future holds this permit until return or drop, even across promotion.
                 let _permit = tokio::select! {
                     biased;
-                    permit = self.wake_permits.acquire() => permit.expect("semaphore open"),
+                    permit = permit(&self.wake_permits) => permit,
                     () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),
                 };
                 return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
             DueKind::Restore => {
                 let due_since = timers.marker_deadline(claimed).await?;
-                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                let _permit = permit(&self.wake_permits).await;
                 return self.executor.settle_restore(db()?, due_since).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },

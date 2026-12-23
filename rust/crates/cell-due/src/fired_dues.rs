@@ -245,8 +245,7 @@ impl FiredDues<'_> {
                 let directory = ControlFamily::FiredRowDues
                     .prefix(pool.as_str(), &["family", selection.purpose, &table.schema])?
                     .into_string();
-                let head = &table.table.as_bytes()[..table.table.len().min(TABLE_HEAD_BYTES)];
-                (directory, format!("t{}", hex(head)))
+                (directory, format!("t{}", hex(table_head(table))))
             }
         };
         let prefix = format!("{directory}{start}");
@@ -254,7 +253,7 @@ impl FiredDues<'_> {
         let keys = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
-            let name = key[directory.len()..].to_owned();
+            let name = key.strip_prefix(directory.as_str()).ok_or_else(|| foreign_name(&key))?.to_owned();
             let due = match self.store.get_tagged(&key).await? {
                 Some((bytes, _)) => Some(decode_envelope(FIRED_FORMAT, &bytes)?),
                 None => None,
@@ -278,7 +277,7 @@ impl FiredDues<'_> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
         let after = after.map(|timer| format!("{prefix}{timer}"));
         self.store.list(&prefix, after.as_deref(), limit).await?.iter()
-            .map(|key| TimerId::parse(&key[prefix.len()..]).ok_or_else(|| foreign_name(key))).collect()
+            .map(|key| key.strip_prefix(prefix.as_str()).and_then(TimerId::parse).ok_or_else(|| foreign_name(key))).collect()
     }
 
     /// The entry of one timer of `db`, if it is still there.
@@ -391,9 +390,14 @@ fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
     if !typed_table(&table.schema, &table.table) {
         return Ok(None);
     }
-    let head = &table.table.as_bytes()[..table.table.len().min(TABLE_HEAD_BYTES)];
-    let name = format!("t{}.{}", hex(head), entry_name(due));
+    let name = format!("t{}.{}", hex(table_head(table)), entry_name(due));
     Ok(Some(ControlFamily::FiredRowDues.key(pool.as_str(), &["family", &due.timer.role, &table.schema, &name])?.into_string()))
+}
+
+/// The first [`TABLE_HEAD_BYTES`] of the table's name, or all of a shorter one.
+fn table_head(table: &TableRef) -> &[u8] {
+    let name = table.table.as_bytes();
+    name.get(..TABLE_HEAD_BYTES).unwrap_or(name)
 }
 
 fn foreign_name(name: &str) -> Anomaly {
@@ -412,16 +416,13 @@ fn table_digest(table: &TableRef) -> String {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
-    hex(&digest.finalize()[..16])
+    let digest: [u8; 32] = digest.finalize().into();
+    hex(&digest[..16])
 }
 
 /// Lowercase hex, whose prefixes are the bytes' prefixes.
 fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::with_capacity(2 * bytes.len()), |mut out, byte| {
-        write!(out, "{byte:02x}").expect("writing to a string succeeds");
-        out
-    })
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

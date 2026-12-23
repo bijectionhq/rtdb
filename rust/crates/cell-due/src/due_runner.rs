@@ -48,6 +48,7 @@ use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords, DueItemStat
 use crate::due_store::DueStore;
 use director::{Director, DirectorNews, DirectorStart};
 
+#[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod director;
 mod firing;
 mod ranges;
@@ -111,6 +112,7 @@ impl Default for TimerFailureCounters {
 }
 
 impl TimerFailureCounters {
+    #[allow(clippy::indexing_slicing, reason = "A kind numbers its place in `DueKind::ALL`, which the build checks, and there are as many phases as buckets.")]
     pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8, overdue: bool) {
         let bucket = crate::backoff::failure_phase(attempt, overdue);
         self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
@@ -403,6 +405,18 @@ pub const BUCKET_REVIEW_EVERY: Duration = Duration::from_secs(5);
 /// The most invitations one owned shard fires in one batch before it asks to split.
 const FIRE_BATCH: usize = 64;
 
+/// Waits for one permit of `semaphore`.
+#[allow(clippy::expect_used, reason = "Nothing closes a semaphore of the due runner, and work that went on without its permit would pass the bound.")]
+async fn permit(semaphore: &Semaphore) -> tokio::sync::SemaphorePermit<'_> {
+    semaphore.acquire().await.expect("semaphore open")
+}
+
+/// [`permit`], for a holder that outlives the borrow.
+#[allow(clippy::expect_used, reason = "As for `permit`.")]
+async fn owned_permit(semaphore: &Arc<Semaphore>) -> tokio::sync::OwnedSemaphorePermit {
+    Arc::clone(semaphore).acquire_owned().await.expect("semaphore open")
+}
+
 /// The time-index key orders by due time, then identity and generation.
 /// Reinserted early failures wrap behind the remaining ready suffix.
 pub(crate) fn take_ready(
@@ -415,7 +429,7 @@ pub(crate) fn take_ready(
         .chain(prefix.take_while(|(_, work)| work.marker.at <= now))
         .take(FIRE_BATCH).map(|(key, _)| key.clone()).collect();
     if let Some(last) = keys.last() { after.clone_from(last); }
-    keys.into_iter().map(|key| deadlines.remove(&key).expect("selected deadline")).collect()
+    keys.into_iter().filter_map(|key| deadlines.remove(&key)).collect()
 }
 
 /// Applies one whole-set report (T11a-I): every invitation the set calls for is armed in the time index before the
@@ -669,7 +683,7 @@ impl DirectorDesk<'_> {
         let _read = tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => return None,
-            permit = DIRECTORY_READS.acquire() => permit.expect("directory capacity open"),
+            permit = permit(&DIRECTORY_READS) => permit,
         };
         let timers = runner.registers.timers();
         let known = self.range_tag.lock().clone();
@@ -704,9 +718,9 @@ impl DirectorDesk<'_> {
         tokio::select! {
             biased;
             _ = withdrawn.cancelled() => DirectorNews::Withdrawn,
-            slot = Arc::clone(&self.runner.capacity).acquire_owned() => {
+            slot = owned_permit(&self.runner.capacity) => {
                 self.runner.observe_delivery(&self.runner.capacity);
-                DirectorNews::Admitted(slot.expect("worker capacity open"))
+                DirectorNews::Admitted(slot)
             }
         }
     }
@@ -722,15 +736,16 @@ impl DirectorDesk<'_> {
         worker.spawn(Arc::clone(runner).serve_bucket(
             shard.clone(), grant, self.review_ranges.subscribe(), Arc::clone(&lease), hints, self.parked.take(shard),
         ));
-        match worker.join_next().await.expect("one worker") {
-            Ok((shard, hints, standby, _lease)) => {
+        match worker.join_next().await {
+            Some(Ok((shard, hints, standby, _lease))) => {
                 if let Some(child) = standby { self.parked.park(shard, child); }
                 hints
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 tracing::error!(panicked = error.is_panic(), "A due shard worker failed");
                 Rotation::default()
             }
+            None => Rotation::default(),
         }
     }
 }
@@ -825,7 +840,7 @@ impl DueRunner {
         let director = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return,
-            permit = Arc::clone(&self.director).acquire_owned() => Arc::new(permit.expect("director open")),
+            permit = owned_permit(&self.director) => Arc::new(permit),
         };
         futures::join!(self.direct(&cancellation, Arc::clone(&director)), self.run_local(&cancellation));
     }
