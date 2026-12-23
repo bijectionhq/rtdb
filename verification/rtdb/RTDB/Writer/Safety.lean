@@ -202,7 +202,7 @@ theorem stays_in_order (s : State) (event : Event) (order : InOrder s) : InOrder
       simp only [step, p]
       split
       · exact idle_in_order _ rfl
-      · exact ⟨order.rising, order.ahead⟩
+      · exact ⟨rising, ahead⟩
     | regressed =>
       simp only [step, p]
       exact idle_in_order _ rfl
@@ -249,8 +249,13 @@ theorem emitted_claim_is_fresh (s : State) (event : Event) (epoch : Nat) (guard 
     have opened : nextEpoch s.seen = some epoch := by simp_all
     exact ⟨claim_fresh opened, by simp_all⟩
 
+private theorem recovered_seen (s : State) (own epoch head asked : Nat) (linearizable : Bool) :
+    s.seen ≤ (recovered s own epoch head asked linearizable).1.seen := by
+  unfold recovered
+  (repeat' split) <;> exact Nat.le_max_left _ _
+
 theorem seen_monotone (s : State) (event : Event) : s.seen ≤ (step s event).1.seen := by
-  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq]
+  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq, recovered_seen]
   all_goals repeat' first | (solve | simp_all [ready_eq] <;> omega) | split
   all_goals exact Nat.le_of_lt (claim_fresh (by assumption))
 

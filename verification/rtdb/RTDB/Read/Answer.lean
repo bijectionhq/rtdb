@@ -120,7 +120,9 @@ def meant (stages : List (Row → Truth)) (r : Row) : Truth := conjAll (stages.m
 
 theorem meant_cons (stage : Row → Truth) (rest : List (Row → Truth)) :
     meant (stage :: rest) = fun r => conj (stage r) (meant rest r) :=
-  funext fun r => conjAll_cons (stage r) (rest.map fun stage => stage r)
+  funext fun r => by
+    unfold meant
+    rw [List.map_cons, conjAll_cons]
 
 /-- A row whose predicate is true passes every stage. -/
 theorem meant_admits (stages : List (Row → Truth)) (r : Row) (kept : admits (meant stages r) = true) :
