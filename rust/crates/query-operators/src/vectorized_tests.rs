@@ -852,6 +852,86 @@ async fn vectorized_grouped_demotes_cleanly_on_midstream_selected_batch() {
     );
 }
 
+#[tokio::test]
+async fn an_integer_average_rounds_once_on_the_flat_the_row_and_the_demoted_path() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let f_k = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64));
+    let f_v = plan_field(1, "v", LogicalType::Scalar(ScalarType::I64));
+    let schema = Schema::new(vec![f_k.clone(), f_v.clone()]).unwrap();
+    let input_rel = Arc::new(Relation::new(schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+    let key = NamedExpr { field: plan_field(10, "k", f_k.data_type.clone()), expr: f_k.expression() };
+    let average = AggregateExpr {
+        field: plan_field(11, "a", LogicalType::Scalar(ScalarType::F64).maybe()),
+        function: AggregateFunction::Average,
+        argument: Some(f_v.expression()),
+        distinct: false,
+        filter: None,
+        order_by: vec![],
+    };
+    let flat = |values: &[i64]| make_batch(
+        vec![
+            arrow_col("k", Arc::new(Int64Array::from(vec![1; values.len()])), f_k.data_type.clone()),
+            arrow_col("v", Arc::new(Int64Array::from(values.to_vec())), f_v.data_type.clone()),
+        ],
+        values.len(),
+        mem,
+    );
+    let selected = |values: &[i64]| {
+        let positions = Arc::new((0..values.len()).map(|row| (0, row)).collect::<Vec<_>>());
+        let column = |field: &Field, array: ArrayRef| {
+            let arrow = Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap());
+            Column::Selected(SelectedColumn::new(
+                vec![Some((array, arrow, Some(field.data_type.clone()), None))],
+                Arc::clone(&positions),
+            ))
+        };
+        make_batch(
+            vec![
+                column(&f_k, Arc::new(Int64Array::from(vec![1; values.len()]))),
+                column(&f_v, Arc::new(Int64Array::from(values.to_vec()))),
+            ],
+            values.len(),
+            mem,
+        )
+    };
+
+    // The exact mean is 2^53 + 1, a tie that rounds to 2^53. Rounding the sum first gives 2^53 + 2.
+    let whole = 1_i64 << 53;
+    let values = [whole, whole, whole + 3];
+    let layouts: [&dyn Fn() -> Vec<ColumnBatch>; 3] = [
+        &|| vec![flat(&values)],
+        &|| vec![selected(&values)],
+        &|| vec![flat(&values[..2]), selected(&values[2..])],
+    ];
+    for batches in layouts {
+        for groups in [vec![], vec![key.clone()]] {
+            let mut out: Vec<Field> = groups.iter().map(|group| group.field.clone()).collect();
+            out.push(average.field.clone());
+            let rel = Arc::new(Relation::new(
+                Schema::new(out).unwrap(),
+                RelationNode::Aggregate {
+                    input: Arc::clone(&input_rel),
+                    groups: groups.clone(),
+                    aggregates: vec![average.clone()],
+                },
+            ).unwrap());
+            let cursor = AggregateCursor::from_batches(
+                BatchInput::native(Box::new(VecBatches(batches().into()))),
+                schema.clone(),
+                groups,
+                vec![average.clone()],
+                EmittedRelation::derive(rel, &[], mem).unwrap(),
+                exec.clone(),
+            )
+            .unwrap();
+            let rows = collect_rows(&drain_cursor(cursor).await.unwrap());
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].last(), Some(&Value::F64(whole as f64)));
+        }
+    }
+}
+
 // ============================================================================
 // 3. Vectorized Bounded Top-K Differential Tests
 // ============================================================================

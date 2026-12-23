@@ -639,9 +639,9 @@ impl VectorizedAccumulator {
                 Ok((Column::Arrow { array, field: arrow_field, logical: Some(logical) }, charge))
             }
             (VectorizedKind::AvgI64, AccStorage::Linear { sums, counts }) => {
-                // The exact sum rounds once before the division, as the scalar path does.
+                // The exact quotient rounds once, by the scalar path's own answer.
                 let values: Vec<f64> = sums.iter().zip(&counts)
-                    .map(|(&sum, &count)| if count == 0 { 0.0 } else { sum as f64 / count as f64 })
+                    .map(|(&sum, &count)| LinearSum::integers(sum, i128::from(count)).average().unwrap_or(0.0))
                     .collect();
                 let has_null = counts.iter().any(|&count| count == 0);
                 let logical = if has_null { field.data_type.clone().maybe() } else { field.data_type.clone() };
