@@ -798,8 +798,19 @@ pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Resu
     rtdb_unit_store::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
 }
 
+/// Removes the lease that is stored for `stream`, unless the stream's id is not spent. Answers whether none is left of it.
+/// The lease is read first and only that version is deleted. A spent id is permanent and its stream sends nothing any more,
+/// so no order of the writes lets this take the lease of a stream that may still send.
+async fn release_spent_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<bool> {
+    let Some((_, tag)) = HoldLease::read(store, family, stream).await? else { return Ok(true) };
+    if !lineage(store, stream).await?.is_spent() { return Ok(false); }
+    Ok(store.delete_tagged(&lease_key(family, stream)?, &tag).await?.is_absent())
+}
+
 /// Retires a dead family's slot after destroying its lineage secret.
 /// The caller has removed the last member and fenced new births.
+/// A writer that outlived its database can open a lease after the disposal deleted it ([`release_spent_lease`]). One that it
+/// opens after the listing here stays as litter: only an eraser with an instance in the slot reads a lease, and the slot goes.
 pub(crate) async fn retire_slot(
     store: &UnitStore, family: Uuid, destroy: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
@@ -813,7 +824,11 @@ pub(crate) async fn retire_slot(
     let mut after = None;
     loop {
         let page = store.list_page(leases.key(), after.as_ref(), 1).await?;
-        if !page.entries.is_empty() { return Err(occupied()); }
+        for object in &page.entries {
+            let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
+            let stream = Uuid::try_parse(name).map_err(|_| malformed())?;
+            if !release_spent_lease(store, family, stream).await? { return Err(occupied()); }
+        }
         let Some(next) = page.next else { break };
         after = Some(next);
     }
@@ -865,6 +880,23 @@ mod tests {
         delete_lease(&store, family, stream).await.unwrap();
         retire_slot(&store, family, async { Ok(()) }).await.unwrap();
         assert!(SlotRecord::read(&store, family).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_lease_opened_after_its_stream_was_disposed_does_not_hold_the_family_secret() {
+        let store = rtdb_unit_store::memory::units();
+        let family = Uuid::from_u128(1);
+        let stream = Uuid::from_u128(2);
+        let late = HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Opening { sent_through: Lsn(0) } };
+        late.write(&store, family, stream, None).await.unwrap().unwrap();
+        let live = async { panic!("a stream whose id is not spent still holds the family") };
+        assert!(retire_slot(&store, family, live).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
+
+        assert!(spend(&store, stream).await.unwrap());
+        let mut destroyed = false;
+        retire_slot(&store, family, async { destroyed = true; Ok(()) }).await.unwrap();
+        assert!(destroyed);
+        assert!(HoldLease::read(&store, family, stream).await.unwrap().is_none());
     }
 
     #[test]

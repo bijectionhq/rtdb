@@ -518,6 +518,28 @@ mod tests {
         assert_eq!(lineage_of(&store, GRANDCHILD).await.unwrap(), ROOT);
     }
 
+    #[tokio::test]
+    async fn a_lease_stored_after_the_birth_record_went_does_not_keep_the_family_secret() {
+        use crate::lineage::{hold_fence::{HoldLease, HoldLeaseState}, spend};
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        write_birth(&store, ROOT, ROOT).await.unwrap();
+        write_birth(&store, CHILD, ROOT).await.unwrap();
+        let secrets = secrets(Arc::clone(&store)).await;
+        secret(&secrets, ROOT).await.unwrap();
+        let state = HoldLeaseState::Opening { sent_through: rtdb_value::coord::Lsn(0) };
+        let lease = HoldLease { epoch: 1, seq: 1, state };
+        lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
+
+        assert!(spend(&store, CHILD).await.unwrap());
+        forget_birth(&store, CHILD).await.unwrap();
+        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+        lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
+
+        secrets.destroy_last_member(ROOT, ROOT).await.unwrap();
+        assert!(secrets.database_destroyed(ROOT).await.unwrap());
+        assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
+    }
+
     #[test]
     fn a_birth_record_has_one_form_and_every_other_is_refused() {
         let founder = ROOT.as_bytes();

@@ -411,7 +411,8 @@ entity PublicationReceipt {
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
 -- When the last member's lineage and leases have been removed, destroying the family lineage secret retires the empty hold-fence slot under its observed tag.
--- A hold instance, queued waiter or remaining lease prevents family fence retirement.
+-- A hold instance, a queued waiter or a lease of a stream whose id is not spent prevents family fence retirement.
+-- A lease that a stale writer opened after the disposal of its database has a stream with a spent id, and the retirement removes it.
 -- The descendant gate measures lease age and idle expiry on its injected monotonic clock.
 -- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
 -- A family or collection register CAS retry waits with bounded jitter before rereading.
