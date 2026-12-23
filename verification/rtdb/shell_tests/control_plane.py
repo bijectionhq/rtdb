@@ -3075,6 +3075,17 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
 
+    def test_a_due_is_settled_only_by_an_outcome_that_ends_it(self):
+        self.check_rejected_replacements(
+            "due-report", "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran",
+            "FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver => timers.settle(",
+            ("FireOutcome::Done | FireOutcome::Superseded | FireOutcome::HandedOver | FireOutcome::NotYet => timers.settle(",),
+        )
+        self.check_rejected_replacements(
+            "due-report", "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran",
+            "let outcome = if moved { FireOutcome::NotYet } else { outcome };", ("",),
+        )
+
     def test_pending_decisions_precede_policy_changes(self):
         for law, original, mutant in (
             ("stalled help preserves uncertainty", "self.help_clock(cell)", "self.help_clock(other)"),

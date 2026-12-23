@@ -1,0 +1,71 @@
+{
+  "summary": "An arm for now moves an unclaimed item that waits as an earlier act asked, and no arm moves a claimed one or, without the right to move any item, one that waits or backs off. An arm that met the claim makes the item fire again now where its act named a later time.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::arm_step::brings_forward": "rust/crates/cell-due/src/arm_step.rs",
+    "proof::arm_step::fires_again_now": "rust/crates/cell-due/src/arm_step.rs",
+    "proof::laws::a_request_for_now_is_not_absorbed": "verification/verus/due_arming/laws.rs",
+    "proof::laws::a_claim_keeps_its_time": "verification/verus/due_arming/laws.rs",
+    "proof::laws::a_report_leaves_a_waiting_item": "verification/verus/due_arming/laws.rs",
+    "proof::laws::a_met_claim_fires_again": "verification/verus/due_arming/laws.rs",
+    "proof::laws::an_unmet_claim_waits": "verification/verus/due_arming/laws.rs"
+  },
+  "controls": {
+    "a_request_joins_the_item_that_waits": {
+      "defect": "An arm for now leaves an item at the later time that an earlier act asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "find": "pub(crate) fn brings_forward(advance: bool, owes_now: bool, as_asked: bool, claimed: bool, sooner: bool) -> bool {\n    (advance || (owes_now && as_asked)) && !claimed && sooner",
+          "replace": "pub(crate) fn brings_forward(advance: bool, owes_now: bool, as_asked: bool, claimed: bool, sooner: bool) -> bool {\n    advance && !claimed && sooner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "function": "brings_forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arm_moves_a_claimed_item": {
+      "defect": "An arm moves an item whose act still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "find": "pub(crate) fn brings_forward(advance: bool, owes_now: bool, as_asked: bool, claimed: bool, sooner: bool) -> bool {\n    (advance || (owes_now && as_asked)) && !claimed && sooner",
+          "replace": "pub(crate) fn brings_forward(advance: bool, owes_now: bool, as_asked: bool, claimed: bool, sooner: bool) -> bool {\n    (advance || (owes_now && as_asked)) && sooner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "function": "brings_forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_of_an_arm_is_not_read": {
+      "defect": "An act that names a later time puts off an arm that met its claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "find": "pub(crate) fn fires_again_now(every_end: bool, succeeded: bool, pays_all: bool, rearmed: bool) -> bool {\n    rearmed && (every_end || (succeeded && pays_all))",
+          "replace": "pub(crate) fn fires_again_now(every_end: bool, succeeded: bool, pays_all: bool, rearmed: bool) -> bool {\n    rearmed && every_end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/arm_step.rs",
+          "function": "fires_again_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
+use crate::arm_step::{brings_forward, fires_again_now};
 use crate::database_dues::DatabaseDue;
 use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
 use crate::due_runner::LocalTimerNotices;
@@ -885,8 +886,9 @@ impl DueRegisters<'_> {
                 && let Some((armed_item, armed, mut entry)) = armed_occurrence(&index.value, marker, &item, &body)
             {
                 // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
-                let postponed = marker.at == 0 && marker.kind.pays_all_owed() && entry.body.deadline == armed.at;
-                if (schedule == ArmSchedule::Advance || postponed) && entry.body.claim.is_none() && marker.at < armed.at {
+                let owes_now = marker.at == 0 && marker.kind.pays_all_owed();
+                let as_asked = entry.body.deadline == armed.at;
+                if brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at) {
                     let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
                     entry.body.deadline = entry.body.deadline.min(marker.at);
                     if self.replace_occurrence(&key, index.clone(), &work, marker.at, entry.body).await?.is_some() {
@@ -1511,20 +1513,20 @@ impl DueRegisters<'_> {
     /// Ends a fire's claim. A scoped job or a maintenance pass that an arm met during the claim is eligible again at once, and
     /// so is a collection whose act names a later time: it read before that arm.
     pub(crate) async fn retime_fire(&self, work: &DueWork, now: Millis, at: Millis, attempt: Attempt<'_>) -> Result<Option<Retimed>> {
-        let rearm = (matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance)
-            || (attempt == Attempt::Succeeded && work.marker.kind.pays_all_owed())).then_some(now);
-        self.retime_occurrence(work, at, attempt, rearm).await
+        self.retime_occurrence(work, at, attempt, Some(now)).await
     }
 
-    async fn retime_occurrence(&self, work: &DueWork, at: Millis, attempt: Attempt<'_>, rearm_at: Option<Millis>) -> Result<Option<Retimed>> {
+    async fn retime_occurrence(&self, work: &DueWork, at: Millis, attempt: Attempt<'_>, fired_at: Option<Millis>) -> Result<Option<Retimed>> {
         let key = subject_key(&work.marker.pool, work.marker.subject())?;
         let item = work.marker.index_key();
+        let every_end = matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance);
         loop {
             let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(None) };
             let Some(entry) = index.value.get(&item).filter(|entry| entry.generation == work.generation) else {
                 return Ok(None);
             };
-            let at = rearm_at.filter(|_| entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed)).unwrap_or(at);
+            let rearmed = entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed);
+            let at = fired_at.filter(|_| fires_again_now(every_end, attempt == Attempt::Succeeded, work.marker.kind.pays_all_owed(), rearmed)).unwrap_or(at);
             let failures = crate::backoff::failures_after(entry.body.failures, attempt.step());
             let failing_since = attempt.failing_since(entry.body.failing_since);
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
