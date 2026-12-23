@@ -123,8 +123,8 @@ Every output preserves query answers at all admitted bases (`CompactionPreserves
 Level-0 and current (`rc`) runs always remain Arrow IPC at the warm page size, and historical (`r<date>`) runs stay warm in Arrow IPC until their newest recency bound ages strictly past `ColdTierPolicy::warm_window`.
 When enabled, aged historical runs graduate to cold Parquet with a validated 128–256 MiB target file size and profile-selected Row Group granularity: `INDEXED_COLD_ROW_GROUP_ROWS` (16,384 rows) for indexed tables and `ARCHIVE_COLD_ROW_GROUP_ROWS` (65,536 rows) for append-heavy archive and series runs.
 Compaction input reading (`merge/input_io.rs`) opens mixed Arrow IPC and Parquet inputs behind `rtdb_format::EventFile`, while Stage 2 normalization (`merge/layout.rs`) writes through sealed `EventFileWriter` (`ArrowFileWriter` vs `ParquetEventWriter`), sealing cold Parquet outputs under `rtdb_format::parquet::PARQUET_FILE` in `key_tables.rs` and offloading aged runs into immutable `ColdManifest` objects via `publish_cold_manifest_offload`.
-The library's `MergeConfig` supplies a cold policy by default.
-Host `maintenance::merge_config` replaces that policy with the configured option, disabled by default.
+The library's `MergeConfig` has no cold policy by default, and host `maintenance::merge_config` gives it the configured option, disabled by default.
+A worker plans and writes with the policy of its own configuration, because a job request carries none, so nodes and workers need the same `domainStorage.coldTier`.
 `DomainJobs::cold_promotion_now` uses an explicit override or the head's witnessed lower bound.
 An analytical reader endpoint does not enable offload.
 `plan_cold_graduation_jobs` offers bounded (`COLD_GRADUATION_REWRITES_PER_PLAN`) single-file `JobRank::ColdGraduation` rewrites for aged warm Arrow IPC historical (`r<date>`) runs carrying a `run_index`, stopping once the replacement cold Parquet output clears `run_index`.

@@ -34,9 +34,8 @@ pub struct MergeConfig {
     pub temporary_directory: PathBuf,
     /// Upper bound on temporary work per job. `u64::MAX` leaves it to the filesystem.
     pub temporary_byte_limit: u64,
-    /// Optional cold-tier Parquet graduation policy; defaults to `Some(ColdTierPolicy::default())`
-    /// and graduates aged historical runs once `cold_promotion_now` is populated from keeper-witnessed time.
-    /// `None` keeps all outputs in Arrow IPC.
+    /// The cold-tier Parquet policy, `None` unless a caller asks for one: aged historical runs graduate once
+    /// `cold_promotion_now` is populated from keeper-witnessed time. `None` writes every merge output in Arrow IPC.
     pub cold_tier: Option<crate::compact::cold_tier::ColdTierPolicy>,
     /// Workload profile governing cold Parquet Row Group size (`16,384` indexed vs `65,536` archive).
     pub cold_table_profile: crate::compact::cold_tier::ColdTableProfile,
@@ -51,7 +50,7 @@ impl Default for MergeConfig {
             recency_partition: RecencyPartition::Week,
             temporary_directory: std::env::temp_dir(),
             temporary_byte_limit: u64::MAX,
-            cold_tier: Some(crate::compact::cold_tier::ColdTierPolicy::default()),
+            cold_tier: None,
             cold_table_profile: crate::compact::cold_tier::ColdTableProfile::Indexed,
             cold_promotion_now: None,
         }

@@ -315,7 +315,7 @@ impl Cell {
             Arc::clone(&storage.settings().memory),
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),
-        ));
+        ).with_cold_tier_policy(Some(rtdb_maintenance::ColdTierPolicy::default())));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));

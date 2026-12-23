@@ -1565,7 +1565,8 @@ mod tests {
             Arc::clone(&memory),
             rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered), policy(), None,
         );
-        assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));
+        assert_eq!(jobs.cold_tier_policy(), None, "no caller gets a cold tier that it did not ask for");
+        let jobs = jobs.with_cold_tier_policy(Some(ColdTierPolicy::default()));
         let archive_cfg = jobs.merge_config_for(&head_meta, &archive_table);
         assert_eq!(archive_cfg.cold_tier, Some(ColdTierPolicy::default()));
         assert_eq!(archive_cfg.cold_table_profile, crate::compact::cold_tier::ColdTableProfile::Archive);

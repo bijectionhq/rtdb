@@ -388,15 +388,14 @@ pub trait JobBuilder: Send + Sync {
     }
 }
 
-/// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
+/// The compaction `output` of `table` among the jobs `catalog` offers under `horizon` without a cold tier.
 pub async fn offered_compaction(
     catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>, hits: &crate::unit_purge::UnitHits,
 ) -> Result<Option<CompactionJob>> {
     offered_compaction_with_cold(
-        catalog, codec, mask, table, output, horizon, hits,
-        Some((crate::compact::cold_tier::ColdTierPolicy::default(), None)), &crate::job::HeldFiles::default(), 0,
+        catalog, codec, mask, table, output, horizon, hits, None, &crate::job::HeldFiles::default(), 0,
     ).await
 }
 

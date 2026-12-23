@@ -345,14 +345,13 @@ pub async fn available_jobs_erasing(
 /// [`available_jobs_erasing`], with the physical removal of closed units planned in (SHARD-v2 §5.1 K11): every file of `hits`
 /// is taken by a job that applies `mask`, which drops each version attached to a closed unit, in the compaction that takes the
 /// file or in a rewrite of its own. Those jobs run first, in order of their rewrite deadline, earliest first, ahead of every
-/// other job. With `exclusive`, the database's removal is behind its deadlines and only those jobs are offered.
+/// other job. With `exclusive`, the database's removal is behind its deadlines and only those jobs are offered. No run
+/// graduates to the cold tier.
 pub async fn available_jobs_purging(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
 ) -> Result<Vec<CompactionJob>> {
-    available_jobs_purging_with_cold(
-        catalog, codec, mask, horizon, hits, exclusive, Some((ColdTierPolicy::default(), None)),
-    ).await
+    available_jobs_purging_with_cold(catalog, codec, mask, horizon, hits, exclusive, None).await
 }
 
 /// [`available_jobs_purging`], with explicit cold-tier graduation policy and optional keeper-witnessed
