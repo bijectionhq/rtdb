@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bit_run::packed": "rust/crates/columnar/src/builders/bit_run.rs",
     "proof::bit_run::Filled::none": "rust/crates/columnar/src/builders/bit_run.rs",
     "proof::bit_run::Filled::len": "rust/crates/columnar/src/builders/bit_run.rs",
     "proof::bit_run::Filled::clear": "rust/crates/columnar/src/builders/bit_run.rs",
@@ -85,6 +86,40 @@
           "file": "rust/crates/columnar/src/builders/bit_run.rs",
           "function": "after",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_flag_moves_to_its_neighbour": {
+      "defect": "Two flags of a packed byte change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "let byte = a | (b << 1u8)",
+          "replace": "let byte = b | (a << 1u8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "packed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_block_skips_a_byte": {
+      "defect": "A block of a long run starts one byte late.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "        let first = at / 8;\n",
+          "replace": "        let first = at / 8 + 1;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "set_run",
+          "category": "assertion failed"
         }
       ]
     }
