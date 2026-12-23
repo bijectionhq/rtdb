@@ -5717,7 +5717,7 @@ class TransactionShellTests(ShellCase):
              "admission.origin.basis.position() <= predecessor.position()",
              "admission.origin.basis.position() <= decision.basis.position()"),
             ("fresh work closes at the earlier fixed expiry and requires witnessed time",
-             "if lower >= admit_before", "if lower > admit_before"),
+             "earliest_end(expiry.expires_at.0, &committed, lower.0)", "earliest_end(expiry.expires_at.0, &[], lower.0)"),
             ("only first mints get a new expiry at the ordered stamp and class window",
              "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
             ("the transaction derives request and written units from the selected ordered effect",

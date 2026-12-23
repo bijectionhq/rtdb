@@ -79,7 +79,9 @@
     "proof::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs",
     "proof::checked::asks": "rust/crates/typed/src/planning/checked.rs",
     "proof::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
-    "proof::checked::may_list": "rust/crates/typed/src/planning/checked.rs"
+    "proof::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
+    "proof::properties::ValidTime::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Dependency::resting_on": "rust/crates/typed/src/algebra/properties.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -385,6 +387,40 @@
           "file": "rust/crates/typed/src/planning/checked.rs",
           "function": "may_list",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_moving_input_is_taken_for_a_fixed_one": {
+      "defect": "A union of a fixed and a moving input is taken for a fixed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "                Self::MovingPresent | Self::Interval { .. } => other,\n                Self::FixedInstant | Self::Atemporal => self,",
+          "replace": "                Self::Interval { .. } => other,\n                Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_wakes_nobody": {
+      "defect": "The dependency of an answer over expiring rows does not name the clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "valid_time.requires_clock_invalidation() || disclosure.expiry_enforced,",
+          "replace": "valid_time.requires_clock_invalidation(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "resting_on",
+          "category": "postcondition not satisfied"
         }
       ]
     }

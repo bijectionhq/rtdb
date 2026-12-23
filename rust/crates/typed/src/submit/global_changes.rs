@@ -10,6 +10,9 @@ use rtdb_value::{
 
 use crate::fence::FenceIncarnation;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_cut;
+
 const VERSIONS_PER_PAGE: usize = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,19 +73,10 @@ pub fn page<Versions: IntoIterator<Item = Version>>(
             .take(VERSIONS_PER_PAGE + 1).map(|generation| (generation, key)));
     }
     changes.sort_unstable();
-    let mut last = None;
-    let mut versions = 0;
-    let mut count = 0;
-    for &(generation, _) in &changes {
-        if last != Some(generation) {
-            if versions == VERSIONS_PER_PAGE { break; }
-            last = Some(generation);
-            versions += 1;
-        }
-        count += 1;
-    }
-    let position = match last {
-        Some(last) if count < changes.len() => last,
+    let positions: Vec<_> = changes.iter().map(|(generation, _)| generation.0).collect();
+    let count = page_cut::page_cut(&positions, VERSIONS_PER_PAGE);
+    let position = match changes.get(..count).and_then(<[_]>::last) {
+        Some(&(last, _)) if count < changes.len() => last,
         _ => head.position,
     };
     let cursor = Cursor { position, ..head };

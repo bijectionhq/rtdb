@@ -1302,7 +1302,7 @@ impl RankedSeedSession {
                 (target.saturating_sub(by_row.len()).max(1), by_row.len())
             }
         };
-        if observed_items == 0 || self.retained_bytes == 0 {
+        if observed_items == 0 {
             return INITIAL_SEED_PAGE_BYTES.min(cap);
         }
         let total_items: usize = self.legs.iter().map(|leg| match leg {
@@ -1312,14 +1312,9 @@ impl RankedSeedSession {
             SeedLegState::PartnerDescribe { .. } => 0,
             SeedLegState::PartnerRows { by_row, .. } => by_row.len(),
         }).sum();
-        if total_items == 0 {
-            return INITIAL_SEED_PAGE_BYTES.min(cap);
-        }
-        let avg_row = (self.retained_bytes / (total_items as u64)).max(512);
-        let estimated = avg_row
-            .saturating_mul(remaining_rows as u64)
-            .saturating_add(4 * 1024);
-        estimated.clamp(INITIAL_DESCRIBE_PAGE_BYTES.min(cap), cap)
+        super::seed_tranche::tranche(
+            cap, self.retained_bytes, total_items, remaining_rows, INITIAL_SEED_PAGE_BYTES, INITIAL_DESCRIBE_PAGE_BYTES,
+        )
     }
 
     /// Dynamic buffers outside operator entries. Walk borrowed keys only, including

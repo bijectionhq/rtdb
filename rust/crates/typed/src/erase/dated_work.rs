@@ -8,6 +8,10 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod earliest_end;
+use earliest_end::earliest_end;
+
 /// A unit's original committed admission. Exact lineage openings carry this
 /// value forward across forks, restores, and admitted loss successors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,15 +125,11 @@ pub fn admit(
         }
     }
     let lower = witnessed_lower.filter(|time| finite(*time)).ok_or(Refusal::AuthorityUnavailable)?;
-    let mut admit_before = expiry.expires_at;
-    for proof in units.values() {
-        if let UnitEvidence::Committed(admission) = proof {
-            admit_before = admit_before.min(admission.expires_at);
-        }
-    }
-    if lower >= admit_before {
-        return Err(Refusal::Expired);
-    }
+    let committed: Vec<_> = units.values().filter_map(|proof| match proof {
+        UnitEvidence::Committed(admission) => Some(admission.expires_at.0),
+        UnitEvidence::FirstMint { .. } => None,
+    }).collect();
+    let mut admit_before = earliest_end(expiry.expires_at.0, &committed, lower.0).ok_or(Refusal::Expired)?;
     if units.len() != written.len() {
         return Err(Refusal::AuthorityUnavailable);
     }
@@ -139,14 +139,11 @@ pub fn admit(
         if let UnitEvidence::FirstMint { .. } = proof {
             let window = mint_window_micros.ok_or(Refusal::AuthorityUnavailable)?;
             let expires_at = fixed_expiry(decision.system_time, window).ok_or(Refusal::Malformed)?;
-            if lower >= expires_at {
-                return Err(Refusal::Expired);
-            }
-            admit_before = admit_before.min(expires_at);
+            admit_before = earliest_end(admit_before, &[expires_at.0], lower.0).ok_or(Refusal::Expired)?;
             new_units.push(DatedUnitAdmission { unit, founder, origin: decision, expires_at });
         }
     }
-    Ok(AdmittedWork { new_units, admit_before })
+    Ok(AdmittedWork { new_units, admit_before: Timestamp(admit_before) })
 }
 
 fn finite(value: Timestamp) -> bool {

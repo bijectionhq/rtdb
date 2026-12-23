@@ -15,6 +15,7 @@ mod ranked_answer;
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
+mod seed_tranche;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod signed384;
 pub mod text_top_k;

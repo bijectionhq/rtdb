@@ -25,6 +25,8 @@
 //!   [`Admission`] with checked arithmetic **before** allocation, releases freed
 //!   bytes immediately on replacement or eviction, and releases 100% of operator
 //!   bytes on bound refusal or abort.
+mod recharge;
+
 use super::{
     equijoin::Fold,
     resumable::SeekColumn,
@@ -636,18 +638,15 @@ impl<C> PartitionWindow<C> {
                 return Ok(Fold::Folded(()));
             }
             let new_bytes = rank_key.checked_bytes()?;
-            let old_bytes = *best_bytes;
-            if new_bytes > old_bytes {
-                let delta = new_bytes - old_bytes;
-                let next_held = checked_add_bytes(self.held, delta)?;
-                admission.charge(delta)?;
+            let recharge::Recharge { charged, released } = recharge::recharge(*best_bytes, new_bytes);
+            if charged > 0 {
+                let next_held = checked_add_bytes(self.held, charged)?;
+                admission.charge(charged)?;
                 self.held = next_held;
             }
             *best = rank_key;
             *best_bytes = new_bytes;
-            if new_bytes < old_bytes {
-                self.release_delta(admission, old_bytes - new_bytes);
-            }
+            self.release_delta(admission, released);
             return Ok(Fold::Folded(()));
         }
 

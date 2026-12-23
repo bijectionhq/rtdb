@@ -4,7 +4,7 @@
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
 pub use super::join_mode::{Mode, left_alone, shows_right};
-pub(super) use super::join_mode::alone_on_page;
+pub(super) use super::join_mode::{alone_on_page, reads_on};
 pub use super::pair_page::{Pair, Resume, emissions};
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
@@ -558,46 +558,24 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
         let mut folded = 0usize;
-        let existence = !shows_right(self.mode);
         for (&row, matched) in left.iter().zip(matched) {
-            if !(existence && *matched) {
-                for partner in partners {
-                    folded += 1;
-                    let ok = match self.on_predicate.as_ref() {
-                        Some(pred) => eval_on_pair(pred, row, partner)?,
-                        None => true,
-                    };
-                    if ok {
-                        *matched = true;
-                        match self.mode {
-                            Mode::Inner | Mode::Left => {
-                                if !fold_pair(
-                                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                                    &mut self.groups, self.limit, row, Some(partner), budget,
-                                )? {
-                                    return Ok(Fold::OverBound);
-                                }
-                            }
-                            Mode::Semi => {
-                                if !fold_pair(
-                                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                                    &mut self.groups, self.limit, row, None, budget,
-                                )? {
-                                    return Ok(Fold::OverBound);
-                                }
-                                break;
-                            }
-                            Mode::Anti => break,
-                        }
-                    }
+            for partner in partners {
+                if !reads_on(self.mode, *matched) { break; }
+                folded += 1;
+                let ok = match self.on_predicate.as_ref() {
+                    Some(pred) => eval_on_pair(pred, row, partner)?,
+                    None => true,
+                };
+                if !ok { continue; }
+                *matched = true;
+                let shown = shows_right(self.mode);
+                if (shown || left_alone(self.mode, true)) && !self.pair(row, shown.then_some(partner), budget)? {
+                    return Ok(Fold::OverBound);
                 }
             }
             if ended && !*matched && left_alone(self.mode, false) {
                 folded += 1;
-                if !fold_pair(
-                    &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                    &mut self.groups, self.limit, row, None, budget,
-                )? {
+                if !self.pair(row, None, budget)? {
                     return Ok(Fold::OverBound);
                 }
             }

@@ -45,6 +45,22 @@ pub(super) struct PairPage {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// The left slot gives a pair in `pairs`, or gave one on an earlier page, as the slot `from` did if it has `begun`.
+pub open spec fn shown(pairs: Seq<Pair>, from: int, begun: bool, left: int) -> bool {
+    (begun && left == from) || exists|i: int| 0 <= i < pairs.len() && (#[trigger] pairs[i]).left == left
+}
+
+/// How many left slots of `from..to` give no pair.
+pub open spec fn unshown(pairs: Seq<Pair>, from: int, begun: bool, to: int) -> int
+    decreases to - from,
+{
+    if to <= from { 0 } else { unshown(pairs, from, begun, to - 1) + if shown(pairs, from, begun, to - 1) { 0int } else { 1int } }
+}
+
+pub open spec fn left_ascending(pairs: Seq<Pair>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < pairs.len() ==> (#[trigger] pairs[i]).left <= (#[trigger] pairs[j]).left
+}
+
 pub open spec fn emitted(mode: Mode, matches: int) -> int {
     if matches > 0 && right_shown(mode) { matches } else if stands_alone(mode, matches > 0) { 1 } else { 0 }
 }
@@ -75,6 +91,40 @@ impl PairPage {
 pub fn emissions(mode: Mode, matches: usize) -> usize {
     let matched = matches > 0;
     if matched && shows_right(mode) { matches } else if left_alone(mode, matched) { 1 } else { 0 }
+}
+
+/// How many left slots of `from..to` give no pair. `pairs` follow the left order, and `begun` says that an earlier page gave a
+/// pair of `from`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires left_ascending(pairs@), from <= to,
+    ensures out == unshown(pairs@, from as int, begun, to as int),
+))]
+pub(super) fn slots_without_pair(pairs: &[Pair], from: usize, begun: bool, to: usize) -> usize {
+    let (mut left, mut next, mut count): (usize, usize, usize) = (from, 0, 0);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            left_ascending(pairs@),
+            from <= left <= to,
+            next <= pairs@.len(),
+            count <= left - from,
+            count == unshown(pairs@, from as int, begun, left as int),
+            forall|i: int| 0 <= i < next ==> (#[trigger] pairs@[i]).left < left,
+        decreases to - left,
+    ))]
+    while left < to {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                next <= pairs@.len(),
+                forall|i: int| 0 <= i < next ==> (#[trigger] pairs@[i]).left < left,
+            ensures next < pairs@.len() ==> pairs@[next as int].left >= left,
+            decreases pairs@.len() - next,
+        ))]
+        while next < pairs.len() && pairs[next].left < left { next += 1; }
+        let gives = (begun && left == from) || (next < pairs.len() && pairs[next].left == left);
+        if !gives { count += 1; }
+        left += 1;
+    }
+    count
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

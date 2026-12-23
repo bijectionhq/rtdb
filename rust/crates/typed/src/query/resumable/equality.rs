@@ -6,6 +6,7 @@ use crate::{
     query::{
         equijoin::{Mode, Pair, Receipt, Resume, SIDE_LIMIT, emissions, page, probes, shows_right},
         join_traversal::{IntermediateFrontier, validate_batch_keys},
+        pair_page::slots_without_pair,
     },
 };
 use rtdb_value::error::Result;
@@ -271,16 +272,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             (Source::Run { next: Some(_), .. }, None) if shows_right(self.mode) => start,
             (Source::Run { .. } | Source::Null, None) => start + 1,
         };
-        let mut seen = (self.at.split.emitted > 0).then_some(start);
-        let mut omitted = end - start;
-        if seen.is_some() && start < end { omitted -= 1; }
-        for pair in accepted {
-            if pair.left < end && seen != Some(pair.left) {
-                omitted -= 1;
-                seen = Some(pair.left);
-            }
-        }
-        self.omitted += omitted;
+        self.omitted += slots_without_pair(accepted, start, self.at.split.emitted > 0, end);
         self.accepted += count;
         self.plan.room -= count;
         if end != start { self.at = Position::at(end); }

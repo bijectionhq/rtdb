@@ -19,6 +19,8 @@
 //!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
 //!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
+mod rescale;
+
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
     filter::Compare,
@@ -862,26 +864,16 @@ fn cast_decimal(value: Value, target: CheckedDecimalCast) -> Result<Value, Scala
             target.precision, target.scale
         )));
     }
-    let Some((mut n, s)) = exact_of(&value) else {
+    let Some((n, s)) = exact_of(&value) else {
         return Err(ScalarError::Invalid(format!("A decimal cast does not apply to {value:?}")));
     };
-    if s > target.scale {
-        let drop = pow10(s - target.scale)
-            .ok_or_else(|| ScalarError::TypeInexact("A checked decimal cast never rounds".into()))?;
-        if n % drop != 0 {
-            return Err(ScalarError::TypeInexact(format!(
-                "Value has more than {} decimal places; a checked cast never rounds",
-                target.scale
-            )));
-        }
-        n /= drop;
-    } else if s < target.scale {
-        let factor = pow10(target.scale - s)
-            .ok_or_else(|| ScalarError::OutOfRange("A decimal cast rescale leaves 38 digits".into()))?;
-        n = n
-            .checked_mul(factor)
-            .ok_or_else(|| ScalarError::OutOfRange("A decimal cast rescale leaves 38 digits".into()))?;
-    }
+    let n = rescale::rescaled(n, s, target.scale).map_err(|refused| match refused {
+        rescale::Unscaled::Rounds => ScalarError::TypeInexact(format!(
+            "Value has more than {} decimal places; a checked cast never rounds",
+            target.scale
+        )),
+        rescale::Unscaled::TooWide => ScalarError::OutOfRange("A decimal cast rescale leaves 38 digits".into()),
+    })?;
     if !fits_decimal(n, target.precision) {
         return Err(ScalarError::OutOfRange(format!(
             "Value exceeds DECIMAL({}, {})",

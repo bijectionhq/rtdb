@@ -245,6 +245,32 @@ impl ValidTime {
     pub const fn requires_clock_invalidation(self) -> bool {
         matches!(self, Self::MovingPresent)
     }
+
+    /// The time of an answer over two inputs. The present in either makes the whole answer move with it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is MovingPresent == (self is MovingPresent || other is MovingPresent),
+            out is Atemporal == (self is Atemporal && other is Atemporal),
+            !(out is MovingPresent) ==> out is Interval == (self is Interval || other is Interval),
+            out matches ValidTime::Interval { closed } ==> {
+                closed == (!(self matches ValidTime::Interval { closed: false }) && !(other matches ValidTime::Interval { closed: false }))
+            },
+    ))]
+    pub const fn join(self, other: Self) -> Self {
+        match self {
+            Self::MovingPresent => Self::MovingPresent,
+            Self::Interval { closed } => match other {
+                Self::MovingPresent => Self::MovingPresent,
+                Self::Interval { closed: too } => Self::Interval { closed: closed && too },
+                Self::FixedInstant | Self::Atemporal => self,
+            },
+            Self::FixedInstant => match other {
+                Self::MovingPresent | Self::Interval { .. } => other,
+                Self::FixedInstant | Self::Atemporal => self,
+            },
+            Self::Atemporal => other,
+        }
+    }
 }
 
 /// Visibility, column clearance, custody, and live-present expiry properties.
@@ -360,6 +386,21 @@ impl Dependency {
             maintenance: self.maintenance.join(other.maintenance),
             clock_bound: self.clock_bound || other.clock_bound,
             erasure_bound: self.erasure_bound || other.erasure_bound,
+        }
+    }
+
+    /// The dependency of an answer that also rests on the time and the custody of its rows.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.maintenance == self.maintenance,
+            out.clock_bound == (self.clock_bound || valid_time is MovingPresent || disclosure.expiry_enforced),
+            out.erasure_bound == (self.erasure_bound || disclosure.erasure_unit_sensitive),
+    ))]
+    pub const fn resting_on(self, valid_time: ValidTime, disclosure: Disclosure) -> Self {
+        Self {
+            maintenance: self.maintenance,
+            clock_bound: self.clock_bound || valid_time.requires_clock_invalidation() || disclosure.expiry_enforced,
+            erasure_bound: self.erasure_bound || disclosure.erasure_unit_sensitive,
         }
     }
 }

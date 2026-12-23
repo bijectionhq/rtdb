@@ -8,6 +8,8 @@
 //! [`order`] chooses the order the relationships run in. A relationship extends a tuple by what its `from` field alone
 //! decides, whatever the tuple's other relations hold, so every order that runs a relation after the one it reads its
 //! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
+mod stage;
+
 use super::{
     NULL,
     equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, key_of},
@@ -223,7 +225,7 @@ pub fn stages_for_steps(
         .unwrap_or(0);
 
     let mut stages: Vec<Vec<_>> = (0..=final_stage).map(|_| Vec::new()).collect();
-    let mut pin_to_final = false;
+    let mut place = stage::Stages { least: min_stage, last: final_stage, failing: false };
     for conjunct in predicate.conjuncts() {
         let mut ready = 0usize;
         for TupleColumn { relation, .. } in conjunct.columns() {
@@ -235,10 +237,7 @@ pub fn stages_for_steps(
                 .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
             ready = ready.max(pos + 1);
         }
-        if conjunct.is_fallible() {
-            pin_to_final = true;
-        }
-        let stage = if pin_to_final { final_stage } else { ready.max(min_stage) };
+        let stage = place.next(ready, conjunct.is_fallible());
         stages.get_mut(stage).ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?.push(conjunct);
     }
     Ok(stages.into_iter().map(TuplePredicate::All).collect())

@@ -355,22 +355,10 @@ pub fn compose_join(
     left.satisfies(req)?;
     right.satisfies(req)?;
 
-    let valid_time = match (left.valid_time, right.valid_time) {
-        (ValidTime::MovingPresent, _) | (_, ValidTime::MovingPresent) => ValidTime::MovingPresent,
-        (ValidTime::Interval { closed: a }, ValidTime::Interval { closed: b }) => {
-            ValidTime::Interval { closed: a && b }
-        },
-        (ValidTime::Interval { closed }, _) | (_, ValidTime::Interval { closed }) => {
-            ValidTime::Interval { closed }
-        },
-        (ValidTime::FixedInstant, _) | (_, ValidTime::FixedInstant) => ValidTime::FixedInstant,
-        (ValidTime::Atemporal, ValidTime::Atemporal) => ValidTime::Atemporal,
-    };
+    let valid_time = left.valid_time.join(right.valid_time);
 
     let disclosure = left.disclosure.join(right.disclosure);
-    let mut dependency = left.dependency.join(right.dependency);
-    dependency.clock_bound |= valid_time.requires_clock_invalidation() || disclosure.expiry_enforced;
-    dependency.erasure_bound |= disclosure.erasure_unit_sensitive;
+    let dependency = left.dependency.join(right.dependency).resting_on(valid_time, disclosure);
 
     let approximation = left.approximation.join(right.approximation);
 
@@ -475,9 +463,7 @@ pub fn compose_group(
     } else {
         spec.continuation
     };
-    let mut dependency = input.dependency;
-    dependency.clock_bound |= input.valid_time.requires_clock_invalidation() || input.disclosure.expiry_enforced;
-    dependency.erasure_bound |= input.disclosure.erasure_unit_sensitive;
+    let dependency = input.dependency.resting_on(input.valid_time, input.disclosure);
     Ok(Properties {
         order: Order::GroupKey { terms, key_tie_broken: true },
         identity: Identity::GroupKey,
@@ -609,13 +595,8 @@ pub fn compose_window(
     } else {
         Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
     };
-    let mut dependency = Dependency::snapshot(
-        input.dependency.clock_bound
-            || input.valid_time.requires_clock_invalidation()
-            || input.disclosure.expiry_enforced,
-        input.dependency.erasure_bound || input.disclosure.erasure_unit_sensitive,
-    );
-    dependency.maintenance = Maintenance::SnapshotOnly;
+    let dependency = Dependency { maintenance: Maintenance::SnapshotOnly, ..input.dependency }
+        .resting_on(input.valid_time, input.disclosure);
     Ok(Properties {
         order: Order::GroupKey { terms: Vec::new(), key_tie_broken: true },
         identity: Identity::Anonymous,
@@ -864,24 +845,13 @@ pub fn compose_union_all(
     let mut bounds = first.bounds;
     for branch in others {
         branch.satisfies(req)?;
-        valid_time = match (valid_time, branch.valid_time) {
-            (ValidTime::MovingPresent, _) | (_, ValidTime::MovingPresent) => ValidTime::MovingPresent,
-            (ValidTime::Interval { closed: a }, ValidTime::Interval { closed: b }) => {
-                ValidTime::Interval { closed: a && b }
-            },
-            (ValidTime::Interval { closed }, _) | (_, ValidTime::Interval { closed }) => {
-                ValidTime::Interval { closed }
-            },
-            (ValidTime::FixedInstant, _) | (_, ValidTime::FixedInstant) => ValidTime::FixedInstant,
-            (ValidTime::Atemporal, ValidTime::Atemporal) => ValidTime::Atemporal,
-        };
+        valid_time = valid_time.join(branch.valid_time);
         disclosure = disclosure.join(branch.disclosure);
         dependency = dependency.join(branch.dependency);
         approximation = approximation.join(branch.approximation);
         bounds = bounds.join(branch.bounds, logical_limit);
     }
-    dependency.clock_bound |= valid_time.requires_clock_invalidation() || disclosure.expiry_enforced;
-    dependency.erasure_bound |= disclosure.erasure_unit_sensitive;
+    let dependency = dependency.resting_on(valid_time, disclosure);
     let continuation = if approximation.is_recall_bounded() || pending_erasure {
         Continuation::Forbidden
     } else {

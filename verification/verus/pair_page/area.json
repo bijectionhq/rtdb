@@ -18,7 +18,9 @@
     "proof::join_mode::shows_right": "rust/crates/typed/src/query/join_mode.rs",
     "proof::join_mode::left_alone": "rust/crates/typed/src/query/join_mode.rs",
     "proof::join_mode::alone_on_page": "rust/crates/typed/src/query/join_mode.rs",
-    "proof::laws::a_run_stands_alone_once": "verification/verus/pair_page/laws.rs"
+    "proof::laws::a_run_stands_alone_once": "verification/verus/pair_page/laws.rs",
+    "proof::pair_page::slots_without_pair": "rust/crates/typed/src/query/pair_page.rs",
+    "proof::join_mode::reads_on": "rust/crates/typed/src/query/join_mode.rs"
   },
   "controls": {
     "a_page_starts_a_slot_again": {
@@ -187,6 +189,40 @@
         {
           "file": "rust/crates/typed/src/query/join_mode.rs",
           "function": "alone_on_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_of_an_earlier_page_counts_as_empty": {
+      "defect": "A left slot whose pairs an earlier page gave is counted as one without a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "let gives = (begun && left == from) || (",
+          "replace": "let gives = ("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "slots_without_pair",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_left_row_stops_at_its_first_match": {
+      "defect": "An inner join reads no partner after the first match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "{ !matched || shows_right(mode) }",
+          "replace": "{ !matched }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "reads_on",
           "category": "postcondition not satisfied"
         }
       ]

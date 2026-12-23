@@ -1,0 +1,143 @@
+{
+  "summary": "Six steps that decide within a larger function. Dated work ends no later than any admission that it rests on. A page of global changes never ends inside a commit, so its cursor loses no change. A replaced window entry moves the charge by the difference alone. A checked decimal cast keeps the value or refuses, and it refuses only a value that the scale cannot hold. A seed never reserves more than its room. A conjunct that can fail, and each one after it, waits for the whole join.",
+  "caller_sources": [
+    "rust/crates/typed/src/erase/dated_work.rs",
+    "rust/crates/typed/src/submit/global_changes.rs",
+    "rust/crates/typed/src/query/window.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/typed/src/query/join_chain.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::page_cut::page_cut": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+    "proof::recharge::recharge": "rust/crates/typed/src/query/window/recharge.rs",
+    "proof::rescale::rescaled": "rust/crates/typed/src/query/tuple_expr/rescale.rs",
+    "proof::seed_tranche::tranche": "rust/crates/typed/src/maintained/seed_tranche.rs",
+    "proof::stage::Stages::next": "rust/crates/typed/src/query/join_chain/stage.rs"
+  },
+  "controls": {
+    "work_outlives_an_admission": {
+      "defect": "Dated work goes on after an admission that it rests on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "find": "if ends[at] < until { until = ends[at]; }",
+          "replace": "if ends[at] > until { until = ends[at]; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "function": "earliest_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "work_starts_at_its_end": {
+      "defect": "Work is admitted at the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "find": "if until > lower {",
+          "replace": "if until >= lower {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "function": "earliest_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_inside_a_commit": {
+      "defect": "A page counts changes and not commits, so its cursor passes over the rest of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+          "find": "if at == 0 || positions[at] != positions[at - 1] {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+          "function": "page_cut",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_larger_entry_is_free": {
+      "defect": "A larger entry takes the place of a smaller one without a charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/window/recharge.rs",
+          "find": "charged: now - was, released: 0",
+          "replace": "charged: 0, released: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/window/recharge.rs",
+          "function": "recharge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cast_rounds": {
+      "defect": "A cast to a smaller scale rounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/rescale.rs",
+          "find": "Some(back) if back == coefficient => return Ok(whole)",
+          "replace": "Some(_) => return Ok(whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/rescale.rs",
+          "function": "rescaled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seed_passes_its_room": {
+      "defect": "The least tranche is reserved although less room is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/seed_tranche.rs",
+          "find": "    } else if least <= room {\n        least",
+          "replace": "    } else if true {\n        least"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/seed_tranche.rs",
+          "function": "tranche",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_conjunct_hides_an_error": {
+      "defect": "A conjunct after one that can fail is tested before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_chain/stage.rs",
+          "find": "        if self.failing {\n",
+          "replace": "        if can_fail {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_chain/stage.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

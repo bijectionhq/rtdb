@@ -1,0 +1,21 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/whole_part.rs"]
+pub mod whole_part;
+
+#[path = "../../../rust/crates/typed/src/erase/dated_work/earliest_end.rs"]
+mod earliest_end;
+#[path = "../../../rust/crates/typed/src/submit/global_changes/page_cut.rs"]
+mod page_cut;
+#[path = "../../../rust/crates/typed/src/query/window/recharge.rs"]
+mod recharge;
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/rescale.rs"]
+mod rescale;
+#[path = "../../../rust/crates/typed/src/maintained/seed_tranche.rs"]
+mod seed_tranche;
+#[path = "../../../rust/crates/typed/src/query/join_chain/stage.rs"]
+mod stage;
+
+fn main() {}
