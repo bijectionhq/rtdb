@@ -138,7 +138,7 @@ fn told(db: Db, end: EndRead, loss: Option<&LossRecord>, kept: bool, state: Opti
 /// What is told of `db`, whose head was read and has no End, or was not read, by the name that it was asked for.
 pub(crate) fn told_by_name(db: Db, state: Option<&NameRecord>) -> NameGone { told(db, EndRead::Silent, None, false, state) }
 
-fn end_of(head: &Head) -> EndRead {
+pub(crate) fn end_of(head: &Head) -> EndRead {
     let Head::End { cause, .. } = head else { return EndRead::Silent };
     read_end(match cause {
         EndCause::Terminal { memo, .. } => EndKind::Terminal { named: !memo.is_empty() },

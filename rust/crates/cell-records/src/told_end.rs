@@ -5,6 +5,9 @@
 //! proof. A name is free before a birth binds it, after it passed on, and after a birth whose database ended in any way.
 //!
 //! [`hears_end`] decides who is told the end that disposal kept.
+//!
+//! [`state_end`] decides what a pool signs of an end. It signs only what the head itself says, and nothing where a record
+//! says otherwise. What it signs is no permission to delete: whoever deletes on it also looks at the head by a way of its own.
 
 #![allow(unexpected_cfgs)]
 
@@ -87,8 +90,69 @@ pub enum ToldEnd {
     Rebound,
 }
 
+/// What a look at the head found, for a statement about the end.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum HeadLook {
+    /// The head, or the order that its End selected, could not be read.
+    Unread,
+    Absent,
+    /// The id was retired before any birth.
+    Unborn,
+    Read(EndRead),
+}
+
+/// What a record beside the head says of the end.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum KeptEnd {
+    Unrecorded,
+    /// `same_facts` says that everything else that both the record and the head tell is equal.
+    Recorded { kind: EndRead, same_facts: bool },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum SignedCause {
+    Dropped,
+    Ended,
+    Lost,
+}
+
+/// What a pool answers to the question how a database ended.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum EndStatement {
+    /// The caller may not hear of the database, or no database was ever born under the id. Both have one answer.
+    Unknown,
+    AskAgain,
+    NotEnded,
+    /// The head has an End that names no kind.
+    Unexplained,
+    /// The head and a record contradict each other. Nothing is signed, and somebody has to look.
+    Disagreement,
+    Sign(SignedCause),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The End of a head that a cause names.
+pub open spec fn cause_of(end: EndRead, cause: SignedCause) -> bool {
+    match cause {
+        SignedCause::Dropped => end is Dropped,
+        SignedCause::Ended => end is Ended,
+        SignedCause::Lost => end is Lost,
+    }
+}
+
+/// A record that says what the head says, or no record.
+pub open spec fn kept_agrees(look: HeadLook, kept: KeptEnd) -> bool {
+    match kept {
+        KeptEnd::Unrecorded => true,
+        KeptEnd::Recorded { kind, same_facts } => same_facts && look == HeadLook::Read(kind),
+    }
+}
 
 /// What proves a drop. `kept` says that a drop of the database is recorded beside its head.
 pub open spec fn drop_proved(end: EndRead, kept: bool) -> bool { end is Dropped || kept }
@@ -152,5 +216,48 @@ pub fn told_end(end: EndRead, kept: bool, loss: LossRead, name: NameRead) -> Tol
         (_, NameRead::Idle) => ToldEnd::UnderWay,
         (_, NameRead::Freed) => ToldEnd::UnderWay,
         (_, NameRead::Own | NameRead::Successor) => ToldEnd::UnderWay,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> left == right))]
+fn same_end(left: EndRead, right: EndRead) -> bool {
+    match (left, right) {
+        (EndRead::Silent, EndRead::Silent) | (EndRead::Dropped, EndRead::Dropped) | (EndRead::Ended, EndRead::Ended)
+        | (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => true,
+        _ => false,
+    }
+}
+
+/// What a pool states of an end. `heard` says that the caller may hear of it ([`hears_end`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !heard ==> out is Unknown,
+    out matches EndStatement::Sign(cause) ==> heard && kept_agrees(look, kept)
+        && (look matches HeadLook::Read(end) && cause_of(end, cause)),
+    heard && look is Unread ==> out is AskAgain,
+    heard && !(look is Unread) && !kept_agrees(look, kept) ==> out is Disagreement,
+    out is Disagreement ==> !kept_agrees(look, kept),
+    heard && kept_agrees(look, kept) && (look matches HeadLook::Read(end) && (end is Dropped || end is Ended || end is Lost))
+        ==> out is Sign,
+    out is NotEnded ==> look == HeadLook::Read(EndRead::Silent),
+))]
+pub fn state_end(heard: bool, look: HeadLook, kept: KeptEnd) -> EndStatement {
+    if !heard { return EndStatement::Unknown; }
+    let end = match (look, kept) {
+        (HeadLook::Unread, _) => return EndStatement::AskAgain,
+        (HeadLook::Absent | HeadLook::Unborn, KeptEnd::Recorded { .. }) => return EndStatement::Disagreement,
+        (HeadLook::Absent, KeptEnd::Unrecorded) => return EndStatement::AskAgain,
+        (HeadLook::Unborn, KeptEnd::Unrecorded) => return EndStatement::Unknown,
+        (HeadLook::Read(end), KeptEnd::Recorded { kind, same_facts }) => {
+            if !same_facts || !same_end(end, kind) { return EndStatement::Disagreement; }
+            end
+        }
+        (HeadLook::Read(end), KeptEnd::Unrecorded) => end,
+    };
+    match told_end(end, false, LossRead::Unrecorded, NameRead::Idle) {
+        ToldEnd::Dropped => EndStatement::Sign(SignedCause::Dropped),
+        ToldEnd::Ended => EndStatement::Sign(SignedCause::Ended),
+        ToldEnd::Lost => EndStatement::Sign(SignedCause::Lost),
+        ToldEnd::Unknown => EndStatement::Unexplained,
+        ToldEnd::UnderWay | ToldEnd::Rebound => EndStatement::NotEnded,
     }
 }

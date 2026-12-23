@@ -1,8 +1,9 @@
 {
-  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Who hears the end that disposal kept: never by the birth key alone. Premises: a terminal End that names no database is a drop, and disposal records a drop only from such an End; the adapter judges the coverage and the kept digests name the audience of the birth.",
+  "summary": "Which end of a database its readers are told, from its head, its recorded loss, its recorded drop and its name: DROPPED only with a proof of a drop. Who hears the end that disposal kept: never by the birth key alone. What a pool signs of an end: only the kind that the head states, for a caller that may hear it, and nothing where a record contradicts the head. Premises: a terminal End that names no database is a drop, and disposal records a drop only from such an End; the adapter judges the coverage and the kept digests name the audience of the birth.",
   "caller_sources": [
     "rust/crates/cell/src/head_evidence.rs",
-    "rust/crates/cell/src/head_access.rs"
+    "rust/crates/cell/src/head_access.rs",
+    "rust/crates/cell/src/head_access/ended.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,7 +18,13 @@
     "proof::told_end::hears_end": "rust/crates/cell-records/src/told_end.rs",
     "proof::laws::the_birth_key_alone_admits_nobody": "verification/verus/told_end/laws.rs",
     "proof::laws::an_unrecorded_audience_hears_nothing": "verification/verus/told_end/laws.rs",
-    "proof::laws::an_admitted_reader_hears_the_end": "verification/verus/told_end/laws.rs"
+    "proof::laws::an_admitted_reader_hears_the_end": "verification/verus/told_end/laws.rs",
+    "proof::told_end::state_end": "rust/crates/cell-records/src/told_end.rs",
+    "proof::laws::an_unheard_caller_learns_nothing": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_record_alone_is_not_signed": "verification/verus/told_end/laws.rs",
+    "proof::laws::only_a_dropped_head_is_signed_as_dropped": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_contradiction_is_reported": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_stated_end_is_signed": "verification/verus/told_end/laws.rs"
   },
   "controls": {
     "a_name_without_a_birth_is_a_drop": {
@@ -135,6 +142,125 @@
         {
           "file": "rust/crates/cell-records/src/told_end.rs",
           "function": "hears_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unheard_caller_is_answered": {
+      "defect": "A caller that may not hear of the database gets the answer of its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "    if !heard { return EndStatement::Unknown; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_without_its_head_is_signed": {
+      "defect": "A recorded drop is signed although the head could not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "(HeadLook::Unread, _) => return EndStatement::AskAgain,",
+          "replace": "(HeadLook::Unread, KeptEnd::Recorded { .. }) => return EndStatement::Sign(SignedCause::Dropped),\n        (HeadLook::Unread, _) => return EndStatement::AskAgain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_head_is_no_contradiction": {
+      "defect": "A record of an end whose head is missing makes the caller ask again for ever, and nobody is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "(HeadLook::Absent | HeadLook::Unborn, KeptEnd::Recorded { .. }) => return EndStatement::Disagreement,",
+          "replace": "(HeadLook::Absent | HeadLook::Unborn, KeptEnd::Recorded { .. }) => return EndStatement::AskAgain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_kind_is_signed": {
+      "defect": "The kind of the head is signed although the record names another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "if !same_facts || !same_end(end, kind)",
+          "replace": "if !same_facts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_facts_are_signed": {
+      "defect": "A statement is signed although the record names another version, position or time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "if !same_facts || !same_end(end, kind)",
+          "replace": "if !same_end(end, kind)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_database_is_signed_as_dropped": {
+      "defect": "A database whose data others carry on is signed as dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "ToldEnd::Ended => EndStatement::Sign(SignedCause::Ended),",
+          "replace": "ToldEnd::Ended => EndStatement::Sign(SignedCause::Dropped),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unexplained_end_is_signed": {
+      "defect": "An End that names no kind is signed as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "ToldEnd::Unknown => EndStatement::Unexplained,",
+          "replace": "ToldEnd::Unknown => EndStatement::Sign(SignedCause::Lost),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "state_end",
           "category": "postcondition not satisfied"
         }
       ]

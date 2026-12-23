@@ -526,6 +526,9 @@ entity ControlDatabase {
     invariant EndedDatabaseAcceptsNoTransitions {
         -- While the birth record stands, the end is told from the head, to a caller whom the birth admits and whose grant covers the birth key and the pool.
         -- The pool is that of the route, or the one that the head names where a lost database has no route since its name passed on.
+        -- A pool states an end only from the head that it read for this question, also where disposal keeps a record of the end.
+        -- It states nothing where the head could not be read, and nothing where the head and a record name another kind, version, position, time or successor.
+        -- A caller that may not hear of the database gets the answer of an unknown id, whatever was read.
         standing == ended implies not has_idle_seat
     }
 }

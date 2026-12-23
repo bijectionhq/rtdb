@@ -1,10 +1,106 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
-use logkeeper_contract::{Head, Refusal, Versioned};
-use rtdb_cell_records::records::{ControlRecords, NamedRecord};
-use rtdb_value::error::Result;
+use logkeeper_contract::{EndCause, Head, Refusal, Versioned};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
+use rtdb_cell_records::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
+use rtdb_domain::tenant::TenantMember;
+use rtdb_log::{DatabaseLog, head_annex::ControlKind};
+use rtdb_value::error::{Anomaly, Code, Result};
+use uuid::Uuid;
 
 use super::{Db, HeadAccess, Pool, keeper_refusal};
+use crate::head_evidence;
+use crate::lifecycle::acts::DropEvidence;
+
+/// Heads whose End contradicts what a record says of the end.
+pub const END_DISAGREES_TOTAL: &str = "rtdb_database_end_disagrees_total";
+
+/// Metric name and anomaly code for each series a host registers at startup.
+pub const METRICS: [(&str, Code); 1] = [(END_DISAGREES_TOTAL, rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED)];
+
+/// The answer to a question for a signed statement of the end of a database.
+#[derive(Debug)]
+pub enum EndAnswer {
+    /// The caller may not hear of the database, or none was ever born under the id.
+    Unknown,
+    /// The head, or the order that its End selected, could not be read, or no head stands yet.
+    AskAgain(Option<Anomaly>),
+    NotEnded,
+    /// The head has an End that names no kind.
+    Unexplained,
+    /// The head and a record contradict each other. The text names no database and no person.
+    Disagreement(String),
+    Ended(Box<StatedEnd>),
+}
+
+/// What a pool may sign of an end. Every field is read from the head and the order that its End selected, except the time
+/// when the end was recorded, and for a loss the cut that its record keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatedEnd {
+    pub end: DatabaseEnd,
+    pub head_version: u64,
+    pub position: u64,
+    pub unreadable_by_micros: Option<i64>,
+    /// The drop was admitted at this time or later.
+    pub dropped_at_micros: Option<i64>,
+    pub ordered: Option<bool>,
+    /// When the control process recorded the end, by its own clock. `None` until disposal.
+    pub recorded_at_millis: Option<i64>,
+}
+
+impl StatedEnd {
+    fn of(end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&DropRecord>) -> Self {
+        let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: _ } =
+            EndedAt::of(head.version.0, head.value.recorded().0, drop, 0);
+        Self { end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None }
+    }
+
+    /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
+    fn same_facts(&self, pool: &Pool, kept: &EndedDatabase) -> bool {
+        fn same<T: PartialEq>(kept: Option<T>, read: Option<T>) -> bool { kept.is_none() || kept == read }
+        kept.access.as_ref().is_none_or(|access| access.pool == *pool) && kept.at.as_ref().is_none_or(|at| {
+            at.head_version == self.head_version && at.position == self.position
+                && same(at.unreadable_by_micros, self.unreadable_by_micros)
+                && same(at.dropped_at_micros, self.dropped_at_micros) && same(at.ordered, self.ordered)
+        })
+    }
+}
+
+/// The End of a database that others carry on, as its head states it. The record of a loss adds the shared cut, where it names
+/// the same successor.
+fn continued_end(head: &Head, loss: Option<&LossRecord>) -> Option<DatabaseEnd> {
+    let Head::End { cause, .. } = head else { return None };
+    match (head_evidence::end_of(head), cause) {
+        (EndRead::Ended, _) => Some(DatabaseEnd::Ended),
+        (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) => {
+            let successor = Db(Uuid::from_u128(successor.0));
+            let shared = loss.filter(|loss| loss.successor == successor).and_then(|loss| loss.surviving);
+            Some(DatabaseEnd::Lost(LossRecord::decided(successor, shared)))
+        }
+        (EndRead::Silent | EndRead::Dropped | EndRead::Lost | EndRead::Unexplained, _) => None,
+    }
+}
+
+fn kind_of(end: &DatabaseEnd) -> EndRead {
+    match end {
+        DatabaseEnd::Dropped => EndRead::Dropped,
+        DatabaseEnd::Ended => EndRead::Ended,
+        DatabaseEnd::Lost(_) => EndRead::Lost,
+    }
+}
+
+/// What the records beside the head of `pool` say. A pending loss proves nothing before its seal.
+fn kept_end(kept: Option<&EndedDatabase>, loss: Option<&LossRecord>, pool: &Pool, read: Option<&StatedEnd>) -> KeptEnd {
+    match (kept, loss) {
+        (Some(kept), _) =>
+            KeptEnd::Recorded { kind: kind_of(&kept.end), same_facts: read.is_some_and(|read| read.same_facts(pool, kept)) },
+        (None, Some(loss)) if loss.stage == LossStage::Decided => {
+            let named = |read: &StatedEnd| matches!(&read.end, DatabaseEnd::Lost(ended) if ended.successor == loss.successor);
+            KeptEnd::Recorded { kind: EndRead::Lost, same_facts: read.is_some_and(named) }
+        }
+        (None, _) => KeptEnd::Unrecorded,
+    }
+}
 
 /// What stands under the head of a database.
 pub(super) enum OwnHead {
@@ -17,6 +113,7 @@ pub(super) enum OwnHead {
 /// A checked head and the pool that holds it.
 pub(super) struct SettledHead {
     pub(super) pool: Pool,
+    pub(super) log: DatabaseLog,
     pub(super) head: Versioned<Head>,
 }
 
@@ -64,11 +161,178 @@ impl HeadAccess {
             };
             if head.pool == log.db.pool {
                 log.check_head(&head.value).map_err(keeper_refusal)?;
-                return Ok(OwnHead::Settled(Box::new(SettledHead { pool, head })));
+                return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
             }
             pool = Pool::new(head.pool.name.as_str());
         }
         // The database moved between the two reads.
         Err(keeper_refusal(Refusal::Busy))
+    }
+
+    /// How `database` ended, for a pool that signs it. `birth_key` is the key that the caller says it was born with. It keeps
+    /// one incarnation of an id from being taken for another, and admits nobody.
+    ///
+    /// The caller hears it under the rule of [`Self::told_end`]. The head is read in every case, also where disposal keeps the
+    /// end, so a wrong record is not signed. That does not replace the look at the head of the system that deletes on it.
+    pub async fn stated_end(
+        &self, database: Uuid, member: Option<TenantMember<'_>>, covers: impl Fn(&Pool, &[u8]) -> Result<bool>, birth_key: &[u8],
+    ) -> Result<EndAnswer> {
+        let db = Db(database);
+        let records = self.registers.control_records();
+        let named = records.binding(&self.cell, db).await?;
+        let kept = records.ended(&self.cell, db).await?;
+        let (same_birth, audience, through) = match (&named, &kept) {
+            (Some(named), kept) => {
+                let admitted = !named.access.is_hidden() && named.access.admits(member);
+                let through = match self.read_through(&records, db, &named.birth).await? {
+                    None => kept.as_ref().and_then(|kept| kept.access.as_ref()).map(|access| ReadThrough::Route(access.pool.clone())),
+                    through => through,
+                };
+                (rtdb_log::feed_key::at_birth(&named.birth.feed_key, database) == birth_key,
+                    if admitted { AudienceRead::Admits } else { AudienceRead::Refuses }, through)
+            }
+            (None, Some(kept)) => {
+                let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
+                (kept.was_born_with(db, birth_key), kept.audience(db, &realm, member),
+                    kept.access.as_ref().map(|access| ReadThrough::Route(access.pool.clone())))
+            }
+            (None, None) => return Ok(EndAnswer::Unknown),
+        };
+        let Some(through) = through else { return Ok(EndAnswer::Unknown) };
+        let covered = covers(through.pool(), birth_key)?;
+        // The head of a database without a route is read before its pool is known. No other caller costs a read.
+        if !hears_end(same_birth, audience, covered || matches!(through, ReadThrough::Domain(_))) { return Ok(EndAnswer::Unknown); }
+
+        let mut unread = None;
+        let settled = match self.own_head(db, through.pool()).await {
+            Ok(settled) => Some(settled),
+            Err(error) => { unread = Some(error); None }
+        };
+        let covered = match (&through, &settled) {
+            (ReadThrough::Domain(_), Some(OwnHead::Settled(settled))) => covers(&settled.pool, birth_key)?,
+            _ => covered,
+        };
+        let heard = hears_end(same_birth, audience, covered);
+        let loss = records.loss_record(&self.cell, db).await?;
+        let mut stated = None;
+        let (look, pool) = match &settled {
+            None => (HeadLook::Unread, through.pool()),
+            Some(OwnHead::Absent) => (HeadLook::Absent, through.pool()),
+            Some(OwnHead::Unborn) => (HeadLook::Unborn, through.pool()),
+            Some(OwnHead::Settled(settled)) => {
+                let SettledHead { pool, head, .. } = &**settled;
+                let look = match head_evidence::end_of(&head.value) {
+                    EndRead::Dropped => match selected_drop(settled).await {
+                        Ok(drop) => {
+                            stated = Some(StatedEnd::of(DatabaseEnd::Dropped, head, drop.as_ref()));
+                            HeadLook::Read(EndRead::Dropped)
+                        }
+                        Err(error) => { unread = Some(error); HeadLook::Unread }
+                    },
+                    end => {
+                        stated = continued_end(&head.value, loss.as_ref()).map(|end| StatedEnd::of(end, head, None));
+                        HeadLook::Read(end)
+                    }
+                };
+                (look, pool)
+            }
+        };
+        let recorded = kept_end(kept.as_ref(), loss.as_ref(), pool, stated.as_ref());
+        Ok(match (state_end(heard, look, recorded), stated) {
+            (EndStatement::Unknown, _) => EndAnswer::Unknown,
+            (EndStatement::NotEnded, _) => EndAnswer::NotEnded,
+            (EndStatement::Unexplained, _) => EndAnswer::Unexplained,
+            (EndStatement::Disagreement, _) => EndAnswer::Disagreement(format!("The head reads {look:?} and the record says {recorded:?}")),
+            (EndStatement::Sign(_), Some(stated)) => EndAnswer::Ended(Box::new(StatedEnd {
+                recorded_at_millis: kept.and_then(|kept| kept.at).map(|at| at.recorded_at_millis), ..stated
+            })),
+            (EndStatement::AskAgain | EndStatement::Sign(_), _) => EndAnswer::AskAgain(unread),
+        })
+    }
+}
+
+/// The record of the drop that the End of this head selected. `None` for a fork that was discarded, which has none.
+async fn selected_drop(settled: &SettledHead) -> Result<Option<DropRecord>> {
+    let SettledHead { log, head, .. } = settled;
+    let heads = log.scoped_heads.as_ref().ok_or_else(|| keeper_refusal(Refusal::InvalidBasis))?;
+    let envelope = heads.read_control_record(&log.db, &head.annex, ControlKind::Terminal).await.map_err(keeper_refusal)?;
+    Ok(match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
+        DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
+        DropEvidence::ForkDiscard { .. } => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use logkeeper_contract::{DbId, HeadVersion, Lsn, RootBasis};
+    use rtdb_cell_records::records::{DropHolds, DropOrigin, EndedAccess, SurvivingCut};
+    use rtdb_cell_records::told_end::SignedCause;
+    use rtdb_database::serving::AttachmentAccess;
+
+    use super::*;
+
+    const DB: Db = Db(Uuid::from_u128(7));
+
+    fn end(cause: EndCause) -> Versioned<Head> {
+        let value = Head::End { end: Lsn(9), root: None, chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) };
+        Versioned { value, version: HeadVersion(4), annex: Bytes::new(), pool: logkeeper_testkit::test_pool("pool") }
+    }
+
+    fn kept(kind: DatabaseEnd, pool: &str, at: EndedAt) -> EndedDatabase {
+        let birth = NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        EndedDatabase::of(DB, &birth, kind, at, EndedAccess::of(DB, &Pool::new(pool), &AttachmentAccess::Open))
+    }
+
+    fn answer(read: &StatedEnd, kept: Option<&EndedDatabase>, loss: Option<&LossRecord>) -> EndStatement {
+        state_end(true, HeadLook::Read(kind_of(&read.end)), kept_end(kept, loss, &Pool::new("pool"), Some(read)))
+    }
+
+    #[test]
+    fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
+        let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), origin: DropOrigin::default(), holds: DropHolds::Unbound };
+        let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
+        let read = StatedEnd::of(DatabaseEnd::Dropped, &head, Some(&drop));
+        assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(false)));
+        let at = EndedAt::of(4, 9, Some(&drop), 80);
+        let sign = EndStatement::Sign(SignedCause::Dropped);
+        assert_eq!(answer(&read, None, None), sign);
+        for agrees in [at, EndedAt { dropped_at_micros: None, ordered: None, ..at }] {
+            assert_eq!(answer(&read, Some(&kept(DatabaseEnd::Dropped, "pool", agrees)), None), sign);
+        }
+        for differs in [
+            kept(DatabaseEnd::Dropped, "pool", EndedAt { position: 8, ..at }), kept(DatabaseEnd::Dropped, "pool", EndedAt { head_version: 5, ..at }),
+            kept(DatabaseEnd::Dropped, "pool", EndedAt { dropped_at_micros: Some(21), ..at }),
+            kept(DatabaseEnd::Dropped, "pool", EndedAt { unreadable_by_micros: Some(51), ..at }),
+            kept(DatabaseEnd::Dropped, "pool", EndedAt { ordered: Some(true), ..at }),
+            kept(DatabaseEnd::Dropped, "elsewhere", at), kept(DatabaseEnd::Ended, "pool", at),
+        ] {
+            assert_eq!(answer(&read, Some(&differs), None), EndStatement::Disagreement, "{differs:?}");
+        }
+    }
+
+    #[test]
+    fn a_loss_is_signed_with_the_successor_of_its_head_and_the_recorded_cut() {
+        let heir = Db(Uuid::from_u128(8));
+        let head = end(EndCause::Lost { successor: Some((logkeeper_testkit::test_pool("pool"), DbId(heir.0.as_u128()))) });
+        let loss = LossRecord::decided(heir, Some(SurvivingCut::at(6, Some(60))));
+        let read = StatedEnd::of(continued_end(&head.value, Some(&loss)).unwrap(), &head, None);
+        assert_eq!(read.end, DatabaseEnd::Lost(loss.clone()));
+        assert_eq!(answer(&read, None, Some(&loss)), EndStatement::Sign(SignedCause::Lost));
+
+        let other = LossRecord { successor: Db(Uuid::from_u128(9)), ..loss };
+        let read = StatedEnd::of(continued_end(&head.value, Some(&other)).unwrap(), &head, None);
+        assert_eq!(read.end, DatabaseEnd::Lost(LossRecord::decided(heir, None)), "the cut of another successor is not told");
+        assert_eq!(answer(&read, None, Some(&other)), EndStatement::Disagreement);
+        assert_eq!(continued_end(&end(EndCause::Lost { successor: None }).value, None), None);
+    }
+
+    #[test]
+    fn a_record_of_an_end_contradicts_a_head_that_lives_or_is_missing() {
+        let record = kept(DatabaseEnd::Dropped, "pool", EndedAt::default());
+        for look in [HeadLook::Read(EndRead::Silent), HeadLook::Absent, HeadLook::Unborn] {
+            assert_eq!(state_end(true, look, kept_end(Some(&record), None, &Pool::new("pool"), None)), EndStatement::Disagreement);
+        }
+        assert_eq!(state_end(true, HeadLook::Unread, kept_end(Some(&record), None, &Pool::new("pool"), None)), EndStatement::AskAgain);
     }
 }

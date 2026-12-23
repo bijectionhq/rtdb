@@ -1,6 +1,9 @@
 //! A reader deletes what it keeps of a database that is told as dropped, so only the proof of a drop is told as one.
 
-use super::told_end::{AudienceRead, EndKind, EndRead, LossRead, NameRead, ToldEnd, hears_end, read_end, told_end};
+use super::told_end::{
+    AudienceRead, EndKind, EndRead, EndStatement, HeadLook, KeptEnd, LossRead, NameRead, SignedCause, ToldEnd, hears_end, read_end, state_end,
+    told_end,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -54,6 +57,46 @@ fn an_unrecorded_audience_hears_nothing(same_birth: bool, covered: bool) {
 fn an_admitted_reader_hears_the_end() {
     let heard = hears_end(true, AudienceRead::Admits, true);
     assert(heard);
+}
+
+/// TOLD-8: a caller that may not hear of a database gets one answer, whatever stands and whatever could be read.
+fn an_unheard_caller_learns_nothing(look: HeadLook, kept: KeptEnd) {
+    let stated = state_end(false, look, kept);
+    assert(stated is Unknown);
+}
+
+/// TOLD-9: nothing is signed of a head that was not read, whatever a record says.
+fn a_record_alone_is_not_signed(heard: bool, look: HeadLook, kept: KeptEnd)
+    requires !(look is Read),
+{
+    let stated = state_end(heard, look, kept);
+    assert(!(stated is Sign));
+}
+
+/// TOLD-10: a drop is signed only of a head whose End is a drop.
+fn only_a_dropped_head_is_signed_as_dropped(heard: bool, end: EndRead, kept: KeptEnd)
+    requires !(end is Dropped),
+{
+    let stated = state_end(heard, HeadLook::Read(end), kept);
+    assert(!(stated == EndStatement::Sign(SignedCause::Dropped)));
+}
+
+/// TOLD-11: where the head and a record contradict each other, nothing is signed and somebody is told.
+fn a_contradiction_is_reported(end: EndRead, kind: EndRead, same_facts: bool)
+    requires !same_facts || kind != end,
+{
+    let stated = state_end(true, HeadLook::Read(end), KeptEnd::Recorded { kind, same_facts });
+    assert(stated is Disagreement);
+}
+
+/// TOLD-12: an end that the head states, and that no record contradicts, is signed for whoever may hear it.
+fn a_stated_end_is_signed(kind: EndKind)
+    requires kind != (EndKind::Lost { succeeded: false }),
+{
+    let end = read_end(kind);
+    let alone = state_end(true, HeadLook::Read(end), KeptEnd::Unrecorded);
+    let kept = state_end(true, HeadLook::Read(end), KeptEnd::Recorded { kind: end, same_facts: true });
+    assert(alone is Sign && kept is Sign);
 }
 
 }

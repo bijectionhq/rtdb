@@ -23,7 +23,7 @@ use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 use rtdb_cell_records::told_end::hears_end;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
-mod ended;
+pub mod ended;
 use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
