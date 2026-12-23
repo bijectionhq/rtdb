@@ -25,7 +25,11 @@ premises (`Partitions`, `ListsBuilt`, `Addressable`). Here they are proved of th
 that wait in a leaf. Verus `trie_insert` proves of the production tree what `mem_grownTree` states of this one: its leaves
 hold each added row as often as it was added (`grown`, `a_new_tree_cuts_its_rows`).
 
-Read, not proved: that `write_node` visits each leaf once and writes its rows; that a stored file opens to the pages that
+`write_nodes` takes the leaves from `MemoryHashTrie::stored_order`, which lists each once and in order (Verus `trie_insert`,
+`nodes_of`). That they cut the rows of the table is `the_listed_leaves_cut_the_rows`, which the link area `trie_insert` ties to
+`PageBuilder.Cuts`.
+
+Read, not proved: that `write_nodes` writes the sorted rows of the leaf it is given; that a stored file opens to the pages that
 were written (`decoded`); and that the live index holds the events of the window (`Repr.Flush.freeze_equals_journal_window`
 proves it of the model).
 

@@ -8,6 +8,7 @@ use super::leaf_find_step::rows_of_iid;
 use super::insert_step::{insert_row, insert_rows, Insert, Node, Opened};
 use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
+use super::walk_step::{nodes_of, Listed};
 use super::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +102,12 @@ impl TrieNode {
     }
 }
 
+/// A node as a file stores it. A branch names each child by its place in [`MemoryHashTrie::stored_order`].
+pub enum StoredNode<'a> {
+    Leaf(&'a Leaf),
+    Branch([Option<usize>; 4]),
+}
+
 #[derive(Clone, Debug)]
 pub struct MemoryHashTrie { root: Arc<TrieNode>, config: TrieConfig }
 
@@ -115,6 +122,17 @@ impl MemoryHashTrie {
         &'a self, mut visit: impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
         self.root.try_visit_leaves(&mut visit)
+    }
+
+    /// Every node once: the leaves in bucket order, each child before its branch, and the root last.
+    pub fn stored_order(&self) -> impl Iterator<Item = StoredNode<'_>> {
+        nodes_of(&self.root).into_iter().map(|node| match node {
+            Listed::Leaf(node) => {
+                let TrieNode::Leaf(leaf) = node.as_ref() else { unreachable!("a listed leaf is a leaf") };
+                StoredNode::Leaf(leaf)
+            }
+            Listed::Branch(children) => StoredNode::Branch(children),
+        })
     }
 
     pub fn leaves(&self) -> Vec<&Leaf> {

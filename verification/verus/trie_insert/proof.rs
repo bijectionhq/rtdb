@@ -10,6 +10,8 @@ mod leaf_sort_step;
 mod leaf_split_step;
 #[path = "../../../rust/crates/format/src/trie/partition_step.rs"]
 mod partition_step;
+#[path = "../../../rust/crates/format/src/trie/walk_step.rs"]
+mod walk_step;
 #[path = "../trie_leaf_merge/laws.rs"]
 mod laws;
 

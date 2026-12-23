@@ -7,6 +7,7 @@ mod leaf_sort_step;
 mod leaf_split_step;
 pub(crate) mod partition_step;
 mod memory;
+mod walk_step;
 mod event_row;
 mod metadata;
 mod reach_step;
@@ -17,7 +18,7 @@ pub use crate::generated::rtdb::format::trie as proto;
 pub use bucketer::{Bucketer, Path};
 pub use partition_step::base4_bucket;
 pub use leaf_sort_step::KeyedRow;
-pub use memory::{Leaf, MemoryHashTrie, TrieConfig, TrieNode};
+pub use memory::{Leaf, MemoryHashTrie, StoredNode, TrieConfig, TrieNode};
 pub use event_row::EventRow;
 pub use bloom::Bloom;
 pub use metadata::{

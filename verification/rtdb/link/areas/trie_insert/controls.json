@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the_first_run_is_left_out",
+    "file": "rust/crates/format/src/trie/walk_step.rs",
+    "find": "            <==> (exists |i: int| 0 <= i < runs.len()",
+    "replace": "            <==> (exists |i: int| 0 < i < runs.len()",
+    "theorem": "link_cuts"
+  }
+]

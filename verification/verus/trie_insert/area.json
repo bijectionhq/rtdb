@@ -1,14 +1,17 @@
 {
-  "summary": "Inserting rows into the shared IID trie gives a tree with every old row and every new row, each once and each in the leaf that its IID leads to, or an error and no tree. A search that follows a row's IID ends at a leaf that holds the row exactly when the tree holds it. Premises: Arc<TrieNode> gives back the layer that its constructors store, and the reader gives one IID for one row.",
+  "summary": "Inserting rows into the shared IID trie gives a tree with every old row and every new row, each once and each in the leaf that its IID leads to, or an error and no tree. A search that follows a row's IID ends at a leaf that holds the row exactly when the tree holds it. The list that a flush writes a file from holds every leaf once in bucket order with its rows, and its branches name their children, so its leaves cut the rows of the tree. Premises: Arc<TrieNode> gives back the layer that its constructors store, and the reader gives one IID for one row.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "insert_step",
+    "--verify-module",
+    "walk_step",
     "--rlimit",
     "40"
   ],
   "caller_sources": [
-    "rust/crates/format/src/trie/memory.rs"
+    "rust/crates/format/src/trie/memory.rs",
+    "rust/crates/writer/src/flush_cut.rs"
   ],
   "required_functions": {
     "proof::insert_step::insert_rows": "rust/crates/format/src/trie/insert_step.rs",
@@ -24,7 +27,15 @@
     "proof::insert_step::reordered_in_path": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::branch_grown": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::a_held_row_follows_the_path": "rust/crates/format/src/trie/insert_step.rs",
-    "proof::insert_step::a_held_row_is_reached": "rust/crates/format/src/trie/insert_step.rs"
+    "proof::insert_step::a_held_row_is_reached": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::walk_step::nodes_of": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::list_node": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::list_child": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::stands_in_more": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::child_stands_in_more": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::counted_in_a_run": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::a_grown_tree_holds_both": "rust/crates/format/src/trie/walk_step.rs",
+    "proof::walk_step::the_listed_leaves_cut_the_rows": "rust/crates/format/src/trie/walk_step.rs"
   },
   "controls": {
     "a-lone-row-is-dropped": {
@@ -80,6 +91,40 @@
           "file": "rust/crates/format/src/trie/insert_step.rs",
           "function": "insert_rows",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a-child-is-listed-twice": {
+      "defect": "The first child stands in the place of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "list_child(&children[1], listed)",
+          "replace": "list_child(&children[0], listed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "list_node",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a-leaf-is-listed-twice": {
+      "defect": "A leaf stands twice in the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "        listed.push(Listed::Leaf(node));\n",
+          "replace": "        listed.push(Listed::Leaf(node));\n        listed.push(Listed::Leaf(node));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "list_node",
+          "category": "assertion failed"
         }
       ]
     }

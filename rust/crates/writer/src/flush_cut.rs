@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
+use futures::{StreamExt, stream::FuturesOrdered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_format::trie::proto::TemporalMetadata;
@@ -24,7 +24,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_scratch::{ScratchRegion, ScratchWriter};
 use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
-use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
+use rtdb_format::trie::{MemoryHashTrie, StoredNode, Summary, TrieConfig, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
     rtdb_value::object::ObjectName,
@@ -228,8 +228,8 @@ pub(crate) async fn write_l0(
         written += page.num_rows() as u64;
         Ok(())
     };
-    let (_, covered) = write_node(
-        live.trie().root(),
+    let covered = write_nodes(
+        live.trie(),
         &pages,
         memory,
         &mut write,
@@ -330,40 +330,26 @@ pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
     Ok(ObjectKey::new(published_object_key(name)?)?)
 }
 
-fn write_node<'a>(
-    node: &'a TrieNode,
-    pages: &'a BlockPages<'a>,
-    memory: &'a Arc<MemoryBudget>,
-    write: &'a mut (impl FnMut(&arrow_array::RecordBatch) -> Result<()> + Send),
-    metadata: &'a mut MetadataBuilder,
-    retained: &'a mut Vec<Arc<MemoryReservation>>,
-    cancellation: &'a CancellationToken,
-) -> BoxFuture<'a, Result<(usize, Option<Summary>)>> {
-    Box::pin(async move {
+/// Writes a page for each leaf and the tree above them. Gives the summary of all rows.
+async fn write_nodes(
+    trie: &MemoryHashTrie,
+    pages: &BlockPages<'_>,
+    memory: &Arc<MemoryBudget>,
+    write: &mut (impl FnMut(&arrow_array::RecordBatch) -> Result<()> + Send),
+    metadata: &mut MetadataBuilder,
+    retained: &mut Vec<Arc<MemoryReservation>>,
+    cancellation: &CancellationToken,
+) -> Result<Option<Summary>> {
+    let mut written: Vec<(usize, Option<Summary>)> = Vec::new();
+    for node in trie.stored_order() {
         check_cancelled(cancellation)?;
-        match node {
-            TrieNode::Branch { children, .. } => {
-                let mut offsets = [None; 4];
-                let mut covered = None;
-                for (offset, child) in offsets.iter_mut().zip(children) {
-                    if let Some(child) = child {
-                        let (index, summary) = write_node(
-                            child,
-                            pages,
-                            memory,
-                            write,
-                            metadata,
-                            retained,
-                            cancellation,
-                        )
-                        .await?;
-                        *offset = Some(index);
-                        covered = summarize_derived(covered.into_iter().chain(summary));
-                    }
-                }
-                Ok((metadata.write_iid_branch(offsets)?, covered))
+        let entry = match node {
+            StoredNode::Branch(children) => {
+                let offsets = children.map(|child| child.map(|place| written[place].0));
+                let covered = summarize_derived(children.into_iter().flatten().filter_map(|place| written[place].1));
+                (metadata.write_iid_branch(offsets)?, covered)
             }
-            TrieNode::Leaf(leaf) => {
+            StoredNode::Leaf(leaf) => {
                 let rows = leaf.sorted_rows(pages.live_table())?;
                 let batch = pages.copy(&rows)?;
                 write(batch.as_record_batch())?;
@@ -371,10 +357,12 @@ fn write_node<'a>(
                     metadata.write_leaf_with_summary_reserved(batch.as_record_batch(), memory)?;
                 retained.push(charge);
                 tokio::task::yield_now().await;
-                Ok((index, summary))
+                (index, summary)
             }
-        }
-    })
+        };
+        written.push(entry);
+    }
+    Ok(written.pop().and_then(|(_, covered)| covered))
 }
 
 fn write_file_page(

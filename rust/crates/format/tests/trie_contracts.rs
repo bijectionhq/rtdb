@@ -1,6 +1,6 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
+use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PruningOptions, ScalarBounds, StoredNode, TemporalSummary, TrieConfig, TrieNode, select_pages};
 use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
 
 fn iid(value: u32) -> Iid {
@@ -107,6 +107,25 @@ fn borrowed_leaves_follow_depth_first_bucket_order_and_stop_on_error() {
     });
     assert_eq!(result, Err("stop traversal"));
     assert_eq!(visited.as_slice(), &expected[..2]);
+}
+
+#[test]
+fn the_stored_order_lists_every_leaf_once_and_a_child_before_its_branch() {
+    let iids = vec![iid(0xc000_0000), iid(0x1000_0000), iid(0x4000_0000), iid(0), iid(0x8000_0000)];
+    let trie = MemoryHashTrie::new(TrieConfig::new(1, 1).unwrap()).add_range(&iids, 0, 5).unwrap();
+    let mut leaves = Vec::new();
+    let mut below: Vec<Vec<&[u8]>> = Vec::new();
+    for node in trie.stored_order() {
+        let paths = match node {
+            StoredNode::Leaf(leaf) => { leaves.push(leaf); vec![leaf.path().as_slice()] }
+            StoredNode::Branch(children) => children.into_iter().flatten().flat_map(|place| below[place].clone()).collect(),
+        };
+        below.push(paths);
+    }
+    assert!(leaves.iter().zip(trie.leaves()).all(|(left, right)| std::ptr::eq(*left, right)));
+    let expected: &[&[u8]] = &[&[0, 0], &[0, 1], &[1], &[2], &[3]];
+    assert_eq!(below.last().unwrap().as_slice(), expected);
+    assert_eq!(leaves.len(), expected.len());
 }
 
 #[test]

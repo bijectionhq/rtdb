@@ -137,9 +137,27 @@ theorem page_described {events : List Event} {top : Int} {erases : Event → Boo
 
 /-! ## The writer over a table's events -/
 
+/-- The runs hold exactly the rows. The Rust spec `cuts` of `format/src/trie/walk_step.rs` is this statement, over the
+row numbers of a live table (link area `trie_insert`), and Verus proves it of the leaves that a flush writes. -/
+def Cuts {α : Type} (runs : List (List α)) (rows : List α) : Prop := ∀ x, x ∈ rows ↔ ∃ run ∈ runs, x ∈ run
+
+/-- What the rows stand for is cut as the rows are. -/
+theorem Cuts.map {α β : Type} {runs : List (List α)} {rows : List α} (cut : Cuts runs rows) (f : α → β) :
+    Cuts (runs.map (List.map f)) (rows.map f) := by
+  intro y
+  constructor
+  · intro member
+    obtain ⟨x, inRows, rfl⟩ := List.mem_map.mp member
+    obtain ⟨run, inRuns, has⟩ := (cut x).mp inRows
+    exact ⟨run.map f, List.mem_map.mpr ⟨run, inRuns, rfl⟩, List.mem_map.mpr ⟨x, has, rfl⟩⟩
+  · rintro ⟨_, inRuns, has⟩
+    obtain ⟨run, member, rfl⟩ := List.mem_map.mp inRuns
+    obtain ⟨x, inRun, rfl⟩ := List.mem_map.mp has
+    exact List.mem_map.mpr ⟨x, (cut x).mpr ⟨run, member, inRun⟩, rfl⟩
+
 /-- `chunks` cuts any list of events into runs that hold exactly its events. -/
 def Partitions (chunks : List Event → List (List Event)) : Prop :=
-  ∀ events x, x ∈ events ↔ ∃ rows ∈ chunks events, x ∈ rows
+  ∀ events, Cuts (chunks events) events
 
 /-- The writer: one flushed page, uncapped and undated, of each nonempty run. -/
 def build (erases : Event → Bool) (chunks : List Event → List (List Event)) (events : List Event) : List File :=

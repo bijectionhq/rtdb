@@ -243,12 +243,12 @@ verus! {
         }
     }
 
-    spec fn below<N: Layer>(child: Option<N>) -> Seq<StoredRun> {
+    pub(crate) open spec fn below<N: Layer>(child: Option<N>) -> Seq<StoredRun> {
         match child { Some(node) => runs_of(node), None => Seq::empty() }
     }
 
     /// The leaves of a branch are those of its children.
-    proof fn layer_runs<N: Layer>(node: N, path: Seq<u8>, children: Seq<Option<N>>, iid_at: IidAt)
+    pub(crate) proof fn layer_runs<N: Layer>(node: N, path: Seq<u8>, children: Seq<Option<N>>, iid_at: IidAt)
         requires
             node.shape() == (Shape::Branch { path, children }), path.len() < 64,
             forall |i: int| 0 <= i < 4 ==> match #[trigger] children[i] {
@@ -297,7 +297,7 @@ verus! {
         }
     }
 
-    proof fn times_add(left: Seq<u32>, right: Seq<u32>, row: u32)
+    pub(crate) proof fn times_add(left: Seq<u32>, right: Seq<u32>, row: u32)
         ensures times(left + right, row) == times(left, row) + times(right, row),
     {
         vstd::seq_lib::lemma_multiset_commutative(left, right);
