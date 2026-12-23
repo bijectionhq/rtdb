@@ -53,6 +53,91 @@ rust/crates/grpc/src/server.rs	poll_shutdown	shell	shuts the stream down after c
 rust/crates/grpc/src/server.rs	poll_write	shell	writes to the stream after check, which tells whether the connection ended; open callees: check (this file)
 rust/crates/grpc/src/server.rs	run	shell	passes the router to the incoming connections; open callees: serve (this file)
 rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
+rust/crates/host/src/config/bounded.rs	visit_some	shell	passes the call to deserialize
+rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
+rust/crates/host/src/config/hosted.rs	check	shell	passes the document and the embedded contract to check_value, which decides; open callees: check_value (this file)
+rust/crates/host/src/config/mod.rs	apple_sync	shell	AppleSync::from_setting decides what the setting means; open callees: from_setting (store-fs/src/durability.rs), environment (host/src/config/bounded.rs), with_context (value/src/error.rs)
+rust/crates/host/src/config/node.rs	execution_memory	shell	builds the budget of node_options after require_page_schema, which decides; open callees: node_options (this file), require_page_schema (this file)
+rust/crates/host/src/config/node.rs	require_bound_local_root_loopback	shell	passes the address to require_local_root_loopback, which decides; open callees: require_local_root_loopback (this file)
+rust/crates/host/src/config/yaml.rs	nullable_string	shell	takes the field and passes it to scalar_string; open callees: take_nullable (this file), scalar_string (this file)
+rust/crates/host/src/config/yaml.rs	parse_yaml	shell	one serde_yaml call
+rust/crates/host/src/config/yaml.rs	required_string	shell	takes the field and passes it to scalar_string; open callees: scalar_string (this file), require (this file)
+rust/crates/host/src/control.rs	current	shell	passes the call to grant_root_set; open callees: grant_root_set (cell/src/control.rs)
+rust/crates/host/src/control.rs	edit	shell	passes the version and the transition to edit_grant_root
+rust/crates/host/src/database_runtime.rs	pool_ports	shell	passes the call to rtdb_cell::databases::pool_ports
+rust/crates/host/src/database_runtime.rs	schemas	shell	passes the call to the head codec
+rust/crates/host/src/driver.rs	hold	shell	keeps a value until the driver ends
+rust/crates/host/src/driver.rs	watch	shell	spawns the watcher as a component; open callees: spawn (this file)
+rust/crates/host/src/due_signing.rs	open	shell	passes the version to the custody of the keys
+rust/crates/host/src/due_signing.rs	stage	shell	passes the version to the custody of the keys
+rust/crates/host/src/firing_authority.rs	open	shell	decodes the admission and passes it to open_write_admission, which decides; open callees: decode_write_admission (wire/src/admission.rs)
+rust/crates/host/src/follower.rs	admits_pool_node	shell	Membership::admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs)
+rust/crates/host/src/follower.rs	served_by_pool	shell	builds the dialer and hands it to ServedByPool::new
+rust/crates/host/src/health.rs	shutdown	shell	one cancellation
+rust/crates/host/src/host_effects.rs	install_logging	shell	installs one subscriber for the process; open callees: build_subscriber (host/src/logging.rs)
+rust/crates/host/src/logging.rs	incident_lines	shell	one atomic load; open callees: load (host/src/logging/template.rs)
+rust/crates/host/src/logkeeper_logs.rs	client	shell	takes the log of the tier
+rust/crates/host/src/logkeeper_logs.rs	delete	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs.rs	encode_cursor_token	shell	passes the cursor to encode_keeper_cursor
+rust/crates/host/src/logkeeper_logs.rs	get	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs.rs	list	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs.rs	list_sizes_page	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs.rs	put_retired	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs.rs	recover_served	shell	opens the revocations of its own claims and settles the open ones; open callees: own_claims (this file), settle_open_claims (this file)
+rust/crates/host/src/logkeeper_logs.rs	refresh_keepers	shell	passes the call to the tier
+rust/crates/host/src/logkeeper_logs.rs	start_retirements	shell	starts the retirements of the tier after writes.member, which decides whether it may; open callees: member (this file)
+rust/crates/host/src/logkeeper_logs.rs	versioning	shell	passes the call to the inner bucket
+rust/crates/host/src/logkeeper_logs/advance_reads.rs	head	shell	passes the read to the shared reads of a head
+rust/crates/host/src/logkeeper_logs/advance_reads.rs	hold	shell	passes the call to PoolFeed::await_advance; open callees: await_advance (host/src/logkeeper_logs.rs)
+rust/crates/host/src/logkeeper_logs/advance_reads.rs	routes	shell	passes the call to PoolFeed::advance_routes
+rust/crates/host/src/maintenance.rs	request_drain	shell	sends one command to the driver
+rust/crates/host/src/metric_export/mod.rs	carry_out	shell	runs the act that Stepping::turn chose; open callees: roll (this file), publish_due (this file), finish_step (this file), close_registry (this file)
+rust/crates/host/src/metric_export/mod.rs	close	shell	one cancellation
+rust/crates/host/src/metric_export/mod.rs	drop	shell	passes the call to close
+rust/crates/host/src/metric_export/mod.rs	run	shell	runs the step loop and every cumulative stream together; open callees: take (host/src/config/yaml.rs), run_steps (this file)
+rust/crates/host/src/metrics/histogram.rs	roll_step	shell	passes the time to poll; open callees: poll (host/src/metrics/step.rs)
+rust/crates/host/src/metrics/meter.rs	add	shell	one atomic addition
+rust/crates/host/src/metrics/meter.rs	register_counter	shell	registers the total that the handle adds to; open callees: register_meter (this file)
+rust/crates/host/src/metrics/meter.rs	register_gauge	shell	registers the value that the handle stores; open callees: register_meter (this file)
+rust/crates/host/src/metrics/meter.rs	register_timer	shell	registers the timer that the handle records into; open callees: register_meter (this file), origin (host/src/key_births.rs)
+rust/crates/host/src/metrics/meter.rs	set	shell	one atomic store
+rust/crates/host/src/metrics/trace.rs	decode_trace_request	shell	one prost decoding
+rust/crates/host/src/metrics/trace.rs	decode_trace_response	shell	one prost decoding
+rust/crates/host/src/metrics/trace.rs	encode_trace_response	shell	one prost encoding
+rust/crates/host/src/metrics/trace.rs	exported_batch	shell	one atomic addition
+rust/crates/host/src/metrics/trace.rs	failed_batch	shell	one atomic addition
+rust/crates/host/src/metrics/trace.rs	stats	shell	three atomic loads; open callees: load (host/src/logging/template.rs)
+rust/crates/host/src/node_assembly.rs	open	shell	builds the budget of the options and passes the call to open_with_memory
+rust/crates/host/src/otlp.rs	into_bytes	shell	keeps the reservation with the bytes
+rust/crates/host/src/process.rs	accept_cell_ingress	shell	hands the stream to the server
+rust/crates/host/src/process.rs	admit_family_member	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)
+rust/crates/host/src/process.rs	admit_routed_family	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)
+rust/crates/host/src/process.rs	analytical_reader_opener	shell	opens the domain and hands its parts to DatabaseOpener::new; open callees: service (host/src/providers.rs), open_domain (this file)
+rust/crates/host/src/process.rs	certified_follower	shell	passes the call to the mover; open callees: agent (this file)
+rust/crates/host/src/process.rs	checking_statements	shell	hands the check of control statements to the unit store; open callees: control_records (cell-records/src/registers.rs)
+rust/crates/host/src/process.rs	client	shell	hands the stream and its proof to the server; open callees: as_tcp (net/src/lib.rs)
+rust/crates/host/src/process.rs	count_certified	shell	passes the call to place_certified; open callees: place_certified (host/src/read_demand.rs)
+rust/crates/host/src/process.rs	family_member_pool	shell	passes the call to the pool reads of the agent and checks the name it answers; open callees: agent (this file)
+rust/crates/host/src/process.rs	family_members	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
+rust/crates/host/src/process.rs	family_root	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
+rust/crates/host/src/process.rs	family_subject_history	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
+rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a database and hands it its access and scope; open callees: reader (this file)
+rust/crates/host/src/process.rs	member_read_skew	shell	passes the call to the pool reads of the agent; open callees: agent (this file)
+rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
+rust/crates/host/src/providers.rs	database_secrets	shell	hands the key service to DatabaseSecrets::new; open callees: service (this file)
+rust/crates/host/src/read_demand.rs	total	shell	one atomic load; open callees: load (host/src/logging/template.rs)
+rust/crates/host/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new
+rust/crates/host/src/resources.rs	home	shell	takes the storage of the publication home; open callees: publication_home (this file)
+rust/crates/host/src/resources.rs	keyrings	shell	opens the pool lineage over the publication home; open callees: publication_home (this file)
+rust/crates/host/src/resources.rs	metrics	shell	passes the call to rows; open callees: rows (this file)
+rust/crates/host/src/resources.rs	sample_step	shell	passes the call to rows; open callees: rows (this file)
+rust/crates/host/src/resources.rs	segment_keys	shell	hands the key home to keyhome::SegmentKeys::new
+rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
+rust/crates/host/src/runtime.rs	drop	shell	stops the parts that the handle owns
+rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
+rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
+rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
+rust/crates/host/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
 rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
